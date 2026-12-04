@@ -2109,3 +2109,9 @@ body[data-modal="skills"] :is(#st-cash, #st-profit, #st-wallet) { visibility: hi
 #objmark.edge .om-in { padding: 4px 10px !important; gap: 0; }
 #objmark.edge .om-in::before { margin: 0 !important; }
 #st-wallet .l .pos { color: #8fe0a8; }
+
+/* Hauptmenü: Early-Access-Zeile mit Version und Feedback */
+#splash .disclaimer { line-height: 1.7; }
+#splash .disclaimer b { color: #ffc65a; }
+#splash .disclaimer button { background: none; border: 0; padding: 0; font: inherit; color: #ffc65a; text-decoration: underline; cursor: pointer; }
+#splash .disclaimer button:hover, #splash .disclaimer button:focus-visible { color: #fff; }

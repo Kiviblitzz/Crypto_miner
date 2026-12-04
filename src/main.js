@@ -70,6 +70,11 @@ world.onPlace = (type, x, z, rot, template) => {
 const splash = document.getElementById('splash');
 const inGame = () => splash.classList.contains('hidden');
 let splashOrbit = true;
+// Hauptmenü: Versionsnummer und Feedback (Early Access). Ziel ist der Tracker, bis es die Steam-Diskussionen gibt (App-ID fehlt noch).
+const VERSION = platform.version() || __HW_VERSION__;
+const FEEDBACK_URL = 'https://github.com/Kiviblitzz/Crypto_miner/issues/new';
+document.getElementById('ver').textContent = `v${VERSION}`;
+document.getElementById('btn-feedback').onclick = () => platform.openExternal(`${FEEDBACK_URL}?labels=feedback&body=${encodeURIComponent(`\n\n---\nHASHWERK ${VERSION} · ${platform.desktop ? 'Desktop' : 'Browser'}`)}`);
 // Neues Spiel: erst den Schwierigkeitsgrad wählen
 const DIFF_ICON = { easy: '<path d="M4 15c3-6 13-6 16 0"/><path d="M7 19h10"/>', normal: '<path d="M5 12h14"/><path d="M12 5v14"/>', hard: '<path d="M6 4h12v4a6 6 0 0 1-12 0z"/><path d="M12 14v4M8 20h8"/>' };
 function pickDifficulty(start) {
