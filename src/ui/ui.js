@@ -977,7 +977,7 @@ export class UI {
     }
     this.shownGoal = go;
     let prog = '';
-    if (go.progress && !(go.id === 'pcbuild' && this.w.facId === 'keller')) { const [cur, tgt, kind, fid] = go.progress(s, g.helpers()); if (kind === 'n' || kind === 'fill' || kind === 'use') prog = this.goalProg(cur, tgt, kind, fid); else if (kind === 'parts') { const lp = this.lastPick && performance.now() - this.lastPick.at < 1200 ? `<span class="lastpick">+ ${PNAME[this.lastPick.t]}</span>` : ''; prog = `<span class="cnt">${cur} / ${tgt}</span>${lp}`; } else { const f = (v) => (kind === 'hash' ? fmtHash(v) : fmtUSD(v)); prog = `<span class="cnt">${f(Math.max(0, cur))} / ${f(tgt)}</span>`; } }
+    if (go.progress && !(go.id === 'pcbuild' && this.w.facId === 'keller')) { const [cur, tgt, kind, fid] = go.progress(s, g.helpers(), g); if (kind === 'n' || kind === 'fill' || kind === 'use') prog = this.goalProg(cur, tgt, kind, fid); else if (kind === 'parts') { const lp = this.lastPick && performance.now() - this.lastPick.at < 1200 ? `<span class="lastpick">+ ${PNAME[this.lastPick.t]}</span>` : ''; prog = `<span class="cnt">${cur} / ${tgt}</span>${lp}`; } else { const f = (v) => (kind === 'hash' ? fmtHash(v) : fmtUSD(v)); prog = `<span class="cnt">${f(Math.max(0, cur))} / ${f(tgt)}</span>`; } }
     // Bezahl-Ziele: Fortschritt aus Bargeld + verkaufbaren Coins (Börse und Cold-Wallet) bis zum offenen Rest
     const left = go.action ? g.payLeft(go) : 0, paid = go.action ? g.payPaid(go) : 0;
     if (go.action) { const fund = Math.min(g.payFunds(), left); prog = `<span class="cnt" title="Bargeld und Coins (nach Gebühr) – was an Bargeld fehlt, wird beim Bezahlen aus den Coins verkauft">${fmtNum(Math.floor(fund), 0)} / ${this.money(left)}</span>`; }

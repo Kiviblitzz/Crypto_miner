@@ -61,7 +61,7 @@ Ein-Datei-Version neu bauen: `npm run build:single`.
 * **6 Standorte:** Kinderzimmer → Hobbykeller → Werkstatt → Lagerhalle → Rechenzentrum → Fjordhalle,
   alle laufen parallel. Strom (Sicherung fliegt!), Hitze (Drosselung, Defekte), Miete, Techniker.
 * **Story:** Papas Elektronikladen retten, Opa Heinz legt Starkstrom, Kumpel Deniz wird CTO,
-  Rivale Viktor Kral (MONOLITH Hash AG) muss überholt werden. Nachrichten aufs Handy, News-Ticker.
+  Ziel ist die erste Milliarde, danach geht es im freien Spiel weiter. Rivale Viktor Kral (MONOLITH Hash AG) sitzt dir im Nacken. Nachrichten aufs Handy, News-Ticker.
 * **Imperium-Ansicht (🗺️):** alle Standorte nebeneinander als Dioramen – vom Kinderzimmer bis zur Fjordhalle.
 * **Fähigkeiten (T):** ein großer Baum von 2010 bis zum Endspiel. Wissen schaltet Handgriffe frei statt Prozent-Boni: Betriebssystem installieren (Windows-Lizenz oder Linux), USB-Image, BIOS-Profile Eco/Turbo, ASIC-Takt, Firmware flashen, Autotuning, Wartung, Löten (Mini-Spiel bei Reparaturen), Wasserkühlung, FPGA-Bitstream, Limit-Orders, Großhandel und Robi, der Bastelroboter. Lernen durch Tun (Punkte), im Forum, aus Büchern (Paket), in Kursen oder bei Leuten.
 * **Wetter & Welt:** echte Hitzewellen (2015–2025) heizen die Räume auf, Schnee im Winter, Polarlicht am Fjord, im Dezember ein Weihnachtsbaum.

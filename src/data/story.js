@@ -118,7 +118,7 @@ export const TALK = [
     'Norwegen … Ich war mit deiner Mutter mal dort, lange her. Es hat zwei Wochen geregnet, und wir waren trotzdem glücklich.',
   ] },
   { who: 'papa', ch: [6], lines: [
-    L('Du hast MONOLITH überholt. Ich hab den Zeitungsartikel an die Kasse geklebt. Gleich neben die erste Mark von 1985.', 'Du hast MONOLITH überholt. Ich hab den Zeitungsartikel an die Werkbank geklebt. Gleich neben das alte Ladenschild.'),
+    L('Eine Milliarde. Ich hab den Zeitungsartikel an die Kasse geklebt. Gleich neben die erste Mark von 1985.', 'Eine Milliarde. Ich hab den Zeitungsartikel an die Werkbank geklebt. Gleich neben das alte Ladenschild.'),
   ] },
   { who: 'papa', cond: (s) => s.flags.debt && s.chapter <= 3, lines: [
     'Die Bank hat angerufen. Nicht wegen Schulden. Nur so, wie es uns geht. Das gab es noch nie.',
@@ -189,7 +189,7 @@ export const TALK = [
     'Die Leute hier sagen ‚takk‘ zu allem. Ich sag jetzt auch takk zu allem. Sogar zum Kaffeeautomaten.',
   ] },
   { who: 'deniz', ch: [6], lines: [
-    'MONOLITH überholt. Ich hab drei Tage gebraucht, um mit dem Grinsen aufzuhören. Bin noch nicht ganz fertig.',
+    'Eine Milliarde. Ich hab drei Tage gebraucht, um mit dem Grinsen aufzuhören. Bin noch nicht ganz fertig.',
   ] },
   { who: 'deniz', ch: [2, 3, 4, 5, 6], lines: [
     'Weißt du noch, deine feuchte Bude im Hinterhaus? Ein PC, anfangs nicht mal mit Grafikkarte, null Ahnung. Und jetzt guck uns an.',

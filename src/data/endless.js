@@ -1,4 +1,4 @@
-// Endlosmodus: Zukunfts-Hardware nach dem Ende der echten Daten und Endlosziele nach dem Sieg über MONOLITH.
+// Endlosmodus: Zukunfts-Hardware nach dem Ende der echten Daten und Endlosziele im freien Spiel nach der ersten Milliarde (Kapitel 6).
 //
 // Zukunfts-Hardware: etwa alle FUTURE.every Tage erscheint eine neue Miner-Generation (Game.futureStep).
 //   Effizienz: J/TH des besten bestehenden SHA-256-Miners × FUTURE.effStep^Generation, nie unter FUTURE.effMin.
@@ -105,10 +105,22 @@ export const ENDLESS_GOALS = [
     check: (s) => s.wallet.BTC.cold >= 1000, progress: (s) => [s.wallet.BTC.cold, 1000, 'btc'],
     done: { from: 'Mama', text: 'Tausend Bitcoin. Bitte sag mir, dass die nicht in einem Schuhkarton liegen.' },
   },
+  // Perks im freien Spiel (die erste Milliarde ist seit v0.52 das Ziel von Kapitel 6; alte Stände behalten ihr erledigtes 'bn1')
   {
-    id: 'bn1', text: 'Werde Milliardär',
-    check: (s, g) => g.netWorth() >= 1e9, progress: (s, g) => [g.netWorth(), 1e9, 'usd'],
-    done: { from: 'Viktor Kral', text: 'Eine Milliarde. Willkommen im Club, Brandt. Er ist kleiner und kälter, als Sie denken.' },
+    id: 'service', text: 'Bau die Reparaturhalle', sub: () => 'Eigene Werkstatt mit Ersatzteillager: Geräte fallen nur noch halb so oft aus',
+    action: { label: 'Reparaturhalle bauen · 30 Mio. $', cost: 30e6 }, fx: { mod: [{ key: 'fail', mult: 0.5, src: 'service' }] },
+    done: { from: 'Papa', text: 'Eine ganze Halle nur zum Reparieren. Montags komm ich vorbei und zeig denen, wie man lötet.' },
+  },
+  {
+    id: 'eigentum', text: 'Kauf deine Hallen', sub: () => 'Lagerhalle, Rechenzentrum und Fjordhalle gehören dir: keine Miete mehr',
+    ready: (s) => !!s.egoals.done.allplus, // erst nach „Alle Standorte im Plus“ (das Ziel zählt Standorte mit Miete)
+    action: { label: 'Hallen kaufen · 200 Mio. $', cost: 200e6 }, fx: { mod: ['halle', 'rz', 'fjord'].map((fac) => ({ key: 'rent', mult: 0, fac, src: 'eigentum' })) },
+    done: { from: 'Mama', text: 'Keine Miete mehr? Dann kannst du ja endlich mal was zurücklegen.' },
+  },
+  {
+    id: 'bn10', text: 'Mach zehn Milliarden',
+    check: (s, g) => g.netWorth() >= 1e10, progress: (s, g) => [g.netWorth(), 1e10, 'usd'],
+    done: { from: 'Viktor Kral', text: 'Zehn Milliarden. Ich hätte bei Ihnen anfangen sollen, Brandt.' },
   },
   {
     id: 'kral', text: 'Überhol KRAL Compute', sub: (s, g) => `Krals KI-Firma macht ${Math.round(kralComputeRev(s.day) / 1000).toLocaleString('de-DE')} Tsd. $ Umsatz am Tag. Mining und KI-Miete zählen.`,

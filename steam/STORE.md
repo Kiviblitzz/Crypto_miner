@@ -1,6 +1,6 @@
 # Steam-Store-Texte (Entwurf)
 
-Stand v0.51.0. Vor dem Einreichen prüfen: Sprache (Englisch im Spiel fehlt noch), Ende (wird neu), Preis.
+Stand v0.52.0. Vor dem Einreichen prüfen: Sprache (Englisch im Spiel fehlt noch), Preis.
 
 ## Kurzbeschreibung (max. 300 Zeichen)
 
@@ -34,8 +34,8 @@ Stand v0.51.0. Vor dem Einreichen prüfen: Sprache (Englisch im Spiel fehlt noch
 |---|---|---|
 | Warum Early Access? | Das Spiel läuft von 2010 bis 2026 durch. Balance und Bedienung will ich mit echten Spielern schleifen. | The game runs from 2010 to 2026. I want to tune balance and controls with real players. |
 | Wie lange? | Etwa 6 bis 12 Monate. | About 6 to 12 months. |
-| Was ändert sich bis zur Vollversion? | Neues Ende, mehr Fähigkeiten, mehr Politur in den späten Jahren. | A new ending, more skills, more polish in the late years. |
-| Aktueller Stand? | Komplett spielbar, sechs Standorte, Speicherplätze, Einstellungen mit Tastenbelegung. | Fully playable, six sites, save slots, settings with key bindings. |
+| Was ändert sich bis zur Vollversion? | Mehr Fähigkeiten, mehr Perks im freien Spiel, mehr Politur in den späten Jahren. | More skills, more perks in free play, more polish in the late years. |
+| Aktueller Stand? | Komplett spielbar bis zur ersten Milliarde, danach freies Spiel. Sechs Standorte, Speicherplätze, Einstellungen mit Tastenbelegung. | Fully playable up to your first billion, then free play. Six sites, save slots, settings with key bindings. |
 | Ändert sich der Preis? | Zur Vollversion leicht höher. | Slightly higher at full release. |
 | Wie macht die Community mit? | Feedback-Knopf im Hauptmenü und Steam-Diskussionen. | Feedback button in the main menu and Steam discussions. |
 

@@ -47,8 +47,9 @@ export const ACHIEVEMENTS = [
   { id: 'twice', name: 'Zweimal Glück', desc: 'Auch die FXT-Pleite ohne Verlust überstanden.', hidden: true, check: (s) => !!s.ach?.coolhead && s.day >= toDay('2022-11-11') && s.day <= toDay('2023-01-31') && (s.stats.lostBtc?.fxt || 0) < 1e-6 && s.wallet.BTC.cold > 0.01 },
   { id: 'family', name: 'Familienbande', desc: 'Papa, Mama, Opa und Deniz – alle auf Stufe 3.', check: (s) => ['papa', 'mama', 'opa', 'deniz'].every((k) => (s.rel?.[k] || 0) >= 3) },
   { id: 'allsites', name: 'Sechs Adressen', desc: 'Alle sechs Standorte gehören dir.', check: (s) => s.unlocked.length >= 6 },
-  { id: 'goliath', name: 'Goliath', desc: 'MONOLITH überholt.', check: (s) => !!s.flags.won },
-  { id: 'prodigy', name: 'Vorzeitig', desc: 'MONOLITH schon vor 2022 überholt.', check: (s) => !!s.stats.wonDay && s.stats.wonDay < toDay('2022-01-01') },
+  { id: 'bn1', name: 'Neun Nullen', desc: 'Die erste Milliarde.', check: (s) => !!s.goals?.bn1 },
+  { id: 'goliath', name: 'Goliath', desc: 'MONOLITH überholt.', check: (s) => !!s.bonus?.b6mono },
+  { id: 'prodigy', name: 'Vorzeitig', desc: 'MONOLITH schon vor 2022 überholt.', check: (s) => !!s.bonus?.b6mono && s.bonus.b6mono < toDay('2022-01-01') },
   { id: 'ai', name: 'Zweites Standbein', desc: 'Fläche an eine KI-Firma vermietet.' },
   { id: 'treasure', name: 'Schatzsucher', desc: 'Alle Erinnerungsstücke gefunden.' }, // vergibt die Welt (Fundstücke)
   { id: 'talker', name: 'Familienmensch', desc: 'Mit drei Menschen aus deiner Familie geredet.', check: (s) => ['papa', 'mama', 'opa', 'deniz'].filter((k) => s.talk?.last?.[k] != null).length >= 3 },

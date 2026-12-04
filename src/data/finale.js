@@ -1,5 +1,5 @@
 // Finale: Krals Anruf, Chronik, Familien-Epilog (je Person 3 Varianten nach s.rel), „Was wäre wenn“, Abspann.
-// end = 'won' (MONOLITH überholt) | 'sold' (an Kral verkauft)
+// end = 'won' (erste Milliarde) | 'sold' (an Kral verkauft)
 import { toDay } from './history.js';
 
 const yearOf = (day) => new Date(day * 864e5).getUTCFullYear();
@@ -28,7 +28,7 @@ export function kralCall(s, end) {
   if (f.denizReturned) L.push('Grüßen Sie Deniz. Er hat meinen Serverplan mitgenommen, als er zu Ihnen zurückging. Ich weiß es. Er weiß, dass ich es weiß.');
   else if (f.denizLeft) L.push('Und Deniz … er ist der beste Ingenieur, den ich habe. Er redet bis heute von Ihrer Werkstatt. Vielleicht sollten Sie ihn mal anrufen.');
   else if (f.denizPartner) L.push('Ihr Freund Deniz war nie zu kaufen. Ich habe es versucht. „Teilhaber“, hat er gesagt. Teilhaber einer Werkstatt!');
-  L.push('Genießen Sie es. Platz eins ist der kälteste Ort der Welt. Das sagt Ihnen einer, der es weiß.');
+  L.push('Eine Milliarde. Willkommen im Club. Er ist kleiner und kälter, als Sie denken.');
   return L;
 }
 export const KRAL_REPLIES = [

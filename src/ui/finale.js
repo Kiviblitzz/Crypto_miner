@@ -1,4 +1,4 @@
-// Finale-Sequenz (Sieg über MONOLITH / Verkauf an Kral), Neues Spiel+ und Endlosziele im Ziel-Panel
+// Finale-Sequenz (erste Milliarde / Verkauf an Kral), Neues Spiel+ und Endlosziele im Ziel-Panel
 import { fmtUSD, fmtHash, fmtDate, fmtWatt, fmtCoin } from '../sim/game.js';
 import { toDay } from '../data/history.js';
 import { EVENT } from '../data/events.js';
@@ -34,7 +34,7 @@ function pageCall(ui, mode, usd, done) {
   const lines = kralCall(s, mode).map((l, i) => `<p class="fc-l" style="animation-delay:${0.35 + i * 0.55}s">„${esc(l)}“</p>`).join('');
   const head = mode === 'sold'
     ? `<div class="ch">Ende · Verkauft</div><div class="fin-hero">${esc(fmtUSD(usd))}</div><p class="fin-lead">${esc(soldLead(s, usd))}</p>`
-    : `<div class="ch">Finale · ${fmtDate(s.day)}</div><div class="fin-hero">MONOLITH überholt!</div><p class="fin-lead">Hashwerk rechnet mit <b>${fmtHash(g.algoHash('sha256'))}</b> – mehr als MONOLITH, mehr als jeder andere. Dann klingelt dein Handy. Unbekannte Nummer, Vorwahl Zug.</p>`;
+    : `<div class="ch">Finale · ${fmtDate(s.day)}</div><div class="fin-hero">Die erste Milliarde!</div><p class="fin-lead">Hashwerk ist <b>${esc(fmtUSD(g.netWorth()))}</b> wert. Dann klingelt dein Handy. Unbekannte Nummer, Vorwahl Zug.</p>`;
   const n = h(`<div>${head}<div class="fin-call"><div class="fc-head"><span class="fc-av">K</span><div><b>Viktor Kral</b><small>${s.ev?.done?.kralki ? 'KRAL Compute' : 'MONOLITH Hash AG'}${mode === 'sold' ? '' : ' · Anruf'}</small></div><span class="fc-dot"></span></div><div class="fc-lines">${lines}</div></div><div class="fin-reply"></div></div>`);
   const box = n.querySelector('.fin-reply');
   if (mode === 'sold') { done(true); return n; }
@@ -95,9 +95,9 @@ export function showFinale(ui, mode = 'won', usd = 0) {
 }
 function endButtons(ui, mode, usd, box) {
   const g = ui.g;
-  const keep = h(`<button class="btn ${mode === 'won' ? 'primary' : ''} big">${mode === 'won' ? 'Endlos weiterspielen' : 'Doch weiterspielen'}</button>`);
+  const keep = h(`<button class="btn ${mode === 'won' ? 'primary' : ''} big">${mode === 'won' ? 'Frei weiterspielen' : 'Doch weiterspielen'}</button>`);
   const ngp = h(`<button class="btn ${mode === 'won' ? '' : 'primary'} big">Neues Spiel+</button>`);
-  const note = h(`<p class="fin-ngp">${mode === 'won' ? 'Endlos: neue Miner-Generationen, neue Ziele, kein Ende.' : 'Weiterspielen: Du zerreißt den Vertrag, Hashwerk bleibt deins.'}<br/><b>Neues Spiel+</b>: zurück in den Oktober 2010 – mit Opas Werkzeugkiste (alle Hardware dauerhaft 10 % billiger).</p>`);
+  const note = h(`<p class="fin-ngp">${mode === 'won' ? 'Freies Spiel: neue Miner, neue Ziele, neue Perks. Kein Ende.' : 'Weiterspielen: Du zerreißt den Vertrag, Hashwerk bleibt deins.'}<br/><b>Neues Spiel+</b>: zurück in den Oktober 2010 – mit Opas Werkzeugkiste (alle Hardware dauerhaft 10 % billiger).</p>`);
   keep.onclick = () => { ui.onModalClose = null; if (mode === 'sold') { g.tearContract(); ui.toast('Du zerreißt den Vertrag. Deniz jubelt.', 'good', 6000); } ui.closeModal(); ui.goals?.(); };
   ngp.onclick = () => {
     if (!ngp.dataset.armed) { ngp.dataset.armed = '1'; ngp.textContent = 'Sicher? Spielstand wird überschrieben'; setTimeout(() => { if (ngp.isConnected) { delete ngp.dataset.armed; ngp.textContent = 'Neues Spiel+'; } }, 4500); return; }
@@ -112,7 +112,7 @@ export function startNewGamePlus(ui, ending) {
   g.newGamePlus(ending); g.save('ngplus'); // bleibt auf dem Platz des Spiels (Rückfrage „Spielstand wird überschrieben“ kam vorher)
   ui.w.setMode('ui'); ui.switchSite('kinder'); ui.w.syncLoose?.(); ui.speedBar(); ui.ticker();
   const p = g.s.fin.prev || {};
-  const last = p.ending === 'sold' ? `Beim letzten Mal hast du Hashwerk am ${fmtDate(p.day)} an Kral verkauft.` : p.won ? `Beim letzten Mal hast du MONOLITH am ${fmtDate(p.won)} überholt.` : '';
+  const last = p.ending === 'sold' ? `Beim letzten Mal hast du Hashwerk am ${fmtDate(p.day)} an Kral verkauft.` : p.won ? `Beim letzten Mal hattest du die Milliarde am ${fmtDate(p.won)}.` : '';
   ui.story(`Neues Spiel+ ${g.s.ngPlus > 1 ? g.s.ngPlus : ''}`.trim(), `Oktober 2010, Lindental. Auf deinem Schreibtisch steht eine verbeulte Blechkiste mit einem Zettel: <i>„Für den Jungen. Gutes Werkzeug spart Geld. – Opa“</i><br/><br/><b>Opas Werkzeugkiste:</b> Alle Hardware kostet dauerhaft 10 % weniger.${last ? `<br/><br/><span style="color:var(--dim)">${esc(last)}</span>` : ''}`, 'Ab ins Jahr 2010');
   ui.onModalClose = () => setTimeout(() => { ui.setSpeed(1); ui.keysHint(); ui.dock(); ui.phone(); }, 60); // Neues Spiel+: ohne Anlernen – gleich ins Handy (Deniz’ Nachrichten)
 }
@@ -134,7 +134,7 @@ function egoalRow(ui, go, kicker) {
   return row;
 }
 export function endlessGoals(ui, el) {
-  const g = ui.g, s = g.s; if (!s.egoals) { el.append(h('<div class="goal"><div class="ck"></div><div>Endlosmodus · wachs weiter</div></div>')); return; }
+  const g = ui.g, s = g.s; if (!s.egoals) { el.append(h('<div class="goal"><div class="ck"></div><div>Freies Spiel · wachs weiter</div></div>')); return; }
   const nDone = ENDLESS_GOALS.filter((x) => s.egoals.done[x.id]).length;
   const go = g.endlessGoal(), inv = g.endlessInvest();
   if (!go) { el.append(h(`<div class="goal egoal done-all"><div class="ck">✓</div><div>Alle Endlosziele geschafft<div class="eg-sub">Hashwerk ist Legende. Spiel weiter, so lange du magst.</div></div></div>`)); return; }

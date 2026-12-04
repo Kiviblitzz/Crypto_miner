@@ -1559,7 +1559,7 @@ export class Game {
     this.orderAdd([{ k: 'phone' }], PHONE.price); return true;
   }
 
-  // ---------- Endlosziele (nach dem Sieg über MONOLITH) ----------
+  // ---------- Endlosziele (freies Spiel nach der ersten Milliarde) ----------
   endlessDay() {
     const s = this.s;
     if (s.day <= toDay('2011-03-31') && s.stats.coins) s.stats.btcWinter = s.stats.coins.BTC || 0; // für „Was wäre wenn“ im Finale
@@ -1593,7 +1593,7 @@ export class Game {
 
   // ---------- Finale, Verkauf, Neues Spiel+ ----------
   logStory(id, t) { const s = this.s; s.ev.log.push({ d: s.day, id, i: 0, t }); if (s.ev.log.length > 300) s.ev.log.shift(); }
-  markWon() { const s = this.s; if (s.fin.wonDay) return; s.fin.wonDay = s.day; this.logStory('won', 'MONOLITH überholt – Hashwerk ist die Nummer eins'); }
+  markWon() { const s = this.s; if (s.fin.wonDay) return; s.fin.wonDay = s.day; this.logStory('won', 'Die erste Milliarde'); }
   declineOffer(usd) { const s = this.s; s.flags.offerDeclined = s.day; s.fin.offerUsd = usd; this.logStory('offer', `Krals Angebot über ${fmtUSD(usd)} abgelehnt`); }
   sellOut(usd) { const s = this.s; s.flags.soldOut = s.day; s.fin.offerUsd = usd; s.fin.soldDay = s.day; s.fin.soldUsd = usd; this.logStory('sold', `Hashwerk für ${fmtUSD(usd)} an MONOLITH verkauft`); }
   tearContract() { const s = this.s; delete s.flags.soldOut; s.fin.soldDay = 0; s.flags.offerDeclined = s.day; s.flags.contractTorn = s.day; this.logStory('torn', 'Krals Kaufvertrag zerrissen – Hashwerk bleibt in Lindentaler Hand'); this.dayUpdate(true); }
