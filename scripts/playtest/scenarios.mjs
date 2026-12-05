@@ -72,6 +72,9 @@ export const SCENARIOS = [
     name: 'zeitraffer', title: 'Ein Spieljahr ohne Eingriff (Simulation stabil?)',
     async run(t) {
       await t.newGame('normal');
+      // Vor dem ersten PC steht die Zeit im Spiel still (main.js) – also erst wie ein Spieler den Start-PC zusammenbauen und einschalten
+      t.note('Anlernen (Brief, Teile, Start-PC) per window.__hw abgekürzt, dann 365 Tage ohne Eingriff.');
+      await t.hw(() => { const { game: g } = window.__hw; g.readLetter('deniz'); g.readLetter('papa'); for (const k of Object.keys(g.s.loose || {})) g.pickUp(k); for (const k of ['mobo', 'cpu', 'psu']) g.installLoose(1, k); g.startMining(1); });
       const a = await t.state('Start');
       const r = await t.hw(() => { const { game } = window.__hw; const t0 = performance.now(); for (let i = 0; i < 365; i++) game.advanceDay(); return { ms: performance.now() - t0 }; });
       await t.advance(1200); // Anzeige und Ticker ziehen nach (aktualisieren sich etwa einmal pro Sekunde)
@@ -79,7 +82,9 @@ export const SCENARIOS = [
       t.check(daysBetween(a.date, b.date) >= 364, `365 Tage vergangen (${a.date} → ${b.date})`);
       t.check(Number.isFinite(b.cash) && Number.isFinite(b.netWorth), `Geld und Vermögen sind Zahlen (${b.cash} / ${b.netWorth})`);
       t.warn(r.ms / 365 < 20, `Simulation schnell genug (${(r.ms / 365).toFixed(1)} ms pro Spieltag)`);
-      t.note(`Nach einem Jahr ohne Eingriff: ${b.cash} $ bar, ${b.unread} ungelesene Nachrichten, Ziel „${b.goal}“`);
+      const goal = await t.hw(() => { window.__hw.ui.goals(); return document.getElementById('goals').textContent.replace(/\s+/g, ' ').trim(); });
+      t.check(!!goal, `Ziel-Zeile nach einem Jahr nicht leer („${goal}“)`);
+      t.note(`Nach einem Jahr ohne Eingriff: ${b.cash} $ bar, ${b.unread} ungelesene Nachrichten, Ziel „${goal}“`);
       await t.shot('ein-jahr-spaeter');
     },
   },
