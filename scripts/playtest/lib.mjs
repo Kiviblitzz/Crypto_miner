@@ -1,0 +1,88 @@
+// Gemeinsame Bausteine für playtest.mjs (feste Szenarien) und drive.mjs (frei spielen, Befehl für Befehl).
+// Spielzeit läuft im Test nur über window.advanceTime(ms) (Schritt-Modus, siehe src/testhooks.js):
+// headless schafft SwiftShader nur 1–3 Bilder/s, in Echtzeit wären Klicks zäh und Ergebnisse zufällig.
+import { createRequire } from 'node:module';
+import { spawnSync } from 'node:child_process';
+import { createServer } from 'node:http';
+import { readFileSync, existsSync, statSync } from 'node:fs';
+import { join, resolve, extname, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
+export const version = () => JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).version;
+export const VIEWPORT = { width: 1366, height: 768 };
+
+export function loadPlaywright() {
+  const req = createRequire(import.meta.url);
+  for (const name of ['playwright', 'playwright-core']) { try { return req(name); } catch (e) { /* nächster */ } }
+  console.error('Playwright fehlt. Einmalig: npm install (steht in den devDependencies), dann npx playwright install chromium');
+  process.exit(2);
+}
+
+// ---------- Bauen und ausliefern ----------
+export function build(outDir, { quiet = false } = {}) {
+  const npx = process.platform === 'win32' ? 'npx.cmd' : 'npx';
+  const r = spawnSync(npx, ['vite', 'build', '--outDir', outDir, '--emptyOutDir', '--logLevel', 'warn'], { cwd: ROOT, stdio: quiet ? 'pipe' : 'inherit', shell: process.platform === 'win32' });
+  if (r.status !== 0) throw new Error(`Build fehlgeschlagen${quiet ? `:\n${r.stderr}` : ''}`);
+}
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.woff': 'font/woff', '.ttf': 'font/ttf', '.mp3': 'audio/mpeg', '.ogg': 'audio/ogg', '.wav': 'audio/wav' };
+export function serve(dir) {
+  const base = resolve(dir);
+  return new Promise((ok) => {
+    const srv = createServer((req, res) => {
+      let p = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+      if (p.endsWith('/')) p += 'index.html';
+      const f = join(base, p);
+      if (!f.startsWith(base) || !existsSync(f) || !statSync(f).isFile()) { res.writeHead(404); res.end('404'); return; }
+      res.writeHead(200, { 'Content-Type': MIME[extname(f)] || 'application/octet-stream' });
+      res.end(readFileSync(f));
+    });
+    srv.listen(0, '127.0.0.1', () => ok({ srv, url: `http://127.0.0.1:${srv.address().port}/` }));
+  });
+}
+
+// ---------- Browser ----------
+export function launch(chromium, { headed = false } = {}) {
+  return chromium.launch({
+    headless: !headed,
+    executablePath: process.env.PLAYTEST_CHROMIUM || undefined,
+    args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--autoplay-policy=no-user-gesture-required'],
+  });
+}
+export const newContext = (browser, viewport) => browser.newContext({ viewport: viewport || VIEWPORT, deviceScaleFactor: 1, locale: 'de-DE' });
+
+// ---------- Spiel steuern ----------
+export const advance = (page, ms) => page.evaluate((m) => window.advanceTime(m), ms);
+export async function readState(page) {
+  const raw = await page.evaluate(() => (typeof window.render_game_to_text === 'function' ? window.render_game_to_text() : null));
+  return raw ? JSON.parse(raw) : null;
+}
+// Warten, bis das Spiel bereit ist; dann ohne Pointer-Lock (headless) und im Schritt-Modus weiter
+export async function boot(page, quality = 'low') {
+  await page.waitForFunction(() => window.__hwBoot === 1 && typeof window.render_game_to_text === 'function', null, { timeout: 90000 });
+  await page.evaluate((q) => { const w = window.__hw.world; w.requestLock = () => {}; if (q && w.quality !== q) w.setQuality(q); window.advanceTime(16); }, quality);
+}
+// Neues Spiel wie ein Spieler: Titelbild → Neues Spiel → (Platz) → Schwierigkeit → Aufwachen abwarten
+export async function newGame(page, diff = 'normal') {
+  await page.click('#btn-new');
+  const slot = page.locator('.sv-list button, .slot-pick button').first(); // nur, wenn schon Stände da sind
+  if (await slot.isVisible().catch(() => false)) await slot.click().catch(() => {});
+  await page.click(`[data-diff="${diff}"]`, { timeout: 10000 });
+  for (let i = 0; i < 60; i++) { // Aufwachen (Kamerafahrt) durchlaufen lassen
+    if (await page.evaluate(() => !window.__hw.world.cine && document.getElementById('splash').classList.contains('hidden'))) break;
+    await advance(page, 500);
+  }
+  await page.waitForTimeout(1600); await advance(page, 300); // Brief/Handy nach dem Aufwachen (Timer in Echtzeit)
+}
+// Spielstand fortsetzen über „Weiterspielen“
+export async function continueGame(page) {
+  await page.click('#btn-continue');
+  await page.waitForFunction(() => document.getElementById('splash').classList.contains('hidden'), null, { timeout: 20000 });
+  await advance(page, 800);
+}
+// Echte Bildrate (rAF) kurz in Echtzeit messen – headless/SwiftShader nur als Vergleichswert brauchbar
+export async function measureFps(page, ms = 2000) {
+  await page.evaluate(() => window.__hwRealtime?.());
+  const v = await page.evaluate((dur) => new Promise((ok) => { let n = 0; const t0 = performance.now(); const f = (now) => { n++; if (now - t0 < dur) requestAnimationFrame(f); else ok(Math.round((n * 1000) / (now - t0) * 10) / 10); }; requestAnimationFrame(f); }), ms);
+  await advance(page, 16); return v;
+}

@@ -107,3 +107,12 @@ Zitate sind wörtlich (Tippfehler bleiben stehen), damit der Ton erhalten bleibt
 - **Kursdaten:** noch nicht entschieden; Ersatzquelle nur als Plan vorbereiten.
 - **Ende, entschieden (04.12.2026):** „mach das erstmal so bis zur 1. milliarden aber mit free play wenn man weitermachen will mit mehr perks dann danach usw“. Ziel des Spiels ist die erste Milliarde (Vermögen). Danach freies Spiel mit weiteren Zielen und Perks. **Umgesetzt (v0.52.0):** Kapitel 6 endet mit „Erste Milliarde“ statt „MONOLITH überholen“ (das ist jetzt ein Bonusziel). Im freien Spiel neu: Reparaturhalle (halb so viele Ausfälle), Hallen kaufen (keine Miete), zehn Milliarden. Krals Kaufangebot ist unverändert drin.
 
+## Paket 21 – Dauer-Loop (05.12.2026)
+- **Zitat:** „schreib einen prompt den ich mit "/" starten kann und mit loop und der arbeitet dann an dem game der soll das konstant verbessern testen nach sachen die kaputt sind oder sich nicht gut anfühlen“
+- **Umgesetzt:** Skill `/hashwerk-loop` (Start: `/loop /hashwerk-loop`). Prüft jede Runde andere Bereiche, alles von Bugs bis Balance: „auf wirklich alles aber der soll nicht genau immer das gleiche angucken“.
+- **Logikfehler und Namen:** „der soll auch so logik fehler finden wie das kabel auf dem boden oder die komischen namen der modis rausfinden und ändern: der soll sich immer an anderen populären games orientieren“
+- **Freiheit:** Kleines und Mittleres selbst; Großes (Story, neue Systeme, etwas wegnehmen) mit Frage parken, „ausser er ist sich ganz sicher“, dann darf er auch neue Features, Events oder Fähigkeiten einbauen.
+- **Menge und Abgabe:** viel pro Runde, Subagents erlaubt, Abo-Kontingent voll nutzen. Jede Runde Commit, Push und Artifact.
+- **Stopp:** wenn er 2–3 Runden lang wirklich nichts mehr findet. „am ende der loop soll alles auf main sein“
+- **Selbst spielen:** „kann man da nicht mit skills arbeiten dass du das spiel besser testen sehen und spielen kannst um fehler zu finden?“ → Skill `/hashwerk-spielen` mit dem Fahrer `scripts/playtest/drive.mjs`.
+- **Werkzeuge:** „der soll sich die sachen die er braucht selber runterladen“. Nur kostenlos, ohne Konten und Keys, Lizenz geprüft.

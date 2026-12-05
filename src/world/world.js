@@ -1426,8 +1426,8 @@ export class World {
       if (j.ph === 'out') { j.ph = 'work'; j.t = 0; } else { e.botJob = null; b.rotation.y = 0; }
     }
   }
-  update() {
-    const dt = Math.min(0.05, this.clock.getDelta()); this.t += dt;
+  update(dtFix) { // dtFix: fester Schritt aus den Tests (advanceTime), sonst Echtzeit
+    const real = this.clock.getDelta(), dt = Math.min(0.05, dtFix ?? real); this.t += dt;
     this.updateRobots(dt);
     const s = this.game.s;
     // Kamera / Spieler
@@ -1485,6 +1485,7 @@ export class World {
     const blink = (Math.sin(this.t * 7) > 0.2) ? 3.5 : 0.6, blink2 = (Math.sin(this.t * 5.3 + 1) > -0.3) ? 3 : 0.4;
     M.ledGreen().emissiveIntensity = blink; M.ledGreen2().emissiveIntensity = blink2; M.ledAmber().emissiveIntensity = blink2 * 0.9;
     M.rgb().emissive.setHSL(0.07 + 0.05 * Math.sin(this.t * 0.6), 0.95, 0.55); { let on = false; for (const e of this.entries.values()) if (e.running) { on = true; break; } const tgt = on && this.mode !== 'title' ? 2.2 : this.mode === 'title' ? 0.6 : 0.15; M.rgb().emissiveIntensity += (tgt - M.rgb().emissiveIntensity) * Math.min(1, dt * 3); }
+    if (this.skipRender) return; // Tests (advanceTime): Zwischenschritte ohne Bild
     // Rendern: ist das Fenster nicht aktiv (z. B. der Chat daneben), reichen wenige Bilder pro Sekunde; hinter Menüs reichen 30
     const now = performance.now(); this.fpsTick(now);
     const menu = !!document.body.dataset.modal || document.body.classList.contains('show-build') || !document.getElementById('modal')?.classList.contains('hidden') || this.paused || document.body.classList.contains('settings-open'); // auch Pause und Einstellungen
