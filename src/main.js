@@ -13,6 +13,7 @@ import { platform } from './platform.js';
 import { load as loadSettings } from './prefs.js';
 import { actionOf, is as keyIs, keyLabel } from './keys.js';
 import { initSettings } from './ui/settings.js';
+import { installTestHooks } from './testhooks.js';
 
 const SEC_PER_DAY = [Infinity, 86400, 1440, 24, 4, 0.5, 0.12]; // 1 = Echtzeit, 2 = 1 Min/s, 3 = 1 Std/s, 4 = 6 Std/s, 5 = 2 Tage/s, 6 = 8 Tage/s
 
@@ -172,13 +173,14 @@ window.addEventListener('keydown', (e) => { if (!keyIs('phone', e) || ui.mg) ret
 // Spielschleife
 let last = performance.now();
 let screenTimer = 0;
+let manual = false; // Tests (src/testhooks.js): advanceTime treibt das Spiel in festen Schritten, die Echtzeit-Schleife wartet
 function loop(now) {
   requestAnimationFrame(loop); // zuerst: ein Fehler in einem Bild hält die Schleife nicht an
-  if (crash.stop) { last = now; return; } // Fehlerfenster offen oder angehalten: keine Simulation
+  if (crash.stop || manual) { last = now; return; } // Fehlerfenster offen oder angehalten: keine Simulation
   try { frame(now); } catch (e) { crash.report(e, 'Hauptschleife'); }
 }
-function frame(now) {
-  const dt = Math.min(0.1, (now - last) / 1000); last = now;
+function frame(now, dtFix) {
+  const dt = dtFix ?? Math.min(0.1, (now - last) / 1000); last = now;
   const s = game.s;
   if (splashOrbit) {
     // Langsamer Blick durch die erste Wohnung hinter dem Titelbild
@@ -194,8 +196,9 @@ function frame(now) {
   }
   screenTimer -= dt; if (world.screensDirty) { world.screensDirty = false; screenTimer = 0; } if (screenTimer <= 0) { screenTimer = 1.0; world.updateStatus(); world.drawScreens(); if (!splashOrbit) ui.tutorial(); const sm = game.summary[s.current]; if (sm) audio.setLoad(sm.watt, !sm.tripped && !splashOrbit); if (world.aim) ui.prompt(world.aim); }
   if (now - (loop.lw || 0) > 100) { loop.lw = now; ui.liveWallet(); } ui.objMarker(); // Bitcoin-Zähler reicht 10× pro Sekunde (liest das Layout)
-  world.update();
+  world.update(dtFix);
   if (!splashOrbit) saves.tick(); // Autosave morgens und beim Standortwechsel
 }
 requestAnimationFrame(loop);
+installTestHooks({ game, world, ui, crash, setManual: (v) => { manual = !!v; }, step: (dt, render) => { if (crash.stop) return; world.skipRender = !render; try { frame(performance.now(), dt); } catch (e) { crash.report(e, 'advanceTime'); } finally { world.skipRender = false; } } });
 window.__hwBoot = 1; // Start geschafft: ab jetzt zeigt crash.js Fehler (davor index.html)
