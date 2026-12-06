@@ -42,6 +42,18 @@ Format: `- [P1] Bereich: Problem (Quelle) → Datei`. P0 Absturz/Datenverlust/Sa
 - [P3] Technik: `creditPending`/`s.accr` merkt sich nur eine Coin pro Tag. Heute ruft es nur BTC auf, wer es für weitere Coins nutzt, muss das erst erweitern (Quelle: Runde 1, UI-Fixer) → `src/sim/game.js`
 
 ## Wartet auf Auftraggeber
+- **Mining-Ertrag genau nach echter Difficulty** (Runde 2, Börse-Test): Das Spiel rechnet mit fest 144 Blöcken am Tag. In Boomjahren (2011, 2013, 2017) wurden real mehr gefunden, darum bringt Mining im Spiel 10–23 % weniger, als die echte Schwierigkeit ergibt. Kurse und Daten stimmen, nur die Formel. Korrektur verschiebt die Balance. Fragebogen:
+  ```json
+  {"questions":[{"question":"Bitcoin-Ertrag soll exakt zur echten Schwierigkeit passen. In Boomjahren (2011, 2013, 2017) bringt Mining dadurch bis zu 20 % mehr. Korrigieren?","header":"Ertrag","multiSelect":false,"options":[{"label":"Ja, korrigieren (Empfohlen)","description":"Ertrag wie in echt; falls es zu schnell wird, werden Ziele oder Preise drumherum angepasst, nie die Kurse"},{"label":"Nein, so lassen","description":"Etwas weniger Ertrag als in echt, Balance bleibt wie jetzt"}]}]}
+  ```
+- **Echte Tageskurse für Altcoins** (Runde 2, Börse-Test): Litecoin, Dogecoin, Ethereum und Co. laufen als glatte Kurven zwischen wenigen Punkten, neben der zackigen Bitcoin-Linie wirkt das künstlich. Fragebogen:
+  ```json
+  {"questions":[{"question":"Litecoin, Dogecoin, Ethereum und Co. laufen als glatte Kurven zwischen wenigen Punkten. Sollen sie echte Tageskurse wie Bitcoin bekommen?","header":"Altcoins","multiSelect":false,"options":[{"label":"Ja, echte Tageskurse (Empfohlen)","description":"Zackige echte Kurse aus derselben kostenlosen Quelle wie Bitcoin; Spiel wird etwas größer"},{"label":"Nur die großen Sprünge","description":"Mehr Stützpunkte an bekannten Tagen (z. B. Doge Jan. 2021), sonst wie jetzt"},{"label":"So lassen","description":"Glatte Kurven, keine neuen Daten"}]}]}
+  ```
+- **Zimmer über dem Laden** (Runde 2, Standorte-Test): Nach dem Umzug schläft man auf Papas Feldbett in der Werkstatt, ein Zimmer gibt es nicht. Die Texte sagen jetzt ehrlich „Werkstatt“. Fragebogen:
+  ```json
+  {"questions":[{"question":"Nach dem Umzug schläfst du auf Papas Feldbett in der Werkstatt. Soll das Zimmer über dem Laden später echt kommen?","header":"Zimmer","multiSelect":false,"options":[{"label":"Feldbett bleibt, Text anpassen (Empfohlen)","description":"Kein neuer Raum, nur die Texte sagen ehrlich ‚Werkstatt‘"},{"label":"Zimmer kommt nach 30 Tagen","description":"Kleiner Raum über dem Laden mit Bett und PC, Treppe aus der Werkstatt"},{"label":"Eigene Wohnung später","description":"Ab der Halle eine bessere Wohnung mieten, wie ein Haus-Upgrade"}]}]}
+  ```
 - **Leicht-Modus und echte Daten** (Runde 1, Spieler-Vertreter): Im Modus „Entspannt“ bekommst du gerade 10 % mehr Coins, als dein Rechner mit den echten Daten schaffen würde. Das berührt die Grundregel „echte Kurse“, darum nicht selbst entschieden. Fragebogen:
   ```json
   {"questions":[{"question":"Im Modus „Entspannt“ bekommst du gerade 10 % mehr Coins, als dein Rechner mit den echten Daten schaffen würde. Soll das so bleiben?","header":"Leicht-Modus","multiSelect":false,"options":[{"label":"Statt Bonus mehr Startgeld (Empfohlen)","description":"Mining bleibt echt; Entspannt hilft mit mehr Geld von Papa, billigeren Teilen und weniger Pech"},{"label":"10 % Bonus behalten","description":"Leichter Modus darf etwas mehr Coins geben als real möglich"},{"label":"Gar keine Ertrags-Hilfe","description":"Entspannt hilft nur über weniger Pech und billigeren Strom"}]}]}
