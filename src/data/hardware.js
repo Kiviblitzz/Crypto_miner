@@ -155,7 +155,7 @@ export const PLACEABLES = [
 
   // Halter
   { id: 'shelf', kind: 'holder', cat: 'holder', name: 'Schwerlastregal (8 Plätze)', release: '2000-01', price: 150, size: [1.0, 0.5], slots: 8, minTier: 1, desc: 'Stahlregal für 8 Geräte (ASICs/FPGAs).' },
-  { id: 'rack', kind: 'holder', cat: 'holder', name: '42U-Rack (12 Plätze)', release: '2000-01', price: 1400, size: [1.0, 1.5], slots: 12, minTier: 3, desc: 'Serverschrank mit 12 Einschüben.' },
+  { id: 'rack', kind: 'holder', cat: 'holder', name: 'Serverrack (12 Plätze)', release: '2000-01', price: 1400, size: [1.0, 1.5], slots: 12, minTier: 3, desc: 'Serverschrank mit 12 Einschüben.' },
   { id: 'container', kind: 'holder', cat: 'holder', name: '40-ft-Mining-Container (200)', release: '2017-01', price: 90000, size: [12.5, 3.0], slots: 200, minTier: 5, selfCooled: true, desc: 'Schlüsselfertiger Container mit eigener Kühlung (Lüfterwand bzw. Wasserkreislauf) für 200 ASICs.' },
 
   // Kühlung: cool = abgeführte Wärme in W, watt = eigener Verbrauch

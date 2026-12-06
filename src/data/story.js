@@ -214,7 +214,7 @@ export const TALK = [
   { who: 'deniz', cond: (s, h) => h.facilityTripped(), lines: ['Der Strom ist weg? Dann reden wir eben. Wie früher in der großen Pause. Nur ohne Pausenbrot.'] },
   { who: 'deniz', cond: (s) => rel(s, 'deniz') >= 3, lines: ['Ohne dich säße ich immer noch im Callcenter und würde Router neu starten. Danke, Alter. Ehrlich.'] },
   { who: 'deniz', cond: (s) => rel(s, 'deniz') < 0, lines: ['Schon okay. Ich mach meinen Job. Aber früher haben wir mehr gelacht.'] },
-  { who: 'deniz', cond: (s) => s.flags.denizPartner, lines: ['Teilhaber Deniz. Meine Mutter hat geweint und dann gefragt, ob ich jetzt einen Anzug brauche. Nein. Nie.'] },
+  { who: 'deniz', cond: (s) => s.flags.denizPartner && !s.flags.denizAnteil, lines: ['Teilhaber Deniz. Meine Mutter hat geweint und dann gefragt, ob ich jetzt einen Anzug brauche. Nein. Nie.'] },
   { who: 'deniz', cond: (s) => s.flags.denizReturned, lines: ['Bei MONOLITH gab es Obstkörbe und Angst. Hier gibt es Pizza und dich. Ich bleib.'] },
   { who: 'deniz', cond: (s) => !!s.ach?.pizza, lines: ['Ich erzähl immer noch jedem von unserer Bitcoin-Pizza. Die Leute gucken mich an, als hätte ich ein Haus verfuttert.'] },
   { who: 'deniz', cond: (s) => s.flags.offerMade && !s.flags.soldOut, lines: ['Kral hat dir ein Angebot gemacht? Lass mich raten: zu viel Geld, zu wenig Herz.'] },

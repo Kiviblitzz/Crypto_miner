@@ -27,7 +27,7 @@ export function kralCall(s, end) {
   else if (f.offerDeclined) L.push(`${fin.offerUsd ? usd(fin.offerUsd) : 'Ein Vermögen'} habe ich Ihnen geboten. Mein Vorstand fand das zu viel. Heute lacht keiner mehr darüber.`);
   if (f.denizReturned) L.push('Grüßen Sie Deniz. Er hat meinen Serverplan mitgenommen, als er zu Ihnen zurückging. Ich weiß es. Er weiß, dass ich es weiß.');
   else if (f.denizLeft) L.push('Und Deniz … er ist der beste Ingenieur, den ich habe. Er redet bis heute von Ihrer Werkstatt. Vielleicht sollten Sie ihn mal anrufen.');
-  else if (f.denizPartner) L.push('Ihr Freund Deniz war nie zu kaufen. Ich habe es versucht. „Teilhaber“, hat er gesagt. Teilhaber einer Werkstatt!');
+  else if (f.denizPartner || (f.denizAnteil && s.ev?.done?.poach)) L.push('Ihr Freund Deniz war nie zu kaufen. Ich habe es versucht. „Teilhaber“, hat er gesagt. Teilhaber einer Werkstatt!');
   L.push('Eine Milliarde. Willkommen im Club. Er ist kleiner und kälter, als Sie denken.');
   return L;
 }
@@ -91,7 +91,7 @@ export function epilog(s, end, day = s.day) {
   ] : [
     'Deniz hat sich zurückgezogen und baut Retro-Konsolen. Ihr seht euch selten. Zu Weihnachten schickt er dir eine leere Diskette. Ihr wisst beide, was sie bedeutet.',
     'Deniz leitet die Technik und schläft mit dem Laptop auf dem Bauch. Freitags zockt ihr wie früher – er gewinnt immer noch.',
-    `Deniz ist ${f.denizPartner ? 'Teilhaber, CTO' : 'CTO'} und dein Trauzeuge. Er trägt Kapuzenpullis zu Vorstandssitzungen und hat seinen alten Gameboy immer in der Jackentasche.`,
+    `Deniz ist ${f.denizPartner || f.denizAnteil ? 'Teilhaber, CTO' : 'CTO'} und dein Trauzeuge. Er trägt Kapuzenpullis zu Vorstandssitzungen und hat seinen alten Gameboy immer in der Jackentasche.`,
   ];
   return [
     { who: 'papa', name: 'Papa', full: 'Frank Brandt', text: papa[relTier(r.papa || 0)], tier: relTier(r.papa || 0) },

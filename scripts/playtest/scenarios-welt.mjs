@@ -437,3 +437,103 @@ SCENARIOS_WELT.push(
     },
   },
 );
+
+// Runde 4 (Fixer welt): Kabel, Stromausfall ohne Fenster, Notlicht, Status-Symbole, Sperrflächen
+const fillW = (t, fac, type, n, size, extra = null) => t.hw(([f, ty, k, sz, ex]) => {
+  const g = window.__hw.game, s = g.s; let placed = 0;
+  for (let i = 0; i < k; i++) { const sp = g.freeSpot(f, { size: sz }); if (!sp) break; s.fac[f].objects.push({ uid: s.nextUid++, type: ty, x: sp.x, z: sp.z, rot: sp.rot, coin: 'auto', broken: false, bought: s.day, ...(ex ? JSON.parse(JSON.stringify(ex)) : {}) }); placed++; }
+  g.dayUpdate(true); g.emit('objects', f); return placed;
+}, [fac, type, n, size, extra]);
+const RIG = { mobo: 'h55', cpu: 'cel33', psu: 'psu400', gpus: ['rhd5770', 'rhd5770'] };
+// Kabel aller Geräte: Bodenkabel (unter 0,5 m) mit Ausdehnung, Deckenkabel; ohne = Gerät mit Strombedarf ganz ohne Kabel
+const cableInfo = (t) => t.hw(() => {
+  const w = window.__hw.world, out = { floor: [], ceil: 0, none: [], cross: [] }, walks = w.room.walkways || [];
+  for (const e of w.entries.values()) {
+    const o = e.obj; if (!w.devExit(o)) continue;
+    if (!e.devCable) { if (!(w.pcCable && w.pcCable.parent === e.group)) out.none.push(o.type); continue; }
+    e.group.updateMatrixWorld(true); e.devCable.geometry.computeBoundingBox(); const bb = e.devCable.geometry.boundingBox.clone().applyMatrix4(e.devCable.matrixWorld);
+    if (bb.max.y > 1.5) { out.ceil++; continue; }
+    const len = Math.max(bb.max.x - bb.min.x, bb.max.z - bb.min.z); out.floor.push(+len.toFixed(2));
+    if (walks.some((r) => bb.max.x > r.x0 && bb.min.x < r.x1 && bb.max.z > r.z0 && bb.min.z < r.z1)) out.cross.push(o.type);
+  }
+  return out;
+});
+SCENARIOS_WELT.push(
+  {
+    name: 'welt-kabel-werkstatt', title: 'Werkstatt: jedes Gerät mit Strom hat ein Kabel, keins quer über den Boden oder die gelbe Linie',
+    async run(t) {
+      await t.newGame('normal'); await playMode(t);
+      t.note('Abkürzung: Werkstatt per ui.switchSite, Geräte ohne Kosten aufgestellt (freeSpot)');
+      await site(t, 'werkstatt'); await t.advance(300);
+      await fillW(t, 'werkstatt', 'frame6', 4, [1.0, 0.5], { parts: RIG });
+      await fillW(t, 'werkstatt', 's9', 8, [0.5, 0.5]);
+      await fillW(t, 'werkstatt', 'tower', 2, [0.5, 0.5], { parts: { ...RIG, gpus: ['rhd5770'] } });
+      await fillW(t, 'werkstatt', 'fan', 1, [0.5, 0.5]);
+      await t.advance(1500);
+      const r = await cableInfo(t);
+      t.note(`Bodenkabel ${r.floor.length} (Längen ${r.floor.join(', ') || '–'}), zur Deckentrasse ${r.ceil}`);
+      t.check(!r.none.length, `Alle Geräte mit Strombedarf haben ein Kabel (ohne: ${r.none.join(', ') || '–'})`);
+      t.check(r.floor.every((l) => l < 2.0), `Kein Bodenkabel länger als 2 m (längstes ${Math.max(0, ...r.floor)} m)`);
+      t.check(!r.cross.length, `Kein Kabel über der gelben Linie (${r.cross.join(', ') || '–'})`);
+      t.check(r.ceil > 0, `Geräte mitten im Raum gehen hoch zur Kabeltrasse (${r.ceil})`);
+      const blk = await t.hw(() => window.__hw.world.room.blocked.some((b) => b.n === 'vor Papas Werkbank'));
+      t.check(blk, 'Streifen vor Papas Werkbank ist Sperrfläche');
+      await pose(t, 9.2, 7.4, Math.PI / 4, -0.2); await t.advance(200); await t.shot('kabel-werkstatt'); // yaw 0 = Blick nach −z (Rückwand)
+      await pose(t, 5, 4.5, 0, -0.3); await t.advance(200); await t.shot('kabel-werkstatt-rigs');
+      t.note('Halle: 10 S9 und 4 Stahlrahmen ohne Kosten');
+      await site(t, 'halle'); await t.advance(300);
+      await fillW(t, 'halle', 's9', 10, [0.5, 0.5]); await fillW(t, 'halle', 'frame12', 4, [1.5, 0.5], { parts: RIG });
+      await t.advance(1500);
+      const h = await cableInfo(t);
+      t.check(!h.none.length && h.floor.every((l) => l < 2.0) && !h.cross.length, `Halle: alle verkabelt, Bodenkabel kurz, keins über die gelben Linien (Boden ${h.floor.length}, Trasse ${h.ceil})`);
+      await pose(t, 9, 7.5, 0.6, 0.1); await t.advance(200); await t.shot('kabel-halle');
+    },
+  },
+  {
+    name: 'welt-sicherung-dunkel', title: 'Sicherung raus am Tag: Werkstatt ohne Fenster wird dunkel, Röhren aus, Notlicht über der Tür an',
+    async run(t) {
+      await t.newGame('normal'); await playMode(t);
+      t.note('Abkürzung: Werkstatt, 10:00 Uhr (s.frac), Sicherung direkt in game.summary gesetzt (wie bei Überlast)');
+      await site(t, 'werkstatt'); await fillW(t, 'werkstatt', 's9', 6, [0.5, 0.5]);
+      await t.hw(() => { window.__hw.game.s.frac = 10 / 24; }); await t.advance(600);
+      await pose(t, 5, 5.5, 0, 0.05);
+      const L = () => t.hw(() => { const w = window.__hw.world; let room = 0, em = 0; w.roomLights.forEach((l, i) => { const k = w.lightSpecs[i]?.kind; if (k === 'room') room += l.intensity; if (k === 'emerg') em += l.intensity; }); return { room: +room.toFixed(2), em: +em.toFixed(2), hemi: +w.hemi.intensity.toFixed(3), sun: +w.sun.intensity.toFixed(3), tube: +window.__hw.world.lampMats?.find((m) => m.name === 'tube')?.emissiveIntensity?.toFixed(3) }; });
+      await t.advance(200); const a = await L(); await t.shot('werkstatt-tag-strom');
+      await t.hw(() => { const { game } = window.__hw, id = game.s.current; game.summary[id].tripped = true; game.s.fac[id].tripped = true; });
+      await t.advance(1500); const b = await L();
+      t.note(`mit Strom: ${JSON.stringify(a)} · Sicherung raus: ${JSON.stringify(b)}`);
+      t.check(b.hemi < a.hemi * 0.5, `Grundlicht ohne Fenster deutlich gedimmt (${a.hemi} → ${b.hemi})`);
+      t.check(b.room === 0, `Deckenröhren ganz aus (${b.room})`);
+      t.check(!(b.tube > 0), `Röhren leuchten nicht mehr (Emission ${b.tube})`);
+      t.check(a.em === 0 && b.em > 0, `Notlicht nur ohne Strom an (vorher ${a.em}, danach ${b.em})`);
+      await t.shot('werkstatt-tag-sicherung');
+      await pose(t, 8.5, 3.2, 0, 0.12); await t.advance(200); await t.shot('werkstatt-notausgang');
+      await t.hw(() => { const { game } = window.__hw, id = game.s.current; game.summary[id].tripped = false; game.s.fac[id].tripped = false; });
+      await t.advance(900); const c = await L();
+      t.check(Math.abs(c.hemi - a.hemi) < a.hemi * 0.05 && c.em === 0, `Wieder Strom: Licht wie vorher, Notlicht aus (${c.hemi}, ${c.em})`);
+    },
+  },
+  {
+    name: 'welt-rz-status', title: 'RZ: wenige Status-Symbole über vollen Rack-Reihen, NOC-Bildschirm frei, pausierte Geräte gelb',
+    async run(t) {
+      await t.newGame('normal'); await playMode(t);
+      t.note('Abkürzung: RZ, 120 S19 + 40 Racks à 12 ohne Kosten (freeSpot)');
+      await site(t, 'rz'); await t.advance(300);
+      await fillW(t, 'rz', 's19', 120, [0.5, 0.5]);
+      await fillW(t, 'rz', 'rack', 40, [1, 1.5], { items: Array(12).fill({ id: 's19', b: 0 }) });
+      await t.advance(1500);
+      const r = await t.hw(() => {
+        const w = window.__hw.world, sm = window.__hw.game.summary.rz; let icons = 0, withIcon = 0, paused = 0, amber = 0, green = 0; const LA = w.entries.values().next().value && null;
+        for (const e of w.entries.values()) { if (e.sprite.visible) icons++; const a = sm.per.get(e.obj.uid); if (a && a.status !== 'ok') withIcon++;
+          if (a?.status === 'idle' || a?.status === 'full') { paused++; let am = 0, gr = 0; e.group.traverse((m) => { if (m.material?.name === 'ledAmber') am++; if (/^ledGreen2?$/.test(m.material?.name || '')) gr++; }); if (am && !gr) amber++; else if (gr) green++; } }
+        const inNoc = window.__hw.game.facObjects('rz').filter((o) => o.x > 15 && o.x < 21 && o.z < 1.6).length;
+        return { icons, withIcon, n: w.entries.size, paused, amber, green, inNoc, block: w.room.blocked.some((b) => b.n === 'unter dem NOC-Bildschirm') };
+      });
+      t.note(`${r.n} Geräte, ${r.withIcon} mit Zustand ≠ ok, sichtbare Symbole ${r.icons}; pausiert ${r.paused} (gelb ${r.amber}, noch grün ${r.green})`);
+      t.check(r.icons <= Math.max(12, r.withIcon * 0.4), `Ein Symbol je Feld statt je Gerät (${r.icons} Symbole bei ${r.withIcon} Geräten mit Zustand)`);
+      t.check(r.block && r.inNoc === 0, `Fläche unter dem NOC-Bildschirm gesperrt (${r.inNoc} Geräte darin)`);
+      if (r.paused) t.check(r.amber === r.paused, `Pausierte Geräte blinken gelb (${r.amber}/${r.paused})`); else t.warn(false, 'Kein pausiertes Gerät zum Prüfen der LEDs');
+      await pose(t, 18, 12, 0, 0.08); await t.advance(200); await t.shot('rz-noc-status');
+    },
+  },
+);

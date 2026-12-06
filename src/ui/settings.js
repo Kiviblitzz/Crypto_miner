@@ -1,4 +1,4 @@
-// Einstellungsmenü: Grafik · Ton · Steuerung · Tasten · Sprache. Alles wirkt sofort und wird gespeichert (prefs.js, Plattform-Datei „settings“).
+// Einstellungsmenü: Grafik · Ton · Steuerung · Tasten · Spiel · Sprache. Alles wirkt sofort und wird gespeichert (prefs.js, Plattform-Datei „settings“).
 // Erreichbar über „Einstellungen“ im Titelbild und in der Pause. Esc schließt das Menü (zurück zur Pause bzw. zum Titelbild);
 // beim Tastenbelegen bricht Esc nur das Belegen ab. Solange das Menü offen ist, lösen Tasten nichts im Spiel aus.
 import { platform } from '../platform.js';
@@ -11,7 +11,7 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 const pct = (v) => `${Math.round(v * 100)} %`;
 const de1 = (v) => v.toLocaleString('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const GEAR = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v2.6M12 18.6v2.6M21.2 12h-2.6M5.4 12H2.8M18.5 5.5l-1.8 1.8M7.3 16.7l-1.8 1.8M18.5 18.5l-1.8-1.8M7.3 7.3L5.5 5.5"/></svg>';
-const TABS = [['gfx', 'Grafik'], ['snd', 'Ton'], ['ctl', 'Steuerung'], ['keys', 'Tasten'], ['lang', 'Sprache']];
+const TABS = [['gfx', 'Grafik'], ['snd', 'Ton'], ['ctl', 'Steuerung'], ['keys', 'Tasten'], ['game', 'Spiel'], ['lang', 'Sprache']];
 const QNAME = { auto: 'Auto', low: 'Niedrig', medium: 'Mittel', high: 'Hoch' };
 const SENS_BASE = 0.0022;
 
@@ -154,6 +154,12 @@ export function initSettings({ world, ui, audio }) {
     rs.querySelector('button').onclick = () => { KEYS.reset(); S.cap = null; S.note = 'Alle Tasten wie am Anfang.'; P.save(); ui.refreshKeys?.(); render(); };
     body.append(rs);
   }
+  // Spielablauf: Karten, die von selbst kommen (in der Pause stehen dieselben Schalter als Kurzschalter – ui.psSync zieht sie nach)
+  function paneGame(body) {
+    const s = P.get();
+    body.append(row('Tagesbilanz nach dem Schlafen', 'Am Morgen eine kleine Karte: nachts geschürft, Kurs, Pakete, Rechnung', toggle(s.morning !== false, (on) => { P.set({ morning: on }); ui.psSync?.(); render(); })));
+    body.append(row('Jahresrückblick', 'Am 1. Januar ein Blick aufs alte Jahr', toggle(s.year !== false, (on) => { P.set({ year: on }); ui.psSync?.(); render(); })));
+  }
   function paneLang(body) {
     const s = P.get(), list = h('<div class="set-langs" role="radiogroup" aria-label="Sprache"></div>');
     for (const [id, l, ok] of P.LANGS) { const b = h(`<button class="set-lang ${s.lang === id ? 'on' : ''}" role="radio" aria-checked="${s.lang === id}" ${ok ? '' : 'disabled'}><i></i>${esc(l)}</button>`); if (ok) b.onclick = () => { P.set({ lang: id }); render(); }; list.append(b); }
@@ -163,7 +169,7 @@ export function initSettings({ world, ui, audio }) {
     if (!root || !S.open) return;
     root.querySelectorAll('.set-tab').forEach((b) => { const on = b.dataset.t === S.tab; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); });
     const body = root.querySelector('.set-body'), keep = body.scrollTop; body.innerHTML = ''; body.dataset.t = S.tab;
-    ({ gfx: paneGfx, snd: paneSnd, ctl: paneCtl, keys: paneKeys, lang: paneLang })[S.tab](body);
+    ({ gfx: paneGfx, snd: paneSnd, ctl: paneCtl, keys: paneKeys, game: paneGame, lang: paneLang })[S.tab](body);
     body.scrollTop = keep;
   }
 

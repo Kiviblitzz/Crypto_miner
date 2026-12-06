@@ -49,19 +49,39 @@ export function launch(chromium, { headed = false } = {}) {
     args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--autoplay-policy=no-user-gesture-required'],
   });
 }
-// Headless kein Mausfang und feste Grafikstufe – auch nach jedem Neuladen, auch wenn das Spiel selbst neu lädt („Hauptmenü“).
-// Sonst fängt Chromium nach dem Neuladen wirklich die Maus, und Esc-Prüfungen melden falsch „Esc tut nichts“.
-const HEADLESS_INIT = () => {
-  const noLock = () => {};
+// Mausfang wie im echten Chrome nachgebildet (headless gibt es keinen echten): sonst laufen alle Esc-Prüfungen in einer Welt,
+// in der die Maus nie gefangen ist – und Fehler, die nur echte Spieler sehen, bleiben unsichtbar (Runde 4: Esc pausierte hinter dem Inspektor).
+// Regeln (Chrome): requestPointerLock nur nach einer Nutzergeste (Klick oder Taste, aber NICHT Esc) in den letzten 5 s; ist die Maus gefangen,
+// schluckt der Browser ein echtes Esc (die Seite bekommt kein keydown) und gibt nur die Maus frei; per Skript ausgelöste Tasten (dispatchEvent) gehen wie in Chrome durch. PLAYTEST_NOLOCK=1 schaltet zurück auf „nie gefangen“.
+const REAL_INIT = () => {
+  let locked = null, escAt = -1e9, gAt = -1e9; const log = (window.__lockLog = []);
+  const fire = (t) => document.dispatchEvent(new Event(t));
+  const gesture = (e) => { if (e.isTrusted && !(e.type === 'keydown' && e.key === 'Escape')) gAt = performance.now(); };
+  for (const t of ['keydown', 'mousedown', 'pointerdown', 'click']) window.addEventListener(t, gesture, true);
+  Object.defineProperty(Document.prototype, 'pointerLockElement', { configurable: true, get() { return locked; } });
+  Element.prototype.requestPointerLock = function () {
+    const now = performance.now(), ok = gAt > escAt && now - gAt < 5000; log.push(`req ${ok ? 'ok' : 'NEIN'} (Geste vor ${Math.round(now - gAt)} ms)`); if (log.length > 50) log.shift();
+    if (!ok) { setTimeout(() => fire('pointerlockerror'), 0); return Promise.reject(new DOMException('keine Nutzergeste', 'NotAllowedError')); }
+    return new Promise((res) => setTimeout(() => { locked = this; fire('pointerlockchange'); res(); }, 0));
+  };
+  Document.prototype.exitPointerLock = function () { if (!locked) return; locked = null; setTimeout(() => fire('pointerlockchange'), 0); };
+  window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && locked && e.isTrusted) { e.stopImmediatePropagation(); e.preventDefault(); locked = null; escAt = performance.now(); log.push('Esc: Browser gibt nur die Maus frei'); setTimeout(() => fire('pointerlockchange'), 0); } }, true);
+  window.__hwRealLock = true;
+};
+// Feste Grafikstufe – auch nach jedem Neuladen, auch wenn das Spiel selbst neu lädt („Hauptmenü“); mit PLAYTEST_NOLOCK=1 außerdem nie Mausfang
+const HEADLESS_INIT = (noLock) => {
+  const nl = () => {};
   setInterval(() => {
     const w = window.__hw?.world; if (!w || window.__hwBoot !== 1) return;
-    if (w.requestLock !== noLock) w.requestLock = noLock;
+    if (noLock && w.requestLock !== nl) w.requestLock = nl;
     if (!w.__hwTestQ) { w.__hwTestQ = true; const q = sessionStorage.getItem('hwTestQ'); if (q && w.quality !== q) w.setQuality(q); }
   }, 150);
 };
+export const NOLOCK = process.env.PLAYTEST_NOLOCK === '1';
 export async function newContext(browser, viewport) {
   const ctx = await browser.newContext({ viewport: viewport || VIEWPORT, deviceScaleFactor: 1, locale: 'de-DE' });
-  await ctx.addInitScript(HEADLESS_INIT);
+  if (!NOLOCK) await ctx.addInitScript(REAL_INIT);
+  await ctx.addInitScript(HEADLESS_INIT, NOLOCK);
   return ctx;
 }
 
@@ -87,10 +107,10 @@ export async function readState(page) {
   const raw = await page.evaluate(() => (typeof window.render_game_to_text === 'function' ? window.render_game_to_text() : null));
   return raw ? JSON.parse(raw) : null;
 }
-// Warten, bis das Spiel bereit ist; dann ohne Pointer-Lock (headless) und im Schritt-Modus weiter
+// Warten, bis das Spiel bereit ist; dann im Schritt-Modus weiter (Mausfang nachgebildet, siehe REAL_INIT)
 export async function boot(page, quality = 'low') {
   await page.waitForFunction(() => window.__hwBoot === 1 && typeof window.render_game_to_text === 'function', null, { timeout: 90000 });
-  await page.evaluate((q) => { const w = window.__hw.world; w.requestLock = () => {}; if (q) sessionStorage.setItem('hwTestQ', q); if (q && w.quality !== q) w.setQuality(q); window.advanceTime(16); }, quality);
+  await page.evaluate(([q, nl]) => { const w = window.__hw.world; if (nl) w.requestLock = () => {}; if (q) sessionStorage.setItem('hwTestQ', q); if (q && w.quality !== q) w.setQuality(q); window.advanceTime(16); }, [quality, NOLOCK]);
 }
 // Neues Spiel wie ein Spieler: Titelbild → Neues Spiel → (Platz) → Schwierigkeit → Aufwachen abwarten
 export async function newGame(page, diff = 'normal') {

@@ -46,5 +46,6 @@ Pro Fund: **Was** (ein Satz), **wo** (Ort, Spielerposition und Blick aus dem Zus
 ## Grenzen
 - Headless gibt es keinen Ton zu hören. Ton prüfst du im Code und über Meldungen, sonst kommt er für den Auftraggeber in den Backlog.
 - Die fps unter SwiftShader taugen nur zum Vergleichen. Standard ist Grafikstufe low; für Grafikfragen `qualität high`.
-- Die Maus wird nicht eingefangen (Pointer Lock geht headless nicht): `dreh` und `schau` setzen den Blick direkt, `ziehen` ist echtes Maus-Ziehen.
+- Den Mausfang bildet der Fahrer nach wie echtes Chrome (`scripts/playtest/lib.mjs`, `REAL_INIT`): Ein Klick ins Spiel fängt die Maus nur, wenn in den letzten 5 s ein Klick oder eine Taste (nicht Esc) kam, und bei gefangener Maus schluckt der „Browser“ das Esc und gibt nur die Maus frei. Genau so erlebt es ein Spieler. Esc-Fragen also immer so prüfen: ins Spiel klicken, Fenster öffnen, über 5 s warten, Esc. `dreh` und `schau` setzen den Blick direkt, `ziehen` ist echtes Maus-Ziehen. Nur zum Gegenprüfen: `PLAYTEST_NOLOCK=1` schaltet den Mausfang ganz ab.
+- Wird dasselbe an zwei Stellen gezeigt (3D-Monitor und Browser im Sitzen, Handy und PC), mach von beiden ein Bild aus der Nähe in voller Auflösung und vergleiche. Bilder aus 2–3 m beweisen nichts.
 - Bilder und Protokoll liegen in `playtest-drive/<sitzung>/` (nicht im Git).

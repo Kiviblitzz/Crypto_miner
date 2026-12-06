@@ -1,4 +1,4 @@
-// Einstellungen (pro Gerät): Grafik, Ton, Steuerung, Tasten, Sprache. Gespeichert über die Plattform-Brücke als Datei „settings“
+// Einstellungen (pro Gerät): Grafik, Ton, Steuerung, Tasten, Spiel, Sprache. Gespeichert über die Plattform-Brücke als Datei „settings“
 // (Desktop: im Benutzerordner, Browser: localStorage). Beim ersten Start werden die alten Schalter einmalig übernommen
 // (hashwerk_prefs: Ton, Maus, Jahresrückblick · hashwerk_gfx: Grafikstufe). Reine Logik ohne DOM – das Menü sitzt in ui/settings.js.
 import { platform } from './platform.js';
@@ -44,7 +44,7 @@ export function sanitize(o) {
     keys: normalize(s.keys), keyNames: cleanNames(s.keyNames),
     lang: LANGS.some(([id, , ok]) => ok && id === s.lang) ? s.lang : 'de',
     year: s.year !== false,
-    morning: s.morning !== false, // Morgenkarte nach dem Schlafen (Pause-Schalter)
+    morning: s.morning !== false, // Tagesbilanz nach dem Schlafen (Einstellungen → Spiel, Kurzschalter in der Pause)
   };
   if (QUAL.includes(g.auto)) out.gfx.auto = g.auto;
   return out;
@@ -67,6 +67,8 @@ export function load() {
   if (raw && typeof raw === 'object') { cur = sanitize(raw); migratedFrom = []; }
   else { const m = migrate(); cur = m.s; migratedFrom = m.from; save(); }
   setBindings(cur.keys, cur.keyNames);
+  // Alter Schalter „Morgenkarte“ (bis v0.55 im Browser-Speicher, ging vor der Datei): einmal übernehmen und löschen – ab jetzt zählt nur morning
+  try { const ls = globalThis.localStorage, v = ls?.getItem('hashwerk_morning'); if (v != null) { cur.morning = v !== '0'; ls.removeItem('hashwerk_morning'); save(); } } catch (e) { /* ohne Speicher: nichts zu übernehmen */ }
   return cur;
 }
 export function get() { return cur || load(); }

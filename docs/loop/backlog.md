@@ -8,27 +8,35 @@ Format: `- [P1] Bereich: Problem (Quelle) → Datei`. P0 Absturz/Datenverlust/Sa
 ## Rotation
 | # | Bereich | zuletzt |
 |---|---|---|
-| 1 | Erste Stunde | Runde 1 |
+| 1 | Erste Stunde | Runde 4 |
 | 2 | Bauen & Inspektor | Runde 2 |
 | 3 | Shop, Pakete, Kontakte | Runde 2 |
 | 4 | Börse & Kurse | Runde 2 |
 | 5 | Fähigkeiten & Mini-Spiele | Runde 2 |
 | 6 | Geld & Alltag | Runde 2 |
 | 7 | Umzüge & Standorte | Runde 2 |
-| 8 | Story & Ziele | Runde 1 |
-| 9 | Welt-Logik | Runde 1 |
-| 10 | Texte & Namen | Runde 1 |
-| 11 | Menüs & Bedienung | Runde 1 |
+| 8 | Story & Ziele | Runde 4 |
+| 9 | Welt-Logik | Runde 4 |
+| 10 | Texte & Namen | Runde 4 |
+| 11 | Menüs & Bedienung | Runde 4 |
 | 12 | Leistung & Technik | Runde 3 |
 | 13 | Spielgefühl | Runde 3 |
 | 14 | Balance & Tempo | Runde 3 |
 | 15 | Vergleich mit populären Spielen | Runde 3 |
 
 ## Offen
+- Idee: Im Vollbild könnte das Spiel Esc für sich reservieren (Keyboard-Lock-API, Chrome/Edge, kostenlos), dann bliebe die Maus beim Schließen eines Fensters gefangen und „Klicken zum Spielen“ entfiele. Erst prüfen, ob Chrome dann Esc halten zum Verlassen verlangt und wie Electron sich verhält (Quelle: Runde 4, Esc-Analyse) → `src/main.js`, `src/world/world.js`
+- [P2] Ansichten-Abgleich: Dieselbe Grafikkarte bringt im Shop 9,55 $/Tag, im PC-Fenster 9,95 $ und als Sprung beim Einbau 10,02 $ (Shop/Inspektor rechnen über `revenueFor`, Fenster und Sprung über die Tagesrechnung mit Gebühr und eigenem Netzanteil). Eine Rechnung für alle Stellen (Quelle: Runde 4, UI-Fixer, erster Fund nach der neuen Abgleich-Regel) → `src/sim/game.js` `revenueFor`/`facSummary`, `src/ui/ui.js`
+- [P2] Erste Stunde: Deniz’ Nachrichten liest in der ersten Stunde niemand (am Ende 12 ungelesen), obwohl seine Bitcoin-Idee die Story startet; die Ziele führen nie zum Lesen. Idee: nach dem Einschalten als Ziel „Nachricht am PC lesen“ mit Marker am Monitor (neues Ziel, Reihenfolge der Lektionen ändert sich, daher geparkt) (Quelle: Runde 4, Erste Stunde) → `src/data/world.js`, `src/ui/ui.js` `goals()`
+- [P3] Erste Stunde: Karte (K) zeigt in der Wohnung den Keller mittig, die Wohnung ist links abgeschnitten; Shop-Kachel der ersten Grafikkarte ohne Vorschaubild (Quelle: Runde 4, Erste Stunde) → `src/ui/`
+- [P3] Werkzeug: `klick Einbauen` lief bei pulsierendem Knopf in den Playwright-Timeout, `klickxy` ging (Quelle: Runde 4, Erste Stunde) → `scripts/playtest/drive.mjs`
+- [P2] Welt-Logik: Beim Umziehen ins RZ (und bei Papas Kisten) stellt `freeSpot` Racks Kante an Kante ohne Gang; zwei Drittel der Halle bleiben leer. Gänge zwischen Rack-Reihen (Kalt-/Warmgang) wären echter, dürfen aber die Platz-Kapazität nicht senken (Quelle: Runde 4, Welt) → `src/sim/game.js` `freeSpot`
+- [P3] Menüs & Bedienung: Nicht geprüft in Runde 4 (Zeit): Konfigurator, Mini-Spiele, Lektionskarte mit Esc, Esc beim Aufstellen, Jahresrückblick, Größen 1280×720/1920×1080/2560×1080, „Weiter“ im Hauptmenü, Neues Spiel mit Platzwahl (Quelle: Runde 4, Menüs)
+- [P3] Welt-Logik: Wohnung, Keller (Treppe, Nische, Keller-Marker) und Paket-Etikett in Runde 4 nicht geprüft (Quelle: Runde 4, Welt)
+- Idee: Vermögensstufen nw100/250/500 sind reines Warten; jede Stufe könnte einen Perk aus `endless.js` früher freischalten (z. B. Reparaturhalle ab 250 Mio.) (Quelle: Runde 4, Story)
 - [P2] Balance & Tempo: Wer den ASIC-Einstieg 2013 verpasst, verdient ab 2015 in der Werkstatt kein Geld mehr (Strom um 0,25 $/kWh). Der neue Gründerkredit hilft nur, wer Gewinn macht; danach kostet die Halle noch 20.000 $ Einzug. Im Langlauf hängen vorsichtige Spieler (Normal und Schwer) bis 2021 in der Werkstatt. Hängt an der Frage „ASIC-Vorbestellung 2013“ (Quelle: Runde 3, Langlauf) → `src/data/world.js`, `src/sim/game.js`
 - [P3] Leistung & Technik: Wohnung und Keller rechnen 17 Punktlichter (gleiche Zahl wegen der Treppe ohne Shader-Neubau) – teuerster leerer Raum; für schwache Grafikchips prüfen (Quelle: Runde 3, Technik) → `src/world/world.js`
 - [P3] Leistung & Technik: Pro Spieltag werden etwa 87 DOM-Knoten neu gebaut und weggeworfen (kein Leck, aber Druck auf die Speicherbereinigung beim Vorspulen) (Quelle: Runde 3, Technik) → `src/ui/ui.js`
-- [P3] Spielgefühl: Der 3D-Monitor zeigt beim Hochfahren schon „Du hast …“, während das PC-Fenster noch „Fährt hoch …“ zeigt (Quelle: Runde 3, UI-Fixer) → `src/world/monitor.js`
 - [P3] Story & Ziele: Veraltete Anleitungs-Nachrichten lassen sich nicht gezielt verwerfen, weil `pushMsg` keine ID vergibt (Text von „Karte da?“ ist jetzt so formuliert, dass er immer stimmt) (Quelle: Runde 3, Daten-Fixer) → `src/sim/game.js`
 - [P3] Technik: Langlauf-Bot „vorsicht“ nimmt den Gründerkredit nie (Standardantwort); `playtest.mjs` könnte `watchErrors()` aus `lib.mjs` nutzen; Schrift-Umleitung in `electron/main.cjs` und `_fonts`-Kopie in `scripts/desktop.mjs` sind überflüssig; Canvas-Texturen (Pinnwand) warten nicht auf `document.fonts.ready` (Quelle: Runde 3, Werkzeug-Fixer) → `scripts/sim/langlauf.mjs`, `scripts/playtest/playtest.mjs`, `electron/`, `src/world/rooms.js`
 - [P2] Story & Ziele: Ein reiner Halter hängt nach dem Ausweg für „Bitcoin verkaufen“ an „Zweiten PC bauen“ (kein Ausweg-Datum). Bewusst gelassen, weil PCs bauen der Kern ist (Quelle: Runde 2, Daten-Fixer) → `src/data/world.js`
@@ -38,7 +46,6 @@ Format: `- [P1] Bereich: Problem (Quelle) → Datei`. P0 Absturz/Datenverlust/Sa
 - [P3] Fähigkeiten & Mini-Spiele: Löten: die Messphase hat kein Risiko und ist reine Klickarbeit. Idee: aufgeblähter Kondensator als sichtbarer Hinweis oder begrenzte Messungen (Quelle: Runde 2, Standorte) → `src/ui/minigame.js`
 - Idee: Teile-Lager mit „Aufstellen“ und „Ausbauen“ an einem Ort statt über den Shop (wie der Kaufmodus bei den Sims); Strom-Anzeige direkt im Aufstellen-Modus („+620 W → 4,96/4,5 kW · Sicherung fliegt!“) (Quelle: Runde 2, Bauen)
 - [P2] Story & Ziele: Die Lektion „PC zusammenbauen“ zeigt sich nur in der Wohnung richtig. Im Keller bräuchte sie ein Standort-Signal, damit Ziel und Hinweis zusammenpassen (Quelle: Runde 1, Erste Stunde) → `src/ui/ui.js` `goals()`, `src/data/world.js`
-- [P3] Story & Ziele: Kapitel-6-Boni werden nach dem Sieg nicht mehr geprüft (Quelle: Runde 1, Logik-Fixer) → `src/sim/game.js` `checkGoals`
 - [P3] Menüs & Bedienung: Der Feedback-Knopf führt zu GitHub und braucht dort ein Konto (Quelle: Runde 1, Menüs) → `src/main.js` (Ersatz ohne Konto und ohne bezahlten Dienst nötig, daher geparkt)
 - [P3] Menüs & Bedienung: Auswahllisten sind native Browser-Dropdowns und passen nicht zum Stil (Quelle: Runde 1, Menüs) → `src/ui/settings.js`
 - [P3] Menüs & Bedienung: Tasten-Hinweise unten werden bei 1366×768 eng; die Tastenliste zeigt auch noch Gesperrtes (Quelle: Runde 1, Menüs) → `src/ui/ui.js` `keysHint`
@@ -88,6 +95,9 @@ Format: `- [P1] Bereich: Problem (Quelle) → Datei`. P0 Absturz/Datenverlust/Sa
   ```
 
 ## Für den Auftraggeber zum Testen
+- Esc mit echter Maus (Browser): Fenster öffnen, lesen, Esc → das Fenster geht zu, dann steht „Klicken zum Spielen“, weil der Browser das Spiel die Maus erst nach einem Klick wieder fangen lässt. Fühlt sich das okay an? Und in der Desktop-Version genauso? (v0.56.0)
+- 3D-Monitor im Zimmer: zeigt er jetzt wirklich dasselbe wie der Bildschirm beim Hinsetzen (Reiter, Seite, Zahlen)? Aus der Nähe und von der Tür aus ansehen (v0.56.0)
+- Werkstatt und Halle: Kabel gehen jetzt hoch in Trassen unter der Decke statt über den Boden. Sieht das echt aus? Sicherung raus am Tag: dunkel mit grünem Notausgang-Schild (v0.56.0)
 - Rote Verlustzeile im HUD: Sie steht schon kurz nach dem ersten Einschalten da (etwa −8 $/Tag, weil Bitcoin noch Cent kostet). Ehrlich oder zu entmutigend am Anfang? (v0.55.0)
 - Erstes Einschalten („Fährt hoch …“ mit Lüfter und Piep) und erste Grafikkarte (schwebende Zahl, „41× so schnell!“): Fühlt sich der Sprung jetzt an? (v0.55.0)
 - Morgenkarte nach dem Schlafen (abschaltbar in der Pause): zu viel oder genau richtig? (v0.55.0)
@@ -101,6 +111,14 @@ Format: `- [P1] Bereich: Problem (Quelle) → Datei`. P0 Absturz/Datenverlust/Sa
 - Licht bei hohem Tempo (5 und mehr): Tag und Nacht wechseln jetzt schneller mit. Flackert oder springt etwas? (v0.53.0)
 
 ## Erledigt
+- [P1] Börse & Monitor (Auftraggeber, 06.12.): Der 3D-Monitor zeigte eine eigene Mini-Ansicht und beim Einschalten eine Konsole statt des echten Bildschirms. Jetzt malt er dieselbe Seite wie im Sitzen (Reiterleiste mit Zählern, Börse bzw. Nachrichten, gleiche Zahlen); Prüfung `monitor-echter-bildschirm` vergleicht Textur und Sitzbild im selben Moment (v0.56.0)
+- [P2] Welt-Logik: Kabel liefen in Werkstatt und Halle quer über den Laufweg – jetzt Kabeltrassen unter der Decke, im RZ Doppelboden; Tower, Rahmen, Lüfter und Klima haben Kabel; Sicherung macht fensterlose Räume auch tagsüber dunkel, Notausgang-Schild mit Notlicht; pausierte Geräte blinken gelb; RZ mit weniger Status-Symbolen; NOC-Bild über den Racks; Fjord-Schnee erst ab November (v0.56.0)
+- [P1] Menüs & Bedienung (Auftraggeber, 06.12.): Esc im PC-Fenster (Inspektor) öffnete die Pause, statt das Fenster zu schließen. Ursache: Der Inspektor öffnete sich bei gefangener Maus; echtes Chrome schluckt dann das Esc. Jetzt gilt fest „Fenster offen ⇒ Maus frei“; Prüfung `echt-esc-matrix` unter echten Mausfang-Regeln für alle Fenster (v0.56.0)
+- [P1] Prozess (Auftraggeber, 06.12.): Zwei Fehler hat kein Lauf gesehen. Der Playtest bildet jetzt Chromes Mausfang nach (statt ihn abzuschalten). Der Loop hat feste Abgleiche jede Runde (wörtliche Wünsche, dasselbe Ding an zwei Stellen, echter Browser) und eine Lücken-Regel; dazu `docs/loop/vergleiche.md` (v0.56.0)
+- [P1] Geld & Alltag: Zwangsverkäufe (Rechnung, Minus-Ausgleich, Bank) zählten als „eigener Verkauf“ für Ziel, Erfolg und Toast – jetzt eigenes `stats.soldAuto` (v0.56.0)
+- [P2] Story & Ziele: Schwer-Stichtage (z. B. „Winter 2014“) rutschten mit; Kapitel-6-Boni nach dem Sieg; Deniz zweimal Teilhaber; Kral doppelt (Karte und Nachricht am selben Tag); Deniz schreibt während MONOLITH aus der Ferne; Bank siezt, kürzere Hinweise (v0.56.0)
+- [P2] Menüs & Bedienung: Mit Esc weggedrücktes Ereignis bleibt als Pille unter dem Ziel („wartet auf Antwort · noch 14 Tage“); Reiter „Spiel“ in den Einstellungen (Tagesbilanz, Jahresrückblick); Klassenkarte wartet hinter Pause und Tagesbilanz; laufender Speicherplatz zeigt Live-Werte; Rangliste mit neuen Namen und Länderkürzeln (v0.56.0)
+- [P2] Erste Stunde: Toast „Neue Nachricht“ wartet auf den Jubel, „· Miete“ am Minus, Marker „Dein PC“ auch vom Flur, „Mainboard/Prozessor“, „Gleich geht’s los“, Tagesbilanz bremst die Zeit (v0.56.0)
 - [P0] Geld & Alltag: Nach einer Pleite blieben 0 Geräte und kaum Geld, danach passierte jahrelang nichts. Jetzt bleiben die drei besten Miner samt billigstem Standort (Pfändungsschutz); rechnen sie sich gerade nicht, ruht die Miete, und Deniz meldet sich, wenn es sich wieder lohnt (Quelle: Runde 3, Langlauf) (v0.55.0)
 - [P1] Geld & Alltag: Coins in Limit-Orders zählten bei Rechnungen nicht (Papas Notfallhilfe griff trotz Coins) und überstanden die Insolvenz; jetzt lösen Rechnung, Bank und Insolvenz Limit-Orders auf (Quelle: Runde 3, Langlauf) (v0.55.0)
 - [P1] Story & Ziele: Falle in Kapitel 1 ohne Einkommen (Keller nur gegen 2.000 $) – ab Juni 2011 regelt Papa das; Sackgasse in Kapitel 3 ohne 25.000 $ für die GmbH – ab Sommer 2015 bietet die Bank einen Gründerkredit an (ablehnbar, mit Zinsen) (Quelle: Runde 3, Langlauf) (v0.55.0)

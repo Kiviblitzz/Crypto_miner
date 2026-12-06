@@ -151,7 +151,8 @@ export class SavesUI {
     if (cur) { r.classList.add('cur'); tag('läuft gerade'); }
     if (!e.exists) { r.classList.add('sv-free'); i.textContent = 'Frei'; }
     else {
-      i.textContent = this.info(e) || '–'; d.textContent = when(e.savedAt);
+      const gs = cur && e.ok ? this.game.s : null; // laufender Platz: Werte von jetzt, dazu wann zuletzt gesichert wurde
+      i.textContent = (gs ? this.info({ day: gs.day, cash: gs.cash, site: gs.current }) : this.info(e)) || '–'; d.textContent = gs && e.savedAt ? `zuletzt gespeichert ${when(e.savedAt)}` : when(e.savedAt);
       if (e.ok && DIFFICULTY[e.diff]) tag(DIFFICULTY[e.diff].name, 'dim'); // Entspannt / Normal / Schwer
       if (e.label && e.kind !== 'rescue') { const tg = h(`<span class="sv-tag dim">${esc(e.label)}</span>`); if (e.label === 'Kopie') tg.title = 'Eigenes Spiel – läuft getrennt vom Original weiter'; t.append(tg); }
       if (!e.ok) { r.classList.add('bad'); tag(`Beschädigt – ${WHY[e.why] || e.why}`, 'bad'); }

@@ -10,6 +10,7 @@ import { ENDLESS_GOALS } from '../../src/data/endless.js';
 import { PLACEABLE } from '../../src/data/hardware.js';
 import { SKILL } from '../../src/data/skills.js';
 import { Game } from '../../src/sim/game.js';
+import { kralCall, epilog } from '../../src/data/finale.js';
 
 const words = (s) => (s || '').split(/\s+/).filter(Boolean).length;
 const ids = (ch) => ch.goals.map((g) => g.id);
@@ -289,7 +290,7 @@ export const SCENARIOS_DATEN = [
       g.dayUpdate(true); s.cash = -5000;
       const sh = sale.hint(g), ih = ins.hint(g);
       t.check(/deine drei besten Miner bleiben/.test(sh), `Notverkauf: „${sh}“`);
-      t.check(/deine drei besten Miner bleiben/.test(ih) && /eingemottet ruht die Miete/.test(ih) && !/Mieten ruhen/.test(ih), `Insolvenz: „${ih}“`);
+      t.check(/deine drei besten Miner bleiben/.test(ih) && /Konto auf null/.test(ih) && !/Kasse|Mieten ruhen/.test(ih), `Insolvenz: „${ih}“`); // R4: kürzer, die Miete nennt die Bank-Nachricht danach
       t.check(!/\d,\d %/.test(SKILL.limit.desc) && /Drittel/.test(SKILL.limit.desc), `Limit-Orders: „${SKILL.limit.desc}“`);
       const gn = prep('normal'), gh = prep('hard');
       t.check([gn, gh].every((x) => Math.abs(x.tradeFee(true) / x.tradeFee() - 1 / 3) < 1e-9), `Ein Drittel stimmt auf Normal (${gn.tradeFee(true)}) und Schwer (${gh.tradeFee(true).toFixed(5)})`);
@@ -353,6 +354,37 @@ export const SCENARIOS_DATEN = [
       await t.advance(400); await t.shot('gruenderkredit');
       // Nebenbei (UI-Wunsch): Deniz' Einbau-Nachricht stimmt auch, wenn man sie erst nach dem Einbau liest
       const im = FEATURES.install.msg(); t.check(!/Karte da\?/.test(im) && /goldenen Kontakte/.test(im), `Einbau-Nachricht als Anleitung („${im}“)`);
+    },
+  },
+  {
+    name: 'story-r4', title: 'Story R4: Zwangsverkauf ist kein „Bitcoin verkauft“, Schwer-Stichtage, Boni nach dem Sieg, Deniz-Anteil, Kral-Erstkontakt',
+    async run(t) {
+      t.note('Reine Node-Prüfung (Game ohne Browser).');
+      { const g = prep(), s = g.s, toasts = []; g.toast = (m) => toasts.push(m); s.day = toDay('2010-12-01'); Object.assign(s.goals, { settle: true, collect: true, pcbuild: true, look: true, gpuorder: true, gpu: true }); s.flags.boughtGpu = true;
+        s.wallet.BTC.ex = 500; s.cash = 5; g.raiseCash(100, 'Rechnung'); g.checkGoals();
+        t.check(!s.goals.sell && s.stats.sold === 0 && s.stats.soldAuto > 0 && !toasts.some((x) => /verkauft/.test(x)), `Zwangsverkauf (raiseCash) hakt „Bitcoin verkaufen“ nicht ab (sell=${s.goals.sell}, soldAuto=${Math.round(s.stats.soldAuto)} $)`);
+        s.wallet.BTC.ex = 500; s.cash = -20; g.exCover(); g.checkGoals(); t.check(!s.goals.sell && s.cash > 0, `Minus-Ausgleich (exCover) auch nicht (sell=${s.goals.sell})`);
+        g.sell('BTC', 0.1); g.checkGoals(); t.check(s.goals.sell === true && toasts.includes('Erste Bitcoin verkauft!'), `Eigener Verkauf: Ziel und Glückwunsch (${s.goals.sell})`); }
+      { const g = prep('hard'), s = g.s, [, , c3, c4, c5] = CHAPTERS; s.chapter = 2; Object.assign(s.goals, { wrigs: true, wfpga: true, asic: true, miners20: true, gmbh: true, wcold: true });
+        s.stats.y = { 2014: { nw1: 1, rev: 100, elec: 500, fix: 0 } }; s.day = toDay('2015-01-02'); g.checkGoals(true);
+        t.check(!!s.goals.wy14, `Schwer: „2014 mit Gewinn“ am 2. Januar 2015 erledigt (${s.goals.wy14})`);
+        const fix = [[c3, 'wcold'], [c3, 'wy14'], [c4, 'rzhalv'], [c5, 'rzboom'], [c5, 'rzy19']].filter(([c, id]) => g.orDate(c, goal(CHAPTERS.indexOf(c), id)) !== goal(CHAPTERS.indexOf(c), id).orDate).map(([, id]) => id);
+        t.check(!fix.length, `Schwer: Stichtag-Ziele ohne +30 Tage (${fix.join(', ') || 'alle'})`);
+        t.check(g.orDate(c3, goal(2, 'wrigs')) === '2013-03-03', `Schwer: Umzugs-Auswege weiter +30 Tage (wrigs ${g.orDate(c3, goal(2, 'wrigs'))})`); }
+      { const g = prep(), s = g.s; let n = 0; g.on('bonus', () => n++); s.day = toDay('2021-06-01'); s.chapter = CHAPTERS.length; s.flags.won = true; s.techs = { ...(s.techs || {}), heatsale: true };
+        g.checkGoals(true); g.checkBonus(); g.checkGoals(true); g.bonusStreaks();
+        t.check(!!s.bonus.b6heat && n === 1 && s.chapter === CHAPTERS.length, `Kapitel-6-Bonus auch nach dem Sieg, einmal, kein Kapitelwechsel (${s.bonus.b6heat}, ${n}×, Kapitel ${s.chapter})`); }
+      { const g = prep(), s = g.s, e = EVENT.poach; s.flags.gmbh = 1; s.flags.denizAnteil = 1; s.chapter = 4; s.day = toDay('2018-11-12'); for (const id of Object.keys(EVENT)) if (id !== 'poach') s.ev.done[id] = 1; g.checkEvents();
+        const l0 = g.evChoices(e)[0].label; t.check(s.ev.open?.id === 'poach' && /aufstocken/.test(l0) && /8\.000/.test(g.evText(e)), `Deniz schon Teilhaber: „${l0}“ statt zweiter Teilhaber-Szene`);
+        const r = g.chooseEvent(0); t.check(!!s.flags.denizPartner && kralCall(s, 'won').some((x) => /Teilhaber/.test(x)), `Aufgestockt: ${r}`);
+        const g2 = prep(); g2.s.flags.gmbh = 1; t.check(/^10 % Firmenanteile/.test(g2.evChoices(e)[0].label), 'Ohne Anteil: Angebot wie bisher');
+        const s3 = prep().s; s3.flags.denizAnteil = 1; s3.rel.deniz = 5; t.check(epilog(s3, 'won').some((x) => /Teilhaber, CTO/.test(x.text)), 'Abschluss: „Teilhaber, CTO“ auch über den Anteil von 2017'); }
+      { const g = prep(), s = g.s, has = () => s.messages.some((m) => m.id === 'm17'); unlock(s, ['keller', 'werkstatt']); s.day = toDay('2014-03-12'); g.checkMessages();
+        t.check(!has(), 'Kral: keine Nachricht vor der Visitenkarte');
+        for (const id of Object.keys(EVENT)) if (id !== 'kralcard') s.ev.done[id] = 1; s.day = toDay('2014-03-14'); g.checkEvents(); t.check(s.ev.open?.id === 'kralcard', 'Visitenkarte im Laden = Erstkontakt'); g.chooseEvent(0);
+        s.day += 3; g.checkMessages(); const m = s.messages.find((x) => x.id === 'm17'); t.check(!!m && !/^Viktor Kral, MONOLITH/.test(m.text), `Nachtrag drei Tage später: „${m?.text}“`); }
+      for (const left of [false, true]) { const g = prep(), s = g.s; s.flags.denizLeft = left; s.day = toDay('2021-05-21'); g.checkMessages(); const m = s.messages.find((x) => x.id === 'm26');
+        t.check(!!m && (left ? !/für uns/.test(m.text) && /Kral/.test(m.text) : /für uns/.test(m.text)), `Deniz ${left ? 'bei MONOLITH' : 'im Team'}: „${m?.text}“`); }
     },
   },
 ];

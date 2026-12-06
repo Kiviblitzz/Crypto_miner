@@ -2,6 +2,16 @@
 
 Ein Block pro Runde, der neueste oben. Gepflegt vom Skill `/hashwerk-loop`.
 
+## Runde 4 – 2026-12-06 10:15 – v0.56.0
+Geprüft: Erste Stunde, Story & Ziele, Welt-Logik, Texte & Namen, Menüs & Bedienung (5 Tester mit eigenem Spiel über `drive.mjs`) · dazu zwei Meldungen des Auftraggebers mit Bildern (3D-Monitor, Esc).
+– **Auftraggeber 1, Monitor:** Der 3D-Monitor zeigt jetzt dasselbe wie der Browser im Sitzen (gleiche Reiter, Seite, Zahlen, Farben) statt einer Bastel-Ansicht mit Konsole
+– **Auftraggeber 2, Esc:** Esc im PC-Fenster pausierte, statt zu schließen. Ursache: Fenster bei gefangener Maus, echtes Chrome schluckt dann das Esc. Jetzt fest: Fenster offen ⇒ Maus frei; Karten ohne Fenster (Morgenkarte) schließen beim Freigeben der Maus zuerst
+– **Allgemein statt Einzelfall:** Der Playtest bildet Chromes Mausfang nach (statt ihn abzuschalten), `echt-esc-matrix` sammelt alle Fenster selbst ein (Tastenliste, Inspektor je Ding, alles im Raum) und hat einen Wächter gegen „Pause hinter offenem Fenster“. Gegenprobe: Ohne die Reparatur wird er rot. Feste Abgleiche jede Runde im Skill (wörtliche Wünsche, dasselbe Ding an zwei Stellen, echter Browser) und Lücken-Regel, `docs/loop/vergleiche.md`. Erster Fund danach: Morgenkarte (behoben), drei verschiedene Ertragszahlen für dieselbe Karte (Backlog)
+– Story & Geld: Zwangsverkäufe zählen nicht mehr als „eigener Verkauf“, Schwer-Stichtage fest, Boni nach dem Sieg, Deniz nicht doppelt Teilhaber, Kral nicht doppelt, Bank siezt
+– Menüs & erste Stunde: weggedrücktes Ereignis bleibt als Pille unterm Ziel, Reiter „Spiel“ in den Einstellungen, Klassenkarte wartet hinter Pause, Live-Werte beim laufenden Speicherplatz, „· Miete“ am Minus, Marker vom Flur
+– Welt: Kabeltrassen unter der Decke (keine Kabel mehr über den Laufweg), Doppelboden im RZ, Kabel an Tower, Rahmen, Lüftern und Klima, Sicherung macht auch tagsüber dunkel, Notausgang-Schild mit Notlicht, gelbe LEDs bei pausierten Geräten, weniger Status-Symbole im RZ, Fjord-Schnee erst ab November
+Neue Prüfungen: 12 Szenarien (jetzt 133, alle grün, Mausfang wie in echtem Chrome).
+
 ## Runde 3 – 2026-12-06 07:00 – v0.55.0
 Geprüft: Leistung & Technik (Messungen im vollen RZ, Bundle, Speicher), Spielgefühl (erste Stunde, Erfolge, Rückmeldungen), Balance & Tempo (Langlauf: 28 Läufe 2010–2024, dazu Nachlauf nach den Fixes), Vergleich mit beliebten Tycoon-Spielen · Gefunden: rund 65 (P0 1, P1 etwa 8, P2 etwa 30, Rest P3/Ideen) · Verbessert (5 Fixer parallel, nach Dateien getrennt, dazu Nacharbeiten):
 – P0 weg: Nach einer Pleite bleiben die drei besten Miner samt billigstem Standort (Pfändungsschutz), Limit-Orders lösen sich bei Rechnung, Bank und Insolvenz auf

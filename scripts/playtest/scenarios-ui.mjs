@@ -415,8 +415,10 @@ UI_SCENARIOS.push(
       await t.page.click('#inspector button:has-text("PC einschalten")'); await t.advance(200);
       const boot = await t.hw(() => { window.__hw.ui.liveWallet(); return { txt: document.getElementById('pcb-live')?.textContent || '', bar: !!document.querySelector('.pcb-live.booting .pcb-boot') }; });
       t.check(/Fährt hoch/.test(boot.txt) && boot.bar, `Erst kurz hochfahren mit Balken („${boot.txt}“)`);
-      const scr = await t.hw(() => { const w = window.__hw.world; w.drawScreens(); const sc = w.room?.screens?.find((x) => x.kind === 'pc'); if (!sc) return null; const d = sc.canvas.getContext('2d').getImageData(4, 4, 1, 1).data; return [d[0], d[1], d[2]]; });
-      t.check(!!scr && scr[0] > scr[2] + 8, `3D-Monitor fährt gleichzeitig hoch (Konsole statt Kurs, Pixel ${scr})`); // Runde 4: vorher stand dort schon „Du hast …“
+      const scr = await t.hw(() => { const w = window.__hw.world; w.drawScreens(); const sc = w.room?.screens?.find((x) => x.kind === 'pc'); if (!sc) return null; const d = sc.canvas.getContext('2d').getImageData(Math.round(sc.canvas.width * 0.6), 5, 1, 1).data; return { px: [d[0], d[1], d[2]], drawn: sc.drawn || null }; });
+      const stxt = (scr?.drawn?.texts || []).join(' | '); // Runde 4 (Fixer monitor): keine alte Konsole mehr, der Monitor zeigt die echte Seite wie beim Hinsetzen
+      t.check(!!scr && scr.px.every((v) => v < 24) && !!scr.drawn?.tab && !/miner v0|Starte Miner/.test(stxt), `3D-Monitor beim Hochfahren: echte Seite mit Reiterleiste („${scr?.drawn?.tab}“), keine Konsole (Pixel ${scr?.px})`);
+      if (scr?.drawn?.tab === 'Börse') t.check(/Fährt hoch/.test(stxt) && scr.drawn.boot, `Kasten „Dein PC schürft“ wie im PC-Fenster: „${scr.drawn.rate}“`); else t.note(`Monitor zeigt beim Hochfahren den Reiter „${scr?.drawn?.tab || '–'}“`);
       await t.shot('hochfahren');
       await t.wait(2800); await t.advance(500);
       const a = await t.hw(() => { window.__hw.ui.liveWallet(); return document.getElementById('pcb-live')?.textContent || ''; });
@@ -516,7 +518,7 @@ UI_SCENARIOS.push(
       t.check(!st.card && !st.paused, `Esc schließt nur die Karte (Karte ${st.card}, Pause ${st.paused})`);
       await t.press('Escape'); await t.wait(400);
       const p = await t.hw(() => { const b = document.getElementById('ps-morning'); if (!b) return null; const before = b.textContent; b.click(); return { before, after: b.textContent, on: window.__hw.ui.morningOn() }; });
-      t.check(p && /an/.test(p.before) && /aus/.test(p.after) && p.on === false, `Pause: Schalter „Morgenkarte“ (${JSON.stringify(p)})`);
+      t.check(p && /Tagesbilanz an/.test(p.before) && /Tagesbilanz aus/.test(p.after) && p.on === false, `Pause: Schalter „Tagesbilanz“ (${JSON.stringify(p)})`);
       await t.hw(() => { document.getElementById('ps-morning')?.click(); });
     },
   },
@@ -675,6 +677,276 @@ UI_SCENARIOS.push(
       const r = await t.hw(() => { const { game: g, ui } = window.__hw, s = g.s, d0 = s.day; s.stats.history = Array.from({ length: 40 }, (_, i) => ({ d: d0 + i * 30, n: Math.round(1.3 * Math.pow(1.35, i)), h: 1e6 * Math.pow(1.4, i) })); const cv = document.createElement('canvas'); cv.width = 1100; cv.height = 260; const ctx = cv.getContext('2d'), L = [], f = ctx.fillText.bind(ctx); ctx.fillText = (txt, x, y) => { L.push(String(txt)); f(txt, x, y); }; ui.nwChart(cv); return L; });
       const axis = r.filter((x) => /\$$/.test(x));
       t.check(axis.length >= 2 && axis.every((x) => /^(1|10|100|1\.000|10\.000|100\.000|1 Mio\.|10 Mio\.|100 Mio\.|1 Mrd\.)( \$|\s\$)$/.test(x) || /^[125](0*|\.000)* \$$/.test(x) || /^\d+ (Mio|Mrd)\. \$$/.test(x)), `Runde Achsenwerte (${axis.join(' · ')})`);
+    },
+  },
+);
+
+// Runde 4 (ui): aufgeschobene Entscheidung im HUD, leere Tagesbilanz, Abrechnungs-Zeile, Geräteklassen-Karte, Rangliste, Einstellungen → Spiel
+UI_SCENARIOS.push(
+  {
+    name: 'esc-ereignis-morgen', title: 'Esc schiebt Ereignis auf → Pille „… wartet auf Antwort“ (Klick/G öffnet, verschwindet nach Antwort); leere Tagesbilanz wird Toast; Abrechnungs-Zeile wie im HUD',
+    async run(t) {
+      await t.newGame('normal'); await play3(t);
+      t.note('Abkürzung: Ereignis „kemal“ per window.__hw geöffnet (Kapitel 1, ohne Handy); Schlafen über ui.sleepScene(true).');
+      await t.hw(() => { const { game: g, ui } = window.__hw; g.s.ev.open = { id: 'kemal', key: 'kemal', day: g.s.day, until: g.s.day + 14 }; ui.eventCard(); });
+      await t.wait(300); await t.press('Escape'); await t.wait(200);
+      const r1 = await t.hw(() => { const { ui, game: g } = window.__hw; const p = document.getElementById('evwait'), r = p?.getBoundingClientRect(); return { m: ui.modalKind, p: !!ui.paused, snooze: ui.evSnooze, phone: g.has('phone'), pill: p?.innerText.replace(/\s+/g, ' ').trim() || '', vis: !!r && r.width > 0 && r.height > 0 && getComputedStyle(p).visibility !== 'hidden' }; });
+      t.check(!r1.m && !r1.p && r1.snooze === 'kemal', `Esc schließt nur das Ereignis (${JSON.stringify({ m: r1.m, p: r1.p, s: r1.snooze })})`);
+      t.check(r1.vis && /Deniz wartet auf Antwort/.test(r1.pill) && /noch 14 Tage/.test(r1.pill), `HUD-Pille sichtbar, auch ohne Handy (${r1.phone ? 'mit' : 'ohne'} Handy): „${r1.pill}“`);
+      await t.shot('pille');
+      const r1b = await t.hw(() => { window.__hw.ui.goals(); return document.getElementById('evwait')?.innerText.replace(/\s+/g, ' ').trim() || ''; });
+      t.check(/wartet auf Antwort/.test(r1b), `Pille bleibt nach dem Neuzeichnen der Ziele („${r1b}“)`);
+      await t.page.click('#evwait'); await t.wait(200);
+      const r2 = await t.hw(() => ({ m: window.__hw.ui.modalKind, pill: !!document.getElementById('evwait') }));
+      t.check(r2.m === 'event' && !r2.pill, `Klick auf die Pille öffnet das Ereignis wieder, Pille weg (${JSON.stringify(r2)})`);
+      await t.press('Escape'); await t.wait(200);
+      const kG = await t.hw(() => document.querySelector('#evwait kbd')?.textContent || '');
+      await t.press('KeyG'); await t.wait(200);
+      const r3 = await t.hw(() => window.__hw.ui.modalKind);
+      t.check(kG === 'G' && r3 === 'event', `Ziel-Taste (${kG || '–'}) öffnet das Ereignis wieder (${r3})`);
+      await t.hw(() => document.querySelector('#modal .ev-c:not([disabled])')?.click()); await t.wait(300);
+      const r4 = await t.hw(() => ({ open: !!window.__hw.game.s.ev?.open, pill: !!document.getElementById('evwait') }));
+      t.check(!r4.open && !r4.pill, `Nach der Antwort keine Pille mehr (${JSON.stringify(r4)})`);
+      await t.hw(() => { const { game: g, ui } = window.__hw; g.s.ev.open = { id: 'kemal', key: 'kemal2', day: g.s.day, until: g.s.day + 14 }; ui.eventCard(); });
+      await t.wait(300); await t.press('Escape'); await t.wait(200);
+      await t.hw(() => { window.__hw.game.s.ev.open = null; }); await t.wait(1300);
+      t.check(!(await t.hw(() => !!document.getElementById('evwait'))), 'Abgelaufenes Ereignis: Pille verschwindet');
+      // Tagesbilanz ohne Inhalt (nichts geschürft, keine Börse, keine Rechnung) → nur der Toast
+      await t.hw(() => window.__hw.ui.sleepScene(true)); await t.wait(3900);
+      const r5 = await t.hw(() => ({ card: !!document.querySelector('#morning:not(.out)'), toast: [...document.querySelectorAll('#toasts .toast')].map((e) => e.innerText.trim()).join(' | ') }));
+      t.check(!r5.card && /Guten Morgen/.test(r5.toast), `Leere Tagesbilanz: keine Karte, nur Toast („${r5.toast}“)`);
+      // Abrechnungs-Zeile: gleiches Format wie im HUD
+      await start3(t);
+      const r6 = await t.hw(() => { const { game: g, ui } = window.__hw, s = g.s; let n = 0; while ((g.nextBillDay() - s.day) > 1 && n++ < 60) g.advanceDay(); s.bills && (s.bills.open = null); s.parcels = []; ui.morningCard('Mo., 31. Jan.', 0); const el = document.getElementById('morning'); const txt = el?.innerText.replace(/\s+/g, ' ') || ''; ui.morningOff?.(); return { txt, dl: g.nextBillDay() - s.day, est: g.billEstimate?.() || 0 }; });
+      t.check(!/Heute: Abrechnung/.test(r6.txt), `Keine „Heute: Abrechnung …“ (${r6.txt})`);
+      t.warn(r6.est < 1 || /Abrechnung (heute|morgen|in \d+ Tagen): ~/.test(r6.txt), `„Abrechnung morgen: ~… $“ wie im HUD („${r6.txt}“, Schätzung ${r6.est})`);
+    },
+  },
+  {
+    name: 'klassenkarte-pause', title: 'Geräteklassen-Karte: verständlicher Name („ASIC-Miner“), wartet unsichtbar, solange die Pause offen ist',
+    async run(t) {
+      await t.newGame('normal'); await play3(t);
+      t.note('Abkürzung: Start, Karte, Datum 2013 und ASIC per window.__hw; „gerade geklickt“ per ui.inputAt; Pause per ui.pause(true).');
+      const uid = await start3(t);
+      const c1 = await t.hw((u) => {
+        const { game: g, ui } = window.__hw, s = g.s; const gpu = g.partList('gpu').filter((p) => g.available(p)).sort((a, b) => g.itemPrice(a) - g.itemPrice(b))[0]; g.buyPart(gpu.id, 1); g.installPart(u, gpu.id, null);
+        s.day = Math.round(Date.UTC(2013, 3, 1) / 864e5); g.dayUpdate(true); ui.jumpBase();
+        const sp = g.freeSpot('kinder', { size: [0.5, 0.5] }); ui.inputAt = performance.now(); g.addObject('kinder', 'gla1', sp.x, sp.z, 0, null, true); ui.pause(true);
+        return document.getElementById('jumpcard')?.querySelector('.hc-t')?.textContent || '';
+      }, uid);
+      t.check(c1 === 'ASIC-Miner', `Titel „ASIC-Miner“ („${c1}“)`);
+      await t.wait(6200);
+      const r1 = await t.hw(() => { const el = document.getElementById('jumpcard'); return { there: !!el && !el.classList.contains('out'), hidden: !!el && getComputedStyle(el).visibility === 'hidden' }; });
+      t.check(r1.there && r1.hidden, `Nach 6 s Pause noch da und unsichtbar (${JSON.stringify(r1)})`);
+      await t.hw(() => window.__hw.ui.resume()); await t.wait(600);
+      const r2 = await t.hw(() => { const el = document.getElementById('jumpcard'); return { there: !!el && !el.classList.contains('out'), vis: !!el && getComputedStyle(el).visibility !== 'hidden' }; });
+      t.check(r2.there && r2.vis, `Nach der Pause sichtbar (${JSON.stringify(r2)})`);
+      await t.shot('klassenkarte');
+      await t.wait(5600);
+      t.check(!(await t.hw(() => !!document.querySelector('#jumpcard:not(.out)'))), 'Danach nach gut 5 s weg');
+    },
+  },
+  {
+    name: 'rangliste-namen', title: 'Rangliste: erfundene Namen, Länder einheitlich als ISO-Kürzel (US statt USA), keine Anden in Paraguay',
+    async run(t) {
+      await t.newGame('normal');
+      t.note('Abkürzung: Spieltag per window.__hw durch 2010–2024 geschoben, Namen aus ui.rankEntries().');
+      const names = await t.hw(() => { const { game: g, ui } = window.__hw, s = g.s, d0 = s.day, all = new Set(); for (let d = d0; d < Math.round(Date.UTC(2024, 0, 1) / 864e5); d += 60) { s.day = d; try { for (const e of ui.rankEntries()) all.add(e.name); } catch (e) { /* Tage ohne Netzdaten */ } } s.day = d0; return [...all]; });
+      const bad = names.filter((n) => /Giga ?Watt|\(USA\)|Andes|Pjotr|Sibir Energo/i.test(n));
+      const codes = names.map((n) => (n.match(/\(([^)]+)\)$/) || [])[1]).filter((c) => c && c !== 'Du');
+      t.check(names.length >= 15, `Genug Namen gesehen (${names.length})`);
+      t.check(!bad.length, `Keine Namen mit echtem Vorbild oder falschem Land (${bad.join(', ') || '–'})`);
+      t.check(codes.every((c) => /^[A-Z]{2}$/.test(c)), `Länder als zwei Buchstaben (${[...new Set(codes)].join(' ')})`);
+    },
+  },
+  {
+    name: 'einstellungen-spiel', title: 'Einstellungen → Spiel: „Tagesbilanz nach dem Schlafen“ und Jahresrückblick; Pause-Kurzschalter zieht nach; alter Browser-Wert wird einmal übernommen',
+    async run(t) {
+      await t.newGame('normal'); await play3(t);
+      await t.press('Escape'); await t.wait(400);
+      await t.page.click('#pause-settings'); await t.wait(300);
+      const h0 = await t.hw(() => Math.round(document.querySelector('#settings .set-card').getBoundingClientRect().height));
+      await t.page.click('.set-tab[data-t="game"]'); await t.wait(200);
+      const r1 = await t.hw(() => ({ txt: document.querySelector('#settings .set-body').innerText.replace(/\s+/g, ' '), h: Math.round(document.querySelector('#settings .set-card').getBoundingClientRect().height), tab: document.querySelector('.set-tab[data-t="game"]')?.textContent }));
+      t.check(r1.tab === 'Spiel' && /Tagesbilanz nach dem Schlafen/.test(r1.txt) && /Jahresrückblick/.test(r1.txt), `Reiter „Spiel“ mit beiden Schaltern („${r1.txt.slice(0, 120)}“)`);
+      t.check(r1.h === h0, `Karte gleich hoch wie bei Grafik (${h0} / ${r1.h} px)`);
+      await t.shot('einstellungen-spiel');
+      await t.hw(() => document.querySelector('#settings .set-body .set-row .set-tg')?.click()); await t.wait(150);
+      const r2 = await t.hw(() => ({ on: window.__hw.ui.morningOn() }));
+      t.check(r2.on === false, 'Schalter aus → keine Tagesbilanz');
+      await t.press('Escape'); await t.wait(250);
+      const r3 = await t.hw(() => ({ paused: !!window.__hw.ui.paused, btn: document.getElementById('ps-morning')?.textContent || '' }));
+      t.check(r3.paused && /Tagesbilanz aus/.test(r3.btn), `Esc zurück in die Pause, Kurzschalter zeigt „aus“ (${JSON.stringify(r3)})`);
+      await t.shot('pause');
+      await t.hw(() => document.getElementById('ps-morning')?.click());
+      t.check(await t.hw(() => window.__hw.ui.morningOn() === true), 'Kurzschalter schaltet wieder an');
+      // alter Wert aus dem Browser-Speicher: beim nächsten Start einmal übernehmen, dann gelöscht
+      await t.hw(() => localStorage.setItem('hashwerk_morning', '0'));
+      await t.reload();
+      const r4 = await t.hw(() => ({ on: window.__hw.ui.morningOn(), ls: localStorage.getItem('hashwerk_morning') }));
+      t.check(r4.on === false && r4.ls === null, `Alter Wert übernommen und gelöscht (${JSON.stringify(r4)})`);
+      await t.hw(() => window.__hw.ui.setMorning(true));
+    },
+  },
+);
+
+// Runde 4 (ui), Funde aus „Erste Stunde“: Jubel vor Nachrichten-Toast, Minus mit Grund, Marker = Ziel-Zeile, Teilenamen, Hochfahren, Tagesbilanz-Tempo
+UI_SCENARIOS.push(
+  {
+    name: 'erste-stunde-ui', title: 'Erste Stunde: Jubel bleibt sichtbar (Nachricht wartet), „· Miete“ am Minus, Marker folgt der Ziel-Zeile, „Mainboard/Prozessor“, „Gleich geht’s los“, Tagesbilanz bremst die Zeit',
+    async run(t) {
+      await t.newGame('normal'); await play3(t);
+      t.note('Abkürzungen: Brief/Teile/Einbau, Kartenkauf, Börse und Standort per window.__hw; Einbau der Grafikkarte echt im PC-Fenster.');
+      // E: Ziel-Chips im Keller-Ziel
+      await t.hw(() => { const { game: g, ui } = window.__hw; g.readLetter('deniz'); g.readLetter('papa'); ui.goals(); });
+      const chips = await t.hw(() => [...document.querySelectorAll('#goals .bag em')].map((e) => e.textContent));
+      t.check(chips.includes('Mainboard') && chips.includes('Prozessor') && !chips.includes('Board') && !chips.includes('CPU'), `Ziel-Chips mit ganzen Namen (${chips.join(' · ')})`);
+      const fit = await t.hw(() => { const b = document.querySelector('#goals .bag')?.getBoundingClientRect(); return b ? Math.round(b.right) : 0; });
+      t.check(fit > 0 && fit < 460, `Chips passen in die Zeile (rechter Rand ${fit} px)`);
+      await t.shot('chips');
+      // F: Hochfahren
+      const uid = await start3(t, false);
+      await t.hw((u) => window.__hw.ui.inspect(u), uid); await t.advance(300);
+      await t.page.click('#inspector button:has-text("PC einschalten")'); await t.advance(200);
+      const lab = await t.hw(() => { window.__hw.ui.liveWallet(); return document.querySelector('.pcb-live .lab')?.textContent || ''; });
+      t.check(!/Schon geschürft/.test(lab) && /los/.test(lab), `Beim Hochfahren oben „Gleich geht’s los“ („${lab}“)`);
+      await t.wait(2900); await t.advance(300);
+      const lab2 = await t.hw(() => { window.__hw.ui.liveWallet(); return document.querySelector('.pcb-live .lab')?.textContent || ''; });
+      t.check(/Schon geschürft/.test(lab2), `Danach „Schon geschürft“ („${lab2}“)`);
+      // A: Jubel bei offenem PC-Fenster, Nachricht kommt gleichzeitig
+      await t.hw((u) => { const { game: g, ui } = window.__hw; const gpu = g.partList('gpu').filter((p) => g.available(p)).sort((a, b) => g.itemPrice(a) - g.itemPrice(b))[0]; g.buyPart(gpu.id, 1); ui.resume(); ui.inspect(u); }, uid);
+      await t.advance(300);
+      await t.page.locator('#inspector .pcb-step.free button').first().click({ force: true, timeout: 8000 }); const tIns = Date.now(); await t.advance(60);
+      await t.hw(() => { const { ui } = window.__hw; ui.pcMsgAt = 0; ui.pcMsg(); });
+      await t.wait(800); await t.advance(30);
+      const vis = await t.hw(() => ({ t: [...document.querySelectorAll('#toasts .toast')].filter((e) => getComputedStyle(e).display !== 'none').map((e) => e.innerText.replace(/\s+/g, ' ').trim()), fly: !!document.querySelector('.jumpfly'), mode: document.body.dataset.mode }));
+      await t.shot('jubel');
+      t.check(vis.t.some((x) => /so schnell/.test(x)) && !vis.t.some((x) => /Neue Nachricht am PC/.test(x)), `Jubel sichtbar, Nachricht wartet (${vis.mode}: „${vis.t.join(' | ')}“)`);
+      t.warn(vis.fly, 'Schwebende Zahl bei offenem PC-Fenster da');
+      let later = '', at = 0; for (let i = 0; i < 30 && !/Neue Nachricht am PC/.test(later); i++) { await t.wait(400); at = Date.now() - tIns; later = await t.hw(() => [...document.querySelectorAll('#toasts .toast')].map((e) => e.innerText.trim()).join(' | ')); }
+      t.check(/Neue Nachricht am PC/.test(later) && at > 4500, `Nachrichten-Toast kommt erst nach dem Jubel (${at} ms nach dem Einbau: „${later}“)`);
+      await t.hw(() => window.__hw.ui.resume()); await t.advance(100);
+      // B: Minus mit Grund (nur CPU-Ertrag gegen Miete; Börse frei, damit die Zeile erscheint)
+      const why = await t.hw((u) => { const { game: g, ui } = window.__hw, s = g.s; const o = g.findObj(u); g.removePart(u, 'gpu', 0); s.feat && (s.feat.market ||= s.day); g.grant?.('market'); g.dayUpdate(true); ui.top(); const v = document.querySelector('#st-profit .v'); const r = { net: g.dailyProfit().net, why: v?.dataset.why || '', after: v ? getComputedStyle(v, '::after').content : '', shown: getComputedStyle(document.getElementById('st-profit')).display !== 'none' }; return r; }, uid);
+      t.check(why.net >= 0 || (/Miete/.test(why.why) && /Miete/.test(why.after)), `Minus mit Grund: ${JSON.stringify(why)}`);
+      await t.shot('minus-miete');
+      // D/C: Marker folgt der Ziel-Zeile
+      const d = await t.hw(() => { const { game: g, ui } = window.__hw; ui.goals(); ui.objMarker(); return { line: ui.goalLine, les: ui.goalLesson, prompt: document.querySelector('#objmark:not(.hidden) .om-t')?.textContent || '' }; });
+      t.check(!(d.les && d.prompt === 'Nachricht'), `Ziel „${d.line}“ (Lektion ${d.les || '–'}) – Marker nicht „Nachricht“ („${d.prompt}“)`);
+      await t.hw(() => { const { ui, world: w } = window.__hw; ui.resume(); w.focusObject?.(null); }); await t.advance(800); // Kamerafahrt vom PC-Fenster zurück abwarten
+      const c = await t.hw(async (u) => {
+        const { game: g, ui, world: w } = window.__hw; const gpu = g.partList('gpu').filter((p) => g.available(p)).sort((a, b) => g.itemPrice(a) - g.itemPrice(b))[0]; if (!g.bagList('gpu').length) g.buyPart(gpu.id, 1); g.s.flags.boughtGpu = 0; delete g.s.goals.gpu; ui.goals();
+        const out = { line: ui.goalLine };
+        const P = w.house?.points, o = w.hoff; if (P?.parcels && o) { w.player.setPose(P.parcels[0] - o[0], P.parcels[2] - o[2] - 0.3, w.player.yaw, w.player.pitch, w.player.pos.y); w.player.apply?.(); }
+        out.where = w.houseWhere?.(); out.mode = w.mode; const pc = g.findObj(u); w.player.lookAtPoint(pc.x, pc.z); w.player.apply?.(); w.aim = null; ui.objMarker(); out.prompt = document.querySelector('#objmark:not(.hidden) .om-t')?.textContent || ''; out.label = ui.objTarget?.label || '';
+        return out;
+      }, uid);
+      await t.advance(60); const c2 = await t.hw(() => document.querySelector('#objmark:not(.hidden) .om-t')?.textContent || '');
+      if (c.where === 'up' && c.line === 'Grafikkarte einbauen') t.check(/Dein PC/.test(c2 || c.prompt), `Im Flur: Marker „Dein PC“ bei „Grafikkarte einbauen“ („${c2 || c.prompt}“)`);
+      else t.warn(false, `Flur nicht erreicht (${JSON.stringify(c)}) – Marker im Flur nicht geprüft`);
+      await t.shot('marker-flur');
+      // G: Tagesbilanz bremst die Zeit und nimmt die Prozente wie das HUD
+      const g0 = await t.hw(() => { const { game: g, ui } = window.__hw, s = g.s; ui.speedMax = () => 4; ui.setSpeed(3); s.frac = 21 / 24; ui.sleepScene(true); return s.speed; });
+      await t.wait(3900);
+      const g1 = await t.hw(() => { const { game: g } = window.__hw; const el = document.getElementById('morning'); const pc = (el?.innerText.match(/([\d,]+) %/) || [])[1] || ''; const hud = (document.querySelector('#st-btc small')?.textContent.match(/([\d,]+) %/) || [])[1] || ''; return { card: !!el, speed: g.s.speed, pc, hud }; });
+      t.check(g1.card && g0 === 3 && g1.speed === 1, `Karte da, Tempo beim Lesen 1× (vorher ${g0}, jetzt ${g1.speed})`);
+      t.check(!g1.pc || !g1.hud || g1.pc === g1.hud, `Prozent wie im HUD (Karte ${g1.pc || '–'}, HUD ${g1.hud || '–'})`);
+      await t.shot('tagesbilanz');
+      await t.wait(450); await t.press('Escape'); await t.wait(300);
+      t.check(await t.hw(() => window.__hw.game.s.speed === 3), 'Nach der Karte wieder das alte Tempo');
+    },
+  },
+);
+
+UI_SCENARIOS.push(
+  {
+    name: 'speicherplatz-live', title: 'Laden-Liste: Der laufende Platz zeigt die Werte von jetzt und „zuletzt gespeichert …“',
+    async run(t) {
+      await t.newGame('normal'); await play3(t);
+      t.note('Abkürzung: Speichern per game.save(), danach 12.345 $ per window.__hw aufs Konto.');
+      await t.hw(() => { const { game: g } = window.__hw; g.save('test'); g.s.cash = 12345; });
+      await t.press('Escape'); await t.wait(400);
+      await t.page.click('#pause-load'); await t.wait(300);
+      const r = await t.hw(() => { const row = document.querySelector('.sv-row.cur'); return row ? { i: row.querySelector('.sv-i')?.textContent || '', d: row.querySelector('.sv-d')?.textContent || '' } : null; });
+      await t.shot('laden');
+      t.check(!!r && /12\.345/.test(r.i) && /zuletzt gespeichert/.test(r.d), `Laufender Platz live (${JSON.stringify(r)})`);
+      await t.press('Escape'); await t.wait(300);
+    },
+  },
+);
+
+// ---------- Runde 4, Fixer „monitor“: der Monitor aus dem Zimmer zeigt denselben Bildschirm wie beim Hinsetzen ----------
+UI_SCENARIOS.push(
+  {
+    name: 'monitor-echter-bildschirm', title: 'PC-Monitor aus dem Zimmer = Bildschirm beim Hinsetzen (Reiterleiste, Seite, Zahlen), keine Konsole',
+    async run(t) {
+      await t.newGame('normal');
+      t.note('Abkürzung: Brief, Teile, Einbau und Einschalten per window.__hw; Kamera per player-Pose 1,5 m vor den Monitor; Hinsetzen per ui.useProp (wie E).');
+      await start3(t, true); await play3(t); await t.advance(6000);
+      const tex = async () => t.hw(() => {
+        const { world: w, game: g } = window.__hw; w.drawScreens(); const sc = w.room.screens.find((x) => x.kind === 'pc' && x.mesh), cv = sc.canvas, c = cv.getContext('2d');
+        const px = (x, y) => [...c.getImageData(Math.round(x * cv.width), Math.round(y * cv.height), 1, 1).data].slice(0, 3);
+        return { drawn: sc.drawn || {}, bar: px(0.6, 0.01), body: px(0.5, 0.6), day: g.s.day };
+      });
+      // im Sitzen, im selben Frame: Textur neu zeichnen (sonst ruht sie, solange die echte Seite darüber liegt) und mit der echten Reiterleiste vergleichen
+      const same = async () => t.hw(() => {
+        const { world: w } = window.__hw, sc = w.room.screens.find((x) => x.kind === 'pc' && x.mesh); sc.sig = ''; w.drawScreens();
+        const tabs = [...document.querySelectorAll('#mon3d .mkb-tab')].map((b) => b.querySelector('span').textContent + (b.querySelector('.mkb-n') ? ` (${b.querySelector('.mkb-n').textContent})` : '')).join(' | ');
+        const badges = [...document.querySelectorAll('#mon3d .mkb-tab .mkb-n')].map((e) => e.textContent), texts = sc.drawn?.texts || [];
+        return { tex: sc.drawn?.tabs || '', dom: tabs, badgesDrawn: badges.every((x) => texts.includes(x)), tab: sc.drawn?.tab, domTab: document.querySelector('#mon3d .mkb-tab.on span')?.textContent || '' };
+      });
+      const d = await t.hw(() => {
+        const { world: w } = window.__hw, P = w.player, m = w.room.screens.find((x) => x.kind === 'pc' && x.mesh).mesh, V = m.position.constructor; m.updateWorldMatrix(true, false);
+        const c = new V().setFromMatrixPosition(m.matrixWorld), n = new V(0, 0, 1).transformDirection(m.matrixWorld); n.y = 0; n.normalize();
+        P.pos.x = c.x + n.x * 1.5; P.pos.z = c.z + n.z * 1.5; const dx = c.x - P.pos.x, dz = c.z - P.pos.z; P.yaw = Math.atan2(-dx, -dz); P.pitch = Math.atan2(c.y - (P.pos.y + P.eye), Math.hypot(dx, dz)); P.apply(); w.screensDirty = true;
+        return +Math.hypot(dx, dz).toFixed(2);
+      });
+      await t.advance(1200);
+      const a = await tex();
+      await t.shot('zimmer');
+      const txt = (a.drawn.texts || []).join(' | ');
+      t.check(a.bar.every((v) => v < 24) && Math.abs(a.bar[0] - a.bar[2]) < 6, `Monitor-Textur oben: dunkle Reiterleiste wie am PC (Pixel ${a.bar}, Abstand ${d} m)`);
+      t.check(!!a.drawn.tab && txt.includes(a.drawn.tab), `Reiter „${a.drawn.tab}“ ist auf der Textur gezeichnet`);
+      t.check(!/miner v0|Starte Miner|neue Nachricht/.test(txt), 'Keine alte Konsole, kein grüner Nachrichten-Balken');
+      if (a.drawn.tab === 'Börse') t.check(!!a.drawn.px && txt.includes(a.drawn.px) && txt.includes(a.drawn.have) && txt.includes(a.drawn.rate), `Kurs „${a.drawn.px}“, Bestand „${a.drawn.have}“, Ertrag „${a.drawn.rate}“ gezeichnet`);
+      await t.hw(() => { const { ui, world: w } = window.__hw; ui.useProp(w.room.props.find((p) => p.label === 'PC-Monitor')); });
+      await t.advance(1800);
+      const b = await t.hw(() => { const q = (s, i = 0) => document.querySelectorAll(s)[i]?.textContent || ''; return { at: document.body.classList.contains('at-monitor'), tab: q('#mon3d .mkb-tab.on span'), tabs: [...document.querySelectorAll('#mon3d .mkb-tab span')].map((e) => e.textContent).join(' | '), px: q('#mon3d .mkb-mk .mkp-px'), have: q('#mon3d .mkp-fact b'), rate: q('#mon3d .mkp-fact b', 1), chats: document.querySelectorAll('#mon3d .ch-row').length, day: window.__hw.game.s.day }; });
+      await t.shot('sitzend');
+      if (!b.at) { t.note('Kein Monitor-Zoom (kleines Fenster?) – Vergleich übersprungen'); return; }
+      const s1 = await same();
+      t.check(s1.tex === s1.dom && s1.badgesDrawn, `Reiterleiste mit Zählern im selben Frame gleich (Textur „${s1.tex}“, sitzend „${s1.dom}“)`);
+      if (a.drawn.tabs !== s1.dom) t.note(`Vor dem Hinsetzen stand „${a.drawn.tabs}“ auf dem Monitor – das Hinsetzen selbst ändert die Reiter (Anlernen, neue Nachricht)`);
+      if (b.tab === 'Shop' && a.drawn.tab !== 'Shop') t.warn(`Sitzend Shop, aus dem Zimmer „${a.drawn.tab}“ (Shop-Seite fehlt auf der Textur)`);
+      else t.check(a.drawn.tab === b.tab, `Gleiche Seite (Zimmer „${a.drawn.tab}“, sitzend „${b.tab}“)`);
+      if (b.tab === 'Börse' && a.day === b.day) t.check(a.drawn.px === b.px && a.drawn.have === b.have && a.drawn.rate === b.rate, `Gleiche Zahlen (Kurs ${a.drawn.px} / ${b.px}, Bestand ${a.drawn.have} / ${b.have}, Ertrag ${a.drawn.rate} / ${b.rate})`);
+      else if (b.tab === 'Nachrichten') t.check(a.drawn.chats === b.chats, `Gleich viele Chats (${a.drawn.chats} / ${b.chats})`);
+      else t.note(`Zahlen nicht verglichen (Tag ${a.day} → ${b.day}, Reiter ${b.tab})`);
+      // Teil 2: Nachrichten gelesen → beim Hinsetzen käme die Börse (Anlernen „Börse ansehen“); auch die muss gleich aussehen
+      t.note('Abkürzung: alle Nachrichten per window.__hw als gelesen markiert.');
+      await t.hw(() => { for (const m of window.__hw.game.s.messages || []) m.read = true; });
+      await t.press('Escape'); await t.advance(1600);
+      await t.hw(() => { const w = window.__hw.world, P = w.player, m = w.room.screens.find((x) => x.kind === 'pc' && x.mesh).mesh, V = m.position.constructor, c = new V().setFromMatrixPosition(m.matrixWorld), n = new V(0, 0, 1).transformDirection(m.matrixWorld); n.y = 0; n.normalize(); P.pos.x = c.x + n.x * 1.5; P.pos.z = c.z + n.z * 1.5; const dx = c.x - P.pos.x, dz = c.z - P.pos.z; P.yaw = Math.atan2(-dx, -dz); P.pitch = Math.atan2(c.y - (P.pos.y + P.eye), Math.hypot(dx, dz)); P.apply(); w.screensDirty = true; });
+      await t.advance(800);
+      const c = await tex(), ctxt = (c.drawn.texts || []).join(' | ');
+      t.check(c.bar.every((v) => v < 24) && !!c.drawn.tab, `Nach dem Aufstehen wieder die Seite auf dem Monitor („${c.drawn.tab}“)`);
+      await t.shot('zimmer-boerse');
+      await t.hw(() => { const sc = window.__hw.world.room.screens.find((x) => x.kind === 'pc' && x.mesh), im = document.createElement('img'); im.id = 'pt-tex'; im.src = sc.canvas.toDataURL(); im.style.cssText = 'position:fixed;inset:0;margin:auto;width:96vw;z-index:99999;background:#000'; document.body.append(im); });
+      await t.advance(100); await t.shot('textur-boerse'); await t.hw(() => document.getElementById('pt-tex')?.remove());
+      await t.hw(() => { const { ui, world: w } = window.__hw; ui.useProp(w.room.props.find((p) => p.label === 'PC-Monitor')); });
+      await t.advance(1800);
+      const e = await t.hw(() => { const q = (s, i = 0) => document.querySelectorAll(s)[i]?.textContent || ''; return { tab: q('#mon3d .mkb-tab.on span'), px: q('#mon3d .mkb-mk .mkp-px'), have: q('#mon3d .mkp-fact b'), rate: q('#mon3d .mkp-fact b', 1), day: window.__hw.game.s.day }; });
+      await t.shot('sitzend-boerse');
+      const s2 = await same();
+      t.check(s2.tex === s2.dom && s2.badgesDrawn && s2.tab === s2.domTab, `Börse: Reiterleiste mit Zählern im selben Frame gleich (Textur „${s2.tex}“, sitzend „${s2.dom}“)`);
+      if (c.drawn.tabs !== s2.dom) t.note(`Vor dem Hinsetzen stand „${c.drawn.tabs}“ auf dem Monitor – das Hinsetzen selbst ändert die Reiter (Anlernen, neue Nachricht)`);
+      t.check(c.drawn.tab === e.tab, `Gleiche Seite nach dem Lesen (Zimmer „${c.drawn.tab}“, sitzend „${e.tab}“)`);
+      const near = (x, y) => Math.abs(num3(x) - num3(y)) <= Math.max(num3(x), num3(y)) * 0.05; // Bestand tickt beim Schürfen weiter (zwischen den Bildern vergehen ein paar Sekunden)
+      if (e.tab === 'Börse' && c.day === e.day) t.check(c.drawn.px === e.px && near(c.drawn.have, e.have) && c.drawn.rate === e.rate && ctxt.includes(c.drawn.px) && ctxt.includes(c.drawn.have) && ctxt.includes(c.drawn.rate), `Börse: gleiche Zahlen auf der Textur (Kurs ${c.drawn.px} / ${e.px}, Bestand ${c.drawn.have} / ${e.have}, Ertrag ${c.drawn.rate} / ${e.rate})`);
+      else t.note(`Börse nicht verglichen (Tag ${c.day} → ${e.day}, Reiter ${e.tab})`);
+      await t.press('Escape'); await t.advance(1600);
+      const f = await t.hw(() => { const { world: w, ui } = window.__hw, sc = w.room.screens.find((x) => x.kind === 'pc' && x.mesh); w.drawScreens(); const mk = ui.mk, tabs = mk.tabs('pc', w.room.props.find((p) => p.label === 'PC-Monitor')), bar = document.createElement('div'); bar.innerHTML = mk.tabHtml(tabs, '').join(''); return { tex: sc.drawn?.tabs || '', exp: [...bar.querySelectorAll('.mkb-tab')].map((b) => b.querySelector('span').textContent + (b.querySelector('.mkb-n') ? ` (${b.querySelector('.mkb-n').textContent})` : '')).join(' | ') }; });
+      t.check(f.tex === f.exp, `Nach dem Aufstehen: Monitor-Reiter wie renderTabs (Textur „${f.tex}“, erwartet „${f.exp}“)`);
     },
   },
 );

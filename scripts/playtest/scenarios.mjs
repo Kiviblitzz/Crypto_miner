@@ -32,6 +32,7 @@ import { SCENARIOS_DATEN } from './scenarios-daten.mjs';
 import { SCENARIOS_BOERSE } from './scenarios-boerse.mjs';
 import { SCENARIOS_SIM } from './scenarios-sim.mjs';
 import { SCENARIOS_TECHNIK } from './scenarios-technik.mjs';
+import { SCENARIOS_ECHT } from './scenarios-echt.mjs';
 
 const words = (s) => (s || '').split(/\s+/).filter(Boolean).length;
 // sichtbar: nicht .hidden, hat eine Fläche, nicht unsichtbar gestellt (offsetParent taugt nicht: bei position: fixed immer null)
@@ -343,7 +344,7 @@ export const SCENARIOS = [
     async run(t) {
       await t.page.click('#btn-settings'); await t.wait(300);
       const hs = [];
-      for (const tab of ['gfx', 'snd', 'ctl', 'keys', 'lang']) { await t.page.click(`.set-tab[data-t="${tab}"]`); await t.wait(150); hs.push(await t.page.evaluate(() => Math.round(document.querySelector('#settings .set-card').getBoundingClientRect().height))); }
+      for (const tab of ['gfx', 'snd', 'ctl', 'keys', 'game', 'lang']) { await t.page.click(`.set-tab[data-t="${tab}"]`); await t.wait(150); hs.push(await t.page.evaluate(() => Math.round(document.querySelector('#settings .set-card').getBoundingClientRect().height))); }
       t.check(new Set(hs).size === 1, `gleiche Höhe (${hs.join(' / ')} px)`);
       await t.page.click('.set-tab[data-t="gfx"]'); await t.wait(150);
       t.check(await t.page.evaluate(() => /Bildschärfe/.test(document.querySelector('#settings .set-body').textContent) && !/Auflösung/.test(document.querySelector('#settings .set-body').textContent)), '„Bildschärfe“ statt „Auflösung“');
@@ -411,4 +412,5 @@ export const SCENARIOS = [
   ...SCENARIOS_BOERSE,
   ...SCENARIOS_SIM,
   ...SCENARIOS_TECHNIK,
+  ...SCENARIOS_ECHT,
 ];

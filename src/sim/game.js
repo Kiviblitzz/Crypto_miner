@@ -56,7 +56,7 @@ export class Game {
       fac: Object.fromEntries(FACILITIES.map((f) => [f.id, { power: 0, tripped: false, temp: 21, objects: [] }])),
       staff: { tech: 0 },
       chapter: 0, goals: {}, flags: { tempo6: true }, messages: [], newsIdx: 0, ticker: [],
-      stats: { minedUSD: 0, sold: 0, spentHW: 0, elec: 0, history: [] },
+      stats: { minedUSD: 0, sold: 0, soldAuto: 0, spentHW: 0, elec: 0, history: [] },
       endless: null, lastNet: {},
       feat: { phone: 1 },
       ev: { done: {}, open: null, log: [], later: [], last: 0 }, rel: { papa: 0, mama: 0, opa: 0, deniz: 0 }, mods: [], ach: {},
@@ -1514,10 +1514,10 @@ export class Game {
     this.dayUpdate(); this.advancing = false;
     this.checkMilestones();
   }
-  // Minus auf dem Konto: Coins von der Börse verkaufen, bis es wieder 50 $ im Plus ist (zählt als Verkauf: Ziel, Erfolge)
+  // Minus auf dem Konto: Coins von der Börse verkaufen, bis es wieder 50 $ im Plus ist (Zwangsverkauf: zählt in soldAuto, nicht als eigener Verkauf fürs Ziel „Bitcoin verkaufen“)
   exCover(day = this.s.day) {
     const s = this.s; if (!(s.cash < 0)) return 0; let need = -s.cash + 50, got = 0; const fk = 1 - this.tradeFee();
-    for (const c of COINS) { const w = s.wallet[c.id], p = this.price(c.id, day); if (need <= 0 || !p || w.ex <= 0) continue; const n = Math.min(w.ex, need / (p * fk)); w.ex -= n; s.cash += n * p * fk; s.stats.sold += n * p * fk; need -= n * p * fk; got += n * p * fk; }
+    for (const c of COINS) { const w = s.wallet[c.id], p = this.price(c.id, day); if (need <= 0 || !p || w.ex <= 0) continue; const n = Math.min(w.ex, need / (p * fk)); w.ex -= n; s.cash += n * p * fk; s.stats.soldAuto = (s.stats.soldAuto || 0) + n * p * fk; need -= n * p * fk; got += n * p * fk; }
     return got;
   }
   checkMilestones() {
@@ -1731,12 +1731,13 @@ export class Game {
   }
   checkMessages() {
     const s = this.s, h = this.helpers();
+    const away = !!s.flags.denizLeft && !s.flags.denizReturned, txt = (m) => (away && m.away ? m.away : m.text); // away: Deniz arbeitet gerade bei MONOLITH – kein „uns“
     const have = new Set(s.messages.map((m) => m.id)), hold = !!s.flags?.tutor && !s.flags.miningStarted; // Anlernen: Deniz' Bitcoin-Idee (m0, m0b) kommt erst über denizIdea/pcIdea
     for (const m of MESSAGES) {
       if (have.has(m.id) || (hold && (m.id === 'm0' || m.id === 'm0b'))) continue;
       const ok = m.date ? s.day >= toDay(m.date) && s.day - toDay(m.date) < 40 : m.cond(s, h);
-      if (m.date && s.day - toDay(m.date) >= 40) { have.add(m.id); s.messages.push({ id: m.id, day: toDay(m.date), from: m.from, text: m.text, read: true, old: true }); continue; }
-      if (ok) { s.messages.push({ id: m.id, day: s.day, from: m.from, text: m.text, read: false }); this.emit('message', m); }
+      if (m.date && s.day - toDay(m.date) >= 40) { have.add(m.id); s.messages.push({ id: m.id, day: toDay(m.date), from: m.from, text: txt(m), read: true, old: true }); continue; }
+      if (ok) { const x = { id: m.id, day: s.day, from: m.from, text: txt(m), read: false }; s.messages.push(x); this.emit('message', m.away ? { ...m, text: x.text } : m); }
     }
   }
   // ---------- Ereignisse mit Entscheidungen ----------
@@ -1821,7 +1822,7 @@ export class Game {
   // eod = Tagesabschluss: Ziele mit eod:true zählen nur dort
   checkGoals(eod = false) {
     const s = this.s, h = this.helpers();
-    const ch = CHAPTERS[s.chapter]; if (!ch) return;
+    const ch = CHAPTERS[s.chapter]; if (!ch) { this.checkBonus(); return; } // nach dem Sieg: keine Pflichtziele mehr, aber die Boni des letzten Kapitels laufen weiter
     let fresh = false; // neu erledigt: danach gleich die Nachrichten prüfen (der Grund fürs nächste Ziel soll nicht bis morgen warten)
     for (const g of ch.goals) {
       if (g.live && s.goals[g.id] && !g.check(s, h, this)) { delete s.goals[g.id]; continue; } // live: gilt nur, solange es erfüllt ist (z. B. vor MONOLITH liegen)
@@ -1843,7 +1844,7 @@ export class Game {
   }
   // Standort voll (orDate-Ziel echt erfüllt): das Wartedatum des Kapitels entfällt
   chSkip(ch) { return !!ch && !ch.hard && ch.goals.some((g) => g.skip && this.s.goals[g.id] === true); } // skip: „Standort voll“-Ziele
-  orDate(ch, g) { return typeof g.orDate === 'string' ? isoPlus(g.orDate, this.diffAdd('moveDays')) : this.chMinDate(ch); } // Schwer: Ausweich-Daten 30 Tage später
+  orDate(ch, g) { return typeof g.orDate === 'string' ? (g.fixDate ? g.orDate : isoPlus(g.orDate, this.diffAdd('moveDays'))) : this.chMinDate(ch); } // Schwer: Ausweich-Daten 30 Tage später; fixDate: echter Stichtag (Jahresende, Kursfenster), gilt auch auf Schwer
   chMinDate(ch) { return ch?.unlock ? isoPlus(ch.minDate, this.diffAdd('moveDays')) : ch?.minDate; } // Wartedatum des Umzugs (Schwer: 30 Tage später); das Finale (Sieg ab 2021) bleibt
   // Höchstens ein Kapitelwechsel in CH_GAP Tagen (ab Kapitel 2): wer spät ankommt, rauscht nicht in zwei Wochen durch alle Standorte. Rest-Tage oder 0
   chGap(ch, day = this.s.day) { const s = this.s; if (!ch?.unlock || s.chapter < 1 || !s.chDay || day < s.chDay) return 0; return Math.max(0, s.chDay + CH_GAP - day); } // day < chDay: Datum zurückgesetzt (Tests, neues Spiel+) – kein Abstand
@@ -1858,7 +1859,7 @@ export class Game {
   // Fehlendes Geld aus Coins holen: erst von der Börse, dann Limit-Orders auflösen (Coins zurück auf die Börse), zuletzt aus der Cold-Wallet
   raiseCash(amt, why = '') {
     const s = this.s, fk = 1 - this.tradeFee(); let need = amt - s.cash + 0.01;
-    const sell = (k) => { for (const c of COINS) { const w = s.wallet[c.id], p = this.price(c.id); if (need <= 0 || !p || !(w[k] > 0)) continue; const n = Math.min(w[k], need / (p * fk)); w[k] -= n; s.cash += n * p * fk; s.stats.sold += n * p * fk; need -= n * p * fk; } };
+    const sell = (k) => { for (const c of COINS) { const w = s.wallet[c.id], p = this.price(c.id); if (need <= 0 || !p || !(w[k] > 0)) continue; const n = Math.min(w[k], need / (p * fk)); w[k] -= n; s.cash += n * p * fk; s.stats.soldAuto = (s.stats.soldAuto || 0) + n * p * fk; need -= n * p * fk; } }; // soldAuto: Zwangsverkauf (Rechnung, Strom), kein „Bitcoin verkauft“ für Ziel, Erfolg und Hinweise
     sell('ex'); if (need > 0 && this.limitRelease(why, need)) sell('ex'); sell('cold');
   }
   // part = true: eine Rate (action.part) statt des ganzen Rests
@@ -2012,7 +2013,7 @@ export class Game {
     for (const u of units.filter((x) => x.id === out.site).slice(0, 3)) { if (u.it) { if (!out.items.has(u.o)) out.items.set(u.o, new Set()); out.items.get(u.o).add(u.it); } else out.objs.add(u.o); out.n++; }
     return out;
   }
-  keepText(n, akk = false) { return n === 1 ? (akk ? 'deinen besten Miner' : 'dein bester Miner') : `deine ${n === 2 ? 'zwei' : 'drei'} besten Miner`; } // akk: „lässt dir …“, sonst „… bleibt/bleiben“
+  keepText(n, akk = false, sie = false) { return n === 1 ? (sie ? (akk ? 'Ihren besten Miner' : 'Ihr bester Miner') : akk ? 'deinen besten Miner' : 'dein bester Miner') : `${sie ? 'Ihre' : 'deine'} ${n === 2 ? 'zwei' : 'drei'} besten Miner`; } // akk: „lässt dir …“, sonst „… bleibt/bleiben“; sie: Bank (Herr Albers siezt)
   // Was die Bank verkauft: erst, was nichts (oder Verlust) bringt, dann die rentablen – je die ältesten zuerst; die Wohnung bleibt, Kühlung und Deko auch, der Pfändungsschutz (bankKeep) sowieso
   // → [{ o, it (Gerät in einem Regal mit geschützten Geräten, sonst null), v (Erlös) }]
   bankSaleList(keep = this.bankKeep()) {
@@ -2086,7 +2087,8 @@ export class Game {
   bankKeepMsg(keep, idle = false) {
     const s = this.s; if (!keep?.n || (s.flags.keepMsg && s.day - s.flags.keepMsg < 60)) return; s.flags.keepMsg = s.day || 1;
     const site = FACILITY[keep.site].short, one = keep.n === 1;
-    this.pushMsg({ from: 'Lindentaler Bank', text: idle ? `Die Bank lässt dir ${this.keepText(keep.n, true)} (${site}). Im Moment ${one ? 'kostet er' : 'kosten sie'} mehr, als ${one ? 'er bringt' : 'sie bringen'} – ${FAC_THE[keep.site] || site} bleibt eingemottet, die Miete ruht. Fahr ${FAC_PRON[keep.site] || 'ihn'} wieder an, wenn der Kurs steigt.` : `Die Bank lässt dir ${this.keepText(keep.n, true)} (${site}) – damit kannst du weitermachen.` });
+    const the = FAC_THE[keep.site] || site, keepS = `${this.keepText(keep.n, true, true)} (${site}) dürfen Sie behalten.`; // Herr Albers siezt (wie im Bankgespräch)
+    this.pushMsg({ from: 'Lindentaler Bank', text: idle ? `${keepS} Gerade ${one ? 'kostet er' : 'kosten sie'} mehr, als ${one ? 'er bringt' : 'sie bringen'}. ${the[0].toUpperCase() + the.slice(1)} bleibt eingemottet, die Miete ruht. Fahren Sie ${FAC_PRON[keep.site] || 'ihn'} wieder an, wenn der Kurs steigt. – Albers` : `${keepS} Damit können Sie weitermachen. – Albers` });
   }
   bankSaving() { // Sparprogramm: alles einmotten (außer der Wohnung), Personal entlassen
     const s = this.s; let n = 0;
@@ -2113,7 +2115,7 @@ export class Game {
     else if (F?.mothball) { F.mothball = 0; F.noRent = 0; this.emit('objects', keep.site); } // Pfändungsschutz: der Standort mit den besten Minern läuft weiter
     for (const c of COINS) s.wallet[c.id].ex = 0;
     const K = keep.n && this.keepText(keep.n).replace(/^d/, 'D');
-    this.toast(`Insolvenz: ${fmtUSD(debt)} Schulden gestrichen.${!keep.n ? ' Neuanfang mit leerer Kasse.' : idle ? ` ${K} ${keep.n === 1 ? 'bleibt' : 'bleiben'} – ${FACILITY[keep.site].short} ruht ohne Miete, bis es sich wieder lohnt.` : ` ${K} ${keep.n === 1 ? 'läuft' : 'laufen'} weiter.`}`, 'bad', 9000);
+    this.toast(`Insolvenz: ${fmtUSD(debt)} Schulden weg. ${!keep.n ? 'Neuanfang bei null.' : `${K} ${keep.n === 1 ? (idle ? 'bleibt' : 'läuft weiter') : idle ? 'bleiben' : 'laufen weiter'}.`}`, 'bad', 9000); // kurz: das Warum steht in der Bank-Nachricht (bankKeepMsg)
     if (keep.n) { delete s.flags.keepMsg; this.bankKeepMsg(keep, idle); }
     this.dayUpdate(true); return debt;
   }
@@ -2122,7 +2124,7 @@ export class Game {
     const s = this.s; let need = Math.max(0, this.owed() - s.cash) + 1000, got = 0;
     for (const c of [...COINS].sort((a, b) => (s.wallet[b.id].cold * this.price(b.id)) - (s.wallet[a.id].cold * this.price(a.id)))) {
       const w = s.wallet[c.id], p = this.price(c.id) * (1 - this.tradeFee()); if (need <= 0 || !p || !(w.cold > 0)) continue;
-      const n = Math.min(w.cold, need / p); w.cold -= n; s.cash += n * p; s.stats.sold += n * p; got += n * p; need -= n * p;
+      const n = Math.min(w.cold, need / p); w.cold -= n; s.cash += n * p; s.stats.soldAuto = (s.stats.soldAuto || 0) + n * p; got += n * p; need -= n * p; // Bank verkauft: Zwangsverkauf
     }
     if (got > 0) this.toast(`Cold-Wallet angezapft: ${fmtUSD(got)} verkauft.`, 'info', 7000);
     this.dayUpdate(true); return got;
@@ -2367,13 +2369,14 @@ export class Game {
   saving(ch) { const open = ch ? ch.goals.filter((go) => !this.s.goals[go.id]) : []; return open.length > 0 && open.every((go) => go.action && !this.canPayGoal(go)); }
   idlePhase(ch) { return this.inWait(ch) || this.saving(ch); }
   bonusOpen(ch, b) { const s = this.s; return !s.bonus?.[b.id] && !(b.until && s.day > toDay(b.until)) && (!b.from || b.from(s)) && (!b.wait || this.idlePhase(ch)); }
-  checkBonus(ch = CHAPTERS[this.s.chapter]) {
+  bonusCh() { const s = this.s; return CHAPTERS[s.chapter] || (s.flags?.won ? CHAPTERS[CHAPTERS.length - 1] : null); } // nach dem Sieg: Boni des letzten Kapitels
+  checkBonus(ch = this.bonusCh()) {
     const s = this.s; if (!ch?.bonus || !s.bonus) return; const h = this.helpers();
     for (const b of ch.bonus) { if (!this.bonusOpen(ch, b)) continue; if (b.streak ? (s.streak[b.id] || 0) >= b.streak : b.check(s, h, this)) this.grantBonus(b); }
   }
   // Serien („N Tage am Stück“) zählen einmal pro Tag
   bonusStreaks() {
-    const s = this.s, ch = CHAPTERS[s.chapter]; if (!ch?.bonus) return; const h = this.helpers();
+    const s = this.s, ch = this.bonusCh(); if (!ch?.bonus) return; const h = this.helpers();
     for (const b of ch.bonus) { if (!b.streak || s.bonus[b.id]) continue; s.streak[b.id] = this.bonusOpen(ch, b) && b.check(s, h, this) ? (s.streak[b.id] || 0) + 1 : 0; }
   }
   bonusProgress(b) { const s = this.s; if (b.streak) return [s.streak?.[b.id] || 0, b.streak, 'days']; return b.progress ? b.progress(s, this.helpers(), this) : null; }

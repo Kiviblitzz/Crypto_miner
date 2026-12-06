@@ -3,6 +3,7 @@
 // Ausnahme: der Gründerkredit (gruenderkredit) kommt über Datum und Bedingung wie die Ereignisse in events.js.
 import { usd } from './events.js';
 import { toDay } from './history.js';
+import { FACILITY } from './world.js';
 
 // Aufschub, obwohl nur noch die Insolvenz hilft: höchstens DEFER_MAX-mal je Krise (s.bankDefer = { n, d }; nach 45 Tagen ohne Gespräch zählt es neu)
 const DEFER_MAX = 3;
@@ -32,7 +33,7 @@ export const BANK_EVENTS = [
         reply: '<b>Herr Albers:</b> Sehen Sie, geht doch. Wer so viel auf der hohen Kante hat, braucht keinen Dispo.',
       },
       {
-        label: 'Notverkauf: älteste Geräte abgeben',
+        label: 'Notverkauf: schwächste Geräte', // verkauft erst, was nichts bringt (Game.bankSaleList), nicht nach Alter
         hint: (g) => { const v = g.bankSalePreview(); return v > 0 ? `Bringt etwa ${usd(v)} · ${keepHint(g)}` : 'Es gibt nichts mehr zu verkaufen'; },
         need: (s, h, g) => g.bankSalePreview() > 0,
         fx: (g) => { const t = g.bankAuto(); return { log: `Bankgespräch: ${t}`, autoText: t }; },
@@ -40,7 +41,7 @@ export const BANK_EVENTS = [
       },
       {
         label: 'Sparprogramm: einmotten, Personal entlassen',
-        hint: (g) => { const n = g.s.staff?.list?.length || 0, m = g.s.unlocked.filter((id) => g.canMothball(id) && !g.s.fac[id].mothball).length; return g.savingPossible() ? `${m} Standort(e) einmotten, ${n} Leute entlassen, laufende Zusagen streichen` : 'Es gibt nichts mehr zu sparen'; },
+        hint: (g) => { const s = g.s, n = s.staff?.list?.length || 0, m = s.unlocked.filter((id) => g.canMothball(id) && !s.fac[id].mothball && (s.fac[id].objects.length || FACILITY[id].rent)).length, z = s.mods.some((md) => md.key === 'monthly' && md.mult > 0 && md.until > s.day); return g.savingPossible() ? [m && `${m} ${m === 1 ? 'Standort' : 'Standorte'} einmotten`, n && `${n} ${n === 1 ? 'Person' : 'Leute'} entlassen`, z && 'Zusagen streichen'].filter(Boolean).join(', ') : 'Es gibt nichts mehr zu sparen'; }, // wie Game.bankSaving zählt
         need: (s, h, g) => g.savingPossible(),
         fx: (g) => ({ do: () => g.bankSaving(), log: 'Bankgespräch: Sparprogramm' }),
         reply: '<b>Herr Albers:</b> Harte Schnitte. Aber die Zahlen werden es Ihnen danken.',
@@ -61,7 +62,7 @@ export const BANK_EVENTS = [
       },
       {
         label: 'Insolvenz anmelden',
-        hint: (g) => `Nur wenn nichts anderes mehr geht: Schulden weg, Kasse leer · ${keepHint(g)} · eingemottet ruht die Miete`,
+        hint: (g) => `Letzter Ausweg: Schulden weg, Konto auf null · ${keepHint(g)}`, // dass die Miete ruht, sagt danach die Bank-Nachricht (Game.bankKeepMsg)
         need: (s, h, g) => g.insolvencyOk(),
         fx: (g) => ({ do: () => g.bankInsolvency(), rel: { papa: -1 }, log: 'Bankgespräch: Insolvenz und Neuanfang' }),
         reply: '<b>Papa:</b> Ich kenn das. Man steht wieder auf. Komm, wir fangen klein an.',
@@ -84,7 +85,7 @@ export const BANK_EVENTS = [
     choices: [
       {
         label: 'Annehmen',
-        hint: (g) => { const own = GMBH - gkAmt(g); return `Kredit ${usd(gkAmt(g))} zu etwa ${pct(gkRate(g))} Zinsen im Jahr, Tilgung ${usd(gkPay(g))} im Monat${own > 0 ? ` · ${usd(own)} kommen von deinem Konto` : ''}`; },
+        hint: (g) => { const own = GMBH - gkAmt(g); return `${usd(gkAmt(g))} Kredit · ~${pct(gkRate(g))} Zinsen · Tilgung ${usd(gkPay(g))} im Monat${own > 0 ? ` · ${usd(own)} vom Konto` : ''}`; },
         fx: (g, s) => { const amt = gkAmt(g); return { do: () => { s.loan = (s.loan || 0) + amt; s.cash += amt - GMBH; }, flag: 'gmbh', log: `Hashwerk GmbH gegründet – mit ${usd(amt)} Gründerkredit` }; },
         reply: '<b>Herr Albers:</b> Herzlichen Glückwunsch zur GmbH. Die erste Rate geht am Monatsersten ab.',
       },

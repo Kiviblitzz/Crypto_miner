@@ -728,11 +728,12 @@ export const EVENTS = [
   },
   {
     id: 'poach', from: 'Deniz', title: 'Kral will Deniz', when: { date: '2018-11-12', window: 30 }, cond: (s) => !!s.flags.gmbh,
-    text: '„Kral hat mich angerufen. CTO bei MONOLITH, doppeltes Gehalt, Dienstwagen. Ich will eigentlich nicht weg. Aber … sag du was.“',
+    // denizAnteil: Deniz ist seit Mai 2017 schon Teilhaber (denizanteil) – dann geht es ums Aufstocken, nicht um eine zweite Teilhaber-Szene
+    text: (s) => `„Kral hat mich angerufen. CTO bei MONOLITH, doppeltes Gehalt, Dienstwagen. ${s.flags.denizAnteil ? 'Meine 8.000 $ stecken hier drin, ich' : 'Ich'} will eigentlich nicht weg. Aber … sag du was.“`,
     choices: [
-      { label: '10 % Firmenanteile für Deniz', hint: 'Deniz +2 · 15 % weniger Ausfälle', fx: { rel: { deniz: 2 }, mod: [{ key: 'fail', mult: 0.85 }], flag: 'denizPartner', log: 'November 2018: Deniz wird Teilhaber' }, reply: '<b>Deniz:</b> Partner. Wir. Ich muss mich setzen.' },
+      { label: (g) => (g.s.flags.denizAnteil ? 'Deniz’ Anteil auf 10 % aufstocken' : '10 % Firmenanteile für Deniz'), hint: 'Deniz +2 · 15 % weniger Ausfälle', fx: (g, s) => ({ rel: { deniz: 2 }, mod: [{ key: 'fail', mult: 0.85 }], flag: 'denizPartner', log: s.flags.denizAnteil ? 'November 2018: Deniz stockt auf 10 % auf' : 'November 2018: Deniz wird Teilhaber' }), reply: (g) => (g.s.flags.denizAnteil ? '<b>Deniz:</b> Zehn Prozent. Dann bleib ich auch bis zum Schluss.' : '<b>Deniz:</b> Partner. Wir. Ich muss mich setzen.') },
       { label: 'Gehalt verdoppeln', hint: '+3.000 $ Fixkosten pro Monat · Deniz +1', fx: { rel: { deniz: 1 }, mod: [{ key: 'monthly', mult: 3000 }], log: 'November 2018: Deniz bleibt für doppeltes Gehalt' }, reply: '<b>Deniz:</b> Okay. Okay! Ich bleib.' },
-      { label: 'Gehen lassen', hint: 'Deniz −3 · MONOLITH wird stärker', fx: { rel: { deniz: -3 }, mod: [{ key: 'monolith', mult: 1.1 }], flag: 'denizLeft', next: [{ id: 'denizback', inDays: 900 }], log: 'November 2018: Deniz geht zu MONOLITH' }, reply: '<b>Deniz:</b> … Mach’s gut. Ehrlich.' },
+      { label: 'Gehen lassen', hint: 'Deniz −3 · MONOLITH wird stärker', fx: { rel: { deniz: -3 }, mod: [{ key: 'monolith', mult: 1.1 }], flag: 'denizLeft', next: [{ id: 'denizback', inDays: 900 }], log: 'November 2018: Deniz geht zu MONOLITH' }, reply: (g) => (g.s.flags.denizAnteil ? '<b>Deniz:</b> … Meinen Anteil lass ich drin. Mach’s gut. Ehrlich.' : '<b>Deniz:</b> … Mach’s gut. Ehrlich.') },
     ],
     fallback: 1,
   },

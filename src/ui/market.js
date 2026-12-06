@@ -62,6 +62,7 @@ export class Market {
     window.addEventListener('resize', () => { if (this.where === 'pc') this.relayout(); else if (this.where === 'win') this.place(); });
     this.w.liveBtc = () => this.hold('BTC').total; // Mini-Ansicht auf dem Monitor zeigt denselben Bestand wie HUD und Börse
     this.w.pcUnread = () => unreadChats(this.g.s); // Monitor: „1 neue Nachricht“ (monitor.js)
+    this.w.pcMirror = (opt) => this.mirror(opt); // Monitor aus dem Zimmer: dieselbe Seite wie beim Hinsetzen (monitor.js malt sie ab)
     // Nachrichten am PC: dieselbe Chat-Ansicht wie im Handy (chat.js)
     this.chat = new ChatView(this.g, { face: (k) => ui.face(k), money: (v) => ui.money(v), onEvent: () => { ui.evSnooze = null; ui.eventCard(); }, onBank: () => this.setTab('bank'), onCall: (id) => ui.callContact(id), onRead: () => this.read() });
   }
@@ -69,7 +70,7 @@ export class Market {
   get open() { return !!this.where && this.tab === 'market'; } // Börsen-Reiter ist zu sehen
   // Reiter nur mit Freischaltung (sonst ausgeblendet); der Shop am Monitor nur am PC in der Wohnung (UI.monitorUse)
   // Nachrichten und Konto (ab der ersten Abrechnung) nur am PC in der Wohnung – auch, wenn er als Fenster aufgeht (kleiner Bildschirm)
-  tabs() { const g = this.g, pc = this.where === 'pc' || this.pcWin; return [['shop', g.has('build') && (this.where !== 'pc' || ['both', 'shop'].includes(this.ui.monitorUse(this.prop)))], ['market', g.has('market')], ['msgs', pc], ['bank', pc && this.bankOk()]].filter(([, ok]) => ok).map(([t]) => t); }
+  tabs(where = this.where, prop = this.prop) { const g = this.g, pc = where === 'pc' || this.pcWin; return [['shop', g.has('build') && (where !== 'pc' || ['both', 'shop'].includes(this.ui.monitorUse(prop)))], ['market', g.has('market')], ['msgs', pc], ['bank', pc && this.bankOk()]].filter(([, ok]) => ok).map(([t]) => t); }
   bankOk() { const s = this.g.s; return (s.stats?.bills || 0) > 0 || !!s.bills?.open || !!s.bills?.hist?.length; }
 
   // ---------- Öffnen, Reiter, Schließen ----------
@@ -101,8 +102,7 @@ export class Market {
   atPc(prop, mon) {
     if (this.where === 'pc') return;
     this.prop = prop; // Shop-Reiter nur am PC-Monitor in der Wohnung (UI.monitorUse), auch wenn er erst während des Besuchs freigeschaltet wird
-    const s = this.g.s, les = this.g.lesson?.(); // erster Reiter: Ungelesenes, sonst was gerade dran ist (Anlernen), sonst der zuletzt benutzte
-    const first = mon === 'msgs' || unreadChats(s) ? 'msgs' : les === 'market' ? 'market' : les === 'build' || (s.flags.cpuStart && !s.flags.gpuOrdered && !s.flags.boughtGpu) ? 'shop' : this.pcTab || 'market';
+    const first = this.firstTab(mon);
     const P = this.canZoom() && prop?.label === 'PC-Monitor' ? this.w.focusMonitor?.({ page: true, top: this.topEdge() }) : null; // nur der PC-Monitor hat einen Bildschirm zum Heranfahren (der alte Fernseher nicht)
     if (!P) { if (this.where) return; this.pcWin = true; this.openWindow(first); return; } // kleiner Bildschirm: als Fenster, aber mit Nachrichten und Konto
     this.ui.openUI();
@@ -113,6 +113,8 @@ export class Market {
     this.loop();
     this.setTab(first);
   }
+  // erster Reiter am PC: Ungelesenes, sonst was gerade dran ist (Anlernen), sonst der zuletzt benutzte – auch für den Monitor aus dem Zimmer (mirror)
+  firstTab(mon) { const s = this.g.s, les = this.g.lesson?.(); return mon === 'msgs' || unreadChats(s) ? 'msgs' : les === 'market' ? 'market' : les === 'build' || (s.flags.cpuStart && !s.flags.gpuOrdered && !s.flags.boughtGpu) ? 'shop' : this.pcTab || 'market'; }
   browser(where) {
     this.el = h(`<div class="mkb mkb-${where}"><div class="mkb-bar"><div class="mkb-tabs"></div><button class="mkb-x" title="Zurück (Esc)">${ICON.back}</button></div><div class="mkb-body"><div class="mkb-pane mkb-shop"></div><div class="mkb-pane mkb-mk"></div><div class="mkb-pane mkb-msgs"></div><div class="mkb-pane mkb-bank"></div></div></div>`);
     this.el.querySelector('.mkb-x').onclick = () => this.ui.resume();
@@ -136,8 +138,42 @@ export class Market {
   }
   renderTabs() {
     const bar = this.el?.querySelector('.mkb-tabs'); if (!bar) return; const tabs = this.tabs(); this.tabKey = this.tabSig(); bar.innerHTML = '';
+    this.tabHtml(tabs, this.tab).forEach((html, i) => { const b = h(html), t = tabs[i]; b.onclick = () => this.setTab(t); bar.append(b); });
+  }
+  tabHtml(tabs, on) {
     const L = { shop: 'Shop', market: 'Börse', msgs: 'Nachrichten', bank: 'Konto' }, K = { shop: KH('build'), market: KH('market') }, un = unreadChats(this.g.s), owe = !!this.g.s.bills?.open;
-    for (const t of tabs) { const n = t === 'msgs' && un ? `<i class="mkb-n">${un}</i>` : t === 'bank' && owe ? '<i class="mkb-n warn">!</i>' : ''; const b = h(`<button class="mkb-tab ${t === this.tab ? 'on' : ''}">${ICON[t === 'market' ? 'chart' : t]}<span>${L[t]}</span>${K[t] ? `<kbd>${K[t]}</kbd>` : ''}${n}</button>`); b.onclick = () => this.setTab(t); bar.append(b); }
+    return tabs.map((t) => { const n = t === 'msgs' && un ? `<i class="mkb-n">${un}</i>` : t === 'bank' && owe ? '<i class="mkb-n warn">!</i>' : ''; return `<button class="mkb-tab ${t === on ? 'on' : ''}">${ICON[t === 'market' ? 'chart' : t]}<span>${L[t]}</span>${K[t] ? `<kbd>${K[t]}</kbd>` : ''}${n}</button>`; });
+  }
+  // ---------- Monitor aus dem Zimmer (monitor.js, drawPcScreen): dieselbe Seite wie beim Hinsetzen ----------
+  // Unsichtbar neben dem Bild gebaut, mit denselben Funktionen (render, ChatView), in der Größe wie im Sitzen; monitor.js malt sie auf die Textur.
+  // Shop und Konto: dort die Börse (der Katalog #build gibt es nur einmal). opt.boot: PC fährt gerade hoch (wie im PC-Fenster), opt.size(top) → {W, H}
+  mirror(opt = {}) {
+    const g = this.g, ui = this.ui, prop = this.w.room?.props?.find((p) => p.label === 'PC-Monitor'); if (!prop) return null;
+    const tabs = this.tabs('pc', prop); let tab = this.where === 'pc' ? this.tab : this.firstTab(ui.monitorUse(prop)); if (!tabs.includes(tab)) tab = tabs[0];
+    if (tab === 'shop' || tab === 'bank') tab = tabs.includes('market') ? 'market' : tabs.includes('msgs') ? 'msgs' : null;
+    if (!tab) return null;
+    const M = this.mir ||= this.mirrorDom(), el = M.el, P = opt.size?.(this.topEdge()), W = Math.max(480, Math.round(P?.W || 1000)), H = Math.max(280, Math.round(P?.H || 580));
+    el.style.width = `${W}px`; el.style.height = `${H}px`; el.style.fontSize = `${Math.max(11, Math.min(24, H / 41)).toFixed(2)}px`; el.dataset.tab = tab; // wie size(P)
+    el.querySelector('.mkb-tabs').innerHTML = this.tabHtml(tabs, tab).join('');
+    if (tab === 'msgs') M.chat.render();
+    else {
+      const K = ['pg', 'layout', 'hov', 'hovY', 'colKey', 'colS', 'cols', 'step'], keep = K.map((k) => this[k]);
+      { const mc = COIN[ui.marketCoin]; if (!mc || !this.coins().includes(mc)) ui.marketCoin = 'BTC'; }
+      Object.assign(this, M.cache, { pg: M.pg, hov: null });
+      try {
+        this.render();
+        const f = M.pg.querySelectorAll('.mkp-fact')[1]; if (opt.boot && f) { f.querySelector('b').textContent = 'Fährt hoch …'; f.querySelector('small').textContent = 'Gleich geht’s los'; } // wie das PC-Fenster beim Hochfahren
+      } finally { M.cache = { colKey: this.colKey, colS: this.colS, cols: this.cols, step: this.step }; K.forEach((k, i) => { this[k] = keep[i]; }); }
+    }
+    const q = (sel, i = 0) => el.querySelectorAll(sel)[i]?.textContent || '', mk = tab === 'market';
+    return { el, tab, sig: `${tab}|${W}x${H}|${g.s.day}|${ui.range}|${el.textContent}`, drawn: { tab: q('.mkb-tab.on span'), tabs: [...el.querySelectorAll('.mkb-tab')].map((b) => b.querySelector('span').textContent + (b.querySelector('.mkb-n') ? ` (${b.querySelector('.mkb-n').textContent})` : '')).join(' | '), px: mk ? q('.mkp-px') : '', have: mk ? q('.mkp-fact b') : '', rate: mk ? q('.mkp-fact b', 1) : '', chats: tab === 'msgs' ? el.querySelectorAll('.ch-row').length : 0 } };
+  }
+  mirrorDom() {
+    const box = h('<div class="mk-mirror" aria-hidden="true" inert style="position:fixed;left:-40000px;top:0;pointer-events:none"></div>');
+    const el = h(`<div class="mkb mkb-pc"><div class="mkb-bar"><div class="mkb-tabs"></div><button class="mkb-x" tabindex="-1">${ICON.back}</button></div><div class="mkb-body"><div class="mkb-pane mkb-mk"></div><div class="mkb-pane mkb-msgs"></div></div></div>`);
+    const pg = this.page('pc'), chat = new ChatView(this.g, { face: (k) => this.ui.face(k), money: (v) => this.ui.money(v), onBank: () => {} }); // onBank: die Zeile „Rechnung offen“ wie am PC (angeklickt wird hier nichts)
+    el.querySelector('.mkb-mk').append(pg); el.querySelector('.mkb-msgs').append(chat.el); box.append(el); document.body.append(box);
+    return { box, el, pg, chat, cache: {} };
   }
   // Der Katalog (#build) wandert in den Shop-Reiter und beim Schließen zurück an seinen Platz im HUD
   hostShop() { const b = document.getElementById('build'), pane = this.el?.querySelector('.mkb-shop'); if (!b || !pane || b.parentNode === pane) return; if (!this.home) this.home = { p: b.parentNode, n: b.nextSibling }; pane.append(b); }

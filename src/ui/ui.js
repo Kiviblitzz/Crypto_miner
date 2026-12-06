@@ -31,12 +31,12 @@ const FAC_ACC = { kinder: 'die Wohnung', keller: 'den Keller', werkstatt: 'die W
 // Ziel-Zeile ohne sichtbares Ziel: die laufende Lektion als kurzer Satz (ohne Taste – die steht auf der Karte bzw. am Fadenkreuz)
 const LESSON_LINE = { letter: 'Brief lesen', walk: 'Runter in den Keller', take: 'Teile nehmen', pcbuild: 'Teile einbauen', phone: 'Handy ansehen', bills: 'Kontoauszug ansehen', market: 'Börse ansehen', build: 'Shop ansehen', sleep: 'Abends ins Bett', parcel: 'Paket holen', install: 'Grafikkarte einbauen', skills: 'Fähigkeiten ansehen', speed2: 'Zeit vorspulen', speed3: 'Zeit vorspulen', heat: 'Wärmebild ansehen', rigs: 'Rigs im Shop ansehen', autosell: 'Auto-Verkauf ansehen', company: 'Meine Bude ansehen', coins: 'Coin am Rechner einstellen', cold: 'Cold-Wallet ansehen', map: 'Karte ansehen', ranking: 'Logbuch ansehen', loan: 'Bankkredit ansehen', buycoins: 'Börse ansehen' };
 const BOOT_MS = 2600; // erstes Einschalten: so lange fährt der PC hoch (Piep, Lüfter), dann tickt „Schon geschürft“
-// Rangliste (UI.rankEntries): [Name, ab, Anteil am Netz, bis, feste Leistung in H/s] – alle Namen erfunden
+// Rangliste (UI.rankEntries): [Name, ab, Anteil am Netz, bis, feste Leistung in H/s] – alle Namen erfunden (keiner echten Firma oder Person nachgebaut), Länder als ISO-Kürzel (US, nicht USA), nur wo der Name das Land nicht schon nennt
 const RANK_RIVALS = [
   ['GPU-Farm „Nachtfalter“ (US)', '2010-06-01', 0.03, '2013-01-01'], ['Bastlerforum „Bitbude“', '2010-07-15', 0.02, '2013-09-01'], ['Uni-Cluster Tokio', '2010-09-01', 0.012, '2014-01-01'],
-  ['Studenten-WG Delft (NL)', '2011-02-01', 0.006, '2014-08-01'], ['Hashbaron Pjotr (UA)', '2012-03-01', 0.005, '2016-06-01'], ['Drachenfluss Hash (CN)', '2013-05-01', 0.008, '2021-06-01'],
-  ['Bergwerk Zillertal (AT)', '2013-09-01', 0.0025, '2020-03-01'], ['GigaWatt Mining (USA)', '2014-01-01', 0.006], ['Nordlicht Hash (IS)', '2014-06-01', 0.0025],
-  ['Sibir Energo (RU)', '2016-01-01', 0.0035], ['Pacific Rigs (CA)', '2017-01-01', 0.002], ['TexaHash Inc.', '2019-01-01', 0.0045], ['Desert Hash (AE)', '2021-06-01', 0.003], ['Andes Mining (PY)', '2022-01-01', 0.0018],
+  ['Studenten-WG Delft (NL)', '2011-02-01', 0.006, '2014-08-01'], ['Hashbaron Ostap (UA)', '2012-03-01', 0.005, '2016-06-01'], ['Drachenfluss Hash (CN)', '2013-05-01', 0.008, '2021-06-01'],
+  ['Bergwerk Zillertal (AT)', '2013-09-01', 0.0025, '2020-03-01'], ['Rustbelt Hash (US)', '2014-01-01', 0.006], ['Nordlicht Hash (IS)', '2014-06-01', 0.0025],
+  ['Taiga Hash (RU)', '2016-01-01', 0.0035], ['Pacific Rigs (CA)', '2017-01-01', 0.002], ['TexaHash Inc.', '2019-01-01', 0.0045], ['Desert Hash (AE)', '2021-06-01', 0.003], ['Paraná Hash (PY)', '2022-01-01', 0.0018],
   ['Kellerkind Jens (DE)', '2010-11-01', 0, '2014-01-01', 1.5e9], ['Garagen-Rig Sven (SE)', '2011-06-01', 0, '2016-01-01', 25e9], ['Dachboden Kowalski (PL)', '2013-03-01', 0, '2019-01-01', 9e11],
   ['Hobbyhalle Lüdenscheid', '2015-01-01', 0, '2021-01-01', 6e13], ['Solarscheune Meier (CH)', '2017-06-01', 0, null, 2.5e15], ['Windpark Friesland Hash', '2020-01-01', 0, null, 8e16],
 ];
@@ -132,7 +132,7 @@ export class UI {
     game.on('skills', () => { skRefresh(this); this.dock(); });
     world.onIncome = () => { this.bumpWallet(); this.audio?.tick?.(); };
     world.onLamp = (on) => { if (on) this.lampHint?.remove(); this.toast(on ? 'Taschenlampe an' : 'Taschenlampe aus', 'info', 1500); this.keysHint(); };
-    world.onPause = () => this.pause(true);
+    world.onPause = () => { if (this.escSoft()) return; this.pause(true); }; // Browser hat die Maus per Esc freigegeben: erst Offenes (Morgenkarte) zu, dann Pause
     world.onUiEsc = () => { if (this.mg || this.stickyModal()) return; if (this.escLocal?.()) return; if (this.mk?.esc?.()) return; this.resume(); };
     world.onCanvasClickInUI = () => this.resume();
     world.onPowerChange = (off) => { if (off) this.audio?.powerCut?.(); else this.audio?.powerBack?.(); }; // Sicherung im laufenden Raum raus/rein (nicht beim Betreten): Licht flackert in der Welt, hier der Ton
@@ -278,11 +278,19 @@ export class UI {
     const be = ce.querySelector('.bill-due'), bt = bsub; if (be.textContent !== bt) be.textContent = bt; be.classList.toggle('neg', ob > 0); be.style.display = bt ? '' : 'none';
     const put = (id, html) => { const c = (this.topHtml ||= {}); if (c[id] !== html) { c[id] = html; $(id).innerHTML = html; } }; // nur bei Änderung ins DOM (Animationen laufen durch)
     put('#st-nw', `<div class="l">Vermögen</div><div class="v">${fmtUSD(this.dNw)}</div>`);
-    put('#st-profit', `<div class="l">Gewinn / Tag</div><div class="v ${p.net >= 0 ? 'pos' : 'neg'}">${p.net >= 0 ? '+' : ''}${fmtUSD(p.net)}</div>`);
+    put('#st-profit', `<div class="l">Gewinn / Tag</div><div class="v ${p.net >= 0 ? 'pos' : 'neg'}"${p.net < -0.005 ? ` data-why="${esc(this.lossWhy())}"` : ''}>${p.net >= 0 ? '+' : ''}${fmtUSD(p.net)}</div>`); // Minus mit Grund („· Miete“), sonst liest es sich, als koste der PC Geld
     put('#st-btc', `<div class="l">Bitcoin</div><div class="v">${fmtUSD(btc)} <small class="${ch >= 0 ? 'pos' : 'neg'}">${ch >= 0 ? '▲' : '▼'} ${Math.abs(ch).toLocaleString('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} %</small></div>`);
     put('#st-hash', `<div class="l">${ALGO_LABEL[shAlgo]} Hashrate</div><div class="v">${fmtHash(sh, shAlgo)}</div>`);
   }
 
+  // Wofür geht das Geld? Die zwei größten laufenden Kosten pro Tag, z. B. „ · Miete“ oder „ · Miete + Strom“ (Strom nur, wenn er extra kostet)
+  lossWhy() {
+    const g = this.g, s = g.s, c = { Miete: 0, Strom: 0 };
+    for (const id of s.unlocked || []) { const sm = g.summary[id]; if (!sm) continue; if (!sm.tripped) c.Strom += Math.max(0, sm.watt / 1000 * 24 - (g.solarKwh?.(id) || 0)) * sm.elec; c.Miete += (FACILITY[id]?.rent || 0) / 30.4 * (g.fx?.('rent', id) ?? 1); }
+    c.Löhne = (g.staffMonthly?.() || 0) / 30.4; c.Zinsen = s.loan > 0 ? s.loan * (g.loanRate?.() || 0) / 365 : 0;
+    const top = Object.entries(c).filter(([, v]) => v > 0.005).sort((a, b) => b[1] - a[1]).slice(0, 2).map(([k]) => k);
+    return top.length ? ` · ${top.join(' + ')}` : '';
+  }
   // Tempo 0 (Taste, Knopf II): „Pausiert“-Schild oben, wie in Cities: Skylines – sonst steht die Zeit, ohne dass man es merkt
   pauseTag() {
     const s = this.g.s, on = s.speed === 0 && !this.paused && !this.sleeping && this.w.mode !== 'map' && !!$('#splash')?.classList.contains('hidden');
@@ -328,8 +336,9 @@ export class UI {
     }
     if (!pos && play && where && gl === 'Paket holen' && parcelFirst) { route('parcels', 'Paket', 'parcel'); { const q = pos && w.toScreen(...pos); if (q && q.dist < 1.7 && q.on) pos = null; } }
     if (!pos && play && home && gl === 'Abends ins Bett') { const pr = w.room?.props?.find((p) => p.action === 'sleep'); if (pr) { pos = [pr.c[0], pr.c[1] + (pr.s?.[1] || 0.4) / 2 + 0.35, pr.c[2]]; label = 'Bett'; kind = 'bed'; aimed = w.aim?.prop === pr; } }
-    if (!pos && play && home && (gl === 'Grafikkarte einbauen' || gl === 'Stärkeres Netzteil einbauen')) { const pc = g.facObjects('kinder').find((o) => o.type === 'tower' && o.parts); if (pc) { pos = [pc.x, 0.78, pc.z]; label = 'Dein PC'; kind = 'pc'; aimed = w.aim?.uid === pc.uid; } }
-    const msgMain = !this.shownGoal; // ungelesene Nachricht als Hauptmarker nur, wenn die Ziel-Zeile auf sie wartet – sonst kleines Symbol am Monitor (msgMark)
+    if (!pos && play && (home || where) && (gl === 'Grafikkarte einbauen' || gl === 'Stärkeres Netzteil einbauen') && !(home || where === 'up')) route('kinder', 'Wohnung'); // Paket im Treppenhaus/Keller ausgepackt: erst zurück in die Wohnung
+    if (!pos && play && (home || where === 'up') && (gl === 'Grafikkarte einbauen' || gl === 'Stärkeres Netzteil einbauen')) { const pc = g.facObjects('kinder').find((o) => o.type === 'tower' && o.parts); if (pc) { pos = [pc.x, 0.78, pc.z]; label = 'Dein PC'; kind = 'pc'; aimed = w.aim?.uid === pc.uid; } }
+    const msgMain = !this.shownGoal && !this.goalLesson; // ungelesene Nachricht als Hauptmarker nur, wenn die Ziel-Zeile auf sie wartet (nicht bei „Karte ansehen“ & Co.) – sonst kleines Symbol am Monitor (msgMark)
     if (!pos && play && !where && w.facId === 'werkstatt') { // Werkstatt: Umzugskisten, Papas Miner, Papa selbst (Quest), ohne Handy der PC in Papas Ecke
       const fitsHere = (sid) => { const e = g.stockFind(sid), d = e && PLACEABLE[e.type]; return !!d && g.placeableAllowed(d, 'werkstatt') && g.slotOk('werkstatt', d); }; // volle Werkstatt: kein Dauer-Marker auf Kisten
       const cr = Object.entries(w.papaCrates || {}).filter(([sid]) => fitsHere(sid)), cp = w.camera.position, st = g.papaSt();
@@ -358,7 +367,7 @@ export class UI {
     const ex = sp.side < 0 ? 150 : innerWidth - 150, ey = Math.min(innerHeight - 140, fcTop, Math.max(200, sp.front ? sp.y : innerHeight * 0.55));
     el.style.transform = sp.on ? `translate(${Math.round(sp.x)}px, ${Math.round(Math.min(sp.y, innerHeight - 120))}px)` : `translate(${ex}px, ${Math.round(ey)}px)`;
     // nicht mit Meldungen und Lektionskarten überlappen (der Marker scheint sonst durch die Handy-Karte)
-    const mr = el.querySelector('.om-in').getBoundingClientRect(); let hit = false; for (const t of document.querySelectorAll('#toasts .toast, #featcards .featcard')) { const r = t.getBoundingClientRect(); if (mr.right > r.left - 12 && mr.left < r.right + 12 && mr.bottom > r.top - 12 && mr.top < r.bottom + 12) { hit = true; break; } } el.style.visibility = hit ? 'hidden' : '';
+    const mr = el.querySelector('.om-in').getBoundingClientRect(); let hit = false; for (const t of document.querySelectorAll('#toasts .toast, #featcards .featcard, .hcard:not(.wait)')) { const r = t.getBoundingClientRect(); if (mr.right > r.left - 12 && mr.left < r.right + 12 && mr.bottom > r.top - 12 && mr.top < r.bottom + 12) { hit = true; break; } } el.style.visibility = hit ? 'hidden' : '';
     const t = el.querySelector('.om-t'), full = label; if (t.textContent !== full) t.textContent = full;
   }
   // Kleines Brief-Symbol über dem PC-Monitor: Ungelesenes wartet, ist aber gerade nicht das Ziel (kein Pfeil am Rand)
@@ -389,7 +398,7 @@ export class UI {
     const put = (sel, t) => { const e = el.querySelector(sel); if (e && e.textContent !== t) e.textContent = t; };
     put('.wv', fmtCoin(live)); put('.wu', usd < 0.01 ? '< 1 Cent' : `≈ ${fmtUSD(usd)}`); put('.wrate', `+${fmtCoin(rate)} BTC/Tag`); { const wr = el.querySelector('.wr'), d = rate > 0 ? '' : 'none'; if (wr && wr.style.display !== d) wr.style.display = d; } // Ertrag als Coins, am Bestand – nicht am Kontostand
     if (el.title !== tip) el.title = tip;
-    const pl = document.getElementById('pcb-live'); if (pl) { const boot = performance.now() < (this.bootUntil || 0), pb = this.pendingBtc() + (w.ex + w.cold - (this.btcAtStart ?? 0)); const t2 = boot ? 'Fährt hoch …' : '₿ ' + fmtCoin(Math.max(0, pb)); if (pl.textContent !== t2) pl.textContent = t2; pl.parentElement?.classList.toggle('booting', boot); } // dieselben gültigen Stellen wie oben (₿ 0,000361), nach dem kurzen Hochfahren
+    const pl = document.getElementById('pcb-live'); if (pl) { const boot = performance.now() < (this.bootUntil || 0), pb = this.pendingBtc() + (w.ex + w.cold - (this.btcAtStart ?? 0)); const t2 = boot ? 'Fährt hoch …' : '₿ ' + fmtCoin(Math.max(0, pb)); if (pl.textContent !== t2) pl.textContent = t2; pl.parentElement?.classList.toggle('booting', boot); const lb = pl.parentElement?.querySelector('.lab'), l2 = boot ? 'Gleich geht’s los' : 'Schon geschürft'; if (lb && lb.textContent !== l2) lb.textContent = l2; } // dieselben gültigen Stellen wie oben (₿ 0,000361), nach dem kurzen Hochfahren
   }
   bumpWallet() { const el = $('#st-wallet'); if (!el) return; el.classList.remove('bump'); void el.offsetWidth; el.classList.add('bump'); }
 
@@ -437,7 +446,7 @@ export class UI {
     const g = this.g; let id = null; for (const f of g.s.unlocked || []) for (const o of g.s.fac[f]?.objects || []) { if (this.devClass(o.type) === c) id = o.type; for (const it of o.items || []) if (it?.id && this.devClass(it.id) === c) id = it.id; }
     const d = PLACEABLE[id]; if (!d) return;
     const gpuRef = (algo) => { let best = 0; for (const f of g.s.unlocked || []) for (const o of g.s.fac[f]?.objects || []) for (const gid of o.parts?.gpus || []) best = Math.max(best, PART[gid]?.hash?.[algo] || 0); if (!best) for (const p of g.partList('gpu')) best = Math.max(best, p.hash?.[algo] || 0); return best; };
-    const T = { rig: 'Rig', fpga: 'FPGA', asic: 'ASIC', container: 'Container' }[c];
+    const T = { rig: 'Mining-Rig', fpga: 'FPGA-Board', asic: 'ASIC-Miner', container: 'Mining-Container' }[c];
     let sub = '';
     if (c === 'rig') sub = `Platz für ${d.maxGpu} Grafikkarten`;
     else if (c === 'container') sub = `Platz für ${d.slots} Miner`;
@@ -445,7 +454,11 @@ export class UI {
     if (rt && !/Grafikkarten$/.test(sub)) sub += ` · ${rt}`;
     document.getElementById('jumpcard')?.remove(); clearTimeout(this.jcT);
     const el = h(`<div id="jumpcard" class="hcard"><div class="hc-k">Neu</div><div class="hc-t">${esc(T)}</div><div class="hc-s">${sub}</div></div>`); document.body.append(el);
-    this.audio?.jump?.(); this.jcT = setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 500); }, 5200);
+    this.audio?.jump?.();
+    // 5,2 s sichtbar – solange Pause, Intro, Schlafszene oder Tagesbilanz (gleiche Stelle) davor sind, wartet die Karte unsichtbar
+    const hid = () => this.paused || this.sleeping || this.modalKind === 'intro' || !!this.morningOff || !!document.getElementById('settings')?.matches(':not(.hidden)');
+    let seen = 0; const tick = () => { if (!el.isConnected) return; const w = hid(); el.classList.toggle('wait', w); if (!w) seen += 250; if (seen >= 5200) { el.classList.add('out'); setTimeout(() => el.remove(), 500); return; } this.jcT = setTimeout(tick, 250); };
+    el.classList.toggle('wait', hid()); this.jcT = setTimeout(tick, 250);
   }
 
   // ---------- Standorte ----------
@@ -619,13 +632,14 @@ export class UI {
     const hadLv = !!this.lvQ;
     if (this.lvQ) { const [k, lv] = this.lvQ; this.lvQ = null; this.lvBusy = true; setTimeout(() => this.levelUp(k, lv), 2600); }
     this.osWiz = null; // Installer bricht mit dem Schließen des Inspektors ab
-    this.flushMsgs?.(hadLv ? 7200 : 3000); this.keysHint();
+    this.flushMsgs?.(hadLv ? 7200 : 3000); this.keysHint(); this.evPill();
     if (this.w.mode === 'ui' || this.w.mode === 'play') this.w.setMode('play');
   }
   // Pause → „Hauptmenü“: speichern, dann neu laden – dort Weiterspielen oder Neues Spiel
   toTitle() { if (!this.g.save()) { this.toast('Speichern fehlgeschlagen – bleib lieber hier.', 'bad', 3000); return; } location.reload(); }
   pause(on) {
     if (!on) this.settings?.pauseOff?.(); // Pause zu: die Einstellungen darüber auch
+    if (on) this.psSync();
     if (on) { const yb = $('#ps-year'); if (yb) yb.style.display = this.g.s.flags?.yrSeen || this.pref?.year === false ? '' : 'none'; } // Jahresrückblick-Schalter erst nach dem ersten Rückblick
     if (on && !this.paused) this.pausedAt = performance.now();
     this.paused = on; this.w.paused = on; // Welt: keine Bewegung/Spieltasten in der Pause
@@ -789,30 +803,35 @@ export class UI {
       fx.classList.add('morning'); this.audio?.alarm?.();
       setTimeout(() => {
         fx.classList.add('out'); setTimeout(() => { fx.remove(); this.sleeping = false; }, 900);
-        if (this.morningOn()) this.morningCard(day, mined); // Morgenkarte statt flüchtigem Toast (abschaltbar in der Pause)
-        else this.toast(`Guten Morgen – ${esc(day)}${mined >= 0.005 ? ` · nachts geschürft: ₿ ${fmtCoin(mined)}` : ''}`, 'good', 4200);
+        // Tagesbilanz (Morgenkarte) statt flüchtigem Toast – abschaltbar; ohne Inhalt nur der Toast
+        if (!(this.morningOn() && this.morningCard(day, mined))) this.toast(`Guten Morgen – ${esc(day)}${mined >= 0.005 ? ` · nachts geschürft: ₿ ${fmtCoin(mined)}` : ''}`, 'good', 4200);
       }, 1100);
     }, 2500);
   }
   // Nach echtem Schlafen (nicht beim Vorspulen): höchstens drei Zeilen wie Stardews Tagesabrechnung – weg mit E, Leertaste, Klick oder Esc (Esc nur die Karte)
-  morningOn() { try { const v = localStorage.getItem('hashwerk_morning'); if (v != null) return v !== '0'; } catch (e) { /* ohne Speicher: Einstellung */ } return this.pref?.morning !== false; }
-  setMorning(on) { if (this.pref) this.pref.morning = !!on; try { localStorage.setItem('hashwerk_morning', on ? '1' : '0'); } catch (e) { /* nur für diese Sitzung */ } this.savePref?.(); }
+  // Tagesbilanz an/aus: nur prefs.morning (Einstellungen → Spiel, Kurzschalter in der Pause); der alte Wert „hashwerk_morning“ wird in prefs.load() einmal übernommen
+  morningOn() { return this.pref?.morning !== false; }
+  setMorning(on) { if (this.pref) this.pref.morning = !!on; this.savePref?.(); this.psSync(); }
+  psSync() { for (const f of this.psApply || []) f(); } // Kurzschalter in der Pause nachziehen (nach Änderung in den Einstellungen)
   morningCard(day, mined) {
-    const g = this.g, s = g.s, p1 = g.price('BTC') || 0, p0 = g.price('BTC', s.day - 1) || p1, ch = p0 > 0 ? (p1 / p0 - 1) * 100 : 0, L = [];
+    const g = this.g, s = g.s, p1 = g.price('BTC') || 0, p0 = g.price('BTC', s.day - 7) || p1, ch = p0 > 0 ? (p1 / p0 - 1) * 100 : 0, L = [];
     if (mined > 1e-9) L.push(`Nachts geschürft: <b>₿ ${fmtCoin(mined)}</b>${mined * p1 >= 0.005 ? ` <span class="hc-d">(≈ ${fmtUSD(mined * p1)})</span>` : ''}`);
     if (p1 > 0 && (g.has('market') || !s.flags.tutor)) L.push(`Bitcoin ${fmtUSD(p1)} <span class="${ch >= 0 ? 'pos' : 'neg'}">${ch >= 0 ? '▲' : '▼'} ${fmtNum(Math.abs(ch), 1)} %</span>`);
     const ob = g.owed?.() || 0, dl = (g.nextBillDay?.() ?? s.day + 99) - s.day, est = ob <= 0 && s.flags.miningStarted && dl <= 3 ? g.billEstimate?.() || 0 : 0;
     if (s.parcels?.length) L.push(`Heute: ${s.parcels.length > 1 ? `${s.parcels.length} Pakete` : 'Paket'} vor der Tür`);
     else if (ob > 0) L.push(`<span class="neg">Offene Rechnung: ${fmtUSD(ob)}</span>`);
-    else if (est >= 1) L.push(`Heute: Abrechnung ${dl <= 0 ? 'heute' : dl === 1 ? 'morgen' : `in ${dl} Tagen`} (~${fmtUSD(est)})`);
+    else if (est >= 1) L.push(`Abrechnung ${dl <= 0 ? 'heute' : dl === 1 ? 'morgen' : `in ${dl} Tagen`}: ~${fmtUSD(est)}`); // wie im HUD unterm Kontostand
+    if (!L.length) return false; // nichts zu melden: nur der kurze Toast (sleepScene)
     this.morningOff?.();
     const el = h(`<div id="morning" class="hcard" title="Weiter mit ${esc(K('use'))}, Leertaste oder Klick"><div class="hc-k">Guten Morgen · ${esc(day)}</div>${L.slice(0, 3).map((t) => `<div class="hc-l">${t}</div>`).join('')}<div class="hc-x">${kbd('use')} weiter</div></div>`);
     document.body.append(el); const t0 = performance.now();
-    const off = () => { if (this.morningOff !== off) return; this.morningOff = null; clearTimeout(tm); window.removeEventListener('keydown', onKey, true); window.removeEventListener('pointerdown', onPtr, true); el.classList.add('out'); setTimeout(() => el.remove(), 500); };
+    const sp0 = s.speed || 0; if (sp0 > 1) this.setSpeed(1); // beim Lesen keine Stunden verlieren: kurz Echtzeit, danach wieder das alte Tempo
+    const off = () => { if (this.morningOff !== off) return; this.morningOff = null; clearTimeout(tm); if (sp0 > 1 && this.g.s === s && s.speed === 1) this.setSpeed(sp0); window.removeEventListener('keydown', onKey, true); window.removeEventListener('pointerdown', onPtr, true); el.classList.add('out'); setTimeout(() => el.remove(), 500); };
     const onKey = (e) => { if (performance.now() - t0 < 400 || e.repeat) return; if (e.key === 'Escape' || keyIs('use', e) || keyIs('speed', e) || e.code === 'Space') { e.preventDefault(); e.stopImmediatePropagation(); off(); } }; // nur die Karte – kein Pausenmenü, kein Tempo, nichts benutzen
     const onPtr = (e) => { if (performance.now() - t0 < 400 || e.button > 0) return; e.preventDefault(); e.stopImmediatePropagation(); off(); };
     const tm = setTimeout(off, 14000);
     this.morningOff = off; window.addEventListener('keydown', onKey, true); window.addEventListener('pointerdown', onPtr, true);
+    return true;
   }
   // Was kann man am Monitor? 'both' (Shop und Börse), 'shop', 'market' oder '' – der Shop nur am PC-Monitor in der Wohnung
   monitorUse(p) {
@@ -866,6 +885,7 @@ export class UI {
     this.inspUid = uid;
     if (!uid) { el.classList.add('hidden'); this.pickType = null; this.showRun = false; this.w.focusObject?.(null); this.w.ghostPart?.(null); return; }
     const o = this.g.findObj(uid); if (!o) { el.classList.add('hidden'); this.inspUid = null; return; }
+    if (this.w.mode === 'play') this.openUI(); // Inspektor offen ⇒ Fenster-Modus mit freier Maus (sonst gibt Esc im Browser nur die Maus frei und das Spiel pausiert)
     el.classList.toggle('hidden', !!this.mg); // Mini-Spiel ersetzt den Inspektor, bis es vorbei ist
     const def = PLACEABLE[o.type], g = this.g;
     this.w.focusObject?.(o.type === 'tower' && o.parts && g.s.chapter === 0 ? uid : null);
@@ -1034,7 +1054,7 @@ export class UI {
     const firstNext = running ? null : steps.map(([t]) => t).find((t) => !cur(t) && s.inv?.includes(t) && !((t === 'cpu' || t === 'gpu') && !p.mobo));
     setTimeout(() => this.w.ghostPart?.(o.uid, firstNext, s.invIds?.[firstNext]), 0);
     const sec = h(`<div class="pcb ${running ? 'running' : ''}"></div>`);
-    if (running) { const left = (this.bootUntil || 0) - performance.now(), boot = left > 0; sec.append(h(`<div class="pcb-live ${boot ? 'booting' : ''}"><span class="lab">Schon geschürft</span><b id="pcb-live">${boot ? 'Fährt hoch …' : '₿ 0'}</b><span class="sub">Dein PC arbeitet jetzt für dich.</span><i class="pcb-boot" style="animation-delay:${boot ? Math.round(left - BOOT_MS) : 0}ms"></i></div>`)); } // Hochfahren: Balken läuft weiter, auch wenn der Inspektor neu zeichnet
+    if (running) { const left = (this.bootUntil || 0) - performance.now(), boot = left > 0; sec.append(h(`<div class="pcb-live ${boot ? 'booting' : ''}"><span class="lab">${boot ? 'Gleich geht’s los' : 'Schon geschürft'}</span><b id="pcb-live">${boot ? 'Fährt hoch …' : '₿ 0'}</b><span class="sub">Dein PC arbeitet jetzt für dich.</span><i class="pcb-boot" style="animation-delay:${boot ? Math.round(left - BOOT_MS) : 0}ms"></i></div>`)); } // Hochfahren: Balken läuft weiter, auch wenn der Inspektor neu zeichnet
     const partsBox = running ? h(`<details class="pcb-parts"><summary>Verbaute Teile (${g.partIds(o).length})</summary></details>`) : null; if (partsBox) sec.append(partsBox);
     steps.forEach(([t, lab]) => {
       const id = cur(t), snapping = this.installing && this.installingType === t, it = id ? PART[id] : null, carried = s.inv?.includes(t), lying = s.loose?.[t];
@@ -1149,8 +1169,8 @@ export class UI {
   goals() {
     const el = $('#goals'), g = this.g, s = g.s;
     const ch = CHAPTERS[s.chapter];
-    el.innerHTML = ''; this.shownGoal = null; this.goalLine = '';
-    const fin = () => el.classList.toggle('empty', !el.childElementCount);
+    el.innerHTML = ''; this.shownGoal = null; this.goalLine = ''; this.goalLesson = null; // goalLesson: Ziel-Zeile ist eine Lektion („Karte ansehen“) – der Marker zeigt dann nicht auf Nachrichten
+    const fin = () => { this.evPill(el); el.classList.toggle('empty', !el.childElementCount); }; // unter dem Ziel: aufgeschobene Entscheidung (evPill)
     const line = (txt, cls = '', title = '', extra = '') => (this.goalLine = txt, el.append(h(`<div class="goal ${cls}" ${title ? `title="${esc(title)}"` : ''}><div class="ck"></div><div>${esc(txt)}${extra}</div></div>`)));
     // Hindernis (offene Rechnung, Strom gesperrt, Papas Umschlag): ersetzt die Zeile, statt angehängt zu werden
     const blk = g.blocker?.(); if (blk?.text) { line(blk.text, `next block ${blk.kind || ''}`); fin(); return; }
@@ -1165,10 +1185,10 @@ export class UI {
       // Wartezeit: bis das Kapitel weitergeht – Wartedatum = spätestes aus minDate und den orDates der offenen „Fülle …“-Ziele (Grund im Tooltip)
       const wd = ch.goals.filter((x) => !s.goals[x.id] && x.skip && x.orDate).reduce((d, x) => (g.orDate(ch, x) > d ? g.orDate(ch, x) : d), g.chMinDate?.(ch) || ch.minDate);
       const ww = first ? this.goalWait(first) : '', wdD = Math.max(toDay(wd), g.chReadyDay?.(ch) || 0); // Kapitel-Sperre: höchstens ein Wechsel pro 30 Tage (Game.chReadyDay)
-      if (first?.id === 'gpuorder' && g.lesson() === 'market') line('Börse ansehen'); // Anlernen: zwischen Einschalten und Shop – erst die Börse ansehen
+      if (first?.id === 'gpuorder' && g.lesson() === 'market') { this.goalLesson = 'market'; line('Börse ansehen'); } // Anlernen: zwischen Einschalten und Shop – erst die Börse ansehen
       else if (ww) line(ww, 'wait'); // z. B. „Erste ASICs ab Februar 2013“
       else if (s.flags.miningStarted && s.day < wdD && ch.goals.every((x) => s.goals[x.id] || x.skip)) { const wi = new Date(wdD * 864e5).toISOString().slice(0, 10); line(ch.unlock ? `${FACILITY[ch.unlock].short} ab ${this.monthYear(wi)}` : `Finale ab ${this.monthYear(wi)}`, 'wait', toDay(wd) > s.day ? ch.waitText || '' : ''); }
-      else { const les = g.lesson(), lt = les ? LESSON_LINE[les] || FEATURES[les]?.title : ''; if (lt) line(lt); else if (s.flags.miningStarted) line('PC schürfen lassen', 'wait'); } // nie leer: die laufende Lektion (ohne Taste), sonst weiter schürfen
+      else { const les = g.lesson(), lt = les ? LESSON_LINE[les] || FEATURES[les]?.title : ''; if (lt) { this.goalLesson = les; line(lt); } else if (s.flags.miningStarted) line('PC schürfen lassen', 'wait'); } // nie leer: die laufende Lektion (ohne Taste), sonst weiter schürfen
       fin(); return;
     }
     this.shownGoal = go;
@@ -1178,7 +1198,7 @@ export class UI {
     const left = go.action ? g.payLeft(go) : 0, paid = go.action ? g.payPaid(go) : 0;
     if (go.action) { const fund = Math.min(g.payFunds(), left); prog = `<span class="cnt" title="Konto und Coins (nach Gebühr) – was auf dem Konto fehlt, wird beim Bezahlen aus den Coins verkauft">${fmtNum(Math.floor(fund), 0)} / ${this.money(left)}</span>`; }
     const gk = s.chapter + ':' + go.id, enter = gk !== this.goalKey; this.goalKey = gk;
-    const bag = s.loose && !s.flags.miningStarted && go.id === 'collect' ? `<span class="bag">${g.firstNeed().map((t) => `<i class="${s.loose[t] ? 'miss' : 'got'}" title="${PNAME[t]}${s.loose[t] ? ' – noch nicht gefunden' : ' – eingesammelt'}">${partSvg(t, 16)}${s.loose[t] ? '' : '<b class="tk"></b>'}<em>${{ mobo: 'Board', cpu: 'CPU', gpu: 'GPU', psu: 'Netzteil' }[t]}</em></i>`).join('')}</span>` : '';
+    const bag = s.loose && !s.flags.miningStarted && go.id === 'collect' ? `<span class="bag">${g.firstNeed().map((t) => `<i class="${s.loose[t] ? 'miss' : 'got'}" title="${PNAME[t]}${s.loose[t] ? ' – noch nicht gefunden' : ' – eingesammelt'}">${partSvg(t, 16)}${s.loose[t] ? '' : '<b class="tk"></b>'}<em>${{ mobo: 'Mainboard', cpu: 'Prozessor', gpu: 'Grafikkarte', psu: 'Netzteil' }[t]}</em></i>`).join('')}</span>` : '';
     const step = this.goalStep(go);
     const gtext = step || ((go.id === 'sell' && !g.has('market') ? 'PC schürfen lassen' : go.id === 'pcbuild' && this.w.facId === 'keller' ? 'Zurück in die Wohnung' : go.text) + (go.skip && ch.unlock && !ch.hard ? ` → ${FACILITY[ch.unlock].short} sofort` : '')); // kurz: höchstens ein paar Wörter; „sofort“ nur, wenn ein voller Standort das Wartedatum wirklich aufhebt (Game.chSkip)
     this.goalLine = gtext;
@@ -1231,6 +1251,7 @@ export class UI {
   rigStock(site) { const g = this.g; return g.stockGroups().find((x) => { const d = PLACEABLE[x.e.type]; return d?.kind === 'rig' && !x.e.moved && g.placeableAllowed(d, site) && g.slotOk(site, d); }) || null; }
   // Taste G: Bezahl-Aktion des sichtbaren Ziels (z. B. die Strom-Nachzahlung) – ohne sichtbares Bezahl-Ziel tut G nichts
   goalActionKey() {
+    if (this.evWaiting() && this.evKeyFree()) return this.evReopen(); // aufgeschobene Entscheidung: die Ziel-Taste holt sie zurück, wenn es am Ziel nichts zu tun gibt
     const s = this.g.s, ch = CHAPTERS[s.chapter]; if (!ch) return egoalKey(this);
     if (this.goalPlace && this.goalLine === 'Gehäuse aufstellen') { const k = this.goalPlace; this.placeFromStock(k); return true; } // ausgepacktes Gehäuse: G stellt es auf
     const go = this.shownGoal; if (!go?.action || s.goals[go.id] || !ch.goals.includes(go)) return false;
@@ -1316,7 +1337,7 @@ export class UI {
     this.modalBack = sub ? 'insp' : null;
     this.openUI(); const m = $('#modal'); m.classList.remove('hidden'); const card = m.querySelector('.modal-card'); card.className = 'modal-card ' + cls; card.scrollTop = 0; /* neues Fenster beginnt oben (reCompany stellt die Position selbst wieder her) */ const b = m.querySelector('.modal-body'); b.innerHTML = ''; b.append(node); this.modalKind = kind; document.body.dataset.modal = kind || ''; this.dock(); }
   closeInspector() { if (!this.inspUid) return; this.inspUid = null; $('#inspector').classList.add('hidden'); this.w.select(null); this.w.focusObject?.(null); this.w.ghostPart?.(null); this.pickType = null; this.showRun = false; this.osWiz = null; }
-  closeModal() { const wasEvent = this.modalKind === 'event', back = this.modalBack; this.modalBack = null; if (back === 'insp' && this.inspUid) $('#inspector').classList.remove('hidden'); $('#modal').classList.add('hidden'); this.modalKind = null; document.body.dataset.modal = ''; this.dock(); const cb = this.onModalClose; this.onModalClose = null; cb?.(); if (wasEvent && this.g.s.ev?.open) this.evSnooze = this.g.s.ev.open.key; else if (this.g.s.ev?.open) setTimeout(() => this.tryEvent(), 500); if (!this.inspUid && !document.body.classList.contains('show-build') && $('#modal').classList.contains('hidden') && (this.w.mode === 'ui')) this.w.setMode('play'); }
+  closeModal() { const wasEvent = this.modalKind === 'event', back = this.modalBack; this.modalBack = null; if (back === 'insp' && this.inspUid) $('#inspector').classList.remove('hidden'); $('#modal').classList.add('hidden'); this.modalKind = null; document.body.dataset.modal = ''; this.dock(); const cb = this.onModalClose; this.onModalClose = null; cb?.(); if (wasEvent && this.g.s.ev?.open) this.evSnooze = this.g.s.ev.open.key; else if (this.g.s.ev?.open) setTimeout(() => this.tryEvent(), 500); this.evPill(); if (!this.inspUid && !document.body.classList.contains('show-build') && $('#modal').classList.contains('hidden') && (this.w.mode === 'ui')) this.w.setMode('play'); }
   story(title, html, btn = 'Los geht’s') {
     const n = h(`<div class="story"><div class="ch">${esc(title)}</div><p>${html}</p><div class="row" style="justify-content:flex-end"><button class="btn primary">${btn}</button></div></div>`);
     n.querySelector('button').onclick = () => this.closeModal();
@@ -1373,7 +1394,9 @@ export class UI {
     this.w.screensDirty = true; this.dock(); this.keysHint();
     if (this.mk?.where) { this.audio?.message?.(); return; } // Browser am PC offen: Chat zeigt sie gleich, sonst steht die Zahl am Reiter „Nachrichten“ – kein „am PC“-Toast, man sitzt ja davor
     const now = performance.now(); if (now - (this.pcMsgAt || 0) < 8000) return; this.pcMsgAt = now;
-    setTimeout(() => { if (this.mk?.where) return; this.audio?.uhoh?.(); this.toast('Neue Nachricht am PC', 'info', 4200); }, 300); // inzwischen am PC: kein Toast
+    // Jubel geht vor: steht gerade ein Erfolgs-Toast („Dein PC läuft!“, „… × so schnell!“), wartet der Hinweis, bis er weg ist (bei offenem Fenster sieht man nur den letzten Toast)
+    const t0 = now, show = () => { if (this.mk?.where) return; if ([...$('#toasts').children].some((e) => e.classList.contains('good')) && performance.now() - t0 < 20000) { setTimeout(show, 500); return; } this.audio?.uhoh?.(); this.toast('Neue Nachricht am PC', 'info', 4200); };
+    setTimeout(show, 300); // inzwischen am PC: kein Toast
   }
   // Ereignis entschieden: Frage, eigene Antwort (rechts) und Reaktion landen im Chat der Person – die Reaktion bei der, die spricht („<b>Kemal:</b> …“)
   eventChat(e, intro, label, reply) {
@@ -1524,9 +1547,28 @@ export class UI {
   // Wartende Fenster (Ereignis, Jahresrückblick) nie über ein offenes Fenster legen und nicht vor eine Taste drängeln, die der Spieler gerade gedrückt hat
   popupBusy() { return !!(this.modalKind || this.inspUid || this.w.focus || this.w.empire || this.paused || this.sleeping || this.mg || this.mk?.where || this.morningOff || document.getElementById('lvup') || !document.getElementById('splash')?.classList.contains('hidden') || document.body.classList.contains('show-build') || performance.now() - (this.inputAt || 0) < 1200); }
   tryEvent() {
-    const o = this.g.s.ev?.open; if (!o || this.evSnooze === o.key) { this.dock(); return; }
+    const o = this.g.s.ev?.open; this.evPill(); if (!o || this.evSnooze === o.key) { this.dock(); return; }
     if (this.popupBusy()) { this.dock(); return; }
     this.eventCard();
+  }
+  // Mit Esc aufgeschobene Entscheidung: eine kleine Zeile unter dem Ziel („Deniz wartet auf Antwort · noch 5 Tage“), bis entschieden oder abgelaufen ist.
+  // Klick öffnet das Ereignis wieder, ebenso die Ziel-Taste, wenn das Ziel gerade nichts zu bezahlen oder aufzustellen hat (evKeyFree). Auch ohne Handy (Kapitel 1).
+  evWaiting() { const s = this.g.s, o = s.ev?.open, e = o && EVENT[o.id]; return e && this.evSnooze === o.key && this.modalKind !== 'event' ? { e, o } : null; }
+  evKeyFree() { const s = this.g.s; return !!CHAPTERS[s.chapter] && !this.shownGoal?.action && !(this.goalPlace && this.goalLine === 'Gehäuse aufstellen'); }
+  evPill(el = $('#goals')) {
+    if (!el) return; let p = el.querySelector('#evwait'); const w = this.evWaiting();
+    if (!w) { if (p) { p.remove(); el.classList.toggle('empty', !el.childElementCount); } return; }
+    const left = typeof w.o.until === 'number' ? w.o.until - this.g.s.day : null, from = String(w.e.from || '').trim();
+    const html = `<div class="ck"></div><div>${this.evKeyFree() ? kbd('goal') : ''}${esc(from ? `${from} wartet auf Antwort` : 'Entscheidung offen')}${left != null && left >= 0 && left <= 60 ? ` <span class="cnt">noch ${left <= 0 ? 'heute' : left === 1 ? '1 Tag' : `${left} Tage`}</span>` : ''}</div>`;
+    if (!p) { p = h('<div id="evwait" class="goal evwait" role="button" tabindex="-1" title="Klicken: Entscheidung ansehen"></div>'); p.onclick = (ev) => { ev.stopPropagation(); this.evReopen(); }; }
+    if (p._h !== html) { p.innerHTML = html; p._h = html; }
+    if (p !== el.lastElementChild) el.append(p);
+    el.classList.remove('empty');
+  }
+  evReopen() {
+    const w = this.evWaiting(); if (!w || this.stickyModal() || this.mg || this.sleeping || this.paused) return false;
+    if (this.modalKind) this.closeModal();
+    this.evSnooze = null; this.eventCard(); this.evPill(); return true;
   }
   eventCard() {
     const g = this.g, o = g.s.ev?.open, e = o && EVENT[o.id]; if (!e) return;
@@ -1821,19 +1863,19 @@ export class UI {
     const g = this.g;
     g.on('year', (y) => { if (this.pref?.year === false) return; (this.yearQ ||= []).push(y); this.tryYear(); });
     g.on('achievement', (id) => { if (ACH[id]) { this.achNew = (this.achNew || 0) + 1; this.dock(); } });
-    setInterval(() => { if (this.yearQ?.length) this.tryYear(); else { const o = this.g.s.ev?.open; if (o && this.evSnooze !== o.key && !this.popupBusy()) this.tryEvent(); } }, 1000); // zurückgestellte Fenster kommen, sobald Ruhe ist
+    setInterval(() => { this.evPill(); if (this.yearQ?.length) this.tryYear(); else { const o = this.g.s.ev?.open; if (o && this.evSnooze !== o.key && !this.popupBusy()) this.tryEvent(); } }, 1000); // zurückgestellte Fenster kommen, sobald Ruhe ist
     const box = $('#pause .pause-set');
     if (box && !$('#ps-year')) {
       const b = h('<button id="ps-year" class="ps-t"></button>'); box.append(b);
       const apply = () => { const on = this.pref?.year !== false; b.innerHTML = `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="5.5" width="16" height="14.5" rx="2.5"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/>${on ? '<path d="M9 14.5l2 2 4-4"/>' : '<path d="M10 13l4 4M14 13l-4 4"/>'}</svg><span>Jahresrückblick ${on ? 'an' : 'aus'}</span>`; b.classList.toggle('off', !on); b.setAttribute('aria-pressed', on); b.title = on ? 'Am 1. Januar erscheint ein Rückblick aufs alte Jahr – klicken zum Ausschalten' : 'Kein Jahresrückblick – klicken zum Einschalten'; };
       b.onclick = () => { if (!this.pref) return; this.pref.year = this.pref.year === false; this.savePref?.(); apply(); };
-      apply();
+      apply(); (this.psApply ||= []).push(apply);
     }
-    if (box && !$('#ps-morning')) { // Morgenkarte nach dem Schlafen: abschaltbar wie der Jahresrückblick
+    if (box && !$('#ps-morning')) { // Tagesbilanz (Morgenkarte) nach dem Schlafen: Kurzschalter wie der Jahresrückblick, dieselben Schalter stehen in Einstellungen → Spiel
       const b = h('<button id="ps-morning" class="ps-t"></button>'); box.append(b);
-      const apply = () => { const on = this.morningOn(); b.innerHTML = `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 18h16M7 18a5 5 0 0 1 10 0"/><path d="M12 6v3M5.6 9.6l1.8 1.8M18.4 9.6l-1.8 1.8"/>${on ? '' : '<path d="M4 4l16 16"/>'}</svg><span>Morgenkarte ${on ? 'an' : 'aus'}</span>`; b.classList.toggle('off', !on); b.setAttribute('aria-pressed', on); b.title = on ? 'Nach dem Schlafen: was nachts passiert ist – klicken zum Ausschalten' : 'Keine Morgenkarte – klicken zum Einschalten'; };
+      const apply = () => { const on = this.morningOn(); b.innerHTML = `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 18h16M7 18a5 5 0 0 1 10 0"/><path d="M12 6v3M5.6 9.6l1.8 1.8M18.4 9.6l-1.8 1.8"/>${on ? '' : '<path d="M4 4l16 16"/>'}</svg><span>Tagesbilanz ${on ? 'an' : 'aus'}</span>`; b.classList.toggle('off', !on); b.setAttribute('aria-pressed', on); b.title = on ? 'Nach dem Schlafen eine kleine Karte: was nachts passiert ist – klicken zum Ausschalten' : 'Nach dem Schlafen nur eine kurze Zeile – klicken für die Tagesbilanz'; };
       b.onclick = () => { this.setMorning(!this.morningOn()); apply(); };
-      apply();
+      apply(); (this.psApply ||= []).push(apply);
     }
   }
   // wie tryEvent: nie über ein anderes Fenster legen, sondern warten
@@ -1937,6 +1979,8 @@ export class UI {
   levelUp(kind, v) { if (!this.g.has('skills')) return; if (kind === 'sk') skillCard(this, v); else pointCard(this, v); }
   skills(sel) { if (!this.g.has('skills') && this.g.s.flags?.tutor) return; skillsMenu(this, sel); } // noch kein Baum: T tut nichts
   // Esc zuerst für das, was gerade offen ist: Mini-Spiel, Installer, Details im Baum (main.js) – true = erledigt
+  // Karten ohne Fenster-Modus (Maus bleibt gefangen) haben eigene Esc-Tasten – die erreicht Esc im echten Browser nicht, nur das Freigeben der Maus. Dann schließt es hier.
+  escSoft() { if (this.morningOff) { this.morningOff(); return true; } return false; }
   escLocal() {
     if (this.mg) { this.mg.cancel(); return true; } if (this.osWiz) return osAbort(this); if (skCloseDetail(this)) return true;
     if (this.modalKind === 'phone' && this.phoneTab === 'msgs' && this.phoneChat?.back()) return true; // Handy-Chat: erst zurück zur Liste

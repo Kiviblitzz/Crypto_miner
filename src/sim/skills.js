@@ -179,7 +179,7 @@ export const SKILL_METHODS = {
     this.addEp('r', 20, quiet); if (!quiet) { this.dayUpdate(true); this.emit('objects', this.facOf(uid)); } return { brick };
   },
   flashAll(facId) { let n = 0, b = 0; for (const o of this.s.fac[facId]?.objects || []) { const r = this.flash(o.uid, true); if (r) { n++; if (r.brick) b++; } } if (n) { this.dayUpdate(true); this.emit('objects', facId); } return { n, b }; },
-  atOk(o) { if (!this.knows('autotuning')) return `Erst „Autotuning“ lernen (${K('skills')})`; if (this.profKind(o) !== 'asic') return 'Nur für ASIC-Miner'; if (!o.fw) return 'Erst die Firmware flashen'; return ''; },
+  atOk(o) { if (!this.knows('autotuning')) return `Erst „${SKILL.autotuning.name}“ lernen (${K('skills')})`; if (this.profKind(o) !== 'asic') return 'Nur für ASIC-Miner'; if (!o.fw) return 'Erst die Firmware flashen'; return ''; },
   setAt(uid, on) { const o = this.findObj(uid); if (!o || this.atOk(o)) return false; if (on) o.at = 1; else delete o.at; this.dayUpdate(true); this.emit('objects', this.facOf(uid)); return true; },
   atAll(facId) { let n = 0; for (const o of this.s.fac[facId]?.objects || []) if (!o.at && !this.atOk(o)) { o.at = 1; n++; } if (n) { this.dayUpdate(true); this.emit('objects', facId); } return n; },
   siteImm(facId) { return !!facId && (UPGRADES[facId] || []).some((u) => u.imm && this.upActive(facId, u)); },
@@ -252,7 +252,7 @@ export const SKILL_METHODS = {
 
   // ---------- BIOS-Mod (Nr. 28): Polaris-Karten eines Rigs mit Speicher-Timings flashen (+18 % Ethash, 3 % Risiko) ----------
   biosCards(o) { return isRig(o) ? o.parts.gpus.filter((id) => BIOSMOD.cards.includes(id)).length : 0; },
-  biosWhy(o) { if (!this.knows('biosmod')) return `Erst „BIOS-Mod“ lernen (${K('skills')})`; if (!this.biosCards(o)) return 'Nur für Rigs mit Polaris-Karten (RS 470 bis 580)'; if (o.bios) return 'Schon geflasht'; if (o.broken) return 'Erst reparieren'; return ''; },
+  biosWhy(o) { if (!this.knows('biosmod')) return `Erst „${SKILL.biosmod.name}“ lernen (${K('skills')})`; if (!this.biosCards(o)) return 'Nur für Rigs mit Polaris-Karten (RS 470 bis 580)'; if (o.bios) return 'Schon geflasht'; if (o.broken) return 'Erst reparieren'; return ''; },
   biosFlash(uid, quiet = false) {
     const o = this.findObj(uid); if (!o || this.biosWhy(o)) return null; o.bios = 1; let brick = false;
     if (Math.random() < BIOSMOD.risk) { brick = true; o.broken = true; o.defect = 'loet'; } // hängt im Flash: BIOS-Clip anlöten

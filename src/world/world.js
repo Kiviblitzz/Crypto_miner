@@ -62,6 +62,18 @@ function iconTexture(kind, ring) {
 
 // Sichtbar samt aller Eltern? (unsichtbare Trefferflächen haben visible = true und nur ein unsichtbares Material – die zählen)
 const shownTree = (o) => { for (let p = o; p; p = p.parent) if (!p.visible) return false; return true; };
+// Kabel-Austritt an Geräten (lokal, Rückseite = −z): erster Punkt am Stecker, letzter liegt hinter dem Gerät auf dem Boden (World.syncDevCables)
+const DEV_EXIT = {
+  asic: [[0.035, 0.225, -0.142], [0.035, 0.226, -0.17], [0.035, 0.2, -0.214], [0.035, 0.1, -0.226], [0.035, 0.03, -0.232], [0.035, 0.006, -0.26]],
+  asic_old: [[-0.06, 0.211, -0.07], [-0.06, 0.232, -0.11], [-0.06, 0.205, -0.168], [-0.06, 0.1, -0.176], [-0.06, 0.03, -0.18], [-0.06, 0.006, -0.21]],
+  whirl: [[0.03, 0.044, -0.236], [0.03, 0.044, -0.258], [0.03, 0.022, -0.276], [0.03, 0.006, -0.3]],
+  tower: [[0.05, 0.071, -0.26], [0.05, 0.066, -0.29], [0.05, 0.03, -0.315], [0.05, 0.006, -0.34]], // wie syncPcCable
+  crate: [[0.005, 0.044, -0.066], [0.0, 0.1, -0.12], [0.0, 0.22, -0.165], [0.0, 0.225, -0.2], [0.0, 0.12, -0.212], [0.0, 0.03, -0.218], [0.0, 0.006, -0.25]], // durch die Griffmulde hinten
+  fan: [[0, 0.03, -0.165], [0, 0.022, -0.2], [0, 0.006, -0.25]], // aus dem Fuß
+  mobileac: [[0.15, 0.12, -0.18], [0.15, 0.1, -0.2], [0.15, 0.03, -0.214], [0.15, 0.006, -0.25]],
+  splitac: [[0.35, 0.15, -0.18], [0.35, 0.12, -0.2], [0.35, 0.03, -0.214], [0.35, 0.006, -0.25]],
+  indfan: [[0.3, 0.1, 0.17], [0.3, 0.068, 0.1], [0.3, 0.066, -0.18], [0.3, 0.05, -0.23], [0.3, 0.02, -0.25], [0.3, 0.006, -0.29]], // vom Schaltkasten über die Bodenplatte nach hinten
+};
 export class World {
   constructor(canvas, game) {
     this.game = game; this.canvas = canvas;
@@ -632,35 +644,49 @@ export class World {
     const geo = mergeGeometries([new THREE.TubeGeometry(curve, Math.min(120, Math.ceil(curve.getLength() / 0.02)), 0.0035, 5), new THREE.BoxGeometry(0.026, 0.018, 0.024).translate(0.05, 0.071, -0.248), new THREE.BoxGeometry(0.026, 0.026, 0.03).translate(...toL([p[0], p[1] + 0.013, p[2]]))]);
     const m = new THREE.Mesh(geo, M.cable()); m.raycast = () => {}; m.receiveShadow = true; e.group.add(m); this.pcCable = m; // beide Stecker gehören zum Kabel
   }
-  // Stromkabel frei stehender Miner: hinten runter auf den Boden, gerade zur nächsten freien Wand, hoch in eine Steckdose
-  // (Wand hinter oder neben dem Gerät; Weg darf nicht unter anderen Geräten, Möbeln oder durch Türen laufen)
+  // Stromkabel frei stehender Geräte (Miner, Rigs mit Netzteil, Kühlung): hinten raus. Ist eine Wand nah (≤ 1,6 m in Hallen mit Kabeltrasse),
+  // läuft es gerade dorthin in eine Steckdose; sonst hoch in die Kabeltrasse unter der Decke statt quer über den Boden. Bodenkabel laufen nie
+  // unter Geräten, Möbeln, durch Türen oder über Laufwege (room.walkways, z. B. die gelbe Linie in der Werkstatt)
+  devExit(o) {
+    const def = PLACEABLE[o.type]; if (!def) return null;
+    if (def.kind === 'device') return DEV_EXIT[def.look] ? { pts: DEV_EXIT[def.look] } : null;
+    if (def.kind === 'rig') {
+      if (!o.parts?.psu) return null; // ohne Netzteil kein Netzkabel
+      if (o.type === 'tower') return { pts: DEV_EXIT.tower, plug: [0.05, 0.071, -0.248] };
+      if (o.type === 'crate') return { pts: DEV_EXIT.crate };
+      const px = (def.size[0] - 0.08) / 2 - 0.165; // Kaltgerätebuchse hinten am (ersten) Netzteil des Rahmens
+      return { pts: [[px, 0.166, -0.124], [px, 0.168, -0.15], [px, 0.17, -0.2], [px, 0.14, -0.232], [px, 0.07, -0.242], [px, 0.03, -0.246], [px, 0.006, -0.28]], plug: [px, 0.166, -0.13] };
+    }
+    if (def.kind === 'cooling') return DEV_EXIT[o.type] ? { pts: DEV_EXIT[o.type] } : null;
+    return null;
+  }
   syncDevCables(objs, budget = Infinity, order = objs) {
-    const EXIT = { // Austritt am Gerät (lokal, Rückseite = −z), letzter Punkt liegt auf dem Boden
-      asic: [[0.035, 0.225, -0.142], [0.035, 0.226, -0.17], [0.035, 0.2, -0.214], [0.035, 0.1, -0.226], [0.035, 0.03, -0.232], [0.035, 0.006, -0.26]],
-      asic_old: [[-0.06, 0.211, -0.07], [-0.06, 0.232, -0.11], [-0.06, 0.205, -0.168], [-0.06, 0.1, -0.176], [-0.06, 0.03, -0.18], [-0.06, 0.006, -0.21]],
-      whirl: [[0.03, 0.044, -0.236], [0.03, 0.044, -0.258], [0.03, 0.022, -0.276], [0.03, 0.006, -0.3]],
-    };
-    const key = this.facId + '|' + objs.map((o) => `${o.uid}:${o.type}:${o.x}:${o.z}:${o.rot}`).join(',');
-    const W = this.def.w, D = this.def.d, doors = this.room.doors || [];
+    const key = this.facId + '|' + objs.map((o) => `${o.uid}:${o.type}:${o.x}:${o.z}:${o.rot}:${o.parts?.psu ? 1 : 0}`).join(',');
+    const W = this.def.w, D = this.def.d, H = this.def.h, doors = this.room.doors || [], trays = this.room.trays?.length ? this.room.trays : null, walks = this.room.walkways || [];
+    const MAXF = trays ? 1.6 : 8; // mit Trasse nur kurze Bodenkabel (zur Wand direkt dahinter oder daneben)
     const rects = objs.map((o) => [o, this.rectOf(o)]), blocked = this.room.blocked.filter((b) => !b.walk);
     const inR = (r, x, z, m = 0.02) => x > r.x0 + m && x < r.x1 - m && z > r.z0 + m && z < r.z1 - m, t0 = performance.now();
     this.cablesLeft = false;
     for (const o of order) {
-      const look = PLACEABLE[o.type]?.kind === 'device' && PLACEABLE[o.type].look, ex = EXIT[look], e = this.entries.get(o.uid);
-      if (!ex || !e || e.key === '__anim' || e.devCableKey === key) continue;
+      const e = this.entries.get(o.uid);
+      if (!e || e.key === '__anim' || e.devCableKey === key) continue;
+      const ex0 = this.devExit(o);
+      if (!ex0 || (this.pcCable && this.pcCable.parent === e.group)) { if (e.devCable) { e.devCable.parent?.remove(e.devCable); e.devCable.geometry.dispose(); e.devCable = null; } e.devCableKey = key; continue; } // Start-PC am Schreibtisch: hat sein eigenes Kabel (syncPcCable)
       if (performance.now() - t0 > budget) { this.cablesLeft = true; break; }
       if (e.devCable) { e.devCable.parent?.remove(e.devCable); e.devCable.geometry.dispose(); e.devCable = null; }
       e.devCableKey = key;
+      const ex = ex0.pts;
       const a = -(o.rot || 0) * Math.PI / 2, c = Math.cos(a), sn = Math.sin(a);
       const toW = ([x, y, z]) => [o.x + x * c + z * sn, y, o.z - x * sn + z * c], toL = ([x, y, z]) => { const dx = x - o.x, dz = z - o.z; return [dx * c - dz * sn, y, dx * sn + dz * c]; };
       const f = toW(ex[ex.length - 1]), back = [-sn, -c];
       const walls = [[0, -1, 0, f[0]], [0, 1, 0, W - f[0]], [1, 0, -1, f[2]], [1, 0, 1, D - f[2]]] // [Achse (0 = x), dx, dz, Abstand]
-        .filter((w) => w[3] < 8 && back[0] * w[1] + back[1] * w[2] > -0.3).sort((p, q) => p[3] - q[3]);
+        .filter((w) => w[3] < MAXF && back[0] * w[1] + back[1] * w[2] > -0.3).sort((p, q) => p[3] - q[3]);
       let path = null;
-      for (const [ax, dx, dz, dist] of walls) {
+      for (const [ax, dx, dz, dist] of this.room.raisedFloor ? [] : walls) { // Doppelboden (RZ): Strom kommt von unten, siehe unten
         const end = ax === 0 ? [dx < 0 ? 0.03 : W - 0.03, f[2]] : [f[0], dz < 0 ? 0.03 : D - 0.03];
         if (doors.some((d) => Math.abs(end[0] - d.c[0]) < d.s[0] / 2 + 0.15 && Math.abs(end[1] - d.c[2]) < d.s[2] / 2 + 0.15)) continue;
-        const x0 = Math.min(f[0], end[0]), x1 = Math.max(f[0], end[0]), z0 = Math.min(f[2], end[1]), z1 = Math.max(f[2], end[1]), hit = (r) => r.x1 > x0 && r.x0 < x1 && r.z1 > z0 && r.z0 < z1;
+        const x0 = Math.min(f[0], end[0]), x1 = Math.max(f[0], end[0]), z0 = Math.min(f[2], end[1]), z1 = Math.max(f[2], end[1]), hit = (r) => r.x1 >= x0 && r.x0 <= x1 && r.z1 >= z0 && r.z0 <= z1;
+        if (walks.some(hit)) continue; // nicht über den Laufweg
         const nr = rects.filter(([u, r]) => u !== o && hit(r)).map(([, r]) => r), nb = blocked.filter(hit); // nur was am Weg liegt (volle Hallen: sonst Hunderte Geräte je Messpunkt)
         const n = Math.max(2, Math.ceil(dist / 0.1)), pts = []; let ok = true;
         for (let i = 1; i <= n && ok; i++) { const t = i / n, x = f[0] + (end[0] - f[0]) * t, z = f[2] + (end[1] - f[2]) * t; if (nr.some((r) => inR(r, x, z)) || nb.some((b) => inR(b, x, z, 0))) ok = false; pts.push([x, 0.006, z]); }
@@ -669,29 +695,50 @@ export class World {
         path = { ax, dx, dz, pts: [...pts.slice(0, -1), [end[0], 0.006, end[1]], [ax === 0 ? (end[0] + wx) / 2 : wx, 0.03, ax === 0 ? wz : (end[1] + wz) / 2], [wx, 0.1, wz], [wx, 0.27, wz]], wx, wz };
         break;
       }
-      const geos = [], local = ex.map((q) => new THREE.Vector3(...q));
+      const geos = [], parts = [], local = ex.map((q) => new THREE.Vector3(...q));
+      const inv = new THREE.Matrix4().makeRotationY(-a).multiply(new THREE.Matrix4().makeTranslation(-o.x, 0, -o.z));
+      if (ex0.plug) geos.push(new THREE.BoxGeometry(0.026, 0.018, 0.024).translate(...ex0.plug).deleteAttribute('uv')); // Kaltgerätestecker am Netzteil
       if (path) {
         const pts = [...local, ...path.pts.map((q) => new THREE.Vector3(...toL(q)))], curve = new THREE.CatmullRomCurve3(pts, false, 'centripetal');
-        geos.push(new THREE.TubeGeometry(curve, Math.min(200, Math.ceil(curve.getLength() / 0.03)), 0.004, 5));
+        geos.push(new THREE.TubeGeometry(curve, Math.min(200, Math.ceil(curve.getLength() / 0.03)), 0.004, 5).deleteAttribute('uv'));
         const out = [path.ax === 0 ? -path.dx : 0, 0, path.ax === 0 ? 0 : -path.dz]; // zeigt von der Wand in den Raum
         const sock = new THREE.BoxGeometry(path.ax === 0 ? 0.014 : 0.08, 0.08, path.ax === 0 ? 0.08 : 0.014), plug = new THREE.BoxGeometry(path.ax === 0 ? 0.026 : 0.034, 0.036, path.ax === 0 ? 0.034 : 0.026);
         const wallX = path.ax === 0 ? (path.dx < 0 ? 0 : W) : path.wx, wallZ = path.ax === 0 ? path.wz : (path.dz < 0 ? 0 : D);
         sock.translate(wallX + out[0] * 0.007, 0.3, wallZ + out[2] * 0.007); plug.translate(wallX + out[0] * 0.026, 0.29, wallZ + out[2] * 0.026);
-        const inv = new THREE.Matrix4().makeRotationY(-a).multiply(new THREE.Matrix4().makeTranslation(-o.x, 0, -o.z));
-        sock.applyMatrix4(inv); plug.applyMatrix4(inv);
-        sock.deleteAttribute('uv'); plug.deleteAttribute('uv'); geos[0].deleteAttribute('uv');
-        geos.push(plug); e.devSock = sock;
+        sock.applyMatrix4(inv); plug.applyMatrix4(inv); sock.deleteAttribute('uv'); plug.deleteAttribute('uv');
+        geos.push(plug); parts.push([sock, M.white()]);
+      } else if (this.room.raisedFloor) { // RZ: durch eine Kabeldurchführung direkt hinterm Gerät in den Doppelboden (wie in echten Rechenzentren)
+        const [x, , z] = ex[ex.length - 1], curve = new THREE.CatmullRomCurve3([...local, new THREE.Vector3(x, 0.006, z - 0.05), new THREE.Vector3(x, -0.02, z - 0.07)]);
+        geos.push(new THREE.TubeGeometry(curve, 24, 0.004, 5).deleteAttribute('uv'));
+        parts.push([new THREE.BoxGeometry(0.12, 0.008, 0.07).translate(x, 0.004, z - 0.07).deleteAttribute('uv'), M.black()]); // Bürstenleiste im Bodenfeld
+      } else if (trays) { // hoch in die nächste Trasse: hinterm Gerät senkrecht nach oben, unter der Decke hinüber, in die Wanne
+        const t = trays.reduce((b, q) => (Math.abs(q.z - f[2]) < Math.abs(b.z - f[2]) ? q : b));
+        const p1 = ex[1], zb = ex[ex.length - 1][2], j = ((o.uid * 7919) % 9) * 0.011; // kleiner Versatz: parallele Kabel liegen nicht ineinander
+        const runY = H - t.y < 1 ? H - 0.05 - j : t.y + 0.14 + j, A = toW([p1[0], p1[1] + 0.05, zb]); // runY: bei niedriger Decke direkt darunter, sonst knapp über der Wanne
+        const near = [...local.slice(0, 2), new THREE.Vector3(p1[0], p1[1] + 0.02, (p1[2] + zb) / 2), new THREE.Vector3(p1[0], p1[1] + 0.05, zb), new THREE.Vector3(p1[0], p1[1] + 0.3, zb)];
+        const tx = Math.min(t.x1 - 0.15, Math.max(t.x0 + 0.15, A[0])), sz = Math.sign(t.z - A[2]) || 1, dzT = Math.abs(t.z - A[2]);
+        const far = [[A[0], p1[1] + 0.3, A[2]], [A[0], runY - 0.14, A[2]], [A[0], runY, A[2] + sz * Math.min(0.14, dzT / 2)]];
+        if (dzT > 0.3) far.push([A[0], runY, t.z - sz * 0.14]);
+        if (Math.abs(tx - A[0]) > 0.3) { const sx = Math.sign(tx - A[0]); far.push([A[0] + sx * 0.14, runY, t.z], [tx, runY, t.z]); } else far.push([A[0], runY, t.z]);
+        const last = far[far.length - 1]; far.push([last[0], t.y + 0.04, last[2] + 0.05]); // in die Wanne
+        const c1 = new THREE.CatmullRomCurve3(near, false, 'centripetal'), c2 = new THREE.CatmullRomCurve3(far.map((q) => new THREE.Vector3(...toL(q))), false, 'centripetal');
+        geos.push(new THREE.TubeGeometry(c1, 16, 0.004, 5).deleteAttribute('uv'), new THREE.TubeGeometry(c2, Math.min(90, Math.ceil(c2.getLength() / 0.08)), 0.0045, 5).deleteAttribute('uv'));
+        const box = new THREE.BoxGeometry(0.1, 0.05, 0.07).translate(last[0] + 0.1, t.y + 0.035, last[2] + 0.05).applyMatrix4(inv).deleteAttribute('uv'); // Steckdose auf der Trasse
+        parts.push([box, M.white()]);
       } else { // keine freie Wand: Kabel endet als Rolle hinter dem Gerät
         const [x, , z] = ex[ex.length - 1], curve = new THREE.CatmullRomCurve3([...local, new THREE.Vector3(x, 0.006, z - 0.12)]);
         geos.push(new THREE.TubeGeometry(curve, 24, 0.004, 5).deleteAttribute('uv'), new THREE.TorusGeometry(0.06, 0.006, 5, 18).rotateX(Math.PI / 2).translate(x, 0.008, z - 0.18).deleteAttribute('uv'));
       }
-      const parts = geos.map((g) => [g, M.cable()]); if (e.devSock) { parts.push([e.devSock, M.white()]); e.devSock = null; } // Kabel, Stecker und Steckdose: ein Mesh, ein Draw-Call
-      const m = new THREE.Mesh(vcGeometry(parts), lodMat()); m.userData.sock = parts.length > geos.length; for (const [g] of parts) g.dispose(); m.raycast = () => {}; m.receiveShadow = true; e.group.add(m); e.devCable = m;
+      const all = [...geos.map((g) => [g, M.cable()]), ...parts]; // Kabel, Stecker und Steckdose: ein Mesh, ein Draw-Call
+      const m = new THREE.Mesh(vcGeometry(all), lodMat()); m.userData.sock = parts.length > 0; for (const [g] of all) g.dispose(); m.raycast = () => {}; m.receiveShadow = true; e.group.add(m); e.devCable = m;
     }
   }
   updateStatus() {
     const sm = this.game.summary[this.facId]; if (!sm) return;
     const span = 6; const sc = 0.2;
+    // Große Hallen: ein Symbol je 2,5-m-Feld, am Gerät mit dem schlimmsten Zustand (sonst schwebt über vollen Rack-Reihen eine Wolke aus Symbolen)
+    const PRI = { power: 5, broken: 4, warn: 3, empty: 2, sleep: 1 }, cells = this.def.w * this.def.d > 150 ? new Map() : null;
+    const LG = M.ledGreen(), LG2 = M.ledGreen2(), LA = M.ledAmber();
     for (const [uid, e] of this.entries) {
       const a = sm.per.get(uid); const def = PLACEABLE[e.obj.type];
       let icon = null;
@@ -703,8 +750,11 @@ export class World {
       else if (a?.status === 'off' && e.obj.parts && !this.game.pcReady(e.obj)) icon = 'empty';
       else if (a?.status === 'idle' || a?.status === 'full' || a?.status === 'off') icon = 'sleep';
       e.running = !sm.tripped && a && a.watt > 0;
-
-      e.sprite.visible = !!icon && this.mode !== 'title' && !(this.focus && this.focusUid === uid);
+      const amber = !sm.tripped && (a?.status === 'idle' || a?.status === 'full'); // pausiert: gelb blinkende LEDs statt grün
+      if (!!e.ledAmber !== amber) { e.ledAmber = amber; e.group.traverse((m) => { if (!m.isMesh) return; if (amber && (m.material === LG || m.material === LG2)) { m.userData.ledOrig = m.material; m.material = LA; } else if (!amber && m.userData.ledOrig) { m.material = m.userData.ledOrig; delete m.userData.ledOrig; } }); }
+      let show = !!icon && this.mode !== 'title' && !(this.focus && this.focusUid === uid);
+      if (show && cells) { const k = Math.floor(e.obj.x / 2.5) + ',' + Math.floor(e.obj.z / 2.5), c = cells.get(k); if (!c || PRI[icon] > c.p) { if (c) c.e.sprite.visible = false; cells.set(k, { e, p: PRI[icon] }); } else show = false; }
+      e.sprite.visible = show;
       if (icon) { e.sprite.material.map = this.icons[icon]; const bb = e.group.userData.bbox; e.sprite.position.set(0, (bb ? bb.max.y : 1) + (e.obj.type === 'tower' ? 0.1 : 0.22), 0); e.sprite.scale.set(sc, sc, sc); }
     }
     // Glimmen in laufenden Tower-PCs (fester Pool, keine neuen Lichter pro Gerät)
@@ -1355,8 +1405,8 @@ export class World {
     if (!this.weather) return;
     const d = new Date(this.game.s.day * 86400000), m = d.getUTCMonth();
     const fj = this.def.style === 'fjord';
-    const winter = fj ? (m >= 9 || m <= 3) : (m === 11 || m <= 1);
-    const snowing = winter && !this.empire && (fj || Math.sin(this.game.s.day * 0.7) > 0.1);
+    const winter = fj ? (m >= 10 || m <= 3) : (m === 11 || m <= 1); // Sogn: am Fjord selbst schneit es meist erst ab November
+    const snowing = winter && !this.empire && Math.sin(this.game.s.day * 0.7) > (fj ? -0.5 : 0.1); // nicht jeden Tag (Fjord: an etwa zwei von drei Tagen)
     this.snow.visible = snowing;
     if (snowing) {
       const p = this.snow.geometry.attributes.position, arr = p.array;
@@ -1672,12 +1722,12 @@ export class World {
     if (this.quality === 'low') { const r = this.renderer; r.render(this.scene, this.camera); if (this.vm.root.visible) { r.autoClear = false; r.clearDepth(); r.render(this.vm.scene, this.vmCam); r.autoClear = true; } } else this.composer.render();
   }
 
-  // Sicherung raus (Strom des Standorts gekappt): Licht flackert kurz und geht aus, nur ein schwaches Notlicht bleibt; LEDs, Bildschirme und
+  // Sicherung raus (Strom des Standorts gekappt): Licht flackert kurz und geht aus, nur das Notlicht über dem Ausgang bleibt; LEDs, Bildschirme und
   // Lampen werden dunkel, Lüfter laufen aus (e.running). Wieder an: kurz flackern, dann volles Licht
   updatePower(dt) {
     const off = !!this.game.summary?.[this.facId]?.tripped && this.mode !== 'title' && !this.empire;
     if (off !== this.pwOff) { const first = this.pwOff == null || this.pwFac !== this.facId; this.pwOff = off; this.pwFac = this.facId; this.pwT = first ? 9 : 0; this.screensDirty = true; if (!first) this.onPowerChange?.(off); } // beim Betreten ohne Flackern; onPowerChange: Haken für den Ton (UI)
-    const t = (this.pwT = (this.pwT || 0) + dt), EMERG = 0.06;
+    const t = (this.pwT = (this.pwT || 0) + dt), EMERG = 0; // ganz aus: das Notlicht ist eine eigene Leuchte (Licht-Art 'emerg', rooms.js exitSign)
     let f;
     if (off) f = t < 0.75 ? (Math.sin(t * 57) * Math.sin(t * 19 + 1.3) > -0.15 ? 1 - t * 0.5 : 0.1) : EMERG;
     else f = t < 0.4 ? (Math.sin(t * 64 + 0.5) > -0.2 ? Math.min(1, 0.3 + t * 2) : EMERG) : 1;
@@ -1725,15 +1775,17 @@ export class World {
     this.scene.environmentIntensity = 0.25 + day * 0.2;
     // Aufenthaltsort (Raum, Treppenhaus, verstaubter Keller)
     { const a = this.amb; this.hemi.intensity *= a.hemi; this.sun.intensity *= a.sun; this.moon.intensity *= a.moon; this.scene.environmentIntensity *= a.env; }
-    const dark = (1 - (this.pw ?? 1)) * (1 - Math.min(1, day * 2)); // Sicherung raus: abends fehlt auch das Streulicht der Lampen
+    const pw = this.pw ?? 1, shut = !!this.room?.windowless; // Sicherung raus: Raumlampen flackern und gehen aus (updatePower), Fenster und Treppenhaus bleiben
+    const dark = (1 - pw) * (shut ? 1 : 1 - Math.min(1, day * 2)); // abends fehlt auch das Streulicht der Lampen; ohne Fenster (Werkstatt, Halle, RZ) auch tagsüber
     this.hemi.intensity *= 1 - 0.7 * dark; this.scene.environmentIntensity *= 1 - 0.7 * dark;
+    if (shut) { this.sun.intensity *= 1 - 0.85 * dark; this.moon.intensity *= 1 - 0.85 * dark; } // ohne Schatten (Stufe niedrig) schiene die Sonne sonst durchs Dach
     if (this.house) for (const m of this.house.glass) m.emissiveIntensity = 0.06 + day * 0.48;
     const lampK = 0.75 + (1 - day) * 0.6;
     this.renderer.toneMappingExposure = 0.98 + (1 - day) * 0.08;
     if (this.vm?.hemi) { this.vm.hemi.intensity = (0.45 + day * 0.95) * (1 - 0.6 * dark); this.vm.key.intensity = (0.35 + day * 1.25) * (1 - 0.6 * dark); this.vm.hemi.color.set(day > 0.2 ? 0xfff6ea : 0xffd8a8); }
     const winK = 0.04 + 0.86 * Math.min(1, day * 1.6); // Fensterlicht: tagsüber hell, nachts fast aus (die Lampen bleiben)
-    const pw = this.pw ?? 1; // Sicherung raus: Raumlampen flackern und gehen aus (updatePower), Fenster und Treppenhaus bleiben
-    this.roomLights?.forEach((l, i) => { const L = this.lightSpecs[i]; if (L) l.intensity = L.intensity * (L.kind === 'window' ? winK : lampK) * (L.kind === 'hall' ? this.lk.hall : this.lk.room) * (L.kind === 'room' ? pw : 1); });
+    const emerg = Math.max(0, 1 - pw * 2.5); // Notlicht über dem Ausgang: nur ohne Strom (Akku)
+    this.roomLights?.forEach((l, i) => { const L = this.lightSpecs[i]; if (L) l.intensity = L.kind === 'emerg' ? L.intensity * emerg : L.intensity * (L.kind === 'window' ? winK : lampK) * (L.kind === 'hall' ? this.lk.hall : this.lk.room) * (L.kind === 'room' ? pw : 1); });
   }
 
   // Großer Bildschirm im Rechenzentrum
@@ -1741,7 +1793,7 @@ export class World {
     if (!this.room) return;
     for (const sc of this.room.screens) {
       const g = sc.canvas.getContext('2d'), W = sc.canvas.width, H = sc.canvas.height;
-      if (sc.kind === 'pc') { drawPcScreen(this, sc); sc.tex.needsUpdate = true; continue; } // Monitor in der Wohnung: Börse im Kleinen, beim Booten die Konsole (monitor.js)
+      if (sc.kind === 'pc') { if (drawPcScreen(this, sc) !== false) sc.tex.needsUpdate = true; continue; } // Monitor in der Wohnung: derselbe Bildschirm wie beim Hinsetzen (monitor.js), neu hochgeladen nur, wenn sich etwas geändert hat
       const s = this.game.s; g.fillStyle = '#04101c'; g.fillRect(0, 0, W, H);
       if (this.game.summary?.[this.facId]?.tripped) { g.fillStyle = '#010203'; g.fillRect(0, 0, W, H); sc.tex.needsUpdate = true; continue; } // Sicherung raus: NOC-Wand dunkel
       g.fillStyle = '#7fe3ff'; g.font = 'bold 54px Arial'; g.fillText('HASHWERK · NOC', 40, 80);

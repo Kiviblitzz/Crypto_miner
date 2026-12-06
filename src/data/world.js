@@ -53,7 +53,7 @@ const yearPlus = (s, y) => { const Y = s.stats.y?.[y]; return !!Y && Y.nw1 != nu
 const objsAll = (s) => s.unlocked.flatMap((id) => s.fac[id]?.objects || []);
 // Werkstatt bis zu den ASICs: ein FPGA-Board, das wirklich rechnet (einzeln mit geladenem Bitstream oder im Regal)
 const fpgaOn = (s, g) => objsAll(s).some((o) => (PLACEABLE[o.type]?.look === 'fpga' && !g.bitNeed?.(o)) || (o.items || []).some((it) => PLACEABLE[it.id]?.look === 'fpga'));
-// Halle: meiste Geräte in einem 42U-Rack (Fortschritt zu „Ein Rack komplett bestücken“)
+// Halle: meiste Geräte in einem Serverrack (Fortschritt zu „Ein Rack komplett bestücken“)
 const rackMax = (s) => objsAll(s).reduce((n, o) => (o.type === 'rack' ? Math.max(n, o.items?.length || 0) : n), 0);
 // Halving 2016 im Plus (Tagesabschluss). Eine zu 75 % ausgelastete Halle (wie fill4) erledigt das Hallen-Ziel auch, damit es den Umzug ins RZ nicht aufhält –
 // dann ohne Toast: halvQuiet setzt check, Game.checkGoals liest doneText direkt danach
@@ -118,9 +118,9 @@ export const CHAPTERS = [
       { id: 'miners20', text: '20 ASIC-Miner betreiben', check: (s, h) => h.asics() >= 20, progress: (s, h) => [h.asics(), 20, 'n'] }, // einzeln oder im Regal; FPGAs zählen nicht (2012 viel zu teuer für ihren Ertrag)
       { id: 'gmbh', text: 'Hashwerk GmbH gründen', action: { label: 'Gründen · 25.000 $', cost: 25000, flag: 'gmbh' }, check: (s) => s.flags.gmbh },
       // Vor der GoxBank-Pleite (24.02.2014, NEWS exchangeLoss): fast alles in die Cold-Wallet (Grund: Deniz' Nachricht mGox). Danach still erledigt
-      { id: 'wcold', text: 'Coins in die Cold-Wallet', orDate: '2014-02-24', doneText: 'Deine Coins liegen sicher.', check: (s, h, g) => { const v = g.coinValue(); return v.cold > 0 && v.coldShare >= 0.9; } },
+      { id: 'wcold', text: 'Coins in die Cold-Wallet', orDate: '2014-02-24', fixDate: true, doneText: 'Deine Coins liegen sicher.', check: (s, h, g) => { const v = g.coinValue(); return v.cold > 0 && v.coldShare >= 0.9; } },
       // 2014: GoxBank-Pleite und Hashpreis-Absturz – trägt bis zum Jahresabschluss; bei Verlust am 2. Januar 2015 still erledigt
-      { id: 'wy14', text: '2014 mit Gewinn abschließen', orDate: '2015-01-02', doneText: '2014 im Plus – trotz GoxBank!', check: (s) => yearPlus(s, 2014) },
+      { id: 'wy14', text: '2014 mit Gewinn abschließen', orDate: '2015-01-02', fixDate: true, doneText: '2014 im Plus – trotz GoxBank!', check: (s) => yearPlus(s, 2014) },
     ],
     waitText: 'Die alte Halle in Lindental-Nord wird erst im Sommer 2015 frei – der Vormieter zieht später aus.',
     bonus: [
@@ -139,11 +139,11 @@ export const CHAPTERS = [
     goals: [
       // erst ein schneller Erfolg (Rack, 1.400 $; Grund: Deniz' Tipp t_halle), dann bestücken, dann Robi
       { id: 'rack1', text: 'Erstes Rack aufstellen', doneText: 'Das erste Rack steht!', check: (s) => objsAll(s).some((o) => o.type === 'rack') },
-      { id: 'rack12', text: 'Ein Rack komplett bestücken', check: (s, h) => h.fullRack(), progress: (s) => [rackMax(s), 12, 'n'] }, // 12 Geräte in einem 42U-Rack
+      { id: 'rack12', text: 'Ein Rack komplett bestücken', check: (s, h) => h.fullRack(), progress: (s) => [rackMax(s), 12, 'n'] }, // 12 Geräte in einem Serverrack
       { id: 'tech', text: 'Robi in die Lagerhalle stellen', orDate: '2018-07-01', check: (s) => (s.fac.halle?.objects || []).some((o) => o.type === 'robi') || !!s.flags.robiGift }, // id bleibt (Spielstände); früher: Techniker einstellen. Ohne Punkte: ab Oktober 2017 bietet Deniz einen gebrauchten Robi an (events.js robigebraucht), im Notfall ab Juli 2018 auch so
       { id: 'fill4', text: 'Lagerhalle zu 75 % auslasten', orDate: '2017-10-01', skip: true, check: (s, h) => h.use('halle') >= 0.75, progress: (s, h) => [h.use('halle'), 0.75, 'use', 'halle'] }, // volle Racks zählen ganz, halbe halb (Game.facUse); orDate: spätestens im Oktober 2017 ist das RZ trotzdem frei – mitten im Boom, nicht erst im Winter 2018
       // Zwischenziel am echten Halving (Juli 2016) – bis Runde 3 im RZ-Kapitel, wo normale Spieler 2016 noch gar nicht waren. Hinter fill4: ab 70 % Füllstand steht dort „→ RZ sofort“
-      { id: 'rzhalv', text: 'Halving 2016 im Plus überstehen', orDate: '2017-01-01', eod: true, get doneText() { return halvQuiet ? '' : 'Halving überstanden – du bist im Plus!'; }, check: (s, h, g) => { halvQuiet = !halvPlus(s, g); return !halvQuiet || h.use('halle') >= 0.75; } }, // später angekommen: still erledigt
+      { id: 'rzhalv', text: 'Halving 2016 im Plus überstehen', orDate: '2017-01-01', fixDate: true, eod: true, get doneText() { return halvQuiet ? '' : 'Halving überstanden – du bist im Plus!'; }, check: (s, h, g) => { halvQuiet = !halvPlus(s, g); return !halvQuiet || h.use('halle') >= 0.75; } }, // später angekommen: still erledigt
     ],
     waitText: 'Ein Rechenzentrum in Frankfurt wird frei. Mit voller Halle bekommst du es früher, sonst ab Oktober 2017.',
     bonus: [
@@ -162,10 +162,10 @@ export const CHAPTERS = [
       // skip + Füllstand: der Ausbau erscheint erst, wenn das RZ zu etwa 70 % voll ist (Plätze oder Strom) – nicht schon vor dem Füllen. hard: kein vorzeitiger Umzug
       { id: 'mw6', text: 'Rechenzentrum auf 6 MW ausbauen', orDate: true, skip: true, check: (s) => s.fac.rz.power >= 1, progress: (s, h) => [h.fill('rz'), 1, 'fill', 'rz'] }, // im Winter keine Pflicht
       // Zwischenziele bis Norwegen (Juni 2020), an echten Ereignissen: Boom Dezember 2017, Krypto-Winter 2018, Jahr 2019 (das Halving 2016 steht seit Runde 3 in der Halle)
-      { id: 'rzboom', text: 'Bitcoin über 10.000 $ verkaufen', orDate: '2018-03-07', doneText: 'Über 10.000 $ verkauft!', check: (s) => (s.stats.soldMaxP || 0) >= 1e4 }, // echte Tageskurse über 10.000 $: 01.12.2017 bis 06.03.2018 (mit Lücken)
+      { id: 'rzboom', text: 'Bitcoin über 10.000 $ verkaufen', orDate: '2018-03-07', fixDate: true, doneText: 'Über 10.000 $ verkauft!', check: (s) => (s.stats.soldMaxP || 0) >= 1e4 }, // echte Tageskurse über 10.000 $: 01.12.2017 bis 06.03.2018 (mit Lücken)
       // Krypto-Winter: Strom sparen mit eigener Firmware (Fähigkeit „ASIC-Firmware flashen“, Grund: Deniz' Tipp t_fw18). Kein Muss: Anfang 2020 auch so erledigt
       { id: 'rzfw', text: 'ASIC-Firmware flashen', orDate: '2020-01-02', doneText: 'Geflasht: weniger Strom, mehr Hashrate!', check: (s) => objsAll(s).some((o) => !!o.fw) },
-      { id: 'rzy19', text: '2019 mit Gewinn abschließen', orDate: '2020-01-02', doneText: '2019 im Plus – der Winter ist vorbei!', check: (s) => yearPlus(s, 2019) },
+      { id: 'rzy19', text: '2019 mit Gewinn abschließen', orDate: '2020-01-02', fixDate: true, doneText: '2019 im Plus – der Winter ist vorbei!', check: (s) => yearPlus(s, 2019) },
     ],
     waitText: 'Das Wasserkraftwerk in Sogn liefert erst ab Sommer 2020 Strom für die Fjordhalle.',
     bonus: [
@@ -262,7 +262,7 @@ export const MESSAGES = [
   { id: 'm15', date: '2013-11-29', from: 'Mama', text: 'Im Fernsehen reden sie über Bitcoin. Über 1.000 Dollar! Ist das dein Ding?' },
   // Papas Umzugsdarlehen (s.papaLoan, Game.repayPapa): nach zwei Jahren ohne Rate erinnert Mama sanft – keine Strafe
   { id: 'mLoan', cond: (s) => s.papaLoan?.left > 0 && s.day - Math.max(s.papaLoan.since || 0, s.papaLoan.last || 0) >= 730, from: 'Mama', text: 'Schatz, Papa hat gestern dein Umzugsgeld erwähnt. Ganz nebenbei. Kein Druck! Eine kleine Rate würde ihn aber freuen.' },
-  { id: 'm17', cond: (s) => s.day >= toDay('2014-03-12') && s.day <= toDay('2014-05-31') && (s.flags.gmbh || s.unlocked.includes('werkstatt')), from: 'Viktor Kral', text: 'Viktor Kral, MONOLITH Hash AG. Wir kaufen kleine Betriebe. Denken Sie drüber nach.' },
+  { id: 'm17', cond: (s) => typeof s.ev?.done?.kralcard === 'number' && s.day >= s.ev.done.kralcard + 3 && s.day <= toDay('2014-05-31') && (s.flags.gmbh || s.unlocked.includes('werkstatt')), from: 'Viktor Kral', text: 'Kral hier, wegen neulich im Laden. Das Angebot steht: MONOLITH kauft kleine Betriebe. Denken Sie drüber nach.' }, // Nachtrag zur Visitenkarte (events.js kralcard), kein zweiter Erstkontakt
   { id: 'm18', cond: (s) => s.flags.gmbh, from: 'Deniz', text: 'Hashwerk GmbH! Ich kündige und steig ein. CTO? Sag ja.' },
   { id: 'm20', date: '2016-07-09', from: 'Deniz', text: 'Zweites Halving: 12,5 BTC pro Block. Nur sparsame ASICs lohnen sich noch.' },
   { id: 'mICO', cond: (s) => s.techs && s.techs.ico, from: 'Deniz', text: 'Unser ICO ist durch! Verkauf die Ethereum, bevor die Blase platzt.' },
@@ -270,7 +270,7 @@ export const MESSAGES = [
   { id: 'm23', date: '2019-11-30', from: 'Deniz', text: 'Monero läuft jetzt auf CPUs besser als auf Grafikkarten.' },
   { id: 'm24', date: '2020-03-13', from: 'Mama', text: 'Bleib zu Hause. Und pass auf dich auf. Soll ich dir Suppe vor die Tür stellen? Wie früher in deiner ersten Bude.' },
   { id: 'm25', date: '2020-12-10', from: 'Deniz', text: '4-GB-Karten fallen bei Ethereum raus. Auf Ethereum Classic laufen sie noch.' },
-  { id: 'm26', date: '2021-05-21', from: 'Deniz', text: 'China verbietet Mining! Die halbe Welt geht offline. Mehr Blöcke für uns!' },
+  { id: 'm26', date: '2021-05-21', from: 'Deniz', text: 'China verbietet Mining! Die halbe Welt geht offline. Mehr Blöcke für uns!', away: 'China verbietet Mining! Die halbe Welt geht offline. Mehr Blöcke für dich. Und leider auch für Kral.' }, // away: Deniz ist gerade bei MONOLITH (Game.checkMessages)
   { id: 'm30', date: '2023-08-20', from: 'Deniz', text: 'Kaspa-ASICs sind da. Auch da sind Grafikkarten jetzt raus.' },
   { id: 'm31', date: '2024-01-11', from: 'Papa', text: 'Im Radio sagen sie, es gibt jetzt Bitcoin-Fonds. Du warst echt früh dran, Kind.' },
   { id: 'm32', date: '2024-04-20', from: 'Deniz', text: 'Viertes Halving: 3,125 BTC. Jetzt zählt nur noch Effizienz.' },
@@ -293,11 +293,11 @@ export const MESSAGES = [
   { id: 't_halv20', tip: true, date: '2020-04-11', from: 'Deniz', text: 'In 30 Tagen halbiert sich die Belohnung wieder. Rechne nach, welche Miner das überleben – nur die sparsamen.' },
   { id: 't_halv24', tip: true, date: '2024-03-21', from: 'Deniz', text: 'Viertes Halving in 30 Tagen. Danach zählt jedes Joule pro Terahash.' },
   { id: 't_halv28', tip: true, date: '2028-03-16', from: 'Deniz', text: 'Fünftes Halving in einem Monat. Ab dann nur noch 1,5625 BTC pro Block.' },
-  { id: 't_fw18', tip: true, cond: (s) => s.chapter === 4 && !!s.goals.rzboom && !s.goals.rzfw, from: 'Deniz', text: 'Flash die Miner mit eigener Firmware. Weniger Strom – das rettet uns, wenn der Kurs fällt.' }, // Grund fürs RZ-Ziel rzfw (kommt mit dem Ziel)
+  { id: 't_fw18', tip: true, cond: (s) => s.chapter === 4 && !!s.goals.rzboom && !s.goals.rzfw, from: 'Deniz', text: 'Flash die Miner mit eigener Firmware. Weniger Strom – das rettet uns, wenn der Kurs fällt.', away: 'Flash deine Miner mit eigener Firmware. Weniger Strom – das rettet dich, wenn der Kurs fällt. Sag Kral nicht, dass der Tipp von mir ist.' }, // Grund fürs RZ-Ziel rzfw (kommt mit dem Ziel)
   { id: 't_dag3', tip: true, date: '2018-11-15', from: 'Deniz', text: 'In einem Monat wächst die Ethereum-DAG über 3 GB. Karten mit 3 GB fallen dann raus – verkaufen oder auf Ethereum Classic stellen.' },
   { id: 't_merge', tip: true, date: '2022-08-15', from: 'Deniz', text: 'In einem Monat kommt der Merge. Danach ist Ethereum-Mining vorbei – Grafikkarten jetzt verkaufen oder umstellen.' },
   { id: 't_neg', tip: true, cond: (s) => s.chapter >= 1 && s.cash < 0, from: 'Deniz', text: 'Dein Konto ist im Minus! Die Bank nimmt dafür happige Zinsen. Verkauf ein paar Coins oder schalte unrentable Geräte ab.' },
-  { id: 't_halle', tip: true, cond: (s) => s.unlocked.includes('halle'), from: 'Deniz', text: 'Willkommen in der Halle! Ein 42U-Rack fasst 12 Miner – viel platzsparender als Kisten auf dem Boden.' },
+  { id: 't_halle', tip: true, cond: (s) => s.unlocked.includes('halle'), from: 'Deniz', text: 'Willkommen in der Halle! Ein Serverrack fasst 12 Miner. Spart viel Platz am Boden.' },
   { id: 't_fjord', tip: true, cond: (s) => s.unlocked.includes('fjord'), from: 'Deniz', text: 'Fjordhalle! Ein Mining-Container fasst 200 Miner und kühlt sich selbst. Damit füllst du 30 MW.' },
 ];
 
