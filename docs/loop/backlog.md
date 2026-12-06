@@ -53,6 +53,7 @@ Format: `- [P1] Bereich: Problem (Quelle) → Datei`. P0 Absturz/Datenverlust/Sa
 - Licht bei hohem Tempo (5 und mehr): Tag und Nacht wechseln jetzt schneller mit. Flackert oder springt etwas? (v0.53.0)
 
 ## Erledigt
+- [P0] Story & Ziele: Regression aus Runde 1: Opas „Perlenhochzeit“ (März 2019) kam schon am zweiten Spieltag, weil ihr Datum hinter einen Kommentar gerutscht war; Papas Lötkolben hatte so keinen Namen mehr. Neue Prüfung `quelltext-pruefung` findet verschluckten Code (Quelle: zweiter Blick Runde 1) (v0.53.1)
 - [P1] Texte & Namen: Kleine Coin-Beträge standen als „7,68e-7“ im HUD, jetzt „0,000000768“ (Quelle: Runde 1, Screenshot hindernis-zeile) (v0.53.0)
 - [P0] Story & Ziele: Papa-Sackgasse bei rund 2.300 $ Schulden behoben: Papa hilft, solange Darlehen und Offenes zusammen höchstens 5.000 $ sind; danach bietet das Spiel den Verkauf der Grafikkarte an (v0.53.0)
 - [P1] Story & Ziele: Was das Spiel aufhält, ersetzt die Ziel-Zeile („Strom gesperrt · Rechnung zahlen“, „Miete bezahlen“, „Papas Umschlag einstecken“) mit rotem Punkt (v0.53.0)

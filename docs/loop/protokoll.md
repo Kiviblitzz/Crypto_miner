@@ -2,6 +2,9 @@
 
 Ein Block pro Runde, der neueste oben. Gepflegt vom Skill `/hashwerk-loop`.
 
+## Runde 1b – 2026-12-06 02:15 – v0.53.1 (Sofort-Fix)
+Zweiter Blick auf Runde 1 fand eine Regression (P0): „Perlenhochzeit“ am zweiten Spieltag, Lötkolben ohne Namen – Code war hinter Kommentare gerutscht. Behoben, neue Quelltext-Prüfung im Playtest. Übrige Funde des zweiten Blicks (Notverkauf der Grafikkarte, Ziel „Zweiten PC bauen“ verschwindet, Hängen an der Wohnungstür u. a.) gehen in Runde 2.
+
 ## Runde 1 – 2026-12-06 02:02 – v0.53.0
 Geprüft: Erste Stunde, Story & Ziele, Welt-Logik, Texte & Namen, Menüs & Bedienung (5 Tester, je mit eigenem Spiel über `drive.mjs`) · Gefunden: rund 130 (P0 1, P1 etwa 20, P2 etwa 60, Rest P3/Ideen) · Verbessert (4 Fixer parallel, nach Dateien getrennt):
 – Papa-Sackgasse weg, Hindernisse ersetzen die Ziel-Zeile, Ziel-Zeile nie leer, Wartezeilen mit richtigem Datum, kein Kral-Angebot nach dem Sieg

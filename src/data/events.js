@@ -716,7 +716,7 @@ export const EVENTS = [
 
   // ---------- 2019 ----------
   {
-    id: 'silberhochzeit', from: 'Opa Heinz', title: 'Perlenhochzeit', // ID aus alten Ständen when: { date: '2019-03-08', window: 14 },
+    id: 'silberhochzeit', from: 'Opa Heinz', title: 'Perlenhochzeit', when: { date: '2019-03-08', window: 14 }, // ID aus alten Ständen
     text: '„Deine Eltern sind 30 Jahre verheiratet. Sabine will seit der Hochzeitsreise zurück nach Norwegen. Frank sagt, das ist zu teuer. Frank sagt immer, das ist zu teuer.“',
     choices: [
       { label: 'Eine Norwegen-Reise schenken', cost: memo('silber', (g) => fam(g, 4000, 2, 30000)), hint: 'Mama +2, Papa +2 · Mama bringt Ideen mit', fx: { rel: { mama: 2, papa: 2 }, flag: 'norwegen', log: 'März 2019: Eltern zur Perlenhochzeit nach Norwegen geschickt' }, reply: '<b>Mama</b> (Postkarte): „Wasserfälle, Wasserkraft, kalte Luft. Wär das nicht was für deine Computer?“' },

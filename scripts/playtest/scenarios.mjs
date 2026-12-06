@@ -7,9 +7,26 @@
 import { toDay } from '../../src/data/history.js';
 import { DIFFICULTY, CHAPTERS } from '../../src/data/world.js';
 import { ACHIEVEMENTS } from '../../src/data/achievements.js';
-import { EVENT } from '../../src/data/events.js';
+import { EVENT, EVENTS } from '../../src/data/events.js';
+import { KEEPSAKES } from '../../src/data/story.js';
+import { readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { fmtCoin } from '../../src/sim/game.js';
 import { SCENARIOS_WELT } from './scenarios-welt.mjs';
+// Code, der hinter einem Kommentar verschwunden ist („… // Notiz when: { … },“): erst Code, dann // , im Kommentar mindestens zwei „name: Wert“ und ein Komma am Ende
+const SRC = join(import.meta.dirname, '../../src');
+const jsFiles = (d) => readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? jsFiles(join(d, e.name)) : e.name.endsWith('.js') ? [join(d, e.name)] : []));
+function swallowed() {
+  const out = [], kv = /\b[a-zA-Z_]\w*:\s*(\{|\[|'|\(|\d|true|false)/g;
+  for (const f of jsFiles(SRC)) readFileSync(f, 'utf8').split('\n').forEach((l, i) => {
+    let q = null, at = -1;
+    for (let j = 0; j < l.length; j++) { const c = l[j]; if (q) { if (c === '\\') j++; else if (c === q) q = null; continue; } if (c === "'" || c === '"' || c === '`') { q = c; continue; } if (c === '/' && l[j + 1] === '/' && l[j - 1] !== ':') { at = j; break; } }
+    if (at <= 0 || !l.slice(0, at).trim()) return; // reine Kommentarzeilen (Doku) zählen nicht
+    const c = l.slice(at + 2).trim();
+    if ((c.match(kv) || []).length >= 2 && /,$/.test(c)) out.push(`${f.slice(SRC.length + 1)}:${i + 1}`);
+  });
+  return out;
+}
 import { UI_SCENARIOS } from './scenarios-ui.mjs';
 
 const words = (s) => (s || '').split(/\s+/).filter(Boolean).length;
@@ -362,6 +379,19 @@ export const SCENARIOS = [
       const r = await t.hw(() => ({ cold: window.__hw.game.has('cold'), btc: window.__hw.game.s.wallet.BTC }));
       t.check(r.cold, `Cold-Wallet freigeschaltet (vorher: ${hadCold})`);
       t.check(r.btc.cold > 0.9 && r.btc.ex < 0.01, `Coins liegen in der Cold-Wallet (${JSON.stringify(r.btc)})`);
+    },
+  },
+  {
+    name: 'quelltext-pruefung', title: 'Kein Code hinter Kommentaren verschwunden, Ereignis-Daten und Fundstücke vollständig',
+    async run(t) {
+      const sw = swallowed();
+      t.check(!sw.length, `Kein Code hinter „//“ verschwunden (${sw.join(', ') || 'keiner'})`);
+      const hz = EVENT.silberhochzeit;
+      t.check(hz?.when?.date === '2019-03-08', `Perlenhochzeit hängt am 08.03.2019 (${JSON.stringify(hz?.when)})`);
+      const ks = KEEPSAKES.filter((k) => !k.label || !k.name || !k.spot);
+      t.check(!ks.length, `Fundstücke haben Name, Beschriftung und Platz (${ks.map((k) => k.id).join(', ') || 'alle'})`);
+      const bad = EVENTS.filter((e) => e.when?.date != null && !(e.when.date >= '2009-01-03' && !Number.isNaN(Date.parse(e.when.date))));
+      t.check(!bad.length, `Ereignisse mit Datum haben ein gültiges (${bad.map((e) => e.id).join(', ') || 'alle'})`);
     },
   },
   {

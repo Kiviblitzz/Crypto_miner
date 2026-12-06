@@ -313,7 +313,7 @@ export const KEEPSAKES = [
     gain: 'Opa +1 · +40 Erfahrung', reward: { rel: { opa: 1 }, xp: { hw: 40 }, msg: { from: 'Opa Heinz', text: 'Das Radio! Das hab ich 1971 dem alten Krause geliehen, als ich in deinem Haus die Leitungen gezogen hab – und nie zurückgekriegt. Behalt es, Junge. Und dreh ab und zu Kurzwelle.' } },
   },
   {
-    id: 'loetkolben', fac: 'werkstatt', spot: [2.68, 0.0, 0.22, 1.5], // hinter dem Werkbank-Bein (x 2,8), wie im Text label: 'Alter Lötkolben', name: 'Papas erster Lötkolben',
+    id: 'loetkolben', fac: 'werkstatt', spot: [2.68, 0.0, 0.22, 1.5], label: 'Alter Lötkolben', name: 'Papas erster Lötkolben', // hinter dem Werkbank-Bein (x 2,8), wie im Text
     text: 'Unter der Werkbank, eingeklemmt hinter einem Bein: ein Lötkolben mit angekokeltem Holzgriff. Eingeritzt: <b>„F. B. 1979“</b>. Damit hat Papa als Lehrling sein Gesellenstück gelötet. Die Spitze ist noch gut.',
     gain: 'Reparaturen dauerhaft 5 % günstiger', reward: { mod: [{ key: 'repair', mult: 0.95, src: 'keep' }], msg: { from: 'Papa', text: 'Mein erster Lötkolben! Den hab ich seit dem Umzug in den Laden gesucht. Behalt ihn. Er bringt Glück beim Reparieren.' } },
   },
