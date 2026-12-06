@@ -19,24 +19,24 @@ Format: `- [P1] Bereich: Problem (Quelle) → Datei`. P0 Absturz/Datenverlust/Sa
 | 9 | Welt-Logik | Runde 1 |
 | 10 | Texte & Namen | Runde 1 |
 | 11 | Menüs & Bedienung | Runde 1 |
-| 12 | Leistung & Technik | nie |
-| 13 | Spielgefühl | nie |
-| 14 | Balance & Tempo | nie |
-| 15 | Vergleich mit populären Spielen | nie |
+| 12 | Leistung & Technik | Runde 3 |
+| 13 | Spielgefühl | Runde 3 |
+| 14 | Balance & Tempo | Runde 3 |
+| 15 | Vergleich mit populären Spielen | Runde 3 |
 
 ## Offen
-- [P3] Menüs & Bedienung: Toasts liegen über offenen Fenstern (Börse unten rechts verdeckt die Optionen). Woanders hin oder warten, bis das Fenster zu ist? (Quelle: Runde 2, Börse/Bedienung) → `src/ui/ui.js` `toast`, `src/style.css`
-- [P3] Bauen & Inspektor: Bei „Kein Strom“ zeigen Coin-Auswahl, Teile-Auswahl und Rig-Bau noch den Ertrag; besser zentral in `g.summary` auf 0 (Quelle: Runde 2, Bedienung) → `src/sim/game.js`
-- [P3] Umzüge & Standorte: Karte (K): während der Kamerafahrt überlappt das Standort-Schild kurz den Geldbetrag oben links (Quelle: Runde 2, Standorte) → `src/world/world.js` `showEmpire`
-- [P2] Balance & Tempo: „Schwer“ ist beim Geld kaum schwerer als „Normal“ (Langlauf mit einem Seed: Zocker 715 zu 730 Mio. $; Vorsichtiger auf Schwer sogar besser). Mit mehreren Seeds nachmessen, dann entscheiden (Quelle: Runde 2, Langlauf) → `src/sim/game.js`
+- [P2] Balance & Tempo: Wer den ASIC-Einstieg 2013 verpasst, verdient ab 2015 in der Werkstatt kein Geld mehr (Strom um 0,25 $/kWh). Der neue Gründerkredit hilft nur, wer Gewinn macht; danach kostet die Halle noch 20.000 $ Einzug. Im Langlauf hängen vorsichtige Spieler (Normal und Schwer) bis 2021 in der Werkstatt. Hängt an der Frage „ASIC-Vorbestellung 2013“ (Quelle: Runde 3, Langlauf) → `src/data/world.js`, `src/sim/game.js`
+- [P3] Leistung & Technik: Wohnung und Keller rechnen 17 Punktlichter (gleiche Zahl wegen der Treppe ohne Shader-Neubau) – teuerster leerer Raum; für schwache Grafikchips prüfen (Quelle: Runde 3, Technik) → `src/world/world.js`
+- [P3] Leistung & Technik: Pro Spieltag werden etwa 87 DOM-Knoten neu gebaut und weggeworfen (kein Leck, aber Druck auf die Speicherbereinigung beim Vorspulen) (Quelle: Runde 3, Technik) → `src/ui/ui.js`
+- [P3] Spielgefühl: Der 3D-Monitor zeigt beim Hochfahren schon „Du hast …“, während das PC-Fenster noch „Fährt hoch …“ zeigt (Quelle: Runde 3, UI-Fixer) → `src/world/monitor.js`
+- [P3] Story & Ziele: Veraltete Anleitungs-Nachrichten lassen sich nicht gezielt verwerfen, weil `pushMsg` keine ID vergibt (Text von „Karte da?“ ist jetzt so formuliert, dass er immer stimmt) (Quelle: Runde 3, Daten-Fixer) → `src/sim/game.js`
+- [P3] Technik: Langlauf-Bot „vorsicht“ nimmt den Gründerkredit nie (Standardantwort); `playtest.mjs` könnte `watchErrors()` aus `lib.mjs` nutzen; Schrift-Umleitung in `electron/main.cjs` und `_fonts`-Kopie in `scripts/desktop.mjs` sind überflüssig; Canvas-Texturen (Pinnwand) warten nicht auf `document.fonts.ready` (Quelle: Runde 3, Werkzeug-Fixer) → `scripts/sim/langlauf.mjs`, `scripts/playtest/playtest.mjs`, `electron/`, `src/world/rooms.js`
 - [P2] Story & Ziele: Ein reiner Halter hängt nach dem Ausweg für „Bitcoin verkaufen“ an „Zweiten PC bauen“ (kein Ausweg-Datum). Bewusst gelassen, weil PCs bauen der Kern ist (Quelle: Runde 2, Daten-Fixer) → `src/data/world.js`
 - [P3] Bauen & Inspektor: PC unter dem Schreibtisch aufstellen geht nicht; dafür müssten Leiste, Stecker und Kabel der Lichterkette neu verlegt werden (Quelle: Runde 2, Bauen/Welt-Fixer) → `src/world/rooms.js`, `world.js` `syncPcCable`
 - [P3] Bauen & Inspektor: Konfigurator öffnet als Fenster über dem Shop (Wunschprofil: kein Menü über einem Menü) → als eigene Shop-Seite (Quelle: Runde 2, Bauen) → `src/ui/ui.js`
 - [P3] Shop, Pakete, Kontakte: Eine große Lieferung (2013, „20 Teile“) kam um 00:00 statt morgens (Quelle: Runde 2, Bauen) → `src/sim/game.js`
-- [P3] Bauen & Inspektor: Mainboard-Trefferfläche im Spiel prüfen (zweiter Blick Runde 1, offen geblieben) → `src/world/world.js`
 - [P3] Fähigkeiten & Mini-Spiele: Löten: die Messphase hat kein Risiko und ist reine Klickarbeit. Idee: aufgeblähter Kondensator als sichtbarer Hinweis oder begrenzte Messungen (Quelle: Runde 2, Standorte) → `src/ui/minigame.js`
 - Idee: Teile-Lager mit „Aufstellen“ und „Ausbauen“ an einem Ort statt über den Shop (wie der Kaufmodus bei den Sims); Strom-Anzeige direkt im Aufstellen-Modus („+620 W → 4,96/4,5 kW · Sicherung fliegt!“) (Quelle: Runde 2, Bauen)
-- Idee: Langlauf-Simulation als Werkzeug `scripts/sim/langlauf.mjs` übernehmen (mehrere Seeds mit Median, Exit-Code, Detektoren „Strom > 365 Tage aus“ und „Bankgespräch > N Mal“, Rauchtest der benutzten Methoden). Entwurf: Runde 2 (Quelle: Runde 2, Langlauf)
 - [P2] Story & Ziele: Die Lektion „PC zusammenbauen“ zeigt sich nur in der Wohnung richtig. Im Keller bräuchte sie ein Standort-Signal, damit Ziel und Hinweis zusammenpassen (Quelle: Runde 1, Erste Stunde) → `src/ui/ui.js` `goals()`, `src/data/world.js`
 - [P3] Story & Ziele: Kapitel-6-Boni werden nach dem Sieg nicht mehr geprüft (Quelle: Runde 1, Logik-Fixer) → `src/sim/game.js` `checkGoals`
 - [P3] Menüs & Bedienung: Der Feedback-Knopf führt zu GitHub und braucht dort ein Konto (Quelle: Runde 1, Menüs) → `src/main.js` (Ersatz ohne Konto und ohne bezahlten Dienst nötig, daher geparkt)
@@ -88,6 +88,11 @@ Format: `- [P1] Bereich: Problem (Quelle) → Datei`. P0 Absturz/Datenverlust/Sa
   ```
 
 ## Für den Auftraggeber zum Testen
+- Rote Verlustzeile im HUD: Sie steht schon kurz nach dem ersten Einschalten da (etwa −8 $/Tag, weil Bitcoin noch Cent kostet). Ehrlich oder zu entmutigend am Anfang? (v0.55.0)
+- Erstes Einschalten („Fährt hoch …“ mit Lüfter und Piep) und erste Grafikkarte (schwebende Zahl, „41× so schnell!“): Fühlt sich der Sprung jetzt an? (v0.55.0)
+- Morgenkarte nach dem Schlafen (abschaltbar in der Pause): zu viel oder genau richtig? (v0.55.0)
+- „Schwer“ ist jetzt deutlich härter (Strom ×1,2, Börsengebühr 2 %, Kredit nur 15 % der Coins, Umzüge einen Monat später). In Testläufen schaffen vorsichtige Spieler auf Schwer die Werkstatt nicht mehr. Zu hart? (v0.55.0)
+- Sicherung fliegt: Licht flackert, Notlicht, Monitor und Lüfter aus, „Klack“. Passt das? (v0.55.0)
 - Börse: Der Chart zeigt jetzt die echten Spitzen, Jahres- und Monatsachse und die eigene Limit-Order als gestrichelte Linie. Liest er sich gut, ist er nicht zu voll? (v0.54.0)
 - Wohnungstür und NOC-Glastür mit echter Maus: Zieht der Türzug angenehm, oder fühlt er sich an, als würde man geschoben? (v0.54.0)
 - Werkstatt-Zeit 2012–2015: Die neuen Ziele „Drei Rigs in der Werkstatt“ und „2014 mit Gewinn abschließen“ – füllen sie die Wartezeit sinnvoll? (v0.54.0)
@@ -96,6 +101,17 @@ Format: `- [P1] Bereich: Problem (Quelle) → Datei`. P0 Absturz/Datenverlust/Sa
 - Licht bei hohem Tempo (5 und mehr): Tag und Nacht wechseln jetzt schneller mit. Flackert oder springt etwas? (v0.53.0)
 
 ## Erledigt
+- [P0] Geld & Alltag: Nach einer Pleite blieben 0 Geräte und kaum Geld, danach passierte jahrelang nichts. Jetzt bleiben die drei besten Miner samt billigstem Standort (Pfändungsschutz); rechnen sie sich gerade nicht, ruht die Miete, und Deniz meldet sich, wenn es sich wieder lohnt (Quelle: Runde 3, Langlauf) (v0.55.0)
+- [P1] Geld & Alltag: Coins in Limit-Orders zählten bei Rechnungen nicht (Papas Notfallhilfe griff trotz Coins) und überstanden die Insolvenz; jetzt lösen Rechnung, Bank und Insolvenz Limit-Orders auf (Quelle: Runde 3, Langlauf) (v0.55.0)
+- [P1] Story & Ziele: Falle in Kapitel 1 ohne Einkommen (Keller nur gegen 2.000 $) – ab Juni 2011 regelt Papa das; Sackgasse in Kapitel 3 ohne 25.000 $ für die GmbH – ab Sommer 2015 bietet die Bank einen Gründerkredit an (ablehnbar, mit Zinsen) (Quelle: Runde 3, Langlauf) (v0.55.0)
+- [P1] Spielgefühl: Beim ersten Schürfen stand im PC-Fenster minutenlang „Miner startet …“ – jetzt kurzes Hochfahren mit Ton, danach läuft die Zahl sofort; die erste Grafikkarte wird mit schwebender Zahl, grünem Aufleuchten und „41× so schnell!“ gefeiert, neue Geräteklassen mit einer Karte (Quelle: Runde 3, Spielgefühl/Vergleich) (v0.55.0)
+- [P2] Balance & Tempo: „Schwer“ traf nur Miner, nicht Halter – jetzt Strom ×1,2, Börsenpleiten ×1,5, Börsengebühr 2 %, Kredit nur 15 % der Coins, Umzüge einen Monat später; höchstens ein Kapitelwechsel in 30 Tagen; neue, aktivere Zwischenziele (FPGA, Cold-Wallet vor der GoxBank, erstes Rack, Firmware, Vermögensstufen 100/250/500 Mio., Bonus China-Bann); Deniz kündigt im Dezember 2012 die ASICs an (Quelle: Runde 3, Langlauf) (v0.55.0)
+- [P2] Spielgefühl: Erfolge kamen bis zu 7 Tage zu spät; Jahresrückblick rechnete „−757 %“ und drängelte sich vor eine gedrückte Taste; Morgenkarte nach dem Schlafen; Tagesverlust immer als rote Zeile; BTC/Tag überall gleich; Geld-Aufleuchten überdeckt nichts mehr (Quelle: Runde 3, Spielgefühl) (v0.55.0)
+- [P2] Leistung & Technik: Volles Rechenzentrum 3.610 → 701 Draw-Calls (mid/lo als ein Mesh, keine Schatten aus der Ferne), Wechsel ins volle RZ ohne Einfrieren (Geräte bauen sich über mehrere Bilder auf), erster Shop-Klick 718 → 12 ms (Vorschaubilder im Leerlauf), Zielstrahl 2,1 → 0,3 ms, kein GPU-Leck mehr bei Standortwechsel und Treppe (Quelle: Runde 3, Technik) (v0.55.0)
+- [P2] Leistung & Technik: Spiel in drei Teile gebaut (keine Größenwarnung), Schriften lokal statt von Google (auch im Artifact), Langlauf-Simulation als Werkzeug mit Detektoren (`npm run sim`), Fahrer klickt die richtigen Knöpfe und zeigt frische Bilder (Quelle: Runde 3, Technik/Werkzeug) (v0.55.0)
+- [P2] Welt-Logik: Sicherung fliegt → Licht flackert und fällt auf Notlicht, Monitor und Lüfter aus, mit Ton; Keller-Marker führt über den Nischeneingang; Paket-Etikett lesbar; Karten-Schild überdeckt das Geld nicht mehr (Quelle: Runde 3, Spielgefühl/Vergleich) (v0.55.0)
+- [P3] Menüs & Bedienung: Toasts bei offenem Shop/Börse oben in der Reiterleiste; Fensterleiste mit nur „Menü“ ausgeblendet; Börse springt nicht mehr in der Höhe; Rangliste mit 5–10 erfundenen Konkurrenten pro Jahr; Shop zeigt Bankkredit bei „Dir fehlen …“; Paket-Pfeil nur weg, wenn das Paket im Bild ist; Vermögenskurve mit runden Zehnerpotenzen (Quelle: Runde 3, Spielgefühl/Vergleich) (v0.55.0)
+- [P3] Geld & Alltag: Strom blieb wochenlang aus, obwohl Coins reichten; bis zu 38 Bankgespräche in Folge nach „Umschuldung“ (jetzt 60 Tage Ruhe); fork17 zahlte doppelt, wenn man nach der Nachricht in die Cold-Wallet schob; Vermögen stieg beim Einbau eigener Teile; Chronik doppelt beim Umzug (Quelle: Runde 3, Langlauf/Vergleich) (v0.55.0)
 - [P0] Geld & Alltag: Sackgasse in Kapitel 1/2: Strom in der Wohnung gesperrt, Papa half nicht mehr (über 5.000 $), nichts verkaufbar, Bank erst ab Kapitel 3 – die Schulden wuchsen jahrelang. Jetzt hilft Papa in so einem Fall auch über seine Grenze, die Ziel-Zeile sagt „Papa um Hilfe bitten“ (Quelle: Runde 2, Langlauf) (v0.54.0)
 - [P1] Geld & Alltag: Eine ignorierte Mahnung sperrte den Strom, obwohl genug Coins da waren – ohne Antwort wird jetzt mit Coins gezahlt (Quelle: Runde 2, Langlauf) (v0.54.0)
 - [P1] Geld & Alltag: Endlosschleife beim Bankgespräch („Um Aufschub bitten“ ohne Grenze, 228 Gespräche); jetzt höchstens dreimal, wenn eine Insolvenz möglich ist. Der Notverkauf verkauft nur noch, bis man wieder im Dispo-Rahmen ist, unrentable Geräte zuerst (Quelle: Runde 2, Langlauf) (v0.54.0)

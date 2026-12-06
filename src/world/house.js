@@ -461,6 +461,8 @@ export function parcelModel(text, seed = 0, kind = null) {
   const lab = new THREE.Mesh(new THREE.PlaneGeometry(Math.min(0.2, top.w * 0.5), Math.min(0.125, top.w * 0.31)), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.6 }));
   lab.rotation.x = -Math.PI / 2; lab.rotation.z = 0.1 - r(4) * 0.2; lab.position.set(top.x + top.w * 0.18, h + 0.004, top.z - top.d * 0.12); g.add(lab);
   const hit = new THREE.Mesh(new THREE.BoxGeometry(w + 0.16, h + 0.14, d + 0.16), parcelHit()); hit.position.y = (h + 0.14) / 2 - 0.02; g.add(hit); // größere, unsichtbare Trefferfläche fürs Fadenkreuz (Kollision: userData.size)
+  // Schrift und Etikett zur Wohnungstür hin lesbar (man kommt von −z): Inhalt um 180° drehen, die Grundfläche bleibt gleich
+  const inner = new THREE.Group(); inner.rotation.y = Math.PI; for (const ch of [...g.children]) inner.add(ch); g.add(inner);
   g.userData.size = [w, h, d];
   return g;
 }
@@ -522,6 +524,7 @@ export function buildHouse() {
     aptDoor: [4.25, L0 + 1.3, 3.025], kellerDoor: [4.3, LK + 1.3, 3.85], haustuer: [5.5, LE + 1.35, NZ + 0.05],
     stairTop: [6.25, LE + 0.75, 0.35], stairBottom: [6.25, LK + 1.0, 2.95], landing: [4.9, L0 + 0.9, 1.9],
     parcels: [4.52, L0, 4.1],
+    kellerNiche: [5.6, LK + 1.3, 3.85], // Eingang der Nische zur Kellertür (rechts am Ende der Kellertreppe)
   };
   const glassMats = [glass];
   const lampMats = [[T.globe, 1.6], [T.globeK, 1.3], [T.globeDim, 0.7]]; // Treppenhauslicht: geht an, sobald man im Flur ist

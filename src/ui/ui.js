@@ -17,7 +17,7 @@ import { Market } from './market.js';
 import { ChatView, unreadChats } from './chat.js';
 import { LETTERS } from '../data/world.js';
 import { papaRig, papaTalk, moveScene, papaPrompt } from './papa.js'; // Papas Miner, Umzug ins Zimmer über dem Laden
-import { keyLabel as K, keyHtml as KH, kbd, keyFor } from '../keys.js'; // Tasten nach der Belegung (Einstellungen)
+import { keyLabel as K, keyHtml as KH, kbd, keyFor, is as keyIs } from '../keys.js'; // Tasten nach der Belegung (Einstellungen)
 import { get as getPrefs, save as savePrefs } from '../prefs.js';
 
 const $ = (s) => document.querySelector(s);
@@ -30,6 +30,20 @@ const RENT_NAME = { keller: 'Kellermiete', werkstatt: 'Werkstattmiete', halle: '
 const FAC_ACC = { kinder: 'die Wohnung', keller: 'den Keller', werkstatt: 'die Werkstatt', halle: 'die Halle', rz: 'das RZ', fjord: 'die Fjordhalle' };
 // Ziel-Zeile ohne sichtbares Ziel: die laufende Lektion als kurzer Satz (ohne Taste – die steht auf der Karte bzw. am Fadenkreuz)
 const LESSON_LINE = { letter: 'Brief lesen', walk: 'Runter in den Keller', take: 'Teile nehmen', pcbuild: 'Teile einbauen', phone: 'Handy ansehen', bills: 'Kontoauszug ansehen', market: 'Börse ansehen', build: 'Shop ansehen', sleep: 'Abends ins Bett', parcel: 'Paket holen', install: 'Grafikkarte einbauen', skills: 'Fähigkeiten ansehen', speed2: 'Zeit vorspulen', speed3: 'Zeit vorspulen', heat: 'Wärmebild ansehen', rigs: 'Rigs im Shop ansehen', autosell: 'Auto-Verkauf ansehen', company: 'Meine Bude ansehen', coins: 'Coin am Rechner einstellen', cold: 'Cold-Wallet ansehen', map: 'Karte ansehen', ranking: 'Logbuch ansehen', loan: 'Bankkredit ansehen', buycoins: 'Börse ansehen' };
+const BOOT_MS = 2600; // erstes Einschalten: so lange fährt der PC hoch (Piep, Lüfter), dann tickt „Schon geschürft“
+// Rangliste (UI.rankEntries): [Name, ab, Anteil am Netz, bis, feste Leistung in H/s] – alle Namen erfunden
+const RANK_RIVALS = [
+  ['GPU-Farm „Nachtfalter“ (US)', '2010-06-01', 0.03, '2013-01-01'], ['Bastlerforum „Bitbude“', '2010-07-15', 0.02, '2013-09-01'], ['Uni-Cluster Tokio', '2010-09-01', 0.012, '2014-01-01'],
+  ['Studenten-WG Delft (NL)', '2011-02-01', 0.006, '2014-08-01'], ['Hashbaron Pjotr (UA)', '2012-03-01', 0.005, '2016-06-01'], ['Drachenfluss Hash (CN)', '2013-05-01', 0.008, '2021-06-01'],
+  ['Bergwerk Zillertal (AT)', '2013-09-01', 0.0025, '2020-03-01'], ['GigaWatt Mining (USA)', '2014-01-01', 0.006], ['Nordlicht Hash (IS)', '2014-06-01', 0.0025],
+  ['Sibir Energo (RU)', '2016-01-01', 0.0035], ['Pacific Rigs (CA)', '2017-01-01', 0.002], ['TexaHash Inc.', '2019-01-01', 0.0045], ['Desert Hash (AE)', '2021-06-01', 0.003], ['Andes Mining (PY)', '2022-01-01', 0.0018],
+  ['Kellerkind Jens (DE)', '2010-11-01', 0, '2014-01-01', 1.5e9], ['Garagen-Rig Sven (SE)', '2011-06-01', 0, '2016-01-01', 25e9], ['Dachboden Kowalski (PL)', '2013-03-01', 0, '2019-01-01', 9e11],
+  ['Hobbyhalle Lüdenscheid', '2015-01-01', 0, '2021-01-01', 6e13], ['Solarscheune Meier (CH)', '2017-06-01', 0, null, 2.5e15], ['Windpark Friesland Hash', '2020-01-01', 0, null, 8e16],
+];
+// Logarithmische Achsen (Vermögen, Hashrate): Striche nur auf runden Werten – 1, 10, 100 … (bei kleiner Spanne auch 2 und 5), höchstens fünf
+const logTicks = (mn, mx) => { const st = mx - mn < 1.2 ? [1, 2, 5] : mx - mn < 2.4 ? [1, 3] : [1]; let out = []; for (let k = Math.floor(mn); k <= Math.ceil(mx); k++) for (const m of st) { const l = Math.log10(m) + k; if (l >= mn - 1e-9 && l <= mx + 1e-9) out.push(m * 10 ** k); } while (out.length > 5) out = out.filter((_, i) => i % 2 === 0); return out; };
+const axisUSD = (v) => (v >= 1e9 ? `${fmtNum(v / 1e9, v % 1e9 ? 1 : 0)} Mrd. $` : v >= 1e6 ? `${fmtNum(v / 1e6, v % 1e6 ? 1 : 0)} Mio. $` : v >= 1 ? `${Math.round(v).toLocaleString('de-DE')} $` : fmtUSD(v));
+const axisHash = (v) => fmtHash(v).replace(/,0+(?=\s)/, '');
 const SELL_MIN = 5; // erster Verkauf lohnt sich ab etwa 5 $ (Ziel-Zeile und Börse reden gleich: UI.sellWorth)
 // Meine Bude: Beträge ohne Cent (unter 1 $ und ab 1 Mio. wie fmtUSD)
 const usd0 = (v) => (Math.abs(v) < 1 || Math.abs(v) >= 0.995e6 ? fmtUSD(v) : `${v < 0 ? '−' : ''}${Math.round(Math.abs(v)).toLocaleString('de-DE')} $`);
@@ -121,7 +135,8 @@ export class UI {
     world.onPause = () => this.pause(true);
     world.onUiEsc = () => { if (this.mg || this.stickyModal()) return; if (this.escLocal?.()) return; if (this.mk?.esc?.()) return; this.resume(); };
     world.onCanvasClickInUI = () => this.resume();
-    world.onPlaced = (o, p) => { const again = this.placedAgain(o, p); this.pauseHint(this.g.facOf(o.uid) || this.g.s.current); return again; }; // true = gleich noch einen setzen (Rigs, Miner, Regale)
+    world.onPowerChange = (off) => { if (off) this.audio?.powerCut?.(); else this.audio?.powerBack?.(); }; // Sicherung im laufenden Raum raus/rein (nicht beim Betreten): Licht flackert in der Welt, hier der Ton
+    world.onPlaced = (o, p) => { this.placedAt = { uid: o.uid, t: performance.now() }; const again = this.placedAgain(o, p); this.pauseHint(this.g.facOf(o.uid) || this.g.s.current); return again; }; // true = gleich noch einen setzen (Rigs, Miner, Regale)
     world.onModeChange = (m) => { document.body.dataset.mode = m; this.dock(); };
     world.onLockChange = (locked) => { $('#clickhint').classList.toggle('hidden', locked || this.w.mode !== 'play' || this.w.touchMode || !!this.paused); };
     $('#modal .modal-x').onclick = () => this.closeModal();
@@ -158,6 +173,8 @@ export class UI {
     game.on('idea', () => { if (this.g.has('phone') && !this.g.s.letters) this.ringCard('Deniz'); }); // Anlernen (alte Stände mit Handy): Deniz schreibt von Bitcoin – mit Briefen kommt seine Idee am PC
     game.on('papaLoan', () => { if (this.modalKind === 'company') this.reCompany(); this.dock(); });
     game.on('facfull', (id, c) => this.facFull(id, c));
+    game.on('objects', () => this.jumpCheck()); // Einbau, Aufstellen, Paket: Sprung feiern (UI.jumpCheck)
+    for (const ev of ['keydown', 'pointerdown']) window.addEventListener(ev, (e) => { if (!e.repeat) this.inputAt = performance.now(); }, true); // wann der Spieler zuletzt etwas getan hat (Sprünge, wartende Fenster)
     game.on('bag', () => this.refresh()); // Teile gekauft/verkauft/ein- und ausgebaut
     game.on('parcels', () => { this.w.syncParcels?.(); this.refresh(); }); // Paket geliefert oder aufgehoben
     game.on('orders', () => this.refresh()); game.on('unpacked', () => this.refresh()); // Bestellt, ausgepackt, aufgestellt
@@ -171,7 +188,7 @@ export class UI {
   // Geldbeträge im Katalog: ab 10 $ ganze Dollar, darunter mit Cent – überall gleich
   money(v) { return v >= 10 ? Math.ceil(v - 1e-9).toLocaleString('de-DE') + ' $' : fmtUSD(v); }
   // „Dir fehlen …“ – und wenn Coins auf der Börse liegen, die das decken: verkaufen (M)
-  missText(p, ex = null) { const g = this.g, gap = p - g.s.cash; if (!(gap > 0)) return ''; ex ??= g.has('market') ? g.exchangeValue() : 0; return `Dir fehlen ${this.money(gap)}${ex >= gap ? ` – verkauf Bitcoin an der Börse (${KH('market')})` : ''}`; }
+  missText(p, ex = null) { const g = this.g, gap = p - g.s.cash; if (!(gap > 0)) return ''; ex ??= g.has('market') ? g.exchangeValue() : 0; const lim = ex < gap && g.has('loan') && g.has('company') ? g.loanLimit?.() || 0 : 0; return `Dir fehlen ${this.money(gap)}${ex >= gap ? ` – verkauf Bitcoin an der Börse (${KH('market')})` : ''}${lim >= gap ? `\nBankkredit bis ${this.money(lim)} (${K('company')})` : ''}`; } // zweite Zeile: der Kredit reicht (sonst hängt man fest, ohne dass etwas auf ihn zeigt)
   // Lohnt sich ein Verkauf? Vor dem ersten Verkauf erst ab etwa SELL_MIN $ auf der Börse – das Ziel „Bitcoin verkaufen“ und die Börse (market.js) reden gleich
   sellWorth() {
     const g = this.g, s = g.s; if (s.stats.sold > 0) return true;
@@ -201,6 +218,8 @@ export class UI {
   }
   refresh() { this.top(); this.sites(); this.build(true); this.goals(); this.dock(); if (this.inspUid) this.inspect(this.inspUid, true); }
   onDay() {
+    this.jumpBase(); // Ertrag ändert sich täglich (Schwierigkeit): Vergleichsbasis für Sprünge neu
+    this.rankTick(); // Rangliste: Platzwechsel höchstens einmal im Monat melden
     if (this.g.s.ev?.open) this.tryEvent();
     this.sites(); this.goals(); this.keysHint();
     if (this.g.s.day % 7 === 0) this.dock();
@@ -247,16 +266,21 @@ export class UI {
     this.dCash = ease(this.dCash, s.cash); this.dNw = ease(this.dNw, nw);
     const mOn = !s.feat || s.flags.miningStarted;
     const cashFlow = mOn && g.has('autosell') && Object.values(s.autoSell || {}).some((v) => v > 0); // „$ / Tag“ unterm Kontostand nur, wenn Coins wirklich aufs Konto fließen (Auto-Verkauf) – sonst steht der Ertrag als Coins am Bitcoin-Bestand
-    for (const [id, ok] of [['#st-profit', cashFlow], ['#st-hash', mOn], ['#st-nw', g.has('rigs')], ['#st-btc', !s.flags.tutor || g.has('market')]]) $(id).style.display = ok ? '' : 'none';
+    const loss = mOn && !!s.flags.miningStarted && p.net < -0.005 && !(s.flags.tutor && !g.has('market')); // Tagesverlust nie still: rote Zeile auch ohne Auto-Verkauf (Anlernen: ab der Börse)
+    for (const [id, ok] of [['#st-profit', cashFlow || loss], ['#st-hash', mOn], ['#st-nw', g.has('rigs')], ['#st-btc', !s.flags.tutor || g.has('market')]]) $(id).style.display = ok ? '' : 'none';
     document.body.classList.toggle('tut-nobtc', !!s.flags.tutor && !g.has('market')); // Anlernen: Bitcoin-Kurs erst mit der Börse (CSS erzwingt sonst die Anzeige)
     $('#st-cash').title = `Konto · am 1. jedes Monats werden Miete und Strom abgebucht (${g.has('phone') ? 'Handy → Konto' : 'am PC unter „Konto“'})`; $('#st-nw').title = 'Kontostand + Coins + Wiederverkaufswert der Hardware − Kredit, Papas Darlehen und Rechnungen'; $('#st-profit').title = 'Mining-Ertrag minus Strom, Miete, Löhne und Zinsen pro Tag';
     const ob = g.owed?.() || 0, dl = (g.nextBillDay?.() ?? s.day + 99) - s.day, est = ob <= 0 && mOn && s.flags.miningStarted && dl <= 5 ? g.billEstimate() : 0;
-    const bsub = ob > 0 ? `<div class="bill-due neg">${esc(BILL_STAGE[Math.min(3, s.bills.open.stage)])}: ${fmtUSD(ob)} offen</div>` : est >= 1 ? `<div class="bill-due">Abrechnung ${dl <= 1 ? 'morgen' : `in ${dl} Tagen`}: ~${fmtUSD(est)}</div>` : ''; // Monatserster: Miete und Strom
-    $('#st-cash').innerHTML = `<div class="l">Kontostand</div><div class="v ${s.cash < 0 ? 'neg' : ''}">${fmtUSD(this.dCash)}</div>${bsub}`;
-    $('#st-nw').innerHTML = `<div class="l">Vermögen</div><div class="v">${fmtUSD(this.dNw)}</div>`;
-    $('#st-profit').innerHTML = `<div class="l">Gewinn / Tag</div><div class="v ${p.net >= 0 ? 'pos' : 'neg'}">${p.net >= 0 ? '+' : ''}${fmtUSD(p.net)}</div>`;
-    $('#st-btc').innerHTML = `<div class="l">Bitcoin</div><div class="v">${fmtUSD(btc)} <small class="${ch >= 0 ? 'pos' : 'neg'}">${ch >= 0 ? '▲' : '▼'} ${Math.abs(ch).toLocaleString('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} %</small></div>`;
-    $('#st-hash').innerHTML = `<div class="l">${ALGO_LABEL[shAlgo]} Hashrate</div><div class="v">${fmtHash(sh, shAlgo)}</div>`;
+    const bsub = ob > 0 ? `${BILL_STAGE[Math.min(3, s.bills.open.stage)]}: ${fmtUSD(ob)} offen` : est >= 1 ? `Abrechnung ${dl <= 1 ? 'morgen' : `in ${dl} Tagen`}: ~${fmtUSD(est)}` : ''; // Monatserster: Miete und Strom (Text unterm Kontostand)
+    // Kontostand: feste Knoten, nur Text und Klasse wechseln – sonst begänne das Aufleuchten (flashCash) alle 200 ms von vorn und bliebe hängen
+    const ce = $('#st-cash'); if (!ce.querySelector('.cv')) ce.innerHTML = '<div class="l">Kontostand</div><div class="v cv"></div><div class="bill-due"></div>';
+    const cv = ce.querySelector('.cv'), ct = fmtUSD(this.dCash); if (cv.textContent !== ct) cv.textContent = ct; cv.classList.toggle('neg', s.cash < 0);
+    const be = ce.querySelector('.bill-due'), bt = bsub; if (be.textContent !== bt) be.textContent = bt; be.classList.toggle('neg', ob > 0); be.style.display = bt ? '' : 'none';
+    const put = (id, html) => { const c = (this.topHtml ||= {}); if (c[id] !== html) { c[id] = html; $(id).innerHTML = html; } }; // nur bei Änderung ins DOM (Animationen laufen durch)
+    put('#st-nw', `<div class="l">Vermögen</div><div class="v">${fmtUSD(this.dNw)}</div>`);
+    put('#st-profit', `<div class="l">Gewinn / Tag</div><div class="v ${p.net >= 0 ? 'pos' : 'neg'}">${p.net >= 0 ? '+' : ''}${fmtUSD(p.net)}</div>`);
+    put('#st-btc', `<div class="l">Bitcoin</div><div class="v">${fmtUSD(btc)} <small class="${ch >= 0 ? 'pos' : 'neg'}">${ch >= 0 ? '▲' : '▼'} ${Math.abs(ch).toLocaleString('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} %</small></div>`);
+    put('#st-hash', `<div class="l">${ALGO_LABEL[shAlgo]} Hashrate</div><div class="v">${fmtHash(sh, shAlgo)}</div>`);
   }
 
   // Tempo 0 (Taste, Knopf II): „Pausiert“-Schild oben, wie in Cities: Skylines – sonst steht die Zeit, ohne dass man es merkt
@@ -302,7 +326,7 @@ export class UI {
       if (fu && where) { if (fu.id === 'keller') { route('keller', fu.short, 'unlock'); final = where === 'low'; tdoor = { kind: 'kellertuer', label: 'Kellertür' }; } else { route('haustuer', fu.short, 'unlock'); tdoor = { kind: 'haustuer', label: 'Haustür' }; } }
       else if (fu && door) { pos = [door.c[0], Math.min(1.7, door.c[1] + 0.5), door.c[2]]; label = fu.short; kind = 'unlock'; aimed = w.aim?.door === door; }
     }
-    if (!pos && play && where && gl === 'Paket holen' && parcelFirst) { route('parcels', 'Paket', 'parcel'); if (pos && w.toScreen(...pos).dist < 1.7) pos = null; }
+    if (!pos && play && where && gl === 'Paket holen' && parcelFirst) { route('parcels', 'Paket', 'parcel'); { const q = pos && w.toScreen(...pos); if (q && q.dist < 1.7 && q.on) pos = null; } }
     if (!pos && play && home && gl === 'Abends ins Bett') { const pr = w.room?.props?.find((p) => p.action === 'sleep'); if (pr) { pos = [pr.c[0], pr.c[1] + (pr.s?.[1] || 0.4) / 2 + 0.35, pr.c[2]]; label = 'Bett'; kind = 'bed'; aimed = w.aim?.prop === pr; } }
     if (!pos && play && home && (gl === 'Grafikkarte einbauen' || gl === 'Stärkeres Netzteil einbauen')) { const pc = g.facObjects('kinder').find((o) => o.type === 'tower' && o.parts); if (pc) { pos = [pc.x, 0.78, pc.z]; label = 'Dein PC'; kind = 'pc'; aimed = w.aim?.uid === pc.uid; } }
     const msgMain = !this.shownGoal; // ungelesene Nachricht als Hauptmarker nur, wenn die Ziel-Zeile auf sie wartet – sonst kleines Symbol am Monitor (msgMark)
@@ -318,7 +342,7 @@ export class UI {
     if (!pos && s.chapter === 0 && play && (where === 'apt' || (!where && w.facId === 'kinder')) && s.flags.miningStarted && s.flags.cpuStart && g.has('build') && !s.flags.gpuOrdered && !s.flags.boughtGpu && !blk) { const pr = w.room?.props?.find((p) => p.action === 'market'); if (pr) { pos = monPos(pr); label = 'Shop'; kind = 'monitor'; aimed = w.aim?.prop === pr; } } // erstes Ziel nach dem Einschalten (Grafikkarte bestellen): der Shop am Monitor
     if (!pos && !parcelFirst && !blk && s.chapter === 0 && play && (where === 'apt' || (!where && w.facId === 'kinder')) && s.flags.miningStarted && g.has('market') && !(s.stats.sold > 0) && (g.lesson() === 'market' || (s.flags.boughtGpu && this.sellWorth()))) { const pr = w.room?.props?.find((p) => p.action === 'market'); if (pr) { pos = monPos(pr); label = 'Börse'; kind = 'monitor'; aimed = w.aim?.prop === pr; } } // nur, wenn die Ziel-Zeile auch „Börse ansehen“ bzw. „Bitcoin verkaufen“ sagt
     if (!pos && play && where && w.parcelsLying?.()) { // Pakete vor der Wohnungstür
-      route('parcels', 'Paket', 'parcel'); if (pos && w.toScreen(...pos).dist < 1.7) pos = null;
+      route('parcels', 'Paket', 'parcel'); { const q = pos && w.toScreen(...pos); if (q && q.dist < 1.7 && q.on) pos = null; }
     }
     if (!pos && play && where && this.walkGoal) { // Klick auf Wohnung/Keller oben: Weg zeigen
       const done = this.walkGoal.id === 'keller' ? where === 'kel' : where === 'apt';
@@ -361,12 +385,68 @@ export class UI {
     if (this.rateDay !== s.day || !this.rateT || performance.now() - this.rateT > 1000) { this.rate = this.btcRate(); this.rateG = this.btcRate(true); this.rateDay = s.day; this.rateT = performance.now(); }
     const w = s.wallet.BTC, live = (g.coinsHeld ? g.coinsHeld('BTC') : w.ex + w.cold) + this.pendingBtc(), usd = live * g.price('BTC'), rate = s.flags.miningStarted ? this.rateG || 0 : 0; // Bruttozahl wie Monitor und Inspektor
     const as = Math.round((s.autoSell?.BTC || 0) * 100), tip = rate > 0 && as > 0 && g.has('autosell') ? `davon ${as} % Auto-Verkauf` : '';
-    const txt = `<div class="v"><span class="cn">₿</span> ${fmtCoin(live)}</div><div class="l">${usd < 0.01 ? '< 1 Cent' : `≈ ${fmtUSD(usd)}`}${rate > 0 ? ` · <span class="pos">+${fmtCoin(rate)} BTC/Tag</span>` : ''}</div>`; // Ertrag als Coins, am Bestand – nicht am Kontostand
+    if (!el.querySelector('.wv')) el.innerHTML = '<div class="v"><span class="cn">₿</span> <span class="wv"></span></div><div class="l"><span class="wu"></span><span class="wr"> · <span class="pos wrate"></span></span></div>'; // feste Knoten, nur der Text wechselt (sonst startet jede Animation 10× pro Sekunde neu)
+    const put = (sel, t) => { const e = el.querySelector(sel); if (e && e.textContent !== t) e.textContent = t; };
+    put('.wv', fmtCoin(live)); put('.wu', usd < 0.01 ? '< 1 Cent' : `≈ ${fmtUSD(usd)}`); put('.wrate', `+${fmtCoin(rate)} BTC/Tag`); { const wr = el.querySelector('.wr'), d = rate > 0 ? '' : 'none'; if (wr && wr.style.display !== d) wr.style.display = d; } // Ertrag als Coins, am Bestand – nicht am Kontostand
     if (el.title !== tip) el.title = tip;
-    const pl = document.getElementById('pcb-live'); if (pl) { const pb = this.pendingBtc() + (w.ex + w.cold - (this.btcAtStart ?? 0)); const t2 = pb < 0.01 ? 'Miner startet …' : '₿ ' + pb.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); if (pl.textContent !== t2) pl.textContent = t2; }
-    if (txt !== this.walletTxt) { el.innerHTML = txt; this.walletTxt = txt; }
+    const pl = document.getElementById('pcb-live'); if (pl) { const boot = performance.now() < (this.bootUntil || 0), pb = this.pendingBtc() + (w.ex + w.cold - (this.btcAtStart ?? 0)); const t2 = boot ? 'Fährt hoch …' : '₿ ' + fmtCoin(Math.max(0, pb)); if (pl.textContent !== t2) pl.textContent = t2; pl.parentElement?.classList.toggle('booting', boot); } // dieselben gültigen Stellen wie oben (₿ 0,000361), nach dem kurzen Hochfahren
   }
   bumpWallet() { const el = $('#st-wallet'); if (!el) return; el.classList.remove('bump'); void el.offsetWidth; el.classList.add('bump'); }
+
+  // ---------- Sprünge feiern: Einbau, Aufstellen, Geräte aus dem Paket ----------
+  // Leistung je Rechenverfahren ohne Sicherung und Drosselung: ändert sich nur durch Einbau, Aufstellen, Reparatur, An/Aus
+  hashCap() { const g = this.g, o = {}; for (const id of g.s.unlocked || []) { const hb = g.summary[id]?.hashByAlgo; if (hb) for (const [a, v] of Object.entries(hb)) o[a] = (o[a] || 0) + v; } return o; }
+  devClass(id) { const d = PLACEABLE[id]; if (!d) return null; if (d.kind === 'rig') return id === 'tower' ? null : 'rig'; if (id === 'container') return 'container'; if (d.kind !== 'device' || d.look === 'usb') return null; return d.look === 'fpga' ? 'fpga' : 'asic'; }
+  clsCount() { const g = this.g, n = {}; for (const id of g.s.unlocked || []) for (const o of g.s.fac[id]?.objects || []) { const c = this.devClass(o.type); if (c) n[c] = (n[c] || 0) + 1; for (const it of o.items || []) { const ci = it?.id && this.devClass(it.id); if (ci) n[ci] = (n[ci] || 0) + 1; } } return n; }
+  // Basis zum Vergleichen: nach jeder Änderung und jeden Tag neu (Schwierigkeit, Ausfälle); best = höchste Leistung bisher (Reparatur oder Wieder-Einschalten ist kein Sprung)
+  jumpBase() { const g = this.g; if (!g.s.flags?.miningStarted) { this.jb = null; return; } const h = this.hashCap(), best = { ...(this.jb?.best || {}) }; for (const [a, v] of Object.entries(h)) best[a] = Math.max(best[a] || 0, v); this.jb = { rev: g.dailyProfit().rev, coins: { ...g.coinRates() }, best, cls: this.clsCount() }; }
+  jumpCheck() {
+    const g = this.g, s = g.s, b = this.jb; if (!s.flags?.miningStarted) { this.jb = null; return; }
+    if (!b) { this.jumpBase(); return; }
+    const mine = performance.now() - (this.inputAt || 0) < 3000; // nur, was der Spieler gerade selbst getan hat – kein Robi, nichts im Hintergrund
+    const h = this.hashCap(), rev = g.dailyProfit().rev, coins = g.coinRates(), cls = this.clsCount(), seen = (s.flags.seenCls ||= {});
+    let ratio = 0, ra = null; for (const [a, v] of Object.entries(h)) { const p = b.best[a] || 0; if (p > 0 && v >= 3 * p && v / p > ratio) { ratio = v / p; ra = a; } }
+    const fresh = Object.keys(cls).filter((c) => cls[c] > (b.cls[c] || 0) && !(b.cls[c] > 0) && !seen[c]);
+    for (const c of Object.keys(cls)) if (b.cls[c] > 0 && !seen[c]) seen[c] = s.day || 1; // alte Stände: was es schon gab, ist nicht neu
+    this.jumpBase();
+    if (!mine) return;
+    const up = Object.entries(coins).filter(([k, v]) => v - (b.coins[k] || 0) > 1e-12 * Math.max(1, v)), dr = rev - b.rev;
+    if (up.length || dr > 0.005) {
+      const fly = up.length === 1 ? `+${fmtCoin(up[0][1] - (b.coins[up[0][0]] || 0))} ${up[0][0]}/Tag` : `+${fmtUSD(dr)}/Tag`;
+      this.jumpFly(fly); for (const id of ['#st-wallet', '#st-profit']) { const e = $(id); if (e) { e.classList.remove('rise'); void e.offsetWidth; e.classList.add('rise'); clearTimeout(e._rt); e._rt = setTimeout(() => e.classList.remove('rise'), 1600); } }
+    }
+    const rt = ratio ? `${ratio >= 10 ? Math.round(ratio).toLocaleString('de-DE') : fmtNum(ratio, 1)}× so schnell` : '';
+    if (fresh.length) { const c = fresh[0]; seen[c] = s.day || 1; this.classCard(c, rt); return; } // erstes Gerät dieser Klasse: Karte statt Toast (nicht beides)
+    if (ratio) { const msg = `<b>${fmtHash(h[ra], ra)}</b> – ${rt}!`; setTimeout(() => this.jumpToast(msg), 0); }
+  }
+  // Schwebende Zahl am Fenster bzw. über dem gerade aufgestellten Gerät, sonst unter dem Bitcoin-Bestand
+  jumpToast(msg) { // eine Meldung statt zwei: der Einbau-Toast, der im selben Klick kam, wird zur zweiten Zeile
+    const now = performance.now(), mate = [...$('#toasts').children].reverse().find((e) => now - (e._t || 0) < 400 && e.classList.contains('good') && /eingebaut/i.test(e.textContent));
+    let sub = ''; if (mate) { sub = `<br><span class="tsub">${mate.innerHTML}</span>`; mate.remove(); }
+    this.audio?.jump?.(); this.toast(msg + sub, 'good', 5500);
+  }
+  jumpFly(text) {
+    let x = null, y = null; const ins = this.inspUid && !$('#inspector').classList.contains('hidden') ? $('#inspector') : null, pa = this.placedAt && performance.now() - this.placedAt.t < 3000 ? this.g.findObj(this.placedAt.uid) : null;
+    if (ins) { const r = (ins.querySelector('#insp-stats') || ins).getBoundingClientRect(); x = r.left + r.width / 2; y = r.top + 12; }
+    else if (pa) { const bb = this.w.entries?.get(pa.uid)?.group?.userData?.bbox, sp = this.w.toScreen?.(pa.x, (bb ? bb.max.y : 1) + 0.25, pa.z); if (sp?.on) { x = sp.x; y = sp.y; } }
+    if (x == null) { const r = $('#st-wallet')?.getBoundingClientRect(); x = r?.width ? r.left + 150 : innerWidth / 2; y = r?.height ? r.bottom + 34 : innerHeight * 0.3; }
+    const el = h(`<div class="jumpfly">${esc(text)}</div>`); el.style.left = `${Math.round(Math.max(90, Math.min(innerWidth - 90, x)))}px`; el.style.top = `${Math.round(Math.max(60, y))}px`; document.body.append(el); setTimeout(() => el.remove(), 2000);
+  }
+  // Erstes Gerät einer Klasse (Rig, FPGA, ASIC, Container): einmal eine kleine Karte mit dem, was es kann
+  classCard(c, rt = '') {
+    const g = this.g; let id = null; for (const f of g.s.unlocked || []) for (const o of g.s.fac[f]?.objects || []) { if (this.devClass(o.type) === c) id = o.type; for (const it of o.items || []) if (it?.id && this.devClass(it.id) === c) id = it.id; }
+    const d = PLACEABLE[id]; if (!d) return;
+    const gpuRef = (algo) => { let best = 0; for (const f of g.s.unlocked || []) for (const o of g.s.fac[f]?.objects || []) for (const gid of o.parts?.gpus || []) best = Math.max(best, PART[gid]?.hash?.[algo] || 0); if (!best) for (const p of g.partList('gpu')) best = Math.max(best, p.hash?.[algo] || 0); return best; };
+    const T = { rig: 'Rig', fpga: 'FPGA', asic: 'ASIC', container: 'Container' }[c];
+    let sub = '';
+    if (c === 'rig') sub = `Platz für ${d.maxGpu} Grafikkarten`;
+    else if (c === 'container') sub = `Platz für ${d.slots} Miner`;
+    else { const n = Math.round(d.hash / (gpuRef(d.algo) || Infinity)); sub = `${fmtHash(d.hash, d.algo)} · ${c === 'asic' && n >= 2 ? `so viel wie ${n.toLocaleString('de-DE')} Grafikkarten` : d.watt ? `nur ${fmtWatt(d.watt)}` : esc(d.short || d.name)}`; }
+    if (rt && !/Grafikkarten$/.test(sub)) sub += ` · ${rt}`;
+    document.getElementById('jumpcard')?.remove(); clearTimeout(this.jcT);
+    const el = h(`<div id="jumpcard" class="hcard"><div class="hc-k">Neu</div><div class="hc-t">${esc(T)}</div><div class="hc-s">${sub}</div></div>`); document.body.append(el);
+    this.audio?.jump?.(); this.jcT = setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 500); }, 5200);
+  }
 
   // ---------- Standorte ----------
   // Was zeigt die Standort-Leiste schon? Platz erst mit „Mehr PCs“, Strom mit Opas Nachricht (Firma) oder sobald er nach Zähler zählt, °C mit dem Wärmebild
@@ -565,7 +645,7 @@ export class UI {
     clearTimeout(this.lesT); this.lesT = setTimeout(() => this.restoreLesson(), 1500); // geladen mitten in einer Lektion: die Karte kommt wieder
   }
   openInspector(uid) { this.g.learned?.('inspect'); this.openedAt = performance.now(); if (!this.g.s.flags.seenPc) { this.g.s.flags.seenPc = true; this.g.checkGoals?.(); } this.w.select(uid); this.openUI(); }
-  flashCash(u) { const el = $('#st-cash'); if (!el) return; el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); if (u > 0) { const f = h(`<div class="cashfly">+${fmtUSD(u)}</div>`); document.body.append(f); setTimeout(() => f.remove(), 1400); } }
+  flashCash(u) { const el = $('#st-cash'); if (!el) return; el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); clearTimeout(this.flashT); this.flashT = setTimeout(() => el.classList.remove('flash'), 900); if (u > 0) { const f = h(`<div class="cashfly">+${fmtUSD(u)}</div>`); document.body.append(f); setTimeout(() => f.remove(), 1400); } }
   // „Neu freigeschaltet“-Karte mit kurzer Erklärung
   featureCard(f) {
     if (!FEATURES[f]) return;
@@ -709,9 +789,30 @@ export class UI {
       fx.classList.add('morning'); this.audio?.alarm?.();
       setTimeout(() => {
         fx.classList.add('out'); setTimeout(() => { fx.remove(); this.sleeping = false; }, 900);
-        this.toast(`Guten Morgen – ${esc(day)}${mined >= 0.005 ? ` · nachts geschürft: ₿ ${fmtCoin(mined)}` : ''}`, 'good', 4200);
+        if (this.morningOn()) this.morningCard(day, mined); // Morgenkarte statt flüchtigem Toast (abschaltbar in der Pause)
+        else this.toast(`Guten Morgen – ${esc(day)}${mined >= 0.005 ? ` · nachts geschürft: ₿ ${fmtCoin(mined)}` : ''}`, 'good', 4200);
       }, 1100);
     }, 2500);
+  }
+  // Nach echtem Schlafen (nicht beim Vorspulen): höchstens drei Zeilen wie Stardews Tagesabrechnung – weg mit E, Leertaste, Klick oder Esc (Esc nur die Karte)
+  morningOn() { try { const v = localStorage.getItem('hashwerk_morning'); if (v != null) return v !== '0'; } catch (e) { /* ohne Speicher: Einstellung */ } return this.pref?.morning !== false; }
+  setMorning(on) { if (this.pref) this.pref.morning = !!on; try { localStorage.setItem('hashwerk_morning', on ? '1' : '0'); } catch (e) { /* nur für diese Sitzung */ } this.savePref?.(); }
+  morningCard(day, mined) {
+    const g = this.g, s = g.s, p1 = g.price('BTC') || 0, p0 = g.price('BTC', s.day - 1) || p1, ch = p0 > 0 ? (p1 / p0 - 1) * 100 : 0, L = [];
+    if (mined > 1e-9) L.push(`Nachts geschürft: <b>₿ ${fmtCoin(mined)}</b>${mined * p1 >= 0.005 ? ` <span class="hc-d">(≈ ${fmtUSD(mined * p1)})</span>` : ''}`);
+    if (p1 > 0 && (g.has('market') || !s.flags.tutor)) L.push(`Bitcoin ${fmtUSD(p1)} <span class="${ch >= 0 ? 'pos' : 'neg'}">${ch >= 0 ? '▲' : '▼'} ${fmtNum(Math.abs(ch), 1)} %</span>`);
+    const ob = g.owed?.() || 0, dl = (g.nextBillDay?.() ?? s.day + 99) - s.day, est = ob <= 0 && s.flags.miningStarted && dl <= 3 ? g.billEstimate?.() || 0 : 0;
+    if (s.parcels?.length) L.push(`Heute: ${s.parcels.length > 1 ? `${s.parcels.length} Pakete` : 'Paket'} vor der Tür`);
+    else if (ob > 0) L.push(`<span class="neg">Offene Rechnung: ${fmtUSD(ob)}</span>`);
+    else if (est >= 1) L.push(`Heute: Abrechnung ${dl <= 0 ? 'heute' : dl === 1 ? 'morgen' : `in ${dl} Tagen`} (~${fmtUSD(est)})`);
+    this.morningOff?.();
+    const el = h(`<div id="morning" class="hcard" title="Weiter mit ${esc(K('use'))}, Leertaste oder Klick"><div class="hc-k">Guten Morgen · ${esc(day)}</div>${L.slice(0, 3).map((t) => `<div class="hc-l">${t}</div>`).join('')}<div class="hc-x">${kbd('use')} weiter</div></div>`);
+    document.body.append(el); const t0 = performance.now();
+    const off = () => { if (this.morningOff !== off) return; this.morningOff = null; clearTimeout(tm); window.removeEventListener('keydown', onKey, true); window.removeEventListener('pointerdown', onPtr, true); el.classList.add('out'); setTimeout(() => el.remove(), 500); };
+    const onKey = (e) => { if (performance.now() - t0 < 400 || e.repeat) return; if (e.key === 'Escape' || keyIs('use', e) || keyIs('speed', e) || e.code === 'Space') { e.preventDefault(); e.stopImmediatePropagation(); off(); } }; // nur die Karte – kein Pausenmenü, kein Tempo, nichts benutzen
+    const onPtr = (e) => { if (performance.now() - t0 < 400 || e.button > 0) return; e.preventDefault(); e.stopImmediatePropagation(); off(); };
+    const tm = setTimeout(off, 14000);
+    this.morningOff = off; window.addEventListener('keydown', onKey, true); window.addEventListener('pointerdown', onPtr, true);
   }
   // Was kann man am Monitor? 'both' (Shop und Börse), 'shop', 'market' oder '' – der Shop nur am PC-Monitor in der Wohnung
   monitorUse(p) {
@@ -785,7 +886,7 @@ export class UI {
       sel.value = o.coin; sel.onchange = () => { o.coin = sel.value; g.dayUpdate(true); };
       sec.append(sel);
       const ms = h(`<select style="margin-top:6px"><option value="auto">Betrieb: Auto (nur wenn profitabel)</option><option value="on">Betrieb: Immer an</option><option value="off">Betrieb: Aus</option></select>`);
-      ms.value = o.mode || 'auto'; ms.onchange = () => { o.mode = ms.value; g.dayUpdate(true); this.w.updateStatus(); this.inspectStats(); };
+      ms.value = o.mode || 'auto'; ms.onchange = () => { const was = o.mode || 'auto'; o.mode = ms.value; if (was === 'off' && o.mode !== 'off') this.audio?.spinUp?.(1.6, 0.16); g.dayUpdate(true); this.w.updateStatus(); this.inspectStats(); };
       sec.append(ms); c.append(sec);
     }
     c.append(deviceSecs(this, o)); // Fähigkeiten: System, Tuning, Firmware, Wartung, Wasserkühlung, Bitstream, Robi
@@ -906,15 +1007,23 @@ export class UI {
     if (def.kind !== 'decor' && a.watt > 0) rows.push(['Verbrauch', fmtWatt(a.watt)]);
     if (def.kind === 'cooling') { rows.push(['Kühlleistung', fmtWatt(def.cool)]); rows.push(['Auslastung', `${Math.round((a.util ?? 1) * 100)} %`]); }
     if (sm.elec === 0 && g.s.flags.miningStarted) rows.push(['Strom', '<span class="pos">Pauschale in der Warmmiete</span>']);
-    if (a.units.length) { rows.push(['Ertrag / Tag', this.coinYield(a.units, sm.throttle, rev)]); if (cost > 0.005) rows.push(['Strom / Tag', `<span class="neg">−${fmtUSD(cost)}</span>`]); if (cost > 0.005) rows.push(['Gewinn / Tag', `<b class="${rev - cost >= 0 ? 'pos' : 'neg'}">${fmtUSD(rev - cost)}</b>`]); }
+    if (a.units.length) { const yr = this.unitCoins(a.units, sm.throttle)?.usd ?? rev; rows.push(['Ertrag / Tag', this.coinYield(a.units, sm.throttle, rev)]); if (cost > 0.005) rows.push(['Strom / Tag', `<span class="neg">−${fmtUSD(cost)}</span>`]); if (cost > 0.005) rows.push(['Gewinn / Tag', `<b class="${yr - cost >= 0 ? 'pos' : 'neg'}">${fmtUSD(yr - cost)}</b>`]); } // Gewinn aus demselben Ertrag wie die Zeile darüber
     else if (def.kind === 'cooling') rows.push(['Strom / Tag', `<span class="neg">−${fmtUSD(cost)}</span>`]);
     const el = $('#insp-stats'); if (el) el.innerHTML = `<div class="kv">${rows.map(([k, v]) => `<div class="k">${k}</div><div class="v">${v}</div>`).join('')}</div>`;
   }
   // Ertrag eines Geräts: als Coins (mit Dollarwert in Klammern) – geschürft wird Bitcoin, kein Bargeld
+  // Coins pro Tag eines Geräts als Anteil an Game.coinRates – dieselbe Quelle wie Bestand oben und Monitor (sonst 3,854 hier gegen 3,982 dort)
+  unitCoins(units, thr) {
+    const g = this.g, by = {}; for (const u of units) if (u.coin && u.rev > 0) by[u.coin] = (by[u.coin] || 0) + u.rev * thr;
+    const ks = Object.keys(by); if (ks.length !== 1) return null;
+    const c = ks[0], px = g.price(c) || 1, cr = g.coinRates?.()?.[c] || 0; let tot = 0;
+    for (const id of g.s.unlocked || []) { const sm = g.summary[id]; if (!sm || sm.tripped) continue; for (const a of sm.per.values()) for (const u of a.units || []) if (u.coin === c && u.rev > 0) tot += u.rev * sm.throttle; }
+    const n = cr > 0 && tot > 0 ? (cr * by[c]) / tot : by[c] / px; return { coin: c, n, usd: n * px };
+  }
   coinYield(units, thr, rev) {
-    const g = this.g, by = {}; for (const u of units) if (u.coin && u.rev > 0) by[u.coin] = (by[u.coin] || 0) + (u.rev * thr) / (g.price(u.coin) || 1);
-    const ks = Object.keys(by); if (ks.length !== 1) return `<span class="pos">${fmtUSD(rev)}</span>${ks.length ? ' <span style="color:var(--dim)">in Coins</span>' : ''}`;
-    const n = by[ks[0]]; return `<span class="pos">≈ ${n >= 10 ? Math.round(n).toLocaleString('de-DE') : fmtCoin(n)} ${ks[0]}</span> <span style="color:var(--dim)">(${fmtUSD(rev)})</span>`;
+    const y = this.unitCoins(units, thr), multi = units.some((u) => u.coin && u.rev > 0);
+    if (!y) return `<span class="pos">${fmtUSD(rev)}</span>${multi ? ' <span style="color:var(--dim)">in Coins</span>' : ''}`;
+    return `<span class="pos">≈ ${y.n >= 10 ? Math.round(y.n).toLocaleString('de-DE') : fmtCoin(y.n)} ${y.coin}</span> <span style="color:var(--dim)">(${fmtUSD(y.usd)})</span>`;
   }
   // Erster Mining-PC: Schritt für Schritt zusammenbauen
   pcBuild(o) {
@@ -925,7 +1034,7 @@ export class UI {
     const firstNext = running ? null : steps.map(([t]) => t).find((t) => !cur(t) && s.inv?.includes(t) && !((t === 'cpu' || t === 'gpu') && !p.mobo));
     setTimeout(() => this.w.ghostPart?.(o.uid, firstNext, s.invIds?.[firstNext]), 0);
     const sec = h(`<div class="pcb ${running ? 'running' : ''}"></div>`);
-    if (running) sec.append(h(`<div class="pcb-live"><span class="lab">Schon geschürft</span><b id="pcb-live">Miner startet …</b><span class="sub">Dein PC arbeitet jetzt für dich.</span></div>`));
+    if (running) { const left = (this.bootUntil || 0) - performance.now(), boot = left > 0; sec.append(h(`<div class="pcb-live ${boot ? 'booting' : ''}"><span class="lab">Schon geschürft</span><b id="pcb-live">${boot ? 'Fährt hoch …' : '₿ 0'}</b><span class="sub">Dein PC arbeitet jetzt für dich.</span><i class="pcb-boot" style="animation-delay:${boot ? Math.round(left - BOOT_MS) : 0}ms"></i></div>`)); } // Hochfahren: Balken läuft weiter, auch wenn der Inspektor neu zeichnet
     const partsBox = running ? h(`<details class="pcb-parts"><summary>Verbaute Teile (${g.partIds(o).length})</summary></details>`) : null; if (partsBox) sec.append(partsBox);
     steps.forEach(([t, lab]) => {
       const id = cur(t), snapping = this.installing && this.installingType === t, it = id ? PART[id] : null, carried = s.inv?.includes(t), lying = s.loose?.[t];
@@ -948,8 +1057,8 @@ export class UI {
     if (!running) {
       // Live-Vorschau: was der PC mit den eingebauten Teilen schafft
       const hs = [p.cpu, ...p.gpus].filter(Boolean).reduce((a, id) => a + (PART[id].hash.sha256 || 0), 0), watt = g.rigWatt(o);
-      const rev = hs ? g.revenueFor({ sha256: hs }, 'BTC', 99) : 0, px = g.price('BTC') || 1;
-      const cn = rev / px, rows = [['Rechenleistung', hs ? fmtHash(hs, 'sha256') : '–'], ['Verbrauch', !g.partIds(o).length ? '–' : p.psu ? `${watt} W von ${PART[p.psu].cap} W` : `${watt} W`], ['Ertrag / Tag', rev ? `<span class="pos">≈ ${cn >= 10 ? Math.round(cn).toLocaleString('de-DE') : fmtCoin(cn)} BTC</span> <span style="color:var(--dim)">(${fmtUSD(rev)})</span>` : '–']]; // wie Monitor und HUD (nicht auf ganze Coins gerundet)
+      const rev = hs ? g.revenueFor({ sha256: hs }, 'BTC', 99) : 0, px = g.price('BTC') || 1, d1 = s.day + 1, per = COIN.BTC.emission?.(d1) * (g.fx?.('rev') ?? 1) / (g.netHash('BTC', d1) + (s.lastNet?.BTC || 0)); // wie Game.dayRates – dieselbe Zahl wie oben, sobald er läuft
+      const cn = per > 0 ? hs * per : rev / px, rows = [['Rechenleistung', hs ? fmtHash(hs, 'sha256') : '–'], ['Verbrauch', !g.partIds(o).length ? '–' : p.psu ? `${watt} W von ${PART[p.psu].cap} W` : `${watt} W`], ['Ertrag / Tag', rev ? `<span class="pos">≈ ${cn >= 10 ? Math.round(cn).toLocaleString('de-DE') : fmtCoin(cn)} BTC</span> <span style="color:var(--dim)">(${fmtUSD(cn * px)})</span>` : '–']]; // wie Monitor und HUD (nicht auf ganze Coins gerundet)
       if (g.firstReady(o) || s.flags.pcBuilt) sec.append(h(`<div class="kv pcb-sum">${rows.map(([k, v]) => `<div class="k">${k}</div><div class="v">${v}</div>`).join('')}</div>`));
       const ready = g.firstReady(o), miss = g.firstMissing(o).length;
       const on = h(`<div class="sec start"><button class="btn primary big wide ${ready ? 'glow' : ''}" ${ready && !this.installing ? '' : 'disabled'}><span class="bi"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 3v8"/><path d="M6.3 6.8a8 8 0 1 0 11.4 0"/></svg></span><span class="bt">PC einschalten</span></button>${ready ? '' : `<div class="pcb-left">Noch ${miss} ${miss === 1 ? 'Teil' : 'Teile'} bis zum Einschalten</div>`}</div>`);
@@ -964,8 +1073,8 @@ export class UI {
   // Der große Moment: Lüfter laufen an, Monitor bootet, erste Coins
   powerOnSequence(o) {
     const g = this.g; if (!g.startMining(o.uid)) return;
-    const w0 = g.s.wallet.BTC; this.btcAtStart = w0.ex + w0.cold; this.slowUntil = performance.now() + 9000;
-    this.audio?.powerOn(); this.w.powerOn?.(o.uid); this.showRun = true; this.inspect(o.uid);
+    const w0 = g.s.wallet.BTC; this.btcAtStart = w0.ex + w0.cold; this.slowUntil = performance.now() + 9000; this.bootUntil = performance.now() + BOOT_MS; // kurz hochfahren: Piep, Lüfter dreht hoch, dann tickt die Zahl
+    this.audio?.boot ? this.audio.boot() : this.audio?.powerOn(); this.w.powerOn?.(o.uid); this.showRun = true; this.inspect(o.uid);
   }
   bestGpu() {
     const g = this.g; let best = null, bv = -Infinity; const elec = g.elecPrice(g.s.current);
@@ -1054,11 +1163,11 @@ export class UI {
     let go = null; for (const x of ch.goals) { if (s.goals[x.id]) continue; if (this.goalVisible(x)) { go = x; break; } if (!x.skip) break; } // der Reihe nach; nur „Fülle …“ unter 70 % wird übersprungen
     if (!go) {
       // Wartezeit: bis das Kapitel weitergeht – Wartedatum = spätestes aus minDate und den orDates der offenen „Fülle …“-Ziele (Grund im Tooltip)
-      const wd = ch.goals.filter((x) => !s.goals[x.id] && x.skip && x.orDate).reduce((d, x) => (g.orDate(ch, x) > d ? g.orDate(ch, x) : d), ch.minDate);
-      const ww = first ? this.goalWait(first) : '';
+      const wd = ch.goals.filter((x) => !s.goals[x.id] && x.skip && x.orDate).reduce((d, x) => (g.orDate(ch, x) > d ? g.orDate(ch, x) : d), g.chMinDate?.(ch) || ch.minDate);
+      const ww = first ? this.goalWait(first) : '', wdD = Math.max(toDay(wd), g.chReadyDay?.(ch) || 0); // Kapitel-Sperre: höchstens ein Wechsel pro 30 Tage (Game.chReadyDay)
       if (first?.id === 'gpuorder' && g.lesson() === 'market') line('Börse ansehen'); // Anlernen: zwischen Einschalten und Shop – erst die Börse ansehen
       else if (ww) line(ww, 'wait'); // z. B. „Erste ASICs ab Februar 2013“
-      else if (s.flags.miningStarted && s.day < toDay(wd) && ch.goals.every((x) => s.goals[x.id] || x.skip)) line(ch.unlock ? `${FACILITY[ch.unlock].short} ab ${this.monthYear(wd)}` : `Finale ab ${this.monthYear(wd)}`, 'wait', ch.waitText || '');
+      else if (s.flags.miningStarted && s.day < wdD && ch.goals.every((x) => s.goals[x.id] || x.skip)) { const wi = new Date(wdD * 864e5).toISOString().slice(0, 10); line(ch.unlock ? `${FACILITY[ch.unlock].short} ab ${this.monthYear(wi)}` : `Finale ab ${this.monthYear(wi)}`, 'wait', toDay(wd) > s.day ? ch.waitText || '' : ''); }
       else { const les = g.lesson(), lt = les ? LESSON_LINE[les] || FEATURES[les]?.title : ''; if (lt) line(lt); else if (s.flags.miningStarted) line('PC schürfen lassen', 'wait'); } // nie leer: die laufende Lektion (ohne Taste), sonst weiter schürfen
       fin(); return;
     }
@@ -1085,6 +1194,7 @@ export class UI {
   asicOk() { const g = this.g; return PLACEABLES.some((d) => d.kind === 'device' && d.look !== 'fpga' && d.look !== 'usb' && g.available(d)); }
   // Warte-Zeile für ein Ziel, das noch nicht gehen kann (sonst '')
   goalWait(go) {
+    if (go.id === 'wfpga') { const f1 = PLACEABLE.fpga1; if (f1 && f1.releaseDay > this.g.s.day) return `FPGAs gibt es ab ${this.monthYear(f1.release.length === 7 ? f1.release + '-01' : f1.release)}`; } // Entspannt: Werkstatt schon vor Juli 2011
     if (go.id === 'asic' && !this.g.s.flags.boughtAsic && !this.asicOk()) { const d = this.asicDay(); return d ? `Erste ASICs ab ${this.monthYear(d.length === 7 ? d + '-01' : d)}` : ''; }
     return '';
   }
@@ -1107,6 +1217,8 @@ export class UI {
     const g = this.g, s0 = g.s;
     if (go.id === 'gpu') { const bag = g.bagList('gpu'), pc0 = g.facObjects('kinder').find((x) => x.type === 'tower' && x.parts); if (bag.length) return !pc0 || bag.some((b) => !g.psuWhy(pc0, b.id)) ? '' : 'Stärkeres Netzteil einbauen'; if (s0.parcels?.length) return 'Paket holen'; if (s0.orders?.length) return 'Abends ins Bett'; return ''; } // Hindernis ersetzt die Zeile (das Wie steht im Inspektor)
     if (go.id === 'tech' && !s0.flags.robiGift && PLACEABLE.robi && g.skillLock?.(PLACEABLE.robi) && !g.s.unlocked.some((id) => (s0.fac[id]?.objects || []).some((o) => o.type === 'robi'))) return 'Robi-Fähigkeit lernen'; // ohne Fähigkeit gibt es Robi nicht im Shop
+    if (go.id === 'wfpga') { const f1 = PLACEABLE.fpga1, ww = this.goalWait(go); if (ww) return ww; if (f1 && g.skillLock?.(f1)) return 'FPGA-Fähigkeit lernen'; if (s0.unlocked.some((id) => (s0.fac[id]?.objects || []).some((o) => g.bitNeed?.(o)))) return 'Bitstream laden'; return ''; } // zählt erst mit geladenem Bitstream
+    if (go.id === 'rzfw' && g.skOn?.() && !g.knows?.('firmware')) return 'Firmware-Fähigkeit lernen';
     if (go.id === 'rzhalv' && s0.day < toDay('2016-07-10')) return 'Halving im Juli 2016 abwarten'; // Ziele mit Datum: kurze Wartezeile statt einer Aufgabe, die noch nicht geht
     if (go.id === 'rzboom' && (g.price('BTC') || 0) < 1e4) return 'Bitcoin noch unter 10.000 $';
     const site = { rig2: 'kinder', openrig: 'keller' }[go.id]; if (!site || !g.has('rigs') || !g.s.unlocked.includes(site)) return '';
@@ -1186,6 +1298,7 @@ export class UI {
     const act = document.body.classList.contains('show-build') ? 'B' : this.w.empire ? 'K' : ({ market: 'M', phone: 'H', intro: 'H', company: 'C', skills: 'T', ranking: 'L', menu: 'ESC' })[this.modalKind] || (this.paused ? 'ESC' : null);
     const les = g.lesson(), lf = les && (les === 'bills' ? 'phone' : FEATURES[les]?.by || les); // Anlernen: der Knopf der laufenden Lektion leuchtet (Monatsabrechnung: das Handy)
     for (const [ic, l, key, fn, b] of btns.filter((x) => !need[x[2]] || g.has(need[x[2]]))) { const kl = need[key] ? KH(need[key]) : key; const e = h(`<button class="${act === key ? 'on' : ''} ${lf && need[key] === lf ? 'learn' : ''}" title="${l} (${kl})">${ic}${l}<span class="key">${kl}</span>${b ? `<span class="bdg">${b}</span>` : ''}</button>`); e.onclick = () => { if (this.stickyModal()) return; fn(); }; el.append(e); }
+    el.classList.toggle('solo', el.childElementCount <= 1); // nur „Menü“: die Leiste oben bliebe verwaist – dann weg (Esc tut's auch)
   }
   toggleMap() {
     this.g.learned?.('map');
@@ -1302,7 +1415,7 @@ export class UI {
     const card = h(`<div class="msg decide bill st${st}"><div class="fr">${esc((o.who || [])[0] || 'Rechnung')}<span>${esc(BILL_STAGE[st])}</span></div><div class="bl-amt"><b>${fmtUSD(amt)}</b> offen${o.stage >= 3 ? ' · Strom abgestellt' : ` · zahlen bis <b>${fmtDate(o.due)}</b>`}</div><div class="bl-next">${esc(next)}</div><div class="row"></div></div>`);
     const row = card.querySelector('.row'), done = () => { this.audio?.cash?.(); this.phone('msgs', null); };
     if (g.billPayable(amt)) { const b = h(`<button class="btn small primary">Jetzt zahlen · ${fmtUSD(amt)}</button>`); b.onclick = () => { if (g.payBills(false)) done(); }; row.append(b); }
-    else if (g.billCoinOk()) { const cold = Math.max(0, s.cash) + (g.exchangeValue?.() || 0) < amt - 1e-6; const b = h(`<button class="btn small primary">Coins verkaufen und zahlen${cold ? ' (auch aus der Cold-Wallet)' : ''}</button>`); b.onclick = () => { if (g.payBills(true)) done(); }; row.append(b); }
+    else if (g.billCoinOk()) { const base = Math.max(0, s.cash) + (g.exchangeValue?.() || 0), fk = 1 - (g.tradeFee?.() || 0), lim = (s.limits || []).reduce((v, l) => v + l.n * (g.price(l.coin) || 0) * fk, 0), useLim = lim > 0 && base < amt - 1e-6, cold = base + lim < amt - 1e-6; const b = h(`<button class="btn small primary">Coins verkaufen und zahlen${useLim && cold ? ' (Limit-Orders und Cold-Wallet)' : useLim ? ' (löst Limit-Orders auf)' : cold ? ' (auch aus der Cold-Wallet)' : ''}</button>`); b.onclick = () => { if (g.payBills(true)) done(); }; row.append(b); }
     if (g.papaHelpOk() && !g.billPayable(amt)) { const b = h('<button class="btn small">Papa um Hilfe bitten</button>'); b.onclick = () => { if (g.papaHelp()) { this.toast(`<b>Papa:</b> ${esc(PAPA_HELP[Math.min(PAPA_HELP.length - 1, (s.papaLoan?.help || 1) - 1)])}`, 'msg', 8000); done(); } }; row.append(b); }
     if (s.ev?.open?.id === 'mahnung' && g.has('loan') && s.chapter >= 2) { const b = h('<button class="btn small">Mit der Bank reden</button>'); b.onclick = () => { this.evSnooze = null; this.closeModal(); this.eventCard(); }; row.append(b); }
     if (this.kontoOk()) { const b = h('<button class="btn small">Details</button>'); b.onclick = () => this.phone('konto'); row.append(b); }
@@ -1408,9 +1521,11 @@ export class UI {
   }
 
   // Ereignis mit Entscheidung: erscheint, sobald kein anderes Fenster offen ist
+  // Wartende Fenster (Ereignis, Jahresrückblick) nie über ein offenes Fenster legen und nicht vor eine Taste drängeln, die der Spieler gerade gedrückt hat
+  popupBusy() { return !!(this.modalKind || this.inspUid || this.w.focus || this.w.empire || this.paused || this.sleeping || this.mg || this.mk?.where || this.morningOff || document.getElementById('lvup') || !document.getElementById('splash')?.classList.contains('hidden') || document.body.classList.contains('show-build') || performance.now() - (this.inputAt || 0) < 1200); }
   tryEvent() {
     const o = this.g.s.ev?.open; if (!o || this.evSnooze === o.key) { this.dock(); return; }
-    if (this.modalKind || this.inspUid || this.w.focus || this.w.empire || !document.getElementById('splash').classList.contains('hidden') || document.body.classList.contains('show-build')) { this.dock(); return; }
+    if (this.popupBusy()) { this.dock(); return; }
     this.eventCard();
   }
   eventCard() {
@@ -1523,7 +1638,7 @@ export class UI {
     if (g.has('loan')) st.append(lb);
     if (stHide) { st.innerHTML = ''; if (g.has('loan')) st.append(lb); }
     st.prepend(this.costsSec()); // Monatskosten und nächste Abrechnung ganz oben
-    const nwc = h('<div class="sec"><h4 title="Logarithmische Skala">Vermögen</h4><canvas class="nwchart" width="1100" height="260"></canvas></div>'); if (g.has('ranking') && (s.stats.history || []).length >= 3) st.append(nwc); requestAnimationFrame(() => this.nwChart(nwc.querySelector('canvas')));
+    const nwc = h('<div class="sec"><h4 title="Logarithmische Skala: jeder Strich ist zehnmal so viel">Vermögen</h4><canvas class="nwchart" width="1100" height="260"></canvas></div>'); if (g.has('ranking') && (s.stats.history || []).length >= 3) st.append(nwc); requestAnimationFrame(() => this.nwChart(nwc.querySelector('canvas')));
     st.append(h(`<div class="sec"><h4>Bilanz pro Tag</h4><div class="kv"><div class="k">Mining-Ertrag</div><div class="v pos">${usd0(p.rev)}</div><div class="k">${s.staff?.list?.length ? 'Strom, Miete, Löhne' : 'Strom und Miete'}</div><div class="v neg">−${usd0(p.cost)}</div><div class="k">Gesamt geschürft</div><div class="v">${usd0(s.stats.minedUSD)}</div><div class="k">Stromkosten bisher</div><div class="v">${usd0(s.stats.elec)}</div><div class="k">In Hardware investiert</div><div class="v">${usd0(s.stats.spentHW)}</div></div></div>`));
     this.openModal(body, '', 'company');
   }
@@ -1621,19 +1736,7 @@ export class UI {
     this.g.learned?.('ranking');
     this.logTab = tab;
     if (tab !== 'rank') { if (tab === 'ach') { this.achNew = 0; this.dock(); } this.openModal(this.logShell(tab, tab === 'ach' ? this.achPane() : this.chronPane()), 'narrow logbook-card', 'ranking'); return; }
-    const g = this.g, s = g.s, day = s.day;
-    const net = g.netHash('BTC');
-    const mine = g.algoHash('sha256');
-    const entries = [
-      ['GigaWatt Mining (USA)', toDay('2014-01-01'), 0.006], ['Sibir Energo (RU)', toDay('2016-01-01'), 0.0035], ['TexaHash Inc.', toDay('2019-01-01'), 0.0045],
-      ['Nordlicht Hash (IS)', toDay('2014-06-01'), 0.0025], ['Pacific Rigs (CA)', toDay('2017-01-01'), 0.002], ['GPU-Farm „Nachtfalter“ (US)', toDay('2010-06-01'), 0.03, toDay('2013-01-01')],
-      ['Uni-Cluster Tokio', toDay('2010-09-01'), 0.012, toDay('2014-01-01')], ['Desert Hash (AE)', toDay('2021-06-01'), 0.003], ['Andes Mining (PY)', toDay('2022-01-01'), 0.0018],
-    ].filter((e) => day >= e[1] && (!e[3] || day < e[3])).map((e) => ({ name: e[0], h: net * e[2] * (0.85 + 0.3 * Math.abs(Math.sin(e[1] + day / 200))) }));
-    const mono = g.monolithHash();
-    if (mono) { const top = Math.max(0, ...entries.map((e) => e.h)); if (top > mono * 0.8) for (const e of entries) e.h *= (mono * 0.8) / top; entries.push({ name: 'MONOLITH Hash AG', h: mono, rival: true }); } // der Rivale ist der Größte der Konkurrenz
-    entries.push({ name: `${s.flags.gmbh ? 'Hashwerk GmbH' : 'Meine Bude'} (Du)`, h: mine, me: true }); // wie die Firma im Spiel heißt (bis zur GmbH „Meine Bude“)
-    entries.sort((a, b) => b.h - a.h);
-    const rank = entries.findIndex((e) => e.me) + 1;
+    const g = this.g, s = g.s, net = g.netHash('BTC'), mine = g.algoHash('sha256'), entries = this.rankEntries(), rank = entries.findIndex((e) => e.me) + 1;
     const body = h(`<div><h3 class="lb-sub">Rangliste der Bitcoin-Miner</h3><p style="color:var(--dim);margin-top:-2px">Netz-Hashrate: <b style="color:#fff">${fmtHash(net)}</b> · Dein Anteil: <b style="color:#ffb000">${pctDE(mine / net)} %</b> · Platz <b>${rank}</b> von ${entries.length}</p>
       <table class="tbl"><tr><th>#</th><th>Miner</th><th>Hashrate</th><th>Anteil</th></tr>${entries.map((e, i) => `<tr class="${e.me ? 'me' : ''} ${e.rival ? 'rival' : ''}"><td>${i + 1}</td><td>${esc(e.name)}</td><td>${fmtHash(e.h)}</td><td>${pctDE(e.h / net)} %</td></tr>`).join('')}</table>
       <div class="sec"><h4 title="SHA-256, logarithmische Skala">Deine Hashrate</h4><canvas class="nwchart" width="1000" height="240"></canvas></div>
@@ -1650,12 +1753,31 @@ export class UI {
       const mn = lg(Math.min(...hist.map((p) => p.h))), mx = lg(Math.max(...net)) + 0.2;
       const x = (i) => 70 + (i / (hist.length - 1)) * (W - 90), y = (v) => H - 28 - ((lg(v) - mn) / (mx - mn || 1)) * (H - 50);
       ctx.fillStyle = '#d9c9b4'; ctx.font = '600 18px Nunito, sans-serif'; ctx.strokeStyle = 'rgba(255,255,255,.07)';
-      for (let k = 0; k <= 3; k++) { const v = Math.pow(10, mn + ((mx - mn) * k) / 3), yy = y(v); ctx.beginPath(); ctx.moveTo(70, yy); ctx.lineTo(W - 10, yy); ctx.stroke(); ctx.fillText(fmtHash(v), 2, yy - 4); }
+      const tk = logTicks(mn, mx); for (const v of tk.length >= 2 ? tk : [Math.pow(10, mn), Math.pow(10, mx)]) { const yy = y(v); ctx.beginPath(); ctx.moveTo(70, yy); ctx.lineTo(W - 10, yy); ctx.stroke(); ctx.fillText(axisHash(v), 2, yy - 4); }
       ctx.beginPath(); net.forEach((v, i) => (i ? ctx.lineTo(x(i), y(v)) : ctx.moveTo(x(i), y(v)))); ctx.strokeStyle = '#8a7462'; ctx.lineWidth = 2; ctx.stroke();
       ctx.beginPath(); hist.forEach((p, i) => (i ? ctx.lineTo(x(i), y(p.h)) : ctx.moveTo(x(i), y(p.h)))); ctx.strokeStyle = '#ffb000'; ctx.lineWidth = 3; ctx.stroke();
       ctx.fillStyle = '#ffb000'; ctx.fillText('Du', W - 50, y(hist[hist.length - 1].h) - 8); ctx.fillStyle = '#c9b8a3'; ctx.fillText('Netz', W - 60, y(net[net.length - 1]) - 8);
     });
     this.openModal(this.logShell('rank', body), 'narrow logbook-card', 'ranking');
+  }
+
+  // Rangliste: große Farmen als Anteil am Netz, dazu Hobby-Miner mit fester Leistung zum Überholen – in jedem Jahr mindestens vier (Namen frei erfunden)
+  rankEntries() {
+    const g = this.g, s = g.s, day = s.day, net = g.netHash('BTC'), D = toDay;
+    const entries = RANK_RIVALS.filter((e) => day >= D(e[1]) && (!e[3] || day < D(e[3]))).map((e) => { const d0 = D(e[1]), wob = Math.abs(Math.sin(d0 + day / 200)); return { name: e[0], h: e[4] ? e[4] * (0.9 + 0.2 * wob) : net * e[2] * (0.85 + 0.3 * wob) }; });
+    const mono = g.monolithHash();
+    if (mono) { const top = Math.max(0, ...entries.map((e) => e.h)); if (top > mono * 0.8) for (const e of entries) e.h *= (mono * 0.8) / top; entries.push({ name: 'MONOLITH Hash AG', h: mono, rival: true }); } // der Rivale ist der Größte der Konkurrenz
+    entries.push({ name: `${s.flags.gmbh ? 'Hashwerk GmbH' : 'Meine Bude'} (Du)`, h: g.algoHash('sha256'), me: true }); // wie die Firma im Spiel heißt (bis zur GmbH „Meine Bude“)
+    return entries.sort((a, b) => b.h - a.h);
+  }
+  // Platzwechsel: höchstens einmal im Monat (und nicht öfter als einmal pro Minute) eine kurze Meldung
+  rankTick() {
+    const g = this.g, s = g.s; if (!g.has('ranking') || !s.flags?.miningStarted || !(g.algoHash('sha256') > 0)) return;
+    const E = this.rankEntries(), r = E.findIndex((e) => e.me) + 1, prev = this.rankLast; this.rankLast = r;
+    if (!prev || r === prev || s.day - (this.rankDay ?? -99) < 30 || performance.now() - (this.rankT ?? -1e9) < 60000) return;
+    this.rankDay = s.day; this.rankT = performance.now(); const nm = (e) => esc(e.name.replace(/\s*\([^)]*\)$/, ''));
+    if (r < prev) this.toast(`<b>Rangliste:</b> Platz ${r}${E[r] ? ` – vor ${nm(E[r])}!` : '!'}`, 'good', 5000);
+    else this.toast(`<b>Rangliste:</b> Platz ${r}${E[r - 2] ? ` – ${nm(E[r - 2])} zieht vorbei` : ''}`, 'info', 4500);
   }
 
   // ---------- Logbuch: Reiter Rangliste · Erfolge · Chronik ----------
@@ -1699,7 +1821,7 @@ export class UI {
     const g = this.g;
     g.on('year', (y) => { if (this.pref?.year === false) return; (this.yearQ ||= []).push(y); this.tryYear(); });
     g.on('achievement', (id) => { if (ACH[id]) { this.achNew = (this.achNew || 0) + 1; this.dock(); } });
-    setInterval(() => { if (this.yearQ?.length) this.tryYear(); }, 1000);
+    setInterval(() => { if (this.yearQ?.length) this.tryYear(); else { const o = this.g.s.ev?.open; if (o && this.evSnooze !== o.key && !this.popupBusy()) this.tryEvent(); } }, 1000); // zurückgestellte Fenster kommen, sobald Ruhe ist
     const box = $('#pause .pause-set');
     if (box && !$('#ps-year')) {
       const b = h('<button id="ps-year" class="ps-t"></button>'); box.append(b);
@@ -1707,11 +1829,17 @@ export class UI {
       b.onclick = () => { if (!this.pref) return; this.pref.year = this.pref.year === false; this.savePref?.(); apply(); };
       apply();
     }
+    if (box && !$('#ps-morning')) { // Morgenkarte nach dem Schlafen: abschaltbar wie der Jahresrückblick
+      const b = h('<button id="ps-morning" class="ps-t"></button>'); box.append(b);
+      const apply = () => { const on = this.morningOn(); b.innerHTML = `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 18h16M7 18a5 5 0 0 1 10 0"/><path d="M12 6v3M5.6 9.6l1.8 1.8M18.4 9.6l-1.8 1.8"/>${on ? '' : '<path d="M4 4l16 16"/>'}</svg><span>Morgenkarte ${on ? 'an' : 'aus'}</span>`; b.classList.toggle('off', !on); b.setAttribute('aria-pressed', on); b.title = on ? 'Nach dem Schlafen: was nachts passiert ist – klicken zum Ausschalten' : 'Keine Morgenkarte – klicken zum Einschalten'; };
+      b.onclick = () => { this.setMorning(!this.morningOn()); apply(); };
+      apply();
+    }
   }
   // wie tryEvent: nie über ein anderes Fenster legen, sondern warten
   tryYear() {
     if (!this.yearQ?.length) return;
-    if (this.modalKind || this.inspUid || this.w.focus || this.w.empire || this.paused || document.getElementById('lvup') || !$('#splash').classList.contains('hidden') || document.body.classList.contains('show-build')) return;
+    if (this.popupBusy()) return;
     const y = this.yearQ.shift();
     if (!this.yearReview(y) && this.yearQ.length) this.tryYear();
   }
@@ -1719,11 +1847,11 @@ export class UI {
     const g = this.g, s = g.s, Y = s.stats?.y?.[y]; if (!Y || Y.nw1 == null) return false;
     const log = (s.ev?.log || []).filter((e) => g.yearOf(e.d) === y);
     if (!(Y.rev > 0) && !log.length) return false; // z. B. allererstes Jahr ohne Mining: nichts zu erzählen
-    const gain = Y.rev - Y.elec - Y.fix, nw = Y.nw0 > 0 ? Y.nw1 / Y.nw0 : 0;
+    const gain = Y.rev - Y.elec - Y.fix, nw = Y.nw0 > 0 && Y.nw1 > 0 ? Y.nw1 / Y.nw0 : 0; // Prozent nur, wenn Anfang und Ende über 0 liegen (sonst „98 $ → −644 $ −757 %“)
     const nwTxt = !nw || Math.round(Math.abs(nw - 1) * 100) === 0 ? '' : nw >= 2 ? `×${fmtNum(nw, nw >= 10 ? 0 : 1)}` : `${nw >= 1 ? '+' : '−'}${Math.round(Math.abs(nw - 1) * 100)} %`;
     const hs = (v, a) => (v > 0 ? `${fmtHash(v, a)}${a !== 'sha256' ? ` <small>${esc(ALGO_LABEL[a] || a)}</small>` : ''}` : '0');
     const cell = (l, v, cls = '') => `<div class="yr-c"><span>${l}</span><b class="${cls}">${v}</b></div>`;
-    const rows = [['Hashrate', `${hs(Y.h0, Y.a0)} → <b>${hs(Y.h1, Y.a1)}</b>`], ['Vermögen', `${fmtUSD(Y.nw0)} → <b>${fmtUSD(Y.nw1)}</b>${nwTxt ? ` <small class="${nw >= 1 ? 'pos' : 'neg'}">${nwTxt}</small>` : ''}`]];
+    const rows = [['Hashrate', `${hs(Y.h0, Y.a0)} → <b>${hs(Y.h1, Y.a1)}</b>`], ['Vermögen', `<span class="${Y.nw0 < 0 ? 'neg' : ''}">${fmtUSD(Y.nw0)}</span> → <b class="${Y.nw1 < 0 ? 'neg' : ''}">${fmtUSD(Y.nw1)}</b>${nwTxt ? ` <small class="${nw >= 1 ? 'pos' : 'neg'}">${nwTxt}</small>` : ''}`]];
     if (Y.p0 && Y.p1) rows.push(['Bitcoin-Kurs', `${fmtUSD(Y.p0)} → <b>${fmtUSD(Y.p1)}</b>`]);
     if (Y.trips) rows.push(['Sicherung', `${Y.trips}× rausgeflogen`]);
     const dec = this.keyDecision(log), fam = this.familyLine();
@@ -1775,7 +1903,7 @@ export class UI {
   toast(html, kind = 'info', ms = 4500) {
     html = String(html).replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{26FF}\u{2B50}\u{23E9}-\u{23FA}\u{2705}\u{2728}\u{2744}\u{274C}]\u{FE0F}?\s?/gu, '');
     if (kind === 'bad') this.audio?.bad(); else if (kind === 'msg') this.audio?.message();
-    const el = h(`<div class="toast ${kind}">${html}</div>`); $('#toasts').append(el);
+    const el = h(`<div class="toast ${kind}">${html}</div>`); el._t = performance.now(); $('#toasts').append(el);
     while ($('#toasts').childElementCount > 5) $('#toasts').firstElementChild.remove();
     setTimeout(() => el.remove(), ms);
     return el;
@@ -1832,7 +1960,7 @@ export class UI {
     const mn = lg(Math.min(...vals)), mx = lg(Math.max(...vals)) + 0.01;
     const x = (i) => 70 + (i / (hist.length - 1)) * (W - 90), y = (v) => H - 30 - ((lg(v) - mn) / (mx - mn)) * (H - 60);
     ctx.strokeStyle = 'rgba(255,255,255,.07)'; ctx.fillStyle = '#d9c9b4'; ctx.font = '600 20px Nunito, sans-serif';
-    for (let k = 0; k <= 3; k++) { const v = mn + ((mx - mn) * k) / 3, yy = H - 30 - (k / 3) * (H - 60); ctx.beginPath(); ctx.moveTo(70, yy); ctx.lineTo(W - 10, yy); ctx.stroke(); ctx.fillText(fmtUSD(Math.pow(10, v)), 2, yy - 4); }
+    const tk = logTicks(mn, mx); for (const v of tk.length >= 2 ? tk : [Math.pow(10, mn), Math.pow(10, mx)]) { const yy = y(v); ctx.beginPath(); ctx.moveTo(70, yy); ctx.lineTo(W - 10, yy); ctx.stroke(); ctx.fillText(tk.length >= 2 ? axisUSD(v) : fmtUSD(v), 2, yy - 4); } // runde Zehnerpotenzen statt 22,97 $ / 528 $
     ctx.fillText(fmtDate(hist[0].d), 70, H - 6); ctx.fillText(fmtDate(hist[hist.length - 1].d), W - 150, H - 6);
     ctx.beginPath(); hist.forEach((p, i) => (i ? ctx.lineTo(x(i), y(vals[i])) : ctx.moveTo(x(i), y(vals[i])))); ctx.strokeStyle = '#ffb000'; ctx.lineWidth = 3; ctx.stroke();
   }
@@ -1987,7 +2115,7 @@ export class UI {
     if (!st.ok) { this.toast(esc(st.why), 'bad'); return; }
     const pm = g.parcelMode();
     if (pm ? !g.orderRoomOk(PLACEABLE[cfg.type]) : !g.slotOk(fac, PLACEABLE[cfg.type])) { this.toast(pm ? `${esc(g.orderWhy(PLACEABLE[cfg.type]) || 'Kein Platz mehr')}.` : 'Kein Platz mehr – Zeit für einen größeren Standort.', 'bad'); return; }
-    if (st.price > g.s.cash) { this.toast(`${this.missText(st.price)}.`, 'bad'); return; }
+    if (st.price > g.s.cash) { this.toast(`${this.missText(st.price).replace('\n', ' · ')}.`, 'bad'); return; }
     if (pm) { // Paket-Modus: bestellen statt hinstellen – morgen früh vor der Tür, dann „Ausgepackt“ → Aufstellen
       if (!g.orderBuild(cfg, fac, ready)) { this.toast('Bestellen ging nicht.', 'bad'); return; }
       if (this.modalKind === 'config') this.closeModal();
@@ -2255,7 +2383,7 @@ export class UI {
     const ci = CHAPTERS.findIndex((x) => x.unlock === nx.id), ch = CHAPTERS[ci]; if (!ch || s.chapter > ci) return '';
     const open = ch.goals.filter((x) => !s.goals[x.id] && !x.orDate);
     if (open.length) { const ww = this.goalWait(open[0]); return `Für ${esc(FAC_ACC[nx.id] || nx.short)} fehlt noch: <b>${esc(open[0].text)}</b>${ww ? ` · ${esc(ww)}` : ''}`; } // z. B. „Erste ASICs ab Februar 2013“
-    if (s.day < toDay(ch.minDate) && !g.chSkip(ch)) return `${esc(nx.short)}: ab ${this.monthYear(ch.minDate)}. ${esc(ch.waitText || '')}`;
+    const rd = g.chReadyDay ? g.chReadyDay(ch) : (g.chSkip(ch) ? s.day : toDay(g.chMinDate?.(ch) || ch.minDate)); if (rd > s.day) return `${esc(nx.short)}: ab ${this.monthYear(new Date(rd * 864e5).toISOString().slice(0, 10))}.${toDay(g.chMinDate?.(ch) || ch.minDate) > s.day && ch.waitText ? ' ' + esc(ch.waitText) : ''}`; // Schwer: Umzug 30 Tage später, dazu höchstens ein Kapitelwechsel pro 30 Tage
     return '';
   }
 }

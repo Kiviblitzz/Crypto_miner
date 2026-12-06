@@ -326,7 +326,7 @@ export const SKILL_METHODS = {
   },
 
   // ---------- Börse: feste Gebühr, Limit-Orders (Nr. 16) ----------
-  tradeFee(limit = false) { const t = this.s?.staff?.list && this.staffFx?.().trader; return Math.max(FEE.min, (limit ? FEE.limit : FEE.now) - (t ? FEE.trader : 0)); },
+  tradeFee(limit = false) { const t = this.s?.staff?.list && this.staffFx?.().trader; return Math.max(FEE.min, (limit ? FEE.limit : FEE.now) * (this.diff?.('fee') ?? 1) - (t ? FEE.trader : 0)); }, // Schwierigkeit „fee“: Schwer 2,0 % statt 1,5 % (Limit entsprechend)
   limitMode() { const s = this.s; return !!s.autoLimit && this.knows('limit') && !s.payoutCold; },
   limitAdd(coin, n, p) { const s = this.s, w = s.wallet[coin]; if (!this.knows('limit') || !w || !(n > 0) || !(p > 0) || n > w.ex + 1e-9) return false; w.ex -= n; (s.limits ||= []).push({ id: (s.nextUid++), coin, n, p, day: s.day }); this.dayUpdate(true); return true; }, // reserviert die Coins
   limitCancel(id) { const s = this.s, i = (s.limits || []).findIndex((x) => x.id === id); if (i < 0) return false; const l = s.limits.splice(i, 1)[0]; s.wallet[l.coin].ex += l.n; this.dayUpdate(true); return true; },

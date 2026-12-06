@@ -19,7 +19,7 @@ export function defaults() {
     vol: { master: 1, music: 0.5, sfx: 1, amb: 1 }, mute: false,
     sens: SENS.def, invertY: false, fov: FOV.def,
     keys: normalize(null), keyNames: {},
-    lang: 'de', year: true,
+    lang: 'de', year: true, morning: true,
   };
 }
 
@@ -44,6 +44,7 @@ export function sanitize(o) {
     keys: normalize(s.keys), keyNames: cleanNames(s.keyNames),
     lang: LANGS.some(([id, , ok]) => ok && id === s.lang) ? s.lang : 'de',
     year: s.year !== false,
+    morning: s.morning !== false, // Morgenkarte nach dem Schlafen (Pause-Schalter)
   };
   if (QUAL.includes(g.auto)) out.gfx.auto = g.auto;
   return out;

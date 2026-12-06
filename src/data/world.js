@@ -49,6 +49,18 @@ const devices = (s, g) => (g?.deviceCount ? g.deviceCount() : 0);
 const wsRigs = (s, h) => { let n = h.rigsAt('werkstatt'); for (const o of s.fac.werkstatt?.objects || []) { if (PLACEABLE[o.type]?.look === 'fpga') n++; else for (const it of o.items || []) if (PLACEABLE[it.id]?.look === 'fpga') n++; } return n; };
 // Jahr mit Gewinn abgeschlossen (Jahresabschluss am 1. Januar, wie Bonus b4bear)
 const yearPlus = (s, y) => { const Y = s.stats.y?.[y]; return !!Y && Y.nw1 != null && Y.rev - Y.elec - Y.fix > 0; };
+// Objekte an allen eigenen Standorten
+const objsAll = (s) => s.unlocked.flatMap((id) => s.fac[id]?.objects || []);
+// Werkstatt bis zu den ASICs: ein FPGA-Board, das wirklich rechnet (einzeln mit geladenem Bitstream oder im Regal)
+const fpgaOn = (s, g) => objsAll(s).some((o) => (PLACEABLE[o.type]?.look === 'fpga' && !g.bitNeed?.(o)) || (o.items || []).some((it) => PLACEABLE[it.id]?.look === 'fpga'));
+// Halle: meiste Geräte in einem 42U-Rack (Fortschritt zu „Ein Rack komplett bestücken“)
+const rackMax = (s) => objsAll(s).reduce((n, o) => (o.type === 'rack' ? Math.max(n, o.items?.length || 0) : n), 0);
+// Halving 2016 im Plus (Tagesabschluss). Eine zu 75 % ausgelastete Halle (wie fill4) erledigt das Hallen-Ziel auch, damit es den Umzug ins RZ nicht aufhält –
+// dann ohne Toast: halvQuiet setzt check, Game.checkGoals liest doneText direkt danach
+let halvQuiet = false;
+const halvPlus = (s, g) => s.day >= toDay('2016-07-10') && s.day < toDay('2017-01-01') && g.dailyProfit().net > 0;
+// Anteil an der Bitcoin-Netz-Hashrate (eigene SHA-256-Leistung gegen das Netz samt dir)
+const btcShare = (s, h, g) => { const own = h.algoHash('sha256'), net = g.netHash('BTC'); return own > 0 ? own / (net + own) : 0; };
 
 // Kapitel & Ziele (check bekommt den Spielzustand + Hilfsfunktionen)
 export const CHAPTERS = [
@@ -64,9 +76,9 @@ export const CHAPTERS = [
       { id: 'gpuorder', text: 'Grafikkarte bestellen', doneText: '', check: (s) => !s.flags.cpuStart || !!s.flags.gpuOrdered || !!s.flags.boughtGpu },
       { id: 'gpu', text: 'Grafikkarte einbauen', doneText: 'Die Grafikkarte schürft mit!', check: (s) => s.flags.boughtGpu },
       { id: 'sell', text: 'Bitcoin verkaufen', orDate: '2011-06-01', doneText: 'Erste Bitcoin verkauft!', check: (s) => s.stats.sold > 0 }, // orDate: wer nur hält, hängt nicht für immer in Kapitel 1
-      { id: 'rig2', text: 'Zweiten PC bauen', doneText: 'Zwei PCs schürfen!', check: (s, h) => h.rigsAt('kinder') >= 2, progress: (s, h) => [h.rigsAt('kinder'), 2, 'n'] }, // Shop → Rigs → „Als Bausatz“ (selbst einbauen); danach stellt Deniz Kemal vor (fertig bestückt, contacts.js)
+      { id: 'rig2', text: 'Zweiten PC bauen', orDate: '2011-06-01', doneText: 'Zwei PCs schürfen!', check: (s, h) => h.rigsAt('kinder') >= 2, progress: (s, h) => [h.rigsAt('kinder'), 2, 'n'] }, // Shop → Rigs → „Als Bausatz“ (selbst einbauen); danach stellt Deniz Kemal vor (fertig bestückt, contacts.js). orDate: ohne Einkommen kein Hängen in Kapitel 1
       { id: 'fill1', text: 'Wohnung mit PCs füllen', orDate: true, skip: true, doneText: 'Deine Wohnung ist voll!', check: (s) => !!s.full?.kinder, progress: (s, h) => [h.fill('kinder'), 1, 'fill', 'kinder'] }, // alle Plätze belegt oder Strom am Limit
-      { id: 'papa1', text: 'Strom-Nachzahlung überweisen', action: { label: '2.000 $ überweisen', cost: 2000, flag: 'papa1' }, check: (s) => s.flags.papa1 }, // Flag-Name aus alten Ständen (früher: Papas Stromrechnung)
+      { id: 'papa1', text: 'Strom-Nachzahlung überweisen', orDate: '2011-06-01', action: { label: '2.000 $ überweisen', cost: 2000, flag: 'papa1' }, check: (s) => s.flags.papa1 }, // Flag-Name aus alten Ständen (früher: Papas Stromrechnung). orDate: dann legt Papa das Geld aus (events.js papakeller)
     ],
     waitText: 'Herr Krause räumt mit Papa über die Feiertage das Gerümpel aus dem Hobbyraum im Keller – ab Januar darfst du ihn nutzen.',
     bonus: [
@@ -86,7 +98,7 @@ export const CHAPTERS = [
       { id: 'earn2', text: '30 $ Gewinn am Tag', orDate: '2013-03-01', eod: true, doneText: 'Papa hält dir die Werkstatt frei.', check: (s, h, g) => g.dailyProfit().net >= 30, progress: (s, h, g) => [g.dailyProfit().net, 30, 'usd'] },
       { id: 'fill2', text: 'Keller füllen', orDate: true, skip: true, doneText: 'Der Keller ist voll!', check: (s) => !!s.full?.keller, progress: (s, h) => [h.fill('keller'), 1, 'fill', 'keller'] }, // orDate: ab minDate auch ohne vollen Keller erledigt
     ],
-    waitText: 'Papas Untermieter Zweirad Öztürk zieht erst im Juni 2012 aus der Werkstatt aus.',
+    waitText: 'Papas Untermieter Zweirad Öztürk zieht erst im Sommer 2012 aus der Werkstatt aus.', // Jahreszeit statt Monat: Schwer zieht 30 Tage später um (Game.chMinDate), die Zeile davor nennt den echten Monat
     bonus: [
       { id: 'b2fuse', streak: 60, text: '60 Tage ohne Sicherungsausfall', check: (s, h, g) => s.unlocked.includes('keller') && !s.fac.keller.tripped && (g.summary?.keller?.watt || 0) >= 3000, reward: { rel: { opa: 1 }, text: 'Opa: „Sauber verkabelt, Junge.“' } },
       { id: 'b2ltc', text: '50.000 Litecoin geschürft', check: (s) => (s.stats.coins?.LTC || 0) >= 5e4, progress: (s) => [s.stats.coins?.LTC || 0, 5e4, 'coin'], reward: { rel: { deniz: 1 }, xp: { mining: 60 }, text: 'Deniz hatte den richtigen Riecher' } },
@@ -100,13 +112,17 @@ export const CHAPTERS = [
     goals: [
       // Bis zu den ersten ASICs (Februar 2013): die Werkstatt mit Rigs oder FPGA-Boards in Betrieb nehmen; danach auch so erledigt (alte Stände blockiert es nicht)
       { id: 'wrigs', text: 'Drei Rigs in der Werkstatt', orDate: '2013-02-01', doneText: 'Die Werkstatt brummt!', check: (s, h) => wsRigs(s, h) >= 3, progress: (s, h) => [wsRigs(s, h), 3, 'n'] },
+      // 2012 ohne Leerlauf bis zu den ASICs: ein FPGA-Board (ab Juli 2011, Fähigkeit „FPGA-Boards bedienen“, Grund: Deniz' Nachricht m10). Kein Muss: im Februar 2013 auch so erledigt
+      { id: 'wfpga', text: 'FPGA-Board in Betrieb nehmen', orDate: '2013-02-01', doneText: 'Das FPGA rechnet – leise und sparsam!', check: (s, h, g) => fpgaOn(s, g) },
       { id: 'asic', text: 'Ersten ASIC-Miner kaufen', check: (s) => s.flags.boughtAsic },
       { id: 'miners20', text: '20 ASIC-Miner betreiben', check: (s, h) => h.asics() >= 20, progress: (s, h) => [h.asics(), 20, 'n'] }, // einzeln oder im Regal; FPGAs zählen nicht (2012 viel zu teuer für ihren Ertrag)
       { id: 'gmbh', text: 'Hashwerk GmbH gründen', action: { label: 'Gründen · 25.000 $', cost: 25000, flag: 'gmbh' }, check: (s) => s.flags.gmbh },
+      // Vor der GoxBank-Pleite (24.02.2014, NEWS exchangeLoss): fast alles in die Cold-Wallet (Grund: Deniz' Nachricht mGox). Danach still erledigt
+      { id: 'wcold', text: 'Coins in die Cold-Wallet', orDate: '2014-02-24', doneText: 'Deine Coins liegen sicher.', check: (s, h, g) => { const v = g.coinValue(); return v.cold > 0 && v.coldShare >= 0.9; } },
       // 2014: GoxBank-Pleite und Hashpreis-Absturz – trägt bis zum Jahresabschluss; bei Verlust am 2. Januar 2015 still erledigt
       { id: 'wy14', text: '2014 mit Gewinn abschließen', orDate: '2015-01-02', doneText: '2014 im Plus – trotz GoxBank!', check: (s) => yearPlus(s, 2014) },
     ],
-    waitText: 'Die alte Halle in Lindental-Nord wird erst im Juni 2015 frei – der Vormieter zieht später aus.',
+    waitText: 'Die alte Halle in Lindental-Nord wird erst im Sommer 2015 frei – der Vormieter zieht später aus.',
     bonus: [
       { id: 'b3cold', until: '2014-02-23', text: 'Hälfte der Coins in der Cold-Wallet', check: (s, h, g) => { const v = g.coinValue(); return v.all >= 1e4 && v.coldShare >= 0.5; }, reward: { rel: { papa: 1 }, text: 'Papa: „Wie früher bei der Sparkasse.“' } },
       { id: 'b3top', until: '2014-05-31', text: 'Über 1.000 $ verkauft', check: (s) => !!s.stats.sold1000, reward: { rel: { opa: 1 }, xp: { trade: 120 }, text: 'Opa: „Oben verkaufen. Kluger Junge.“' } },
@@ -117,14 +133,19 @@ export const CHAPTERS = [
     ],
   },
   {
-    title: 'Kapitel 4 – Die Lagerhalle', unlock: 'rz', minDate: '2017-06-01', site: 'halle',
+    // minDate = fill4.orDate: ohne volle Halle geht es ohnehin erst im Oktober 2017 weiter, mit voller Halle früher (Game.chSkip, höchstens ein Wechsel in 30 Tagen)
+    title: 'Kapitel 4 – Die Lagerhalle', unlock: 'rz', minDate: '2017-10-01', site: 'halle',
     intro: 'Die Hashwerk GmbH zieht ins Gewerbegebiet Lindental-Nord. Deniz hat sich im Büro-Container schon den Platz am Fenster gesichert.',
     goals: [
+      // erst ein schneller Erfolg (Rack, 1.400 $; Grund: Deniz' Tipp t_halle), dann bestücken, dann Robi
+      { id: 'rack1', text: 'Erstes Rack aufstellen', doneText: 'Das erste Rack steht!', check: (s) => objsAll(s).some((o) => o.type === 'rack') },
+      { id: 'rack12', text: 'Ein Rack komplett bestücken', check: (s, h) => h.fullRack(), progress: (s) => [rackMax(s), 12, 'n'] }, // 12 Geräte in einem 42U-Rack
       { id: 'tech', text: 'Robi in die Lagerhalle stellen', orDate: '2018-07-01', check: (s) => (s.fac.halle?.objects || []).some((o) => o.type === 'robi') || !!s.flags.robiGift }, // id bleibt (Spielstände); früher: Techniker einstellen. Ohne Punkte: ab Oktober 2017 bietet Deniz einen gebrauchten Robi an (events.js robigebraucht), im Notfall ab Juli 2018 auch so
-      { id: 'rack12', text: 'Ein Rack komplett bestücken', check: (s, h) => h.fullRack() }, // 12 Geräte in einem 42U-Rack
       { id: 'fill4', text: 'Lagerhalle zu 75 % auslasten', orDate: '2017-10-01', skip: true, check: (s, h) => h.use('halle') >= 0.75, progress: (s, h) => [h.use('halle'), 0.75, 'use', 'halle'] }, // volle Racks zählen ganz, halbe halb (Game.facUse); orDate: spätestens im Oktober 2017 ist das RZ trotzdem frei – mitten im Boom, nicht erst im Winter 2018
+      // Zwischenziel am echten Halving (Juli 2016) – bis Runde 3 im RZ-Kapitel, wo normale Spieler 2016 noch gar nicht waren. Hinter fill4: ab 70 % Füllstand steht dort „→ RZ sofort“
+      { id: 'rzhalv', text: 'Halving 2016 im Plus überstehen', orDate: '2017-01-01', eod: true, get doneText() { return halvQuiet ? '' : 'Halving überstanden – du bist im Plus!'; }, check: (s, h, g) => { halvQuiet = !halvPlus(s, g); return !halvQuiet || h.use('halle') >= 0.75; } }, // später angekommen: still erledigt
     ],
-    waitText: 'Das Frankfurter Rechenzentrum ist bis Juni 2017 an eine Bank vermietet. Mit voller Halle geht es ab Juni, sonst ab Oktober.',
+    waitText: 'Ein Rechenzentrum in Frankfurt wird frei. Mit voller Halle bekommst du es früher, sonst ab Oktober 2017.',
     bonus: [
       { id: 'b4bear', until: '2016-01-07', text: '2015 mit Gewinn abgeschlossen', check: (s) => { const Y = s.stats.y?.[2015]; return !!Y && Y.nw1 != null && Y.rev - Y.elec - Y.fix > 0; }, reward: { rel: { papa: 1 }, text: 'Papa: „Wer im Winter verdient, schafft alles.“' } },
       { id: 'b4plus', streak: 90, text: 'Halle 90 Tage im Plus', check: (s, h, g) => facNet(g, 'halle') > 0, reward: { mod: [{ key: 'rent', mult: 0.8, fac: 'halle' }], text: 'Der Vermieter senkt die Hallenmiete um 20 %' } },
@@ -140,12 +161,13 @@ export const CHAPTERS = [
       { id: 'fill5', text: 'Rechenzentrum zu 75 % auslasten', orDate: true, skip: true, check: (s, h) => h.use('rz') >= 0.75, progress: (s, h) => [h.use('rz'), 0.75, 'use', 'rz'] }, // orDate: im Krypto-Winter 2018–2020 keine Pflicht; Norwegen trotzdem erst ab Juni 2020 (hard)
       // skip + Füllstand: der Ausbau erscheint erst, wenn das RZ zu etwa 70 % voll ist (Plätze oder Strom) – nicht schon vor dem Füllen. hard: kein vorzeitiger Umzug
       { id: 'mw6', text: 'Rechenzentrum auf 6 MW ausbauen', orDate: true, skip: true, check: (s) => s.fac.rz.power >= 1, progress: (s, h) => [h.fill('rz'), 1, 'fill', 'rz'] }, // im Winter keine Pflicht
-      // Zwischenziele bis Norwegen (Juni 2020), an echten Ereignissen: Halving Juli 2016, Boom Dezember 2017, Jahr 2019
-      { id: 'rzhalv', text: 'Halving 2016 im Plus überstehen', orDate: '2017-01-01', eod: true, doneText: 'Halving überstanden – du bist im Plus!', check: (s, h, g) => s.day >= toDay('2016-07-10') && s.day < toDay('2017-01-01') && g.dailyProfit().net > 0 }, // Tagesabschluss wie earn2; später angekommen: still erledigt
+      // Zwischenziele bis Norwegen (Juni 2020), an echten Ereignissen: Boom Dezember 2017, Krypto-Winter 2018, Jahr 2019 (das Halving 2016 steht seit Runde 3 in der Halle)
       { id: 'rzboom', text: 'Bitcoin über 10.000 $ verkaufen', orDate: '2018-03-07', doneText: 'Über 10.000 $ verkauft!', check: (s) => (s.stats.soldMaxP || 0) >= 1e4 }, // echte Tageskurse über 10.000 $: 01.12.2017 bis 06.03.2018 (mit Lücken)
+      // Krypto-Winter: Strom sparen mit eigener Firmware (Fähigkeit „ASIC-Firmware flashen“, Grund: Deniz' Tipp t_fw18). Kein Muss: Anfang 2020 auch so erledigt
+      { id: 'rzfw', text: 'ASIC-Firmware flashen', orDate: '2020-01-02', doneText: 'Geflasht: weniger Strom, mehr Hashrate!', check: (s) => objsAll(s).some((o) => !!o.fw) },
       { id: 'rzy19', text: '2019 mit Gewinn abschließen', orDate: '2020-01-02', doneText: '2019 im Plus – der Winter ist vorbei!', check: (s) => yearPlus(s, 2019) },
     ],
-    waitText: 'Das Wasserkraftwerk in Sogn liefert erst ab Juni 2020 Strom für die Fjordhalle.',
+    waitText: 'Das Wasserkraftwerk in Sogn liefert erst ab Sommer 2020 Strom für die Fjordhalle.',
     bonus: [
       { id: 'b5y18', until: '2019-01-07', text: 'Krypto-Winter 2018 ohne Verlust', check: (s) => { const Y = s.stats.y?.[2018]; return !!Y && Y.nw1 != null && Y.rev - Y.elec - Y.fix >= 0; }, reward: { mod: [{ key: 'elec', mult: 0.95, fac: 'rz' }], text: 'Neuer Stromvertrag: −5 % Strom im RZ' } },
       { id: 'b5eff', text: 'Flotte unter 60 J/TH', check: (s, h, g) => h.algoHash('sha256') >= 5e15 && g.fleetJTH() <= 60, progress: (s, h, g) => [g.fleetJTH(), 60, 'jth'], reward: { rel: { deniz: 1 }, text: 'Deniz rahmt das Datenblatt ein' } },
@@ -158,6 +180,10 @@ export const CHAPTERS = [
     title: 'Kapitel 6 – Die Fjordhalle', unlock: null, minDate: '2021-01-01', site: 'fjord', // frühester Sieg: Neujahr 2021
     intro: 'Wasserkraft, Fjordluft, 30 Megawatt. Jetzt geht es um die erste Milliarde.',
     goals: [
+      // Stufen bis zur Milliarde (Vermögen), damit die Jahre in Norwegen nicht nur ein fernes Ziel haben. Wer die Milliarde schafft, hat alle Stufen – kein zusätzliches Muss
+      { id: 'nw100', text: '100 Mio. $ Vermögen', doneText: 'Hundert Millionen!', check: (s, h, g) => g.netWorth() >= 1e8, progress: (s, h, g) => [g.netWorth(), 1e8, 'usd'] },
+      { id: 'nw250', text: '250 Mio. $ Vermögen', doneText: 'Eine Viertelmilliarde!', check: (s, h, g) => g.netWorth() >= 2.5e8, progress: (s, h, g) => [g.netWorth(), 2.5e8, 'usd'] },
+      { id: 'nw500', text: '500 Mio. $ Vermögen', doneText: 'Eine halbe Milliarde!', check: (s, h, g) => g.netWorth() >= 5e8, progress: (s, h, g) => [g.netWorth(), 5e8, 'usd'] },
       { id: 'bn1', text: 'Erste Milliarde', doneText: 'Eine Milliarde!', check: (s, h, g) => g.netWorth() >= 1e9, progress: (s, h, g) => [g.netWorth(), 1e9, 'usd'] }, // das Ziel des Spiels (Vermögen); danach freies Spiel (data/endless.js)
     ],
     // Wartedatum nur als Sperre gegen einen Sieg vor 2021; sonst stehen die Bonusziele direkt unter dem aktuellen Ziel
@@ -166,6 +192,8 @@ export const CHAPTERS = [
       // eh1 war bis v0.52 Pflichtziel (s.goals.eh1): wer es so schon geschafft hat, bekommt den Bonus nicht noch einmal
       { id: 'eh1', from: (s) => !s.goals?.eh1, text: '1 EH/s geschafft', check: (s, h) => h.algoHash('sha256') >= 1e18, progress: (s, h) => [h.algoHash('sha256'), 1e18, 'hash'], reward: { rel: { deniz: 1 }, text: 'Deniz: „Eine Trillion Hashes pro Sekunde!“' } },
       { id: 'b6mono', text: 'MONOLITH überholt', check: (s, h) => h.algoHash('sha256') > h.monolithHash(), progress: (s, h) => [h.algoHash('sha256'), h.monolithHash(), 'hash'], reward: { rel: { deniz: 1 }, text: 'Deniz: „Kral guckt jetzt von hinten zu.“' } }, // früher das Hauptziel
+      // China-Bann (21.05.2021): die halbe Netz-Hashrate geht offline – wer jetzt aufrüstet, schürft jeden hundertsten Block (Überraschung, kein Muss für den Sieg)
+      { id: 'b6china', from: (s) => s.day >= toDay('2021-05-21'), until: '2021-12-31', text: '1 % der Bitcoin-Hashrate', check: (s, h, g) => btcShare(s, h, g) >= 0.01, progress: (s, h, g) => [h.algoHash('sha256'), g.netHash('BTC') / 99, 'hash'], reward: { rel: { deniz: 1 }, xp: { mining: 200 }, text: 'Deniz: „Jeder hundertste Block ist unserer.“' } },
       { id: 'b6cold', until: '2022-11-10', text: '80 % in der Cold-Wallet', check: (s, h, g) => { const v = g.coinValue(); return v.all >= 1e6 && v.coldShare >= 0.8; }, reward: { rel: { opa: 1 }, text: 'Opa: „Börsen kommen und gehen.“' } },
       { id: 'b6mw60', text: 'Fjordhalle auf 60 MW', check: (s) => s.fac.fjord.power >= 1, reward: { rel: { papa: 1 }, text: 'Papa fliegt zum ersten Mal nach Norwegen' } },
       { id: 'b6eff', text: 'Flotte unter 30 J/TH', check: (s, h, g) => h.algoHash('sha256') >= 1e17 && g.fleetJTH() <= 30, progress: (s, h, g) => [g.fleetJTH(), 30, 'jth'], reward: { rel: { deniz: 1 }, text: 'Deniz: „Das ist Weltspitze.“' } },
@@ -222,11 +250,15 @@ export const MESSAGES = [
   { id: 'm10', date: '2011-07-15', from: 'Deniz', text: 'Es gibt jetzt FPGA-Boards. Wenig Strom, viel Leistung. Aber teuer.' },
   // Werkstatt: Papa vermietet sie dir, sobald Zweirad Öztürk auszieht (Kapitel-2-Ziel earn2). m12/m12b: nur alte Spielstände (Laden gerettet)
   { id: 'm12x', cond: (s) => s.chapter === 1 && !!s.goals.openrig && !s.flags.debt && !s.flags.shopLost && s.day >= toDay('2012-06-01') && !s.messages.some((m) => m.id === 'm12w'), from: 'Papa', text: 'Die Werkstatt hinterm Laden steht leer. Willst du sie? 450 $ Miete im Monat. Zeig mir vorher, dass sich das trägt: 30 $ Gewinn am Tag.' },
-  { id: 'm12w', cond: (s) => s.chapter === 1 && !!s.goals.openrig && !s.flags.debt && !s.flags.shopLost && s.day < toDay('2012-06-01'), from: 'Papa', text: 'Im Juni 2012 wird die Werkstatt hinterm Laden frei. Willst du sie? 450 $ Miete im Monat. Zeig mir vorher 30 $ Gewinn am Tag. Und lass dich öfter blicken.' },
-  { id: 'm12', cond: (s) => s.flags.debt && s.day < toDay('2012-06-01'), from: 'Papa', text: 'Der Laden ist gerettet! Wenn Zweirad Öztürk im Juni 2012 auszieht, gehört die Werkstatt hinten dir. Wird’s dir im Keller vorher zu eng, red ich mit ihm.' },
+  { id: 'm12w', cond: (s) => s.chapter === 1 && !!s.goals.openrig && !s.flags.debt && !s.flags.shopLost && s.day < toDay('2012-06-01'), from: 'Papa', text: 'Im Sommer 2012 wird die Werkstatt hinterm Laden frei. Willst du sie? 450 $ Miete im Monat. Zeig mir vorher 30 $ Gewinn am Tag. Und lass dich öfter blicken.' },
+  { id: 'm12', cond: (s) => s.flags.debt && s.day < toDay('2012-06-01'), from: 'Papa', text: 'Der Laden ist gerettet! Wenn Zweirad Öztürk im Sommer 2012 auszieht, gehört die Werkstatt hinten dir. Wird’s dir im Keller vorher zu eng, red ich mit ihm.' },
   { id: 'm12b', cond: (s) => s.flags.debt && s.day >= toDay('2012-06-01') && !s.messages.some((m) => m.id === 'm12'), from: 'Papa', text: 'Der Laden ist gerettet! Zweirad Öztürk ist schon ausgezogen – die Werkstatt hinten gehört dir.' },
   { id: 'm13', date: '2012-11-28', from: 'Deniz', text: 'Halving! Nur noch 25 BTC pro Block. Unsere Erträge halbieren sich.' },
+  // ASIC-Fenster ankündigen (nur ein Hinweis, keine Vorbestellung): wer im Februar/März 2013 kauft, kommt durch. Auf Schwer ohne Hinweis
+  { id: 'mAsic', tip: true, cond: (s) => s.diff !== 'hard' && s.day >= toDay('2012-12-03') && s.day < toDay('2013-02-01'), from: 'Deniz', text: 'Da kommen bald Spezialchips nur fürs Mining. ASICs heißen die. Leg was zurück, so 3.000 $.' },
   { id: 'm14', date: '2013-02-01', from: 'Deniz', text: 'Die ersten ASICs sind da. Eine Kiste schafft so viel wie 100 Grafikkarten.' },
+  // Grund fürs Werkstatt-Ziel „Coins in die Cold-Wallet“ (wcold): kommt mit dem Ziel, also nach der GmbH
+  { id: 'mGox', cond: (s) => s.chapter === 2 && !!s.goals.gmbh && !s.goals.wcold && s.day < toDay('2014-02-07'), from: 'Deniz', text: 'GoxBank lässt sich mit Auszahlungen ewig Zeit. Ich trau denen nicht mehr. Hol deine Coins da runter, ab in die Cold-Wallet.' },
   { id: 'm15', date: '2013-11-29', from: 'Mama', text: 'Im Fernsehen reden sie über Bitcoin. Über 1.000 Dollar! Ist das dein Ding?' },
   // Papas Umzugsdarlehen (s.papaLoan, Game.repayPapa): nach zwei Jahren ohne Rate erinnert Mama sanft – keine Strafe
   { id: 'mLoan', cond: (s) => s.papaLoan?.left > 0 && s.day - Math.max(s.papaLoan.since || 0, s.papaLoan.last || 0) >= 730, from: 'Mama', text: 'Schatz, Papa hat gestern dein Umzugsgeld erwähnt. Ganz nebenbei. Kein Druck! Eine kleine Rate würde ihn aber freuen.' },
@@ -244,6 +276,10 @@ export const MESSAGES = [
   { id: 'm32', date: '2024-04-20', from: 'Deniz', text: 'Viertes Halving: 3,125 BTC. Jetzt zählt nur noch Effizienz.' },
   { id: 'm33', date: '2025-10-06', from: 'Opa Heinz', text: 'Fast 125.000 Dollar. Ich hab 2011 gesagt, verkauf. Gut, dass du nie auf mich hörst.' },
   { id: 'm34', cond: (s) => s.unlocked.includes('fjord'), from: 'Viktor Kral', text: 'Norwegen also. Mutig. Und teuer.' },
+  // Vermögens-Stufen in Kapitel 6 (nw100/nw250/nw500): je ein Satz aus der Familie – nicht, wenn die Milliarde gleich mit dabei ist (dann kommt m35)
+  { id: 'mNw100', cond: (s) => !!s.goals.nw100 && !s.goals.bn1, from: 'Papa', text: 'Hundert Millionen, Kind. Ich hab’s dreimal nachgezählt.' },
+  { id: 'mNw250', cond: (s) => !!s.goals.nw250 && !s.goals.bn1, from: 'Opa Heinz', text: 'Zweihundertfünfzig Millionen. Dafür hätte ich viertausend Jahre Kabel verlegen müssen.' },
+  { id: 'mNw500', cond: (s) => !!s.goals.nw500 && !s.goals.bn1, from: 'Mama', text: 'Eine halbe Milliarde! Isst du wenigstens ordentlich?' },
   { id: 'm35', cond: (s) => s.flags.won, from: 'Deniz', text: 'EINE MILLIARDE. Von deiner feuchten Bude bis hier. Wahnsinn.' },
   { id: 'm36', date: '2026-11-19', from: 'Deniz', text: 'Wir sind im Heute angekommen. Ab jetzt weiß keiner, was kommt.' },
   // ---------- Deniz-Tipps (ab Kapitel 2; tip: true – im Chat als „Tipp“ markiert) ----------
@@ -257,6 +293,7 @@ export const MESSAGES = [
   { id: 't_halv20', tip: true, date: '2020-04-11', from: 'Deniz', text: 'In 30 Tagen halbiert sich die Belohnung wieder. Rechne nach, welche Miner das überleben – nur die sparsamen.' },
   { id: 't_halv24', tip: true, date: '2024-03-21', from: 'Deniz', text: 'Viertes Halving in 30 Tagen. Danach zählt jedes Joule pro Terahash.' },
   { id: 't_halv28', tip: true, date: '2028-03-16', from: 'Deniz', text: 'Fünftes Halving in einem Monat. Ab dann nur noch 1,5625 BTC pro Block.' },
+  { id: 't_fw18', tip: true, cond: (s) => s.chapter === 4 && !!s.goals.rzboom && !s.goals.rzfw, from: 'Deniz', text: 'Flash die Miner mit eigener Firmware. Weniger Strom – das rettet uns, wenn der Kurs fällt.' }, // Grund fürs RZ-Ziel rzfw (kommt mit dem Ziel)
   { id: 't_dag3', tip: true, date: '2018-11-15', from: 'Deniz', text: 'In einem Monat wächst die Ethereum-DAG über 3 GB. Karten mit 3 GB fallen dann raus – verkaufen oder auf Ethereum Classic stellen.' },
   { id: 't_merge', tip: true, date: '2022-08-15', from: 'Deniz', text: 'In einem Monat kommt der Merge. Danach ist Ethereum-Mining vorbei – Grafikkarten jetzt verkaufen oder umstellen.' },
   { id: 't_neg', tip: true, cond: (s) => s.chapter >= 1 && s.cash < 0, from: 'Deniz', text: 'Dein Konto ist im Minus! Die Bank nimmt dafür happige Zinsen. Verkauf ein paar Coins oder schalte unrentable Geräte ab.' },
@@ -358,7 +395,7 @@ export const FEATURES = {
   build: { title: 'Shop', key: 'B', text: '', from: 'Deniz', msg: (s, g) => `Dein Prozessor schafft gerade mal ${centsDay(s, g)} am Tag. Mit einer Grafikkarte locker vierzigmal so viel! Gibt’s im Shop, am Monitor oder mit ${K('build')}.` },
   sleep: { title: 'Schlafen', key: 'E', pseudo: true, text: '', from: 'Deniz', msg: 'Bestellt? Dann ab 20 Uhr ins Bett. Morgen früh steht das Paket vor deiner Tür.', stale: (s) => !s.orders?.length || !!s.flags.boughtGpu },
   parcel: { title: 'Paket holen', key: 'E', pseudo: true, text: '', stale: (s) => !s.parcels?.length },
-  install: { title: 'Grafikkarte einbauen', key: 'E', pseudo: true, text: '', from: 'Deniz', msg: () => `Karte da? Rein damit: PC anschauen, ${K('use')}, einbauen. Nicht an die goldenen Kontakte fassen!`, stale: (s) => !!s.flags.boughtGpu },
+  install: { title: 'Grafikkarte einbauen', key: 'E', pseudo: true, text: '', from: 'Deniz', msg: () => `So kommt eine Grafikkarte rein: PC anschauen, ${K('use')}, einbauen. Und nie an die goldenen Kontakte fassen!`, stale: (s) => !!s.flags.boughtGpu }, // als Anleitung formuliert: stimmt auch, wenn man die Nachricht erst nach dem Einbau liest
   skills: { title: 'Fähigkeiten', key: 'T', by: 'skills', text: '', from: 'Opa Heinz', msg: () => `Selbst eingebaut? Sauber, Junge. Drück mal ${K('skills')}.` },
   speed2: { title: 'Tempo', key: 'Leertaste', by: 'speed2', text: '', from: 'Deniz', msg: () => `Läuft? ${K('speed')} drücken, dann vergeht die Zeit schneller.` },
   heat: { title: 'Wärmebild', key: 'I', by: 'heat', text: '', from: 'Deniz', msg: () => `Bei dir wird’s warm! Mit ${K('heat')} siehst du, wo die Hitze steht. Lüfter gibt’s im Shop.` },
@@ -431,5 +468,7 @@ export const UPGRADES = {
 export const DIFFICULTY = {
   easy: { name: 'Entspannt', desc: 'Mehr Startgeld, weniger Pech, alles billiger.', cash: 1200, wear: 0.5, dispo: 0.5, exLoss: 0.5, badEvents: 0.6, hw: 0.9, elec: 0.85, rev: 1.1, monolith: 0.8 },
   normal: { name: 'Normal', desc: 'So ist das Spiel gedacht.', cash: 1000, wear: 1, dispo: 1, exLoss: 1, badEvents: 1, hw: 1 },
-  hard: { name: 'Schwer', desc: 'Mehr Verschleiß, teurer Strom, öfter Pech.', cash: 1000, wear: 1.3, dispo: 1.5, exLoss: 1, badEvents: 1.3, hw: 1, elec: 1.1 },
+  // Schwer trifft auch den Halte-Weg (Runde 3): fee = Faktor Börsengebühr (1,5 % → 2 %), loanCoin = Faktor Coin-Anteil am Kreditrahmen (25 % → 15 %),
+  // moveDays = Umzüge und Ausweich-Daten der Ziele so viele Tage später (Game.diffAdd), exLoss = Börsenpleiten härter (Cold-Wallet schützt weiter)
+  hard: { name: 'Schwer', desc: 'Teurer Strom, höhere Gebühren, mehr Pech – Umzüge einen Monat später.', cash: 1000, wear: 1.3, dispo: 1.5, exLoss: 1.5, badEvents: 1.3, hw: 1, elec: 1.2, fee: 4 / 3, loanCoin: 0.6, moveDays: 30 },
 };

@@ -33,6 +33,11 @@ const rev = (g) => Math.max(1, g.dailyProfit().rev);
 // Robi schon da (aufgestellt oder im Bestand)? Gebrauchter Robi: Einweisung von Deniz (zählt nicht als selbst gelernt) und Station in den Bestand
 const robiOwned = (s) => s.unlocked.some((id) => (s.fac[id]?.objects || []).some((o) => o.type === 'robi')) || (s.unpacked || []).some((e) => e.type === 'robi');
 const robiUsed = (g) => { g.learnSkill?.('robo_usb', 'msg'); g.stockAdd({ type: 'robi' }); };
+// Bitcoin-Abspaltung 2017: Bestand beim Eintreffen der Nachricht (alte Stände ohne Merkzettel: aktueller Bestand); Cold-Wallet 300 $/BTC, Börse 150 $/BTC
+const forkHeld = (s) => s.ev?.fork17 || { cold: s.wallet.BTC.cold, ex: s.wallet.BTC.ex };
+const forkUSD = (s) => { const f = forkHeld(s); return f.cold * 300 + f.ex * 150; };
+// Papa legt Geld aus: kommt aufs Umzugsdarlehen (ohne Zinsen, ohne Frist – wie Game.papaHelp, aber ohne offene Rechnung)
+const papaLend = (s, n) => { const L = (s.papaLoan ||= { total: 0, left: 0, paid: 0, since: s.day, last: 0 }); L.total += n; L.left += n; L.since = s.day || 1; delete L.done; };
 
 // ---------- Hilfen ----------
 const nice = (v) => { if (!(v > 0)) return 0; const p = Math.pow(10, Math.max(0, Math.floor(Math.log10(v)) - 1)); return Math.round(v / p) * p; };
@@ -296,6 +301,16 @@ export const EVENTS = [
       { label: 'Opa machen lassen – mit einem Kasten Bier', cost: (g) => opaCost(g.s) + 20, hint: '40 % günstiger · Opa +2 · viel Erfahrung', fx: (g, s) => ({ do: () => { const id = opaFac(s); if (id) s.fac[id].power++; }, rel: { opa: 2 }, xp: { hw: 80 }, flag: 'opaStrom', log: 'Opa hat den Starkstrom gelegt (mit Bier)' }), reply: '<b>Opa:</b> Ein Mann von Welt. Das Bier trinken wir, wenn die Sicherung hält.' },
       { label: 'Noch nicht nötig', hint: () => `Später selbst ausbauen (${K('company')})`, fx: {}, reply: '<b>Opa:</b> Sag Bescheid, bevor’s brennt. Nicht danach.' },
     ],
+  },
+  {
+    // Ausweg aus Kapitel 1 ohne Einkommen: Strom-Nachzahlung (papa1) und zweiter PC (rig2) sind im Juni 2011 per Datum erledigt (world.js orDate) – Papa legt das Geld aus
+    id: 'papakeller', from: 'Papa', title: 'Papa regelt das', when: { date: '2011-06-01', window: 9000 }, cond: (s) => s.goals.papa1 === 'date' && !s.flags.papa1,
+    text: '„Herr Krause hat angerufen, wegen der Strom-Nachzahlung. Ich hab ihm die 2.000 $ überwiesen, der Hobbyraum im Keller gehört dir. Komm einfach, zurückzahlen kannst du später.“',
+    choices: [
+      { label: 'Selbst zahlen', cost: 2000, hint: 'Du überweist Papa die 2.000 $ gleich zurück', fx: { flag: 'papaKeller', log: 'Juni 2011: Strom-Nachzahlung an Papa zurückgezahlt' }, reply: '<b>Papa:</b> Hättest du nicht müssen. Aber danke.' },
+      { label: 'Danke, Papa', hint: '2.000 $ mehr auf Papas Umzugsdarlehen · keine Zinsen, keine Frist', fx: (g, s) => ({ do: () => papaLend(s, 2000), flag: 'papaKeller', log: 'Juni 2011: Papa hat die Strom-Nachzahlung ausgelegt' }), reply: '<b>Papa:</b> Dafür sind Väter da. Und jetzt ab in den Keller.' },
+    ],
+    fallback: 1,
   },
   {
     id: 'juni11', from: 'Deniz', title: 'Fast 30 Dollar!', when: { date: '2011-06-08', window: 6 }, cond: (s) => btc(s) > 0.5,
@@ -647,11 +662,12 @@ export const EVENTS = [
     fallback: 2,
   },
   {
-    id: 'fork17', from: 'Deniz', title: 'Bitcoin spaltet sich', when: { date: '2017-08-01', window: 10 }, cond: (s) => btc(s) > 0.1,
-    text: (s) => `Heute ist eine Abspaltung passiert: Wer Bitcoin hatte, bekommt die neuen Coins gratis dazu. In deiner Cold-Wallet liegen <b>${nf(2).format(s.wallet.BTC.cold)} BTC</b>, auf der Börse <b>${nf(2).format(s.wallet.BTC.ex)} BTC</b> – die Börse zahlt nur die Hälfte aus.`,
+    // Gezählt wird der Bestand beim Eintreffen der Nachricht (s.ev.fork17, gemerkt in cond direkt vor dem Öffnen) – wer danach alles in die Cold-Wallet schiebt, bekommt nicht doppelt
+    id: 'fork17', from: 'Deniz', title: 'Bitcoin spaltet sich', when: { date: '2017-08-01', window: 10 }, cond: (s) => { if (!(btc(s) > 0.1)) return false; s.ev.fork17 = { cold: s.wallet.BTC.cold, ex: s.wallet.BTC.ex }; return true; },
+    text: (s) => { const f = forkHeld(s); return `Heute ist eine Abspaltung passiert: Wer Bitcoin hatte, bekommt die neuen Coins gratis dazu. In deiner Cold-Wallet lagen <b>${nf(2).format(f.cold)} BTC</b>, auf der Börse <b>${nf(2).format(f.ex)} BTC</b> – die Börse zahlt nur die Hälfte aus.`; },
     choices: [
-      { label: 'Abspalt-Coins sofort verkaufen', hint: (g) => `+${usd(g.s.wallet.BTC.cold * 300 + g.s.wallet.BTC.ex * 150)}`, fx: (g, s) => { const v = s.wallet.BTC.cold * 300 + s.wallet.BTC.ex * 150; return { cash: v, log: `August 2017: Abspalt-Coins für ${usd(v)} verkauft`, toast: `+${usd(v)} aus der Abspaltung` }; }, reply: '<b>Deniz:</b> Geschenktes Geld. Beste Sorte.' },
-      { label: 'Verkaufen und mit Deniz teilen', hint: (g) => `+${usd((g.s.wallet.BTC.cold * 300 + g.s.wallet.BTC.ex * 150) / 2)} · Deniz +2`, fx: (g, s) => { const v = (s.wallet.BTC.cold * 300 + s.wallet.BTC.ex * 150) / 2; return { cash: v, rel: { deniz: 2 }, log: `August 2017: Abspalt-Coins mit Deniz geteilt` }; }, reply: '<b>Deniz:</b> Du bist verrückt. Danke. Ich kauf mir einen Stuhl, der nicht quietscht.' },
+      { label: 'Abspalt-Coins sofort verkaufen', hint: (g) => `+${usd(forkUSD(g.s))}`, fx: (g, s) => { const v = forkUSD(s); return { cash: v, log: `August 2017: Abspalt-Coins für ${usd(v)} verkauft`, toast: `+${usd(v)} aus der Abspaltung` }; }, reply: '<b>Deniz:</b> Geschenktes Geld. Beste Sorte.' },
+      { label: 'Verkaufen und mit Deniz teilen', hint: (g) => `+${usd(forkUSD(g.s) / 2)} · Deniz +2`, fx: (g, s) => { const v = forkUSD(s) / 2; return { cash: v, rel: { deniz: 2 }, log: `August 2017: Abspalt-Coins mit Deniz geteilt` }; }, reply: '<b>Deniz:</b> Du bist verrückt. Danke. Ich kauf mir einen Stuhl, der nicht quietscht.' },
     ],
     fallback: 0,
   },

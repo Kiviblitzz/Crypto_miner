@@ -63,20 +63,21 @@ export const PAPA_TXT = {
 const yes = {
   label: 'Ja, ich zieh um',
   hint: (g) => { const n = g.s.fac.kinder?.objects?.length || 0; return `Spart ${usd(FACILITY.kinder.rent)} Miete im Monat ab ${monthOf(g.stockNext(g.s.day))}${n ? ` · Papas Lieferwagen bringt ${n === 1 ? 'ein Gerät als Kiste' : `${n} Geräte als Kisten`}` : ''}`; },
-  fx: (g) => ({ do: () => g.moveHome(), log: 'Umzug ins Zimmer über dem Laden' }),
+  // Chronik: ein Eintrag, die Entscheidung. Game.moveHome schreibt selbst noch einen (logStory 'home', gleicher Tag) – der fliegt wieder raus
+  fx: (g) => ({ do: () => { const day = g.s.day; g.moveHome(); const L = g.s.ev.log; for (let i = L.length - 1; i >= 0 && L[i].d === day; i--) if (L[i].id === 'home') { L.splice(i, 1); break; } }, log: 'Umzug in die Werkstatt – die Wohnung ist gekündigt' }), // ein Zimmer gibt es (noch) nicht: geschlafen wird auf Papas Feldbett
   reply: '<b>Papa:</b> Ich hol den Lieferwagen.',
 };
 export const HOME_EVENTS = [
   {
     id: 'umzug', chain: true, from: 'Papa', title: 'Zimmer über dem Laden', expire: 14,
     text: '„Das Zimmer über dem Laden steht leer. Willst du? Kostet dich nichts. Bis ich es ausgeräumt hab, steht dir ein Feldbett in der Werkstatt.“',
-    choices: [yes, { label: 'Nein, ich bleib in der Wohnung', hint: 'Alles bleibt, wie es ist', fx: (g) => ({ do: () => g.homeDecline(), log: 'Zimmer über dem Laden abgelehnt' }), reply: '<b>Papa:</b> Okay. Das Angebot steht.' }],
+    choices: [yes, { label: 'Nein, ich bleib in der Wohnung', hint: 'Alles bleibt, wie es ist', fx: (g) => ({ do: () => g.homeDecline(), log: 'Papas Umzugsangebot abgelehnt' }), reply: '<b>Papa:</b> Okay. Das Angebot steht.' }],
     fallback: 1,
   },
   {
     id: 'umzug2', chain: true, from: 'Papa', title: 'Zimmer über dem Laden', expire: 14,
     text: '„Das Zimmer über dem Laden ist immer noch frei. Letzte Chance, dann stellt Opa da seine Eisenbahn auf.“',
-    choices: [yes, { label: 'Nein, ich bleib in der Wohnung', hint: 'Das Angebot kommt nicht wieder', fx: (g) => ({ do: () => g.homeDecline(), log: 'Zimmer über dem Laden endgültig abgelehnt' }), reply: '<b>Papa:</b> Dann kriegt Opa das Zimmer. Der freut sich.' }],
+    choices: [yes, { label: 'Nein, ich bleib in der Wohnung', hint: 'Das Angebot kommt nicht wieder', fx: (g) => ({ do: () => g.homeDecline(), log: 'Papas Umzugsangebot endgültig abgelehnt' }), reply: '<b>Papa:</b> Dann kriegt Opa das Zimmer. Der freut sich.' }],
     fallback: 1,
   },
 ];

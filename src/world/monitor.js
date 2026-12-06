@@ -79,6 +79,7 @@ export function drawPcScreen(world, sc) {
   g.setTransform(k, 0, 0, k, 0, 0); g.textBaseline = 'alphabetic'; g.textAlign = 'left';
   const w = 1024, hh = H / k;
   const un = world.pcUnread?.() || 0, blink = Math.floor(world.t) % 2 === 0; // neue Nachrichten im Messenger (market.js → chat.js)
+  if (game.summary?.[world.facId]?.tripped) { g.fillStyle = '#020202'; g.fillRect(0, 0, w, hh); return; } // Sicherung raus: Bildschirm schwarz
   if (s.feat && !s.flags.miningStarted) { g.fillStyle = '#050403'; g.fillRect(0, 0, w, hh); g.fillStyle = un && blink ? '#4cc47a' : '#3a2a18'; g.beginPath(); g.arc(w - 36, hh - 32, un ? 11 : 8, 0, 7); g.fill(); return; } // aus, Standby-LED (blinkt bei neuer Nachricht)
   const sm = game.summary[world.facId];
   if (world.bootT != null && world.t - world.bootT < 5.5) { // Booten: die alte Konsole

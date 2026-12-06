@@ -37,8 +37,8 @@ export const UI_SCENARIOS = [
         g.readLetter('deniz'); g.readLetter('papa'); for (const k of Object.keys(s.loose || {})) g.pickUp(k); const o = g.facObjects('kinder').find((x) => x.type === 'tower'); for (const k of [...s.inv]) g.installLoose(o.uid, k); g.startMining(o.uid);
         const gpu = g.partList('gpu').filter((p) => g.available(p)).sort((a, b) => g.itemPrice(a) - g.itemPrice(b))[0]; g.buyPart(gpu.id, 1); g.installPart(o.uid, gpu.id);
         for (let i = 0; i < 2; i++) g.advanceDay(); g.sell('BTC', 1); out.afterSell = txt();
-        s.chapter = 3; s.day = D('2017-07-15'); for (const id of ['keller', 'werkstatt', 'halle']) if (!s.unlocked.includes(id)) s.unlocked.push(id); s.goals.tech = s.goals.rack12 = true; delete s.goals.fill4; out.halle = txt();
-        s.chapter = 2; s.day = D('2012-08-01'); s.goals.wrigs = true; delete s.goals.asic; delete s.goals.miners20; delete s.goals.gmbh; s.flags.boughtAsic = false; s.unlocked = s.unlocked.filter((x) => x !== 'halle'); out.asic = txt();
+        s.chapter = 3; s.day = D('2017-07-15'); for (const id of ['keller', 'werkstatt', 'halle']) if (!s.unlocked.includes(id)) s.unlocked.push(id); s.goals.tech = s.goals.rack12 = true; s.goals.rack1 = s.goals.rzhalv = true; delete s.goals.fill4; out.halle = txt();
+        s.chapter = 2; s.day = D('2012-08-01'); s.goals.wrigs = true; s.goals.wfpga = true; delete s.goals.asic; delete s.goals.miners20; delete s.goals.gmbh; s.flags.boughtAsic = false; s.unlocked = s.unlocked.filter((x) => x !== 'halle'); out.asic = txt();
         return out;
       });
       t.check(!!r.afterSell, `Nach dem ersten Verkauf steht etwas da („${r.afterSell}“)`);
@@ -394,6 +394,285 @@ UI_SCENARIOS.push(
       const got = await t.hw((sp) => { const { game: g, ui } = window.__hw, e = g.moveCrates()[0] || g.stockGroups()[0]?.e; const o = g.placeStock ? g.placeStock(e.sid, 'werkstatt', sp[0], sp[1], 0) : null; if (!o) return { err: 'placeStock ging nicht' }; ui.placedAgain(o, { template: { stock: g.stockKey({ ...e }) } }); return { toasts: [...document.querySelectorAll('#toasts .toast')].map((x) => x.innerText) }; }, r.sp);
       if (got.err) { t.note(got.err); return; }
       t.check(got.toasts.some((x) => /Wieder aufgestellt/.test(x)) && !got.toasts.some((x) => /bestücken/.test(x)), `Toast „Wieder aufgestellt“ (${got.toasts.join(' | ')})`);
+    },
+  },
+);
+
+// ---------- Runde 3, Fixer „UI“ (Spielgefühl und Genre-Vergleich) ----------
+// Start wie ein Spieler bis zum laufenden PC, aber per window.__hw (Brief, Teile, Einbau); mining = gleich einschalten
+const start3 = (t, mining = true) => t.hw((on) => { const { game: g } = window.__hw, s = g.s; g.readLetter('deniz'); g.readLetter('papa'); for (const k of Object.keys(s.loose || {})) g.pickUp(k); const o = g.facObjects('kinder').find((x) => x.type === 'tower'); for (const k of [...s.inv]) g.installLoose(o.uid, k); if (on) g.startMining(o.uid); return o.uid; }, mining);
+const num3 = (s) => parseFloat(String(s || '').replace(/[^\d,]/g, '').replace(',', '.'));
+const play3 = async (t) => { const st = await t.state(); if (st.screen !== 'play') { await t.press('Escape'); await t.wait(400); } };
+
+UI_SCENARIOS.push(
+  {
+    name: 'gefuehl-erstes-schuerfen', title: 'Erstes Schürfen: kurzes Hochfahren, dann läuft im PC-Fenster sofort eine Zahl (nicht 4 Minuten „Miner startet …“)',
+    async run(t) {
+      await t.newGame('normal');
+      t.note('Abkürzung: Brief, Teile und Einbau per window.__hw; „PC einschalten“ echt angeklickt.');
+      const uid = await start3(t, false);
+      await t.hw((u) => window.__hw.ui.inspect(u), uid); await t.advance(300);
+      await t.page.click('#inspector button:has-text("PC einschalten")'); await t.advance(200);
+      const boot = await t.hw(() => { window.__hw.ui.liveWallet(); return { txt: document.getElementById('pcb-live')?.textContent || '', bar: !!document.querySelector('.pcb-live.booting .pcb-boot') }; });
+      t.check(/Fährt hoch/.test(boot.txt) && boot.bar, `Erst kurz hochfahren mit Balken („${boot.txt}“)`);
+      await t.shot('hochfahren');
+      await t.wait(2800); await t.advance(500);
+      const a = await t.hw(() => { window.__hw.ui.liveWallet(); return document.getElementById('pcb-live')?.textContent || ''; });
+      await t.wait(400); await t.advance(8000);
+      const b = await t.hw(() => { window.__hw.ui.liveWallet(); return document.getElementById('pcb-live')?.textContent || ''; });
+      t.check(/^₿ /.test(a) && num3(a) > 0, `Nach dem Hochfahren steht eine Zahl („${a}“)`);
+      t.check(a !== b && num3(b) > num3(a), `„Schon geschürft“ zählt hoch („${a}“ → „${b}“)`);
+      t.check(!/startet/.test(b), `kein „Miner startet …“ mehr („${b}“)`);
+      await t.shot('erstes-schuerfen');
+    },
+  },
+  {
+    name: 'gefuehl-ertrag-gleich', title: 'Ertrag/Tag: PC-Fenster (vorher und nachher) und Bitcoin-Bestand oben zeigen dieselbe Zahl',
+    async run(t) {
+      await t.newGame('normal');
+      t.note('Abkürzung: Start per window.__hw.');
+      const uid = await start3(t, false);
+      const pre = await t.hw((u) => { const { ui } = window.__hw; ui.inspect(u); return [...document.querySelectorAll('#inspector .pcb-sum .v')].map((e) => e.textContent).find((x) => /BTC/.test(x)) || ''; }, uid);
+      await t.hw((u) => { const { game: g, ui } = window.__hw; g.startMining(u); ui.closeInspector(); }, uid);
+      await t.advance(1500);
+      const r = await t.hw((u) => { const { ui } = window.__hw; ui.inspect(u); ui.liveWallet(); const insp = [...document.querySelectorAll('#insp-stats .v')].map((e) => e.textContent).find((x) => /BTC/.test(x)) || ''; return { insp, hud: document.querySelector('#st-wallet .wrate')?.textContent || '' }; }, uid);
+      const a = num3(r.insp), b = num3(r.hud), c = num3(pre);
+      t.check(a > 0 && b > 0 && Math.abs(a - b) / b < 0.005, `PC-Fenster „${r.insp}“ und oben „${r.hud}“ gleich (±0,5 %)`);
+      t.check(c > 0 && Math.abs(c - b) / b < 0.01, `Vorschau vor dem Einschalten „${pre}“ passt zu oben „${r.hud}“ (±1 %)`);
+    },
+  },
+  {
+    name: 'gefuehl-hud-aufleuchten', title: 'HUD: Geld leuchtet kurz auf und hört wieder auf, überdeckt nicht „Abrechnung in … Tagen“',
+    async run(t) {
+      await t.newGame('normal');
+      t.note('Abkürzung: Start per window.__hw, Datum auf den 28. gestellt (Abrechnungs-Hinweis), Kontostand 88 $.');
+      await start3(t);
+      await t.hw(() => { const { game: g } = window.__hw, s = g.s; s.day = Math.round(Date.UTC(2010, 9, 28) / 864e5); s.cash = 88; g.dayUpdate(true); });
+      await t.advance(400);
+      await t.hw(() => window.__hw.ui.flashCash(10)); await t.advance(60); await t.wait(200);
+      const o = await t.hw(() => { const c = document.querySelector('#st-cash .cv'), b = document.querySelector('#st-cash .bill-due'); if (!c || !b || !b.textContent) return null; const a = c.getBoundingClientRect(), d = b.getBoundingClientRect(); return { overlap: a.right > d.left + 1 && a.left < d.right && a.bottom > d.top && a.top < d.bottom, a: [Math.round(a.left), Math.round(a.right)], d: [Math.round(d.left), Math.round(d.right)], bill: b.textContent }; });
+      await t.shot('aufleuchten');
+      if (!o) t.note('Kein Abrechnungs-Hinweis zu sehen – Überlappung nicht prüfbar');
+      else t.check(!o.overlap, `Geld ${JSON.stringify(o.a)} und „${o.bill}“ ${JSON.stringify(o.d)} überlappen nicht`);
+      await t.wait(1200); await t.advance(300);
+      const done = await t.hw(() => { const c = document.querySelector('#st-cash .cv'); return { flash: document.getElementById('st-cash').classList.contains('flash'), tf: c ? getComputedStyle(c).transform : '' }; });
+      t.check(!done.flash && (done.tf === 'none' || done.tf === 'matrix(1, 0, 0, 1, 0, 0)'), `Aufleuchten ist vorbei (flash ${done.flash}, transform ${done.tf})`);
+    },
+  },
+  {
+    name: 'gefuehl-erste-karte', title: 'Erste Grafikkarte: Sprung wird gefeiert (schwebende Zahl, Ertrag oben pulsiert, „×… so schnell!“)',
+    async run(t) {
+      await t.newGame('normal');
+      t.note('Abkürzung: Start und eine Karte im Lager per window.__hw; Einbau echt angeklickt.');
+      const uid = await start3(t);
+      await t.hw((u) => { const { game: g, ui } = window.__hw; const gpu = g.partList('gpu').filter((p) => g.available(p)).sort((a, b) => g.itemPrice(a) - g.itemPrice(b))[0]; g.buyPart(gpu.id, 1); ui.inspect(u); }, uid);
+      await t.advance(300);
+      await t.page.locator('#inspector .pcb-step.free button').first().click(); await t.advance(120);
+      const r = await t.hw(() => ({ toasts: [...document.querySelectorAll('#toasts .toast')].map((e) => e.innerText.trim()), fly: document.querySelector('.jumpfly')?.textContent || '', rise: document.getElementById('st-wallet')?.classList.contains('rise') }));
+      await t.shot('sprung');
+      t.check(/^\+[\d.,]+ BTC\/Tag$/.test(r.fly), `Schwebende Zahl („${r.fly}“)`);
+      t.check(r.rise, 'Ertrag oben pulsiert');
+      t.check(r.toasts.some((x) => /× so schnell!/.test(x)), `Toast nennt den Sprung („${r.toasts.join(' | ')}“)`);
+      t.check(!r.toasts.some((x) => /eingebaut/.test(x) && !/so schnell/.test(x)), 'Einbau-Meldung steckt im Sprung-Toast (keine zweite Meldung)');
+      const r2 = await t.hw((u) => { const { game: g, ui } = window.__hw; const o = g.findObj(u); g.removePart(u, 'gpu', 0); ui.inspectStats(); ui.inputAt = performance.now(); const id = g.bagList('gpu')[0]?.id; g.installPart(u, id, null); return [...document.querySelectorAll('#toasts .toast')].filter((e) => /so schnell/.test(e.innerText)).length + ':' + o.parts.gpus.length; }, uid);
+      t.check(r2.startsWith('1:'), `Aus- und wieder Einbauen derselben Karte feiert nicht noch mal (${r2})`);
+    },
+  },
+  {
+    name: 'gefuehl-neue-klasse', title: 'Erstes Gerät einer Klasse (ASIC): einmal eine kleine Karte „Neu: ASIC · … · so viel wie … Grafikkarten“',
+    async run(t) {
+      await t.newGame('normal');
+      t.note('Abkürzung: Start, Karte, Datum 2013 und ASICs per window.__hw aufgestellt; „gerade geklickt“ per ui.inputAt gesetzt.');
+      const uid = await start3(t);
+      let r = await t.hw((u) => {
+        const { game: g, ui } = window.__hw, s = g.s; const gpu = g.partList('gpu').filter((p) => g.available(p)).sort((a, b) => g.itemPrice(a) - g.itemPrice(b))[0]; g.buyPart(gpu.id, 1); g.installPart(u, gpu.id, null);
+        s.day = Math.round(Date.UTC(2013, 3, 1) / 864e5); g.dayUpdate(true); ui.jumpBase();
+        const sp = g.freeSpot('kinder', { size: [0.5, 0.5] }); ui.inputAt = performance.now(); g.addObject('kinder', 'gla1', sp.x, sp.z, 0, null, true);
+        return document.getElementById('jumpcard')?.innerText.replace(/\s+/g, ' ') || '';
+      }, uid);
+      await t.advance(60); await t.shot('neue-klasse');
+      const c2 = await t.hw(() => { const { game: g, ui } = window.__hw; document.getElementById('jumpcard')?.remove(); const sp2 = g.freeSpot('kinder', { size: [0.5, 0.5] }); ui.inputAt = performance.now(); g.addObject('kinder', 'gla1', sp2.x, sp2.z, 0, null, true); return document.getElementById('jumpcard')?.innerText || ''; });
+      r = { c1: r, c2 };
+      t.check(/Neu/.test(r.c1) && /ASIC/.test(r.c1) && /Grafikkarten/.test(r.c1), `Karte zum ersten ASIC („${r.c1}“)`);
+      t.check(!r.c2, `Zweiter ASIC: keine Karte mehr („${r.c2}“)`);
+    },
+  },
+  {
+    name: 'gefuehl-morgenkarte', title: 'Morgenkarte nach dem Schlafen: höchstens 3 Zeilen, Esc schließt nur die Karte, abschaltbar in der Pause',
+    async run(t) {
+      await t.newGame('normal'); await play3(t);
+      t.note('Abkürzung: Start per window.__hw, Uhr auf 21 Uhr, Schlafen über ui.useProp(Bett).');
+      await start3(t);
+      await t.hw(() => { try { localStorage.removeItem('hashwerk_morning'); } catch (e) { /* egal */ } const { game: g, ui, world: w } = window.__hw; g.s.frac = 21 / 24; ui.useProp(w.room.props.find((p) => p.action === 'sleep')); });
+      await t.wait(4200); await t.advance(200);
+      const r = await t.hw(() => { const el = document.getElementById('morning'); return el ? { lines: el.querySelectorAll('.hc-l').length, txt: el.innerText.replace(/\s+/g, ' ') } : null; });
+      await t.shot('morgenkarte');
+      t.check(!!r, 'Morgenkarte ist da');
+      if (r) { t.check(r.lines >= 1 && r.lines <= 3, `1–3 Zeilen (${r.lines}: „${r.txt}“)`); t.check(/Nachts geschürft/.test(r.txt), 'Zeile „Nachts geschürft“'); }
+      await t.page.keyboard.press('Escape'); await t.advance(700);
+      const st = await t.hw(() => ({ card: !!document.querySelector('#morning:not(.out)'), paused: !!window.__hw.ui.paused }));
+      t.check(!st.card && !st.paused, `Esc schließt nur die Karte (Karte ${st.card}, Pause ${st.paused})`);
+      await t.press('Escape'); await t.wait(400);
+      const p = await t.hw(() => { const b = document.getElementById('ps-morning'); if (!b) return null; const before = b.textContent; b.click(); return { before, after: b.textContent, on: window.__hw.ui.morningOn() }; });
+      t.check(p && /an/.test(p.before) && /aus/.test(p.after) && p.on === false, `Pause: Schalter „Morgenkarte“ (${JSON.stringify(p)})`);
+      await t.hw(() => { document.getElementById('ps-morning')?.click(); });
+    },
+  },
+  {
+    name: 'gefuehl-jahresrueckblick', title: 'Jahresrückblick: kein Prozent bei negativem Vermögen; wartet, solange die Börse offen ist und gerade getippt wurde',
+    async run(t) {
+      await t.newGame('normal'); await play3(t);
+      t.note('Abkürzung: Jahreswerte 2010 per window.__hw gesetzt (98 $ → −644 $), Rückblick über die Warteschlange.');
+      await start3(t);
+      await t.hw(() => { const { game: g, ui } = window.__hw, s = g.s; s.stats.y ||= {}; s.stats.y[2010] = { nw0: 98, nw1: -644, rev: 12, elec: 0, fix: 30, h0: 5e6, a0: 'sha256', h1: 2e8, a1: 'sha256', d0: Math.round(Date.UTC(2010, 9, 20) / 864e5), p0: 0.06, p1: 0.3 }; s.feat && (s.feat.market ||= s.day); g.grant?.('market'); ui.market(); (ui.yearQ ||= []).push(2010); });
+      await t.wait(1600); await t.advance(100);
+      const a = await t.hw(() => ({ kind: window.__hw.ui.modalKind, mk: window.__hw.ui.mk?.where || null }));
+      t.check(a.kind !== 'year' && a.mk === 'win', `Börse bleibt offen, Rückblick wartet (${JSON.stringify(a)})`);
+      await t.press('Escape'); await t.wait(2600); await t.advance(100);
+      const b = await t.hw(() => ({ kind: window.__hw.ui.modalKind, txt: document.getElementById('modal').innerText.replace(/\s+/g, ' ') }));
+      await t.shot('rueckblick');
+      t.check(b.kind === 'year', `Nach dem Schließen kommt der Rückblick (${b.kind})`);
+      t.check(/−644/.test(b.txt) && !/−644[^%]{0,6}%/.test(b.txt), `Vermögen ohne Prozent („${(b.txt.match(/Vermögen[^A-Z]{0,40}/) || [''])[0]}“)`);
+    },
+  },
+  {
+    name: 'gefuehl-verlust-zeile', title: 'HUD: negativer Tagesgewinn steht auch ohne Auto-Verkauf als rote Zeile da',
+    async run(t) {
+      await t.newGame('normal');
+      t.note('Abkürzung: Start und Börse per window.__hw, Auto-Verkauf aus.');
+      await start3(t);
+      await t.advance(400);
+      const r = await t.hw(() => { const { game: g, ui } = window.__hw, s = g.s; g.grant?.('market'); for (const k of Object.keys(s.autoSell || {})) s.autoSell[k] = 0; ui.top(); const p = g.dailyProfit(), el = document.getElementById('st-profit'); return { net: p.net, shown: el.style.display !== 'none', neg: !!el.querySelector('.v.neg'), txt: el.innerText.replace(/\s+/g, ' ') }; });
+      if (r.net < 0) { t.check(r.shown && r.neg, `Netto ${r.net.toFixed(2)} $/Tag: rote Zeile oben („${r.txt}“)`); await t.shot('verlust'); }
+      else t.note(`Kein Verlust am Anfang (netto ${r.net.toFixed(2)} $/Tag) – Zeile darf fehlen (${r.shown})`);
+    },
+  },
+  {
+    name: 'gefuehl-shop-kredit', title: 'Shop: bei „Dir fehlen …“ steht „Bankkredit bis …“, wenn der Kredit reicht',
+    async run(t) {
+      await t.newGame('normal');
+      t.note('Abkürzung: Werkstatt 2013 mit Kredit und Firma per window.__hw, Coins in der Cold-Wallet als Sicherheit.');
+      await jump2(t, { ci: 2, sites: ['keller', 'werkstatt'], day: D2('2013-04-01'), cash: 300, cur: 'werkstatt' });
+      const r = await t.hw(() => { const { game: g, ui } = window.__hw, s = g.s; for (const f of ['loan', 'company', 'build', 'market']) g.grant?.(f); s.wallet.BTC.cold = 2000; g.dayUpdate(true); ui.toggleBuild(); ui.buildAfford(); const m = [...document.querySelectorAll('#build .item .miss')].map((e) => e.textContent).filter(Boolean); return { lim: g.loanLimit(), m: m.slice(0, 4) }; });
+      await t.advance(200); await t.shot('shop-kredit');
+      t.check(r.m.some((x) => /Dir fehlen/.test(x) && /\nBankkredit bis [\d.]+ \$ \(/.test(x)), `Zweite Zeile mit dem Kredit (Rahmen ${r.lim}: ${JSON.stringify(r.m)})`);
+    },
+  },
+  {
+    name: 'rangliste-2013-voll', title: 'Logbuch-Rangliste: in jedem Jahr mindestens 4 andere Miner (2013 nicht „Platz 2 von 2“)',
+    async run(t) {
+      await t.newGame('normal');
+      t.note('Abkürzung: Datum per window.__hw, Rangliste über ui.rankEntries().');
+      const r = await t.hw(() => { const { game: g } = window.__hw, s = g.s, d0 = s.day, out = {}; for (let y = 2011; y <= 2025; y++) { s.day = Math.round(Date.UTC(y, 4, 1) / 864e5); out[y] = window.__hw.ui.rankEntries().filter((e) => !e.me).length; } s.day = d0; return out; });
+      const bad = Object.entries(r).filter(([, n]) => n < 4);
+      t.check(!bad.length, `Mindestens 4 Konkurrenten je Jahr (${JSON.stringify(r)})`);
+      await t.hw(() => { const { game: g, ui } = window.__hw; g.s.day = Math.round(Date.UTC(2013, 4, 1) / 864e5); g.grant?.('ranking'); ui.ranking('rank'); });
+      await t.advance(300); await t.shot('rangliste-2013');
+      const txt = await t.hw(() => document.getElementById('modal').innerText);
+      const m = /Platz\s+(\d+)\s+von\s+(\d+)/.exec(txt); t.check(m && +m[2] >= 5, `Logbuch zeigt „Platz … von ≥ 5“ (${m ? m[0] : 'nichts'})`);
+    },
+  },
+  {
+    name: 'paket-pfeil-nah', title: 'Paket direkt neben der Tür: Randpfeil bleibt, wenn es nicht im Blick ist',
+    async run(t) {
+      await t.newGame('normal'); await play3(t);
+      t.note('Abkürzung: Start per window.__hw, Paket angelegt, Spieler vor die Wohnungstür gesetzt (Blick weg vom Paket).');
+      await start3(t);
+      await t.hw(() => { const { game, world } = window.__hw; game.s.parcels = [{ id: 'pz1', label: 'Grafikkarte', items: [{ k: 'part', id: 'rhd5770', n: 1 }], day: 1 }]; world.parcelKey = null; world.syncParcels(); });
+      await t.hw(() => { const w = window.__hw.world, P = w.player; P.setPose(4.55, 3.0, 0, 0); const dx = 4.52 - 4.55, dz = 4.1 - 3.0; P.yaw = Math.atan2(-dx, -dz) + Math.PI; P.pitch = -0.05; P.apply(); });
+      await t.advance(300);
+      const st = await t.hw(() => { const el = document.getElementById('objmark'); return { where: window.__hw.world.houseWhere?.(), mark: !el.classList.contains('hidden'), edge: el.classList.contains('edge'), txt: el.textContent.trim() }; });
+      await t.shot('paket-nah');
+      t.check(st.mark && st.edge && /Paket/.test(st.txt), `Paket hinter mir, 1 m weg: Randpfeil (${JSON.stringify(st)})`);
+      await t.hw(() => { const w = window.__hw.world, P = w.player; const dx = 4.52 - 4.55, dz = 4.1 - 3.0, dy = 0.2 - (P.pos.y + P.eye); P.yaw = Math.atan2(-dx, -dz); P.pitch = Math.atan2(dy, Math.hypot(dx, dz)); P.apply(); });
+      await t.advance(300);
+      const st2 = await t.hw(() => ({ mark: !document.getElementById('objmark').classList.contains('hidden') }));
+      t.check(!st2.mark, 'Paket im Blick und nah: kein Marker darüber');
+    },
+  },
+  {
+    name: 'gefuehl-fenster-oben', title: 'Fensterleiste nicht nur „Menü“; Börse: feste Oberkante; Meldungen nicht über Verkaufen',
+    async run(t) {
+      await t.newGame('normal');
+      await t.hw(() => window.__hw.world.room.props && window.__hw.ui.letterCard('deniz')); await t.advance(300);
+      const d = await t.hw(() => { const el = document.getElementById('dock'); return { n: el.childElementCount, vis: getComputedStyle(el).display !== 'none' }; });
+      t.check(!(d.n <= 1 && d.vis), `Am Anfang (Brief offen) keine Leiste mit nur „Menü“ (${JSON.stringify(d)})`);
+      await t.hw(() => window.__hw.ui.closeModal());
+      t.note('Abkürzung: Start, Börse und Tempo-Stufen per window.__hw.');
+      await start3(t);
+      const a = await t.hw(() => { const { game: g, ui } = window.__hw; g.grant?.('market'); g.grant?.('speed2'); ui.speedBar(); ui.market(); return Math.round(document.querySelector('#mkwin .mkw-card').getBoundingClientRect().top); });
+      await t.advance(200);
+      const b = await t.hw(() => { const bt = [...document.querySelectorAll('#mkwin button')].find((x) => x.textContent.trim() === 'Alles'); bt?.click(); window.__hw.ui.toast('Prüfmeldung für die Börse', 'good', 5000); return { top: Math.round(document.querySelector('#mkwin .mkw-card').getBoundingClientRect().top), speed: getComputedStyle(document.getElementById('speed')).display }; });
+      await t.advance(200);
+      const tr = await t.hw(() => { const r = document.querySelector('#toasts .toast:last-child')?.getBoundingClientRect(), bar = document.querySelector('#mkwin .mkb-bar')?.getBoundingClientRect(), tabs = [...document.querySelectorAll('#mkwin .mkb-tab')].map((e) => e.getBoundingClientRect()); if (!r || !bar) return null; return { inBar: r.top >= bar.top - 2 && r.bottom <= bar.bottom + 14, hitTab: tabs.some((q) => r.left < q.right && r.right > q.left && r.top < q.bottom && r.bottom > q.top), r: [Math.round(r.left), Math.round(r.top), Math.round(r.right), Math.round(r.bottom)], bar: [Math.round(bar.top), Math.round(bar.bottom)] }; });
+      await t.shot('boerse-meldung');
+      t.check(a === b.top, `Oberkante gleich nach „Alles“ (${a} → ${b.top}), Tempo-Knöpfe im Fenster weg (${b.speed})`);
+      t.check(tr && tr.inBar && !tr.hitTab, `Meldung oben in der Reiterleiste, nicht über Reitern oder Verkaufen (${JSON.stringify(tr)})`);
+    },
+  },
+  {
+    name: 'ziel-fpga-schritte', title: 'Ziel-Zeile FPGA: „FPGAs gibt es ab …“, „FPGA-Fähigkeit lernen“, „Bitstream laden“; Firmware-Ziel ohne Fähigkeit',
+    async run(t) {
+      await t.newGame('normal');
+      t.note('Abkürzung: Kapitel, Datum, Fähigkeiten und FPGA-Board per window.__hw; Zeile über ui.goalStep().');
+      const r = await t.hw(() => {
+        const { game: g, ui } = window.__hw, s = g.s, D = (iso) => Math.round(Date.parse(iso + 'T00:00:00Z') / 864e5), out = {};
+        s.flags.sk2 = true; s.sk ||= {}; s.sk.known ||= {}; if (!s.unlocked.includes('werkstatt')) s.unlocked.push('werkstatt');
+        s.chapter = 2; const wf = g.chapter().goals.find((x) => x.id === 'wfpga'); if (!wf) return null;
+        s.day = D('2011-03-01'); out.early = ui.goalStep(wf);
+        s.day = D('2012-01-10'); delete s.sk.known.fpga; out.skill = ui.goalStep(wf);
+        s.sk.known.fpga = true; const sp = g.freeSpot('werkstatt', { size: [0.5, 0.5] }); g.addObject('werkstatt', 'fpga1', sp.x, sp.z, 0, null, true); out.bit = ui.goalStep(wf);
+        s.chapter = 4; const fw = g.chapter().goals.find((x) => x.id === 'rzfw'); delete s.sk.known.firmware; out.fw = fw ? ui.goalStep(fw) : '(kein rzfw)';
+        return out;
+      });
+      t.check(!!r, 'Ziel wfpga gefunden');
+      if (!r) return;
+      t.check(/FPGAs gibt es ab Juli 2011/.test(r.early), `März 2011: Wartezeile („${r.early}“)`);
+      t.check(r.skill === 'FPGA-Fähigkeit lernen', `Ohne Fähigkeit: „${r.skill}“`);
+      t.check(r.bit === 'Bitstream laden', `Board ohne Bitstream: „${r.bit}“`);
+      t.check(r.fw === 'Firmware-Fähigkeit lernen', `Firmware-Ziel ohne Fähigkeit: „${r.fw}“`);
+    },
+  },
+  {
+    name: 'ziel-kapitel-sperre', title: 'Ziel-Zeile und Umzugs-Hinweis: Wartedatum mit der Kapitel-Sperre (höchstens ein Wechsel pro 30 Tage)',
+    async run(t) {
+      await t.newGame('normal');
+      t.note('Abkürzung: Werkstatt-Kapitel, alle Ziele erledigt, Kapitelwechsel vor 5 Tagen – per window.__hw.');
+      await jump2(t, { ci: 2, sites: ['keller', 'werkstatt'], day: D2('2016-03-10'), cur: 'werkstatt' });
+      const r = await t.hw(() => { const { game: g, ui } = window.__hw, s = g.s; for (const go of g.chapter().goals) s.goals[go.id] = true; s.envelope = 0; s.chDay = s.day - 5; ui.goals(); return { line: document.getElementById('goals').textContent.replace(/\s+/g, ' ').trim(), step: ui.nextSiteStep('werkstatt').replace(/<[^>]+>/g, ''), ready: g.chReadyDay?.(g.chapter()) - s.day }; });
+      t.check(r.ready === 25, `Bereit in 25 Tagen (${r.ready})`);
+      t.check(/ab April 2016/.test(r.line), `Ziel-Zeile nennt April 2016 („${r.line}“)`);
+      t.check(/ab April 2016/.test(r.step), `Umzugs-Hinweis nennt April 2016 („${r.step}“)`);
+      t.check(!/Sommer 2015/.test(r.step), 'Kein alter Wartegrund („wird erst im Sommer 2015 frei“) neben dem späteren Datum');
+    },
+  },
+  {
+    name: 'rechnung-limit-orders', title: 'Rechnung: Knopf „Coins verkaufen und zahlen“ sagt, wenn er Limit-Orders auflöst oder an die Cold-Wallet geht',
+    async run(t) {
+      await t.newGame('normal');
+      t.note('Abkürzung: offene Rechnung, Kontostand, Coins und Limit-Order per window.__hw; Knopftext über ui.billMsg().');
+      await start3(t);
+      const r = await t.hw(() => {
+        const { game: g, ui } = window.__hw, s = g.s, p = g.price('BTC'), w = s.wallet.BTC, btn = () => [...(ui.billMsg()?.querySelectorAll('button') || [])].map((b) => b.textContent).join(' | ');
+        s.bills = { ...(s.bills || {}), open: { amt: 300, fee: 0, stage: 0, due: s.day + 5, who: ['Stadtwerke'], sites: ['kinder'] } }; s.cash = 0;
+        w.ex = 0; w.cold = 0; s.limits = [{ id: 'tl1', coin: 'BTC', n: 400 / p, price: p * 3, day: s.day }]; const a = btn();
+        s.limits = [{ id: 'tl1', coin: 'BTC', n: 100 / p, price: p * 3, day: s.day }]; w.cold = 400 / p; const b = btn();
+        s.limits = []; const c = btn();
+        s.bills.open = null; s.limits = []; return { a, b, c };
+      });
+      t.check(/löst Limit-Orders auf/.test(r.a), `Nur Limit-Order reicht: „${r.a}“`);
+      t.check(/Limit-Orders und Cold-Wallet/.test(r.b), `Limit-Order und Cold-Wallet: „${r.b}“`);
+      t.check(/auch aus der Cold-Wallet/.test(r.c), `Nur Cold-Wallet: „${r.c}“`);
+    },
+  },
+  {
+    name: 'gefuehl-vermoegen-achse', title: 'Vermögenskurve „Meine Bude“: Achse mit runden Zehnerpotenzen',
+    async run(t) {
+      await t.newGame('normal');
+      t.note('Abkürzung: Verlauf per window.__hw erzeugt, Beschriftung über ein Test-Canvas mitgelesen.');
+      const r = await t.hw(() => { const { game: g, ui } = window.__hw, s = g.s, d0 = s.day; s.stats.history = Array.from({ length: 40 }, (_, i) => ({ d: d0 + i * 30, n: Math.round(1.3 * Math.pow(1.35, i)), h: 1e6 * Math.pow(1.4, i) })); const cv = document.createElement('canvas'); cv.width = 1100; cv.height = 260; const ctx = cv.getContext('2d'), L = [], f = ctx.fillText.bind(ctx); ctx.fillText = (txt, x, y) => { L.push(String(txt)); f(txt, x, y); }; ui.nwChart(cv); return L; });
+      const axis = r.filter((x) => /\$$/.test(x));
+      t.check(axis.length >= 2 && axis.every((x) => /^(1|10|100|1\.000|10\.000|100\.000|1 Mio\.|10 Mio\.|100 Mio\.|1 Mrd\.)( \$|\s\$)$/.test(x) || /^[125](0*|\.000)* \$$/.test(x) || /^\d+ (Mio|Mrd)\. \$$/.test(x)), `Runde Achsenwerte (${axis.join(' · ')})`);
     },
   },
 );

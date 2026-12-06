@@ -176,3 +176,9 @@ body.mk-win::before, body.at-monitor::before { display: none !important; } /* di
   :is(#mkwin, #mon3d) .mkb-shop > #build .items { grid-template-columns: 1fr !important; padding: 10px 12px 16px !important; }
   :is(#mkwin, #mon3d) .mkb-shop > #build .bhead { padding: 10px 14px 2px !important; }
 }
+/* Fenster: Tempo-Knöpfe weg (die Zeit steht ohnehin) – sonst hängt die Oberkante davon ab, ob sie gerade zu sehen sind */
+body.mk-win #speed { display: none !important; }
+/* Meldungen bei offenem Fenster: rechts oben in der Reiterleiste (dort ist Platz) statt unten über Verkaufen und Optionen – nur die neueste */
+body.mk-win #toasts { top: calc(var(--mk-top, 96px) + 9px) !important; bottom: auto !important; left: auto !important; right: calc((100vw - min(1120px, 100vw - 36px)) / 2 + 64px) !important; transform: none !important; align-items: flex-end !important; max-width: min(520px, 46vw); }
+body.mk-win #toasts .toast:not(:last-child) { display: none !important; }
+body.mk-win #toasts .toast { max-width: 100%; }

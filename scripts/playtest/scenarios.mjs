@@ -354,7 +354,8 @@ export const SCENARIOS = [
     name: 'daten-kapitel6-tueftler-opa', title: 'Daten: Kapitel 6 endet mit bn1, Tüftler zählt Gelerntes, Opas Zähler kommt mit dem Nachtstrom-Ziel',
     async run(t) {
       const last = CHAPTERS[CHAPTERS.length - 1];
-      t.check(last.goals.map((g) => g.id).join(',') === 'bn1', `Kapitel 6: nur Pflichtziel bn1 (${last.goals.map((g) => g.id).join(',')})`);
+      const ids6 = last.goals.map((g) => g.id); // seit v0.55.0 Vermögens-Stufen davor – die Milliarde erfüllt sie alle mit
+      t.check(ids6[ids6.length - 1] === 'bn1' && ids6.slice(0, -1).every((id) => /^nw\d+$/.test(id)), `Kapitel 6: endet mit bn1, davor nur Vermögens-Stufen (${ids6.join(',')})`);
       const eh1 = last.bonus.find((b) => b.id === 'eh1');
       t.check(!!eh1 && eh1.from({ goals: {} }) && !eh1.from({ goals: { eh1: 1 } }), 'eh1 ist Bonus – nur für Stände, die es nicht schon als Ziel haben');
       for (const ch of CHAPTERS) for (const b of ch.bonus || []) t.warn(words(b.text) <= 6, `Bonus kurz: „${b.text}“`);

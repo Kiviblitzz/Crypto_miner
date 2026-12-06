@@ -221,7 +221,7 @@ SCENARIOS_WELT.push(
       const r = await t.hw(() => { const { world, game } = window.__hw; const add = [['gla1', 3.25, 2.25, 0], ['s9', 4.75, 2.75, 1], ['m20', 5.75, 4.25, 2], ['gla1', 2.25, 4.25, 0]];
         for (const [ty, x, z, rot] of add) game.addObject('keller', ty, x, z, rot, undefined, true);
         world.syncObjects();
-        return game.facObjects('keller').filter((o) => ['gla1', 's9', 'm20'].includes(o.type)).map((o) => { const e = world.entries.get(o.uid); return { t: o.type, cable: !!e?.devCable, sock: !!e?.devCable?.children.length }; }); });
+        return game.facObjects('keller').filter((o) => ['gla1', 's9', 'm20'].includes(o.type)).map((o) => { const e = world.entries.get(o.uid); return { t: o.type, cable: !!e?.devCable, sock: !!e?.devCable?.userData.sock }; }); });
       t.check(r.length >= 4, `Vier Miner stehen (${r.length})`);
       t.check(r.every((x) => x.cable), `Jeder hat ein Kabel (${JSON.stringify(r)})`);
       t.warn(r.filter((x) => x.sock).length >= 3, `Mindestens drei führen zur Wanddose (${r.filter((x) => x.sock).length})`);
@@ -316,6 +316,124 @@ SCENARIOS_WELT.push(
       t.check(await site(t, 'rz'), 'Wechsel ins RZ');
       await t.advance(400); await playMode(t);
       await look(t, 9.5, 5.5, 13, 4.6, 7); await t.advance(100); await t.shot('rz-trasse');
+    },
+  },
+  {
+    name: 'welt-keller-marker', title: 'Keller-Marker führt über den Nischeneingang zur Kellertür (nicht an die Mauer)',
+    async run(t) {
+      await t.newGame('normal'); await playMode(t);
+      t.note('Abkürzung: Spieler per setPose ans Ende der Kellertreppe gesetzt (Haus-Koordinaten), Szene wechselt wie beim Laufen (checkHouseSwitch)');
+      const at = (x, z, yaw, pitch = -0.1) => t.hw(([a, b, c, d]) => { const w = window.__hw.world, o = w.hoff || [0, 0, 0]; w.player.setPose(a - o[0], b - o[2], c, d, -2.7 - o[1]); w.checkHouseSwitch(); w.player.apply(); const r = w.houseRoute('keller'), k = w.houseRoute('kinder'), o2 = w.hoff; const H = (p) => p && [+(p[0] + o2[0]).toFixed(2), +(p[1] + o2[1]).toFixed(2), +(p[2] + o2[2]).toFixed(2)]; return { where: w.houseWhere(), keller: H(r), kinder: H(k), niche: w.house.points.kellerNiche, door: w.house.points.kellerDoor }; }, [x, z, yaw, pitch]);
+      const a = await at(6.25, 2.95, Math.PI);
+      t.check(a.where === 'low', `Am Treppenende: Kellergang (${a.where})`);
+      t.check(a.keller && Math.abs(a.keller[0] - a.niche[0]) < 0.01 && Math.abs(a.keller[2] - a.niche[2]) < 0.01, `Am Treppenende zeigt der Marker auf den Nischeneingang (${JSON.stringify(a.keller)})`);
+      await t.advance(200); await t.shot('treppenende-marker');
+      const b = await at(6.2, 3.8, Math.PI / 2);
+      t.check(b.keller && Math.abs(b.keller[0] - b.door[0]) < 0.01, `Vor der Nische zeigt er auf die Kellertür (${JSON.stringify(b.keller)})`);
+      await t.advance(200); await t.shot('nische-marker');
+      const c = await at(6.2, 5.6, Math.PI);
+      t.check(c.keller && Math.abs(c.keller[0] - c.niche[0]) < 0.01, `Hinten im Gang wieder über den Nischeneingang (${JSON.stringify(c.keller)})`);
+      const d = await at(4.7, 3.85, -Math.PI / 2);
+      t.check(d.kinder && Math.abs(d.kinder[0] - d.niche[0]) < 0.01, `Zurück aus der Nische erst in den Gang (${JSON.stringify(d.kinder)})`);
+    },
+  },
+  {
+    name: 'welt-paket-etikett', title: 'Paket: Schrift und Etikett sind von der Wohnungstür aus lesbar',
+    async run(t) {
+      await t.newGame('normal'); await playMode(t);
+      t.note('Abkürzung: Paket per window.__hw angelegt, Spieler vor die Wohnungstür gesetzt (Blick aufs Paket)');
+      await t.hw(() => { const { game, world } = window.__hw; game.s.parcels = [{ id: 'pe1', label: 'Grafikkarte', items: [{ k: 'part', id: 'rhd5770', n: 1 }], day: 1 }]; world.parcelKey = null; world.syncParcels(); });
+      await t.hw(() => { const w = window.__hw.world, P = w.player; P.setPose(4.55, 3.0, 0, 0); const dx = 4.52 - 4.55, dz = 4.1 - 3.0, dy = 0.2 - (P.pos.y + P.eye); P.yaw = Math.atan2(-dx, -dz); P.pitch = Math.atan2(dy, Math.hypot(dx, dz)); P.apply(); });
+      await t.advance(200);
+      const r = await t.hw(() => { const w = window.__hw.world, g = w.house.parcels.children.find((c) => c.userData.pid === 'pe1'); const inner = g?.children[0]; return { n: g ? 1 : 0, rot: inner ? +inner.rotation.y.toFixed(2) : null }; });
+      t.check(r.n === 1 && Math.abs(r.rot - Math.PI) < 0.02, `Paket liegt da, Inhalt zur Tür gedreht (${JSON.stringify(r)})`);
+      await t.shot('paket-von-der-tuer');
+    },
+  },
+  {
+    name: 'welt-sicherung', title: 'Sicherung raus: Licht flackert und geht aus, Monitor dunkel, Lüfter stehen; danach alles wieder an',
+    async run(t) {
+      await t.newGame('normal'); await playMode(t);
+      t.note('Abkürzung: Abend eingestellt (s.frac), Sicherung direkt in game.summary gesetzt (wie bei Überlast) und wieder zurück');
+      await t.hw(() => { const { game } = window.__hw; game.s.frac = 0.9; });
+      await t.advance(400);
+      const light = () => t.hw(() => { const w = window.__hw.world; let room = 0; w.roomLights.forEach((l, i) => { if (w.lightSpecs[i]?.kind === 'room') room += l.intensity; }); return { room: +room.toFixed(3), pw: w.pw ?? 1, led: +window.__hw.world.lampMats?.[0]?.emissiveIntensity?.toFixed?.(2) }; });
+      await t.hw(() => { const w = window.__hw.world, P = w.player; P.setPose(2.0, 2.6, 0, -0.05); P.apply(); });
+      await t.advance(100);
+      const a = await light(); await t.shot('licht-an');
+      await t.hw(() => { const { game } = window.__hw, id = game.s.current; game.summary[id].tripped = true; game.s.fac[id].tripped = true; });
+      const flick = []; for (let i = 0; i < 6; i++) { await t.advance(100); flick.push((await light()).room); }
+      await t.advance(800); const b = await light();
+      t.note(`Raumlicht an ${a.room}, beim Rausfliegen ${flick.join(' / ')}, danach ${b.room}`);
+      t.check(a.room > 0 && b.room < a.room * 0.15, `Raumlicht geht aus (vorher ${a.room}, danach ${b.room})`);
+      t.check(new Set(flick).size > 2, `Licht flackert kurz (${flick.join(', ')})`);
+      const mon = await t.hw(() => { const w = window.__hw.world; w.drawScreens(); const sc = w.room.screens.find((x) => x.kind === 'pc'); if (!sc) return null; const d = sc.canvas.getContext('2d').getImageData(0, 0, sc.canvas.width, sc.canvas.height).data; let m = 0; for (let i = 0; i < d.length; i += 4 * 97) m = Math.max(m, d[i], d[i + 1], d[i + 2]); return m; });
+      t.check(mon === null || mon < 12, `Monitor ist schwarz (hellster Punkt ${mon})`);
+      await t.shot('sicherung-raus');
+      await t.hw(() => { const { game } = window.__hw, id = game.s.current; game.summary[id].tripped = false; game.s.fac[id].tripped = false; });
+      await t.advance(900); const c = await light();
+      t.check(Math.abs(c.room - a.room) < a.room * 0.05, `Licht wieder an (${c.room} statt ${a.room})`);
+      await t.shot('licht-wieder-an');
+    },
+  },
+  {
+    name: 'welt-karte-schild', title: 'Karte (K): Standortschilder liegen während der Kamerafahrt nicht über der Geldanzeige',
+    async run(t) {
+      await t.newGame('normal');
+      t.note('Keller und Werkstatt per window.__hw freigeschaltet, Karte per world.showEmpire, Schilder während der Fahrt auf den Bildschirm projiziert.');
+      await playMode(t);
+      await t.hw(() => { const { game, world } = window.__hw; for (const f of ['keller', 'werkstatt']) if (!game.s.unlocked.includes(f)) game.s.unlocked.push(f); world.showEmpire(); });
+      const probe = () => t.hw(() => {
+        const w = window.__hw.world, cam = w.camera, el = document.querySelector('#st-cash'), r = el?.getBoundingClientRect(), cv = w.renderer.domElement.getBoundingClientRect();
+        let hit = 0, shown = 0;
+        w.empire.children.filter((c) => c.isSprite).forEach((sp) => {
+          if (!sp.visible || sp.material.opacity < 0.05) return; shown++;
+          const p = sp.position.clone().project(cam), q = sp.position.clone(); q.x += sp.scale.x / 2; q.y += sp.scale.y / 2; const pq = q.project(cam);
+          if (p.z > 1) return;
+          const cx = cv.left + (p.x + 1) / 2 * cv.width, cy = cv.top + (1 - p.y) / 2 * cv.height, hw = Math.abs(pq.x - p.x) / 2 * cv.width, hh = Math.abs(pq.y - p.y) / 2 * cv.height;
+          if (r && r.width && cx + hw > r.left && cx - hw < r.right && cy + hh > r.top && cy - hh < r.bottom) hit++;
+        });
+        return { hit, shown, t: w.transition ? +w.transition.t.toFixed(2) : 1 };
+      });
+      const seen = [];
+      for (const ms of [150, 300, 450, 700, 1000, 1500, 2200, 3200]) { await t.advance(ms - (seen.at(-1)?.ms || 0)); const p = await probe(); seen.push({ ms, ...p }); if (ms === 450) await t.shot('karte-fahrt'); }
+      await t.advance(2000); const end = await probe(); await t.shot('karte-ende');
+      t.note(`Schilder über der Geldanzeige: ${seen.map((x) => `${x.ms} ms ${x.hit}/${x.shown}`).join(', ')}; am Ende ${end.hit}/${end.shown}`);
+      t.check(seen.every((x) => x.hit === 0) && end.hit === 0, 'Kein Schild liegt über der Geldanzeige');
+      t.check(end.shown >= 3, `Am Ende sind alle Schilder zu sehen (${end.shown})`);
+      await t.hw(() => window.__hw.world.hideEmpire());
+    },
+  },
+  {
+    name: 'welt-mainboard-treffer', title: 'Mainboard im Kellerregal: aus normalem Abstand gut zu treffen',
+    async run(t) {
+      await t.newGame('normal');
+      t.check(await site(t, 'keller'), 'Wechsel in den Keller');
+      await t.advance(400); await playMode(t);
+      t.note('Abkürzung: Spieler per setPose vors Regal gesetzt, Blick auf ein 5×5-Raster über dem Mainboard, updateAim direkt aufgerufen.');
+      const r = await t.hw(() => {
+        const { world } = window.__hw, P = world.player, g = world.looseItems?.mobo; if (!g) return null;
+        const V = world.camera.position.constructor, out = [];
+        const vis = []; g.traverse((c) => { if (c.isMesh && c.material.visible) vis.push(c); });
+        const b = { x0: Infinity, x1: -Infinity, y: -Infinity, z0: Infinity, z1: -Infinity };
+        g.updateMatrixWorld(true); for (const m of vis) { m.geometry.computeBoundingBox(); const q = m.geometry.boundingBox; for (const x of [q.min.x, q.max.x]) for (const y of [q.min.y, q.max.y]) for (const z of [q.min.z, q.max.z]) { const v = new V(x, y, z).applyMatrix4(m.matrixWorld); b.x0 = Math.min(b.x0, v.x); b.x1 = Math.max(b.x1, v.x); b.z0 = Math.min(b.z0, v.z); b.z1 = Math.max(b.z1, v.z); b.y = Math.max(b.y, v.y); } }
+        for (const [ex, ez] of [[2.76, 1.0], [2.76, 1.4], [2.3, 1.2], [3.2, 1.2], [2.76, 1.9]]) {
+          let hit = 0, n = 0;
+          for (let i = 0; i < 5; i++) for (let k = 0; k < 5; k++) {
+            const tx = b.x0 + (b.x1 - b.x0) * (0.1 + 0.2 * i), tz = b.z0 + (b.z1 - b.z0) * (0.1 + 0.2 * k);
+            P.setPose(ex, ez, 0, 0); const dx = tx - ex, dz = tz - ez, dy = b.y - (P.pos.y + P.eye); P.yaw = Math.atan2(-dx, -dz); P.pitch = Math.atan2(dy, Math.hypot(dx, dz)); P.apply(); world.camera.updateMatrixWorld();
+            world.aimLockUntil = 0; world.updateAim(); n++; if (world.aim?.loose === 'mobo') hit++;
+          }
+          out.push({ at: ex + ',' + ez, hit, n });
+        }
+        P.setPose(2.76, 1.3, 0, 0); { const dy = b.y - (P.pos.y + P.eye); P.yaw = 0; P.pitch = Math.atan2(dy, 1.1); P.apply(); }
+        return { out, b: [b.x0, b.x1, b.y, b.z0, b.z1].map((v) => +v.toFixed(2)) };
+      });
+      t.check(!!r, 'Mainboard liegt im Regal');
+      if (!r) return;
+      t.note(`Mainboard ${JSON.stringify(r.b)}; Treffer je Standort: ${r.out.map((o) => `${o.at}: ${o.hit}/${o.n}`).join(' · ')}`);
+      t.check(r.out.every((o) => o.hit >= o.n * 0.8), 'Aus jedem Standort trifft der Blick aufs Mainboard mindestens 80 % des Rasters');
+      await t.advance(100); await t.shot('mainboard-regal');
     },
   },
 );

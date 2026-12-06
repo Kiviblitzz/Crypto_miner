@@ -2,6 +2,16 @@
 
 Ein Block pro Runde, der neueste oben. Gepflegt vom Skill `/hashwerk-loop`.
 
+## Runde 3 – 2026-12-06 07:00 – v0.55.0
+Geprüft: Leistung & Technik (Messungen im vollen RZ, Bundle, Speicher), Spielgefühl (erste Stunde, Erfolge, Rückmeldungen), Balance & Tempo (Langlauf: 28 Läufe 2010–2024, dazu Nachlauf nach den Fixes), Vergleich mit beliebten Tycoon-Spielen · Gefunden: rund 65 (P0 1, P1 etwa 8, P2 etwa 30, Rest P3/Ideen) · Verbessert (5 Fixer parallel, nach Dateien getrennt, dazu Nacharbeiten):
+– P0 weg: Nach einer Pleite bleiben die drei besten Miner samt billigstem Standort (Pfändungsschutz), Limit-Orders lösen sich bei Rechnung, Bank und Insolvenz auf
+– Sackgassen: Papa regelt den Keller ab Juni 2011, Gründerkredit der Bank ab Sommer 2015, wenn die 25.000 $ für die GmbH fehlen (ablehnbar, Zinsen offen genannt)
+– Spielgefühl: kurzes Hochfahren statt „Miner startet …“, erste Grafikkarte wird gefeiert („41× so schnell!“), Erfolge sofort, Morgenkarte nach dem Schlafen, Sicherung mit Flackern, Notlicht und „Klack“
+– „Schwer“ trifft jetzt auch Halter; neue Zwischenziele (FPGA, Cold-Wallet vor der GoxBank, erstes Rack, Firmware, Vermögensstufen, China-Bann)
+– Leistung: volles RZ 3.610 → 701 Draw-Calls, Standortwechsel ohne Einfrieren, erster Shop-Klick 718 → 12 ms, kein GPU-Leck
+– Technik: Build in drei Teilen, Schriften lokal, Langlauf als Werkzeug (`npm run sim`), Fahrer klickt die richtigen Knöpfe
+Neue Prüfungen: 44 Szenarien (jetzt 121, alle grün). Offen geblieben: Spieler, die ASICs spät kaufen, kommen 2015 ohne Einkommen kaum an Halle und GmbH (Backlog „Offen“). Sechs Fragebögen an den Auftraggeber.
+
 ## Runde 2 – 2026-12-06 04:40 – v0.54.0
 Geprüft: Bauen & Inspektor, Shop & Pakete, Umzüge & Standorte, Fähigkeiten & Mini-Spiele, Börse & Kurse (3 Tester mit eigenem Spiel über `drive.mjs`), Geld & Alltag (Langlauf-Simulation in Node: 28 Läufe, 7 Strategien × 4 Schwierigkeiten, 2010–2024) · Gefunden: rund 90 (P0 1, P1 etwa 12, P2 etwa 40, Rest P3/Ideen) · Verbessert (4 Fixer parallel, nach Dateien getrennt, dazu eigene Fixes):
 – P0-Sackgasse in Kapitel 1/2 weg (Papa hilft, wenn sonst nichts mehr geht); ignorierte Mahnung zahlt mit Coins statt Strom zu sperren; keine Aufschub-Schleife bei der Bank; Notverkauf nur so viel wie nötig

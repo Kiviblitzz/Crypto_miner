@@ -146,7 +146,7 @@ export class Market {
     if (!this.win) { this.win = h('<div id="mkwin" class="hidden"><div class="mkw-card"></div></div>'); this.win.addEventListener('pointerdown', (e) => { if (e.target === this.win) this.ui.resume(); }); document.body.append(this.win); }
     return this.win;
   }
-  place() { this.win?.style.setProperty('--mk-top', `${Math.round(Math.max(56, Math.min(this.topEdge() + 12, innerHeight * 0.3)))}px`); } // Fenster unter Kontostand und Datum
+  place() { const v = `${Math.round(Math.max(56, Math.min(this.topEdge() + 12, innerHeight * 0.3)))}px`; this.win?.style.setProperty('--mk-top', v); document.documentElement.style.setProperty('--mk-top', v); } // Fenster unter Kontostand und Datum (auch für die Meldungen oben in der Reiterleiste)
   canZoom() { return !!this.w.focusMonitor && innerWidth >= 700 && innerHeight >= 420; }
   // Unterkante der HUD-Anzeigen oben (Kontostand links, Datum rechts): die Seite beginnt darunter, damit nichts überlappt
   topEdge() { let b = 0; for (const e of document.querySelectorAll('#top, #top > *, #top .stat, #rbox > *')) { const r = e.getBoundingClientRect(); if (r.width && r.height && r.top < innerHeight * 0.25 && r.bottom > b && getComputedStyle(e).visibility !== 'hidden') b = r.bottom; } return Math.min(b, innerHeight * 0.2); }
