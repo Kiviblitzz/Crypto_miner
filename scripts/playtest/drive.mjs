@@ -21,7 +21,7 @@ const IDLE_MIN = 45;
 const SITES = ['kinder', 'keller', 'werkstatt', 'halle', 'rz', 'fjord'];
 
 const HELP = `HASHWERK frei spielen – Befehle (mehrere hintereinander als eigene Argumente):
-  Starten   neu [gemütlich|normal|historiker]   neues Spiel übers Titelbild (intern easy|normal|hard)
+  Starten   neu [entspannt|normal|schwer]       neues Spiel übers Titelbild (intern easy|normal|hard)
             weiter                              Spielstand fortsetzen
             neuladen                            Seite neu laden (Spielstände bleiben)
   Bewegen   geh <vor|zurück|links|rechts> <ms> [renn]   laufen (Tasten W/S/A/D, Shift)
@@ -176,7 +176,7 @@ function keyCode(k) {
   return k;
 }
 const DIRS = { vor: 'KeyW', vorwärts: 'KeyW', vorwaerts: 'KeyW', zurück: 'KeyS', zurueck: 'KeyS', rückwärts: 'KeyS', links: 'KeyA', rechts: 'KeyD' };
-const DIFF = { gemütlich: 'easy', gemuetlich: 'easy', leicht: 'easy', einfach: 'easy', easy: 'easy', normal: 'normal', historiker: 'hard', schwer: 'hard', hard: 'hard' };
+const DIFF = { entspannt: 'easy', gemütlich: 'easy', gemuetlich: 'easy', leicht: 'easy', einfach: 'easy', easy: 'easy', normal: 'normal', historiker: 'hard', schwer: 'hard', hard: 'hard' };
 const ALIAS = { e: 'benutze', use: 'benutze', screenshot: 'bild', shot: 'bild', state: 'zustand', buttons: 'knoepfe', knöpfe: 'knoepfe', knoepfe: 'knoepfe', press: 'taste', drück: 'taste', drueck: 'taste',
   hold: 'halte', gehe: 'geh', lauf: 'geh', laufe: 'geh', turn: 'dreh', drehe: 'dreh', look: 'schau', drag: 'ziehen', click: 'klick', über: 'hover', ueber: 'hover', type: 'tippe',
   time: 'zeit', wait: 'warte', reload: 'neuladen', größe: 'groesse', groesse: 'groesse', size: 'groesse', qualität: 'qualitaet', qualitaet: 'qualitaet', quality: 'qualitaet', help: 'hilfe', new: 'neu', continue: 'weiter', errors: 'fehler' };
@@ -312,7 +312,7 @@ const COMMANDS = {
   async fehler(S) { return S.errors.length ? `  ${S.errors.join('\n  ')}` : '  (keine)'; },
   async fps(S) { return `  ${await measureFps(S.page, 2000)} Bilder/s (SwiftShader – nur zum Vergleichen)`; },
   async groesse(S, a) { const w = Number(a[0]), h = Number(a[1]); if (!(w >= 320 && h >= 240)) throw new Error('größe <breite> <höhe>, mindestens 320 240'); await S.page.setViewportSize({ width: w, height: h }); await advance(S.page, 120); },
-  async qualitaet(S, a) { const q = (a[0] || '').toLowerCase(); if (!['low', 'medium', 'high'].includes(q)) throw new Error('low, medium oder high'); S.quality = q; await S.page.evaluate((v) => window.__hw.world.setQuality(v), q); await advance(S.page, 100); },
+  async qualitaet(S, a) { const q = (a[0] || '').toLowerCase(); if (!['low', 'medium', 'high'].includes(q)) throw new Error('low, medium oder high'); S.quality = q; await S.page.evaluate((v) => { sessionStorage.setItem('hwTestQ', v); window.__hw.world.setQuality(v); }, q); await advance(S.page, 100); },
   async tage(S, a) {
     const n = Math.max(1, Math.min(3650, Math.round(Number(a[0]) || 1)));
     const t = await S.page.evaluate((k) => { const t0 = performance.now(); for (let i = 0; i < k; i++) window.__hw.game.advanceDay(); return performance.now() - t0; }, n);

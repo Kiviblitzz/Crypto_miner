@@ -49,7 +49,21 @@ export function launch(chromium, { headed = false } = {}) {
     args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--autoplay-policy=no-user-gesture-required'],
   });
 }
-export const newContext = (browser, viewport) => browser.newContext({ viewport: viewport || VIEWPORT, deviceScaleFactor: 1, locale: 'de-DE' });
+// Headless kein Mausfang und feste Grafikstufe – auch nach jedem Neuladen, auch wenn das Spiel selbst neu lädt („Hauptmenü“).
+// Sonst fängt Chromium nach dem Neuladen wirklich die Maus, und Esc-Prüfungen melden falsch „Esc tut nichts“.
+const HEADLESS_INIT = () => {
+  const noLock = () => {};
+  setInterval(() => {
+    const w = window.__hw?.world; if (!w || window.__hwBoot !== 1) return;
+    if (w.requestLock !== noLock) w.requestLock = noLock;
+    if (!w.__hwTestQ) { w.__hwTestQ = true; const q = sessionStorage.getItem('hwTestQ'); if (q && w.quality !== q) w.setQuality(q); }
+  }, 150);
+};
+export async function newContext(browser, viewport) {
+  const ctx = await browser.newContext({ viewport: viewport || VIEWPORT, deviceScaleFactor: 1, locale: 'de-DE' });
+  await ctx.addInitScript(HEADLESS_INIT);
+  return ctx;
+}
 
 // ---------- Spiel steuern ----------
 export const advance = (page, ms) => page.evaluate((m) => window.advanceTime(m), ms);
@@ -60,7 +74,7 @@ export async function readState(page) {
 // Warten, bis das Spiel bereit ist; dann ohne Pointer-Lock (headless) und im Schritt-Modus weiter
 export async function boot(page, quality = 'low') {
   await page.waitForFunction(() => window.__hwBoot === 1 && typeof window.render_game_to_text === 'function', null, { timeout: 90000 });
-  await page.evaluate((q) => { const w = window.__hw.world; w.requestLock = () => {}; if (q && w.quality !== q) w.setQuality(q); window.advanceTime(16); }, quality);
+  await page.evaluate((q) => { const w = window.__hw.world; w.requestLock = () => {}; if (q) sessionStorage.setItem('hwTestQ', q); if (q && w.quality !== q) w.setQuality(q); window.advanceTime(16); }, quality);
 }
 // Neues Spiel wie ein Spieler: Titelbild → Neues Spiel → (Platz) → Schwierigkeit → Aufwachen abwarten
 export async function newGame(page, diff = 'normal') {
