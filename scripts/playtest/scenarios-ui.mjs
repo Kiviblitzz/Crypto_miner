@@ -415,6 +415,8 @@ UI_SCENARIOS.push(
       await t.page.click('#inspector button:has-text("PC einschalten")'); await t.advance(200);
       const boot = await t.hw(() => { window.__hw.ui.liveWallet(); return { txt: document.getElementById('pcb-live')?.textContent || '', bar: !!document.querySelector('.pcb-live.booting .pcb-boot') }; });
       t.check(/Fährt hoch/.test(boot.txt) && boot.bar, `Erst kurz hochfahren mit Balken („${boot.txt}“)`);
+      const scr = await t.hw(() => { const w = window.__hw.world; w.drawScreens(); const sc = w.room?.screens?.find((x) => x.kind === 'pc'); if (!sc) return null; const d = sc.canvas.getContext('2d').getImageData(4, 4, 1, 1).data; return [d[0], d[1], d[2]]; });
+      t.check(!!scr && scr[0] > scr[2] + 8, `3D-Monitor fährt gleichzeitig hoch (Konsole statt Kurs, Pixel ${scr})`); // Runde 4: vorher stand dort schon „Du hast …“
       await t.shot('hochfahren');
       await t.wait(2800); await t.advance(500);
       const a = await t.hw(() => { window.__hw.ui.liveWallet(); return document.getElementById('pcb-live')?.textContent || ''; });

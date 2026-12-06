@@ -82,6 +82,10 @@ export function drawPcScreen(world, sc) {
   if (game.summary?.[world.facId]?.tripped) { g.fillStyle = '#020202'; g.fillRect(0, 0, w, hh); return; } // Sicherung raus: Bildschirm schwarz
   if (s.feat && !s.flags.miningStarted) { g.fillStyle = '#050403'; g.fillRect(0, 0, w, hh); g.fillStyle = un && blink ? '#4cc47a' : '#3a2a18'; g.beginPath(); g.arc(w - 36, hh - 32, un ? 11 : 8, 0, 7); g.fill(); return; } // aus, Standby-LED (blinkt bei neuer Nachricht)
   const sm = game.summary[world.facId];
+  if (world.bootPending && world.t - (world.powerT ?? -99) < 2.6) { // gerade eingeschaltet, noch nicht hingeschaut: fährt hoch wie im PC-Fenster (BOOT_MS in ui.js)
+    g.fillStyle = '#140b04'; g.fillRect(0, 0, w, hh); g.fillStyle = '#ffb347'; g.font = 'bold 50px monospace'; g.fillText('miner v0.3 – ' + fmtDate(s.day), 28, 72, w - 56); g.font = 'bold 46px monospace'; g.fillText('Starte Miner ...', 28, 170, w - 56);
+    return;
+  }
   if (world.bootT != null && world.t - world.bootT < 5.5) { // Booten: die alte Konsole
     g.fillStyle = '#140b04'; g.fillRect(0, 0, w, hh); g.fillStyle = '#ffb347'; g.font = 'bold 50px monospace'; g.fillText('miner v0.3 – ' + fmtDate(s.day), 28, 72, w - 56);
     const pc = game.facObjects(world.facId).find((o) => o.type === 'tower'), gpu = pc?.parts?.gpus?.[0], a = pc && sm?.per.get(pc.uid);

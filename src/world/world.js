@@ -906,7 +906,7 @@ export class World {
   // Erstes Einschalten: Lüfter laufen hoch, der Monitor bootet den Miner
   powerOn(uid) {
     const e = this.entries.get(uid); if (e) e.spinK = 0;
-    this.bootPending = true; this.screensDirty = true; this.pulse(uid); const e2 = this.entries.get(uid), bb = e2?.group.userData.bbox; if (e2 && !this.focus) this.coinBurst(new THREE.Vector3(e2.group.position.x, (bb ? bb.max.y : 0.5) + 0.1, e2.group.position.z), 6);
+    this.bootPending = true; this.powerT = this.t; this.screensDirty = true; this.pulse(uid); const e2 = this.entries.get(uid), bb = e2?.group.userData.bbox; if (e2 && !this.focus) this.coinBurst(new THREE.Vector3(e2.group.position.x, (bb ? bb.max.y : 0.5) + 0.1, e2.group.position.z), 6);
   }
   // Kamera zum Monitor (Miner bootet). opt.page: Börse auf dem Monitor (Market.atPc) – Bildschirm füllt die Sicht, die Seite liegt als HTML darauf
   focusMonitor(opt = null) {
