@@ -79,6 +79,11 @@ export const TEX = {
     g.fillStyle = '#2a2e35'; g.fillRect(0, 0, w, h); g.fillStyle = '#07080a';
     for (let y = 4; y < h; y += 8) for (let x = 4 + ((y / 8) % 2) * 4; x < w; x += 8) { g.beginPath(); g.arc(x, y, 2.4, 0, 7); g.fill(); }
   }, { repeat: rep }),
+  // Lochwand aus Hartfaser (Werkstatt): heller brauner Grund, dunkle Löcher im 8er-Raster
+  pegboard: (rep) => canvasTex('pegboard', 128, 128, (g, w, h) => {
+    g.fillStyle = '#c8a878'; g.fillRect(0, 0, w, h); speckle(g, w, h, 900, ['rgba(90,60,30,0.08)', 'rgba(255,240,210,0.08)'], [1, 3]);
+    for (let y = 8; y < h; y += 16) for (let x = 8; x < w; x += 16) { g.fillStyle = 'rgba(255,240,210,0.25)'; g.beginPath(); g.arc(x + 0.8, y + 0.8, 3.4, 0, 7); g.fill(); g.fillStyle = '#5a4630'; g.beginPath(); g.arc(x, y, 3, 0, 7); g.fill(); }
+  }, { repeat: rep }),
   fins: (rep) => canvasTex('fins', 128, 128, (g, w, h) => {
     g.fillStyle = '#9aa0a8'; g.fillRect(0, 0, w, h);
     for (let x = 0; x < w; x += 6) { g.fillStyle = 'rgba(0,0,0,0.35)'; g.fillRect(x, 0, 2, h); g.fillStyle = 'rgba(255,255,255,0.25)'; g.fillRect(x + 2, 0, 1, h); }

@@ -483,7 +483,7 @@ export function buildDevice(look, parent = new THREE.Group()) {
     const f = fan(g, 0.06, { n: 7, square: true, grill: true, depth: 0.025 }); f.position.set(0, H / 2, D / 2 + 0.014);
     box(g, 0.08, 0.004, 0.06, M.pcbGreen(), 0, H, -0.08); box(g, 0.016, 0.012, 0.018, X.chrome(), 0.02, H + 0.004, -0.1);
     box(g, 0.006, 0.006, 0.004, M.ledGreen2(), 0.07, H - 0.03, D / 2 + 0.028);
-    tube(g, [[-0.06, H + 0.004, -0.04], [-0.08, H + 0.03, 0.0], [-0.09, H - 0.02, 0.05]], 0.004, M.black(), 10, 6);
+    box(g, 0.02, 0.014, 0.02, M.black(), -0.06, H + 0.004, -0.06); // Strombuchse: das Kabel zur Wand legt World.syncDevCables
   } else if (look === 'hydro') {
     const W = 0.44, H = 0.09, D = 0.56;
     box(g, W, H, D, M.alu(), 0, 0, 0);
@@ -776,11 +776,69 @@ export function buildDecor(type) {
 // ---------- Baking & Instanzen (mit LOD) ----------
 const templates = new Map();
 const LOD_DIST = 5;
-function bake(root) {
+// Fern-Stufen (mid/lo): alles Undurchsichtige wird zu EINEM Mesh mit Farbe, Leuchten, Rauheit und Metall je Ecke
+// (ein Draw-Call statt einem pro Material). Lüfter stehen dort still. In mid bleiben Etiketten (Textur) und blinkende LEDs
+// eigene Meshes, in lo nehmen Etiketten ihre Durchschnittsfarbe an. Durchsichtiges und Doppelseitiges bleibt immer einzeln.
+const BLINK = new Set(['ledGreen', 'ledGreen2', 'ledAmber', 'rgb']); // werden in World.update animiert
+export const LOD_U = { power: { value: 1 } }; // Leuchten der Fern-Stufen (Sicherung raus: 0)
+let _lodMat = null;
+export function lodMat() {
+  if (_lodMat) return _lodMat;
+  const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0.2 });
+  m.name = 'lodVC'; m.userData.shared = true;
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.uPower = LOD_U.power;
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 emis;\nattribute vec2 rm;\nvarying vec3 vEmis;\nvarying vec2 vRm;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvEmis = emis; vRm = rm;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uPower;\nvarying vec3 vEmis;\nvarying vec2 vRm;')
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = vRm.x;')
+      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = vRm.y;')
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance = vEmis * uPower;');
+  };
+  m.customProgramCacheKey = () => 'lodVC1';
+  return (_lodMat = m);
+}
+// Durchschnittsfarbe einer Canvas-Textur (linear), einmal je Textur
+const _avg = new WeakMap();
+function texAvg(t) {
+  if (_avg.has(t)) return _avg.get(t);
+  const c = new THREE.Color(1, 1, 1), img = t.image;
+  try {
+    if (img && img.width) {
+      const cv = document.createElement('canvas'); cv.width = cv.height = 8; const g = cv.getContext('2d'); g.drawImage(img, 0, 0, 8, 8);
+      const d = g.getImageData(0, 0, 8, 8).data; let r = 0, gg = 0, b = 0, n = 0; for (let i = 0; i < d.length; i += 4) { const a = d[i + 3] / 255; r += d[i] * a; gg += d[i + 1] * a; b += d[i + 2] * a; n += a; }
+      if (n > 0) { c.setRGB(r / n / 255, gg / n / 255, b / n / 255, THREE.SRGBColorSpace); }
+    }
+  } catch (e) { /* ohne Bilddaten: weiß */ }
+  _avg.set(t, c); return c;
+}
+// Darf das Material in die Ein-Mesh-Fernstufe?
+function mergeable(m, far) {
+  if (!m || Array.isArray(m) || !m.isMeshStandardMaterial || m.visible === false || m.transparent || m.side !== THREE.FrontSide || m.alphaMap) return false;
+  if (far === 'lo') return true;
+  return !m.map && !m.emissiveMap && !BLINK.has(m.name);
+}
+// Farbe/Leuchten/Rauheit/Metall des Materials als Ecken-Attribute an die Geometrie hängen
+function paint(g, m) {
+  const n = g.attributes.position.count, col = new Float32Array(n * 3), em = new Float32Array(n * 3), rm = new Float32Array(n * 2);
+  const c = m.color.clone(); if (m.map) c.multiply(texAvg(m.map));
+  const e = m.emissive.clone().multiplyScalar(m.emissiveIntensity ?? 1); if (m.emissiveMap) e.multiply(texAvg(m.emissiveMap));
+  for (let i = 0; i < n; i++) { col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b; em[i * 3] = e.r; em[i * 3 + 1] = e.g; em[i * 3 + 2] = e.b; rm[i * 2] = m.roughness; rm[i * 2 + 1] = m.metalness; }
+  g.deleteAttribute('uv');
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.setAttribute('emis', new THREE.BufferAttribute(em, 3)); g.setAttribute('rm', new THREE.BufferAttribute(rm, 2));
+}
+// Mehrere Teile mit verschiedenen Materialien als EIN Mesh (Material: lodMat), z. B. Kabel samt Steckdose. list: [[geometrie, material], …]
+// Alle Teile mit Index: Index bleibt (Kabel-Röhren haben sonst fünfmal so viele Ecken)
+export function vcGeometry(list) {
+  const idx = list.every(([g]) => g.index);
+  const gs = list.map(([g, m]) => { const q = g.index && !idx ? g.toNonIndexed() : g.clone(); for (const k of Object.keys(q.attributes)) if (!['position', 'normal'].includes(k)) q.deleteAttribute(k); if (!q.attributes.normal) q.computeVertexNormals(); paint(q, m); return q; });
+  const out = mergeGeometries(gs, false); gs.forEach((g) => g.dispose()); out.computeBoundingSphere(); return out;
+}
+// far: null (Nahstufe, Lüfter drehen sich) | 'mid' | 'lo'
+function bake(root, far = null) {
   root.updateMatrixWorld(true);
-  const buckets = new Map(); const spins = [];
+  const buckets = new Map(); const spins = [], vc = [];
   const visit = (o) => {
-    if (o.userData.spin) { spins.push({ obj: o, m: o.matrixWorld.clone() }); return; }
+    if (o.userData.spin && !far) { spins.push({ obj: o, m: o.matrixWorld.clone() }); return; }
     if (o.isMesh) {
       const g = o.geometry.clone();
       for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(k)) g.deleteAttribute(k);
@@ -788,21 +846,23 @@ function bake(root) {
       if (!g.attributes.uv) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
       if (!g.index) { const n = g.attributes.position.count, ix = n > 65535 ? new Uint32Array(n) : new Uint16Array(n); for (let i = 0; i < n; i++) ix[i] = i; g.setIndex(new THREE.BufferAttribute(ix, 1)); }
       g.applyMatrix4(o.matrixWorld);
-      if (!buckets.has(o.material)) buckets.set(o.material, []);
-      buckets.get(o.material).push(g);
+      if (far && mergeable(o.material, far)) { paint(g, o.material); vc.push(g); }
+      else { if (!buckets.has(o.material)) buckets.set(o.material, []); buckets.get(o.material).push(g); }
     }
     for (const c of o.children) visit(c);
   };
   visit(root);
   const meshes = [];
+  if (vc.length) { const merged = mergeGeometries(vc, false); merged.computeBoundingSphere(); merged.userData.shared = true; meshes.push({ geom: merged, mat: lodMat() }); vc.forEach((g) => g.dispose()); }
   for (const [m, gs] of buckets) { const merged = mergeGeometries(gs, false); merged.computeBoundingSphere(); merged.userData.shared = true; meshes.push({ geom: merged, mat: m }); gs.forEach((g) => g.dispose()); }
   const spinT = spins.map(({ obj, m }) => { obj.parent?.remove(obj); obj.position.set(0, 0, 0); obj.rotation.set(0, 0, 0); obj.scale.set(1, 1, 1); obj.updateMatrix(); obj.traverse((c) => { if (c.geometry) c.geometry.userData.shared = true; }); return { obj, m }; });
   const bbox = new THREE.Box3().setFromObject(root);
-  return { meshes, spins: spinT, bbox };
+  return { meshes, spins: spinT, bbox, far };
 }
+// Fern-Stufen werfen keine Schatten (der Schattenpass zeichnet sonst jedes Gerät im Raum, auch außer Sicht)
 function fromTemplate(t) {
   const g = new THREE.Group();
-  for (const { geom, mat: m } of t.meshes) { const mesh = new THREE.Mesh(geom, m); mesh.castShadow = !m.transparent; mesh.receiveShadow = true; g.add(mesh); }
+  for (const { geom, mat: m } of t.meshes) { const mesh = new THREE.Mesh(geom, m); mesh.castShadow = !t.far && !m.transparent; mesh.receiveShadow = true; g.add(mesh); }
   g.userData.fans = [];
   for (const { obj, m } of t.spins) { const c = obj.clone(true); m.decompose(c.position, c.quaternion, c.scale); g.add(c); g.userData.fans.push(c); }
   return g;
@@ -812,7 +872,7 @@ export function instance(key, builder, { lod = true, dist = LOD_DIST } = {}) {
   if (!t) {
     Q.lo = Q.mid = false; const hi = bake(builder());
     let lo = null, mid = null;
-    if (lod) { try { Q.mid = true; mid = bake(builder()); Q.mid = false; Q.lo = true; lo = bake(builder()); } finally { Q.lo = Q.mid = false; } }
+    if (lod) { try { Q.mid = true; mid = bake(builder(), 'mid'); Q.mid = false; Q.lo = true; lo = bake(builder(), 'lo'); } finally { Q.lo = Q.mid = false; } }
     t = { hi, mid, lo, uses: 0 }; templates.set(key, t);
   }
   t.uses++;
@@ -820,16 +880,39 @@ export function instance(key, builder, { lod = true, dist = LOD_DIST } = {}) {
   if (!t.lo) { hi.userData.bbox = t.hi.bbox; hi.userData.tkey = key; return hi; }
   const mid = fromTemplate(t.mid), lo = fromTemplate(t.lo);
   const l = new THREE.LOD(); l.addLevel(hi, 0); l.addLevel(mid, dist); l.addLevel(lo, dist * 2.8);
-  l.userData.fans = [...hi.userData.fans, ...mid.userData.fans, ...lo.userData.fans]; l.userData.bbox = t.hi.bbox; l.userData.tkey = key;
+  l.userData.fans = hi.userData.fans; l.userData.bbox = t.hi.bbox; l.userData.tkey = key; // nur die Nahstufe hat drehende Lüfter
   return l;
 }
 // Modell abmelden: Vorlagen mit wechselnder Bestückung (Rigs, Regale, Racks) werden freigegeben, sobald sie niemand mehr nutzt
+// Die zuletzt freigegebenen bleiben eine Weile liegen (SPARE): zurück in die volle Halle heißt dann nicht alle Racks neu backen
+const spare = [], SPARE = 24;
 export function releaseModel(root) {
   const key = root?.userData?.tkey, t = key && templates.get(key); if (!t) return;
   root.userData.tkey = null; t.uses--;
   if (t.uses > 0 || !/^(rig|hold):/.test(key)) return;
-  templates.delete(key);
-  for (const b of [t.hi, t.mid, t.lo]) if (b) for (const { geom } of b.meshes) geom.dispose();
+  const i = spare.indexOf(key); if (i >= 0) spare.splice(i, 1);
+  spare.push(key);
+  while (spare.length > SPARE) {
+    const k = spare.shift(), s = templates.get(k); if (!s || s.uses > 0) continue;
+    templates.delete(k);
+    for (const b of [s.hi, s.mid, s.lo]) if (b) for (const { geom } of b.meshes) geom.dispose();
+  }
+}
+// Teilbaum freigeben (GPU-Speicher): Geometrien, Materialien, Texturen – außer geteilten aus Caches (userData.shared);
+// Modell-Vorlagen werden nur abgemeldet (releaseModel)
+const TEX_KEYS = ['map', 'emissiveMap', 'alphaMap', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'bumpMap', 'lightMap', 'displacementMap', 'specularMap'];
+export function disposeTree(root) {
+  if (!root) return;
+  root.traverse((o) => {
+    if (o.userData.tkey) releaseModel(o);
+    if (o.geometry && !o.geometry.userData.shared && !o.isSprite) o.geometry.dispose(); // Sprites teilen sich eine Geometrie in three.js
+    for (const m of [].concat(o.material || [])) {
+      if (m.userData.shared) continue;
+      for (const k of TEX_KEYS) if (m[k]?.isTexture && !m[k].userData.shared) m[k].dispose();
+      m.dispose();
+    }
+    if (o.isInstancedMesh || o.isLight) o.dispose();
+  });
 }
 
 // Einzelteil im Kellerregal (Start: Deniz' alte Teile) – so verpackt, wie man sie aufhebt: Mainboard in der Antistatik-Tüte, CPU in der Schachtel
@@ -948,14 +1031,18 @@ export function keepsakeModel(id, display = false) {
 export function rigPartModel(o, only) { return buildRig(o.type, o.parts || {}, only); }
 
 // Modell für ein Spielobjekt bauen
-export function objectModel(o) {
+function modelSpec(o) {
   const def = PLACEABLE[o.type];
-  if (def.kind === 'rig') {
-    const p = o.parts || {}; const key = `rig:${o.type}:${p.mobo}:${p.cpu}:${p.psu}:${(p.gpus || []).join(',')}`;
-    return instance(key, () => buildRig(o.type, p));
-  }
-  if (def.kind === 'device') return instance(`dev:${def.look}`, () => buildDevice(def.look));
-  if (def.kind === 'holder') { const items = o.items || []; const key = `hold:${o.type}:${o.type === 'container' ? (items.length ? (PLACEABLE[items[0].id]?.hydro ? 'h' : 'a') : 'e') : items.map((i) => i.id).join(',')}`; return instance(key, () => buildHolder(o.type, items), { dist: o.type === 'container' ? 12 : 4 }); }
-  if (def.kind === 'cooling') return instance(`cool:${o.type}`, () => buildCooling(o.type));
-  return instance(`decor:${o.type}`, () => buildDecor(o.type));
+  if (def.kind === 'rig') { const p = o.parts || {}; return { key: `rig:${o.type}:${p.mobo}:${p.cpu}:${p.psu}:${(p.gpus || []).join(',')}`, build: () => buildRig(o.type, p) }; }
+  if (def.kind === 'device') return { key: `dev:${def.look}`, build: () => buildDevice(def.look) };
+  if (def.kind === 'holder') { const items = o.items || []; return { key: `hold:${o.type}:${o.type === 'container' ? (items.length ? (PLACEABLE[items[0].id]?.hydro ? 'h' : 'a') : 'e') : items.map((i) => i.id).join(',')}`, build: () => buildHolder(o.type, items), opt: { dist: o.type === 'container' ? 12 : 4 } }; }
+  if (def.kind === 'cooling') return { key: `cool:${o.type}`, build: () => buildCooling(o.type) };
+  return { key: `decor:${o.type}`, build: () => buildDecor(o.type) };
+}
+export function objectModel(o) { const sp = modelSpec(o); return instance(sp.key, sp.build, sp.opt); }
+// Nur die Nahstufe, ohne LOD und ohne neue Vorlage (Vorschaubilder im Shop): vorhandene Vorlage weiterbenutzen, sonst einfach bauen
+export function previewModel(o) {
+  const sp = modelSpec(o), t = templates.get(sp.key);
+  if (t) return fromTemplate(t.hi);
+  Q.lo = Q.mid = false; return sp.build();
 }

@@ -35,7 +35,7 @@ export const PEOPLE = {
 export const talkWho = (s, who) => (who === 'deniz' && s.flags.denizLeft && !s.flags.denizReturned ? 'tech' : who);
 
 export const TALK = [
-  // ===================== Opa Heinz (im Hobbyraum im Keller deines Hauses – er hat das Haus 1971 verkabelt) =====================
+  // ===================== Opa Heinz (im Hobbyraum im Keller von Herrn Krauses Altbau – er hat das Haus 1971 verkabelt) =====================
   { who: 'opa', ch: [1, 2], lines: [
     'Starkstrom im Keller. Deine Oma hätte mich dafür erschlagen. Und dann gefragt, ob es jetzt wärmer wird.',
     'Ich hab 1962 mein erstes Radio gebaut. Röhren, Lötzinn, verbrannte Finger. Du machst im Grunde dasselbe, nur mit mehr Lüftern.',
@@ -214,7 +214,7 @@ export const TALK = [
   { who: 'deniz', cond: (s, h) => h.facilityTripped(), lines: ['Der Strom ist weg? Dann reden wir eben. Wie früher in der großen Pause. Nur ohne Pausenbrot.'] },
   { who: 'deniz', cond: (s) => rel(s, 'deniz') >= 3, lines: ['Ohne dich säße ich immer noch im Callcenter und würde Router neu starten. Danke, Alter. Ehrlich.'] },
   { who: 'deniz', cond: (s) => rel(s, 'deniz') < 0, lines: ['Schon okay. Ich mach meinen Job. Aber früher haben wir mehr gelacht.'] },
-  { who: 'deniz', cond: (s) => s.flags.denizPartner, lines: ['Teilhaber Deniz. Meine Mutter hat geweint und dann gefragt, ob ich jetzt einen Anzug brauche. Nein. Nie.'] },
+  { who: 'deniz', cond: (s) => s.flags.denizPartner && !s.flags.denizAnteil, lines: ['Teilhaber Deniz. Meine Mutter hat geweint und dann gefragt, ob ich jetzt einen Anzug brauche. Nein. Nie.'] },
   { who: 'deniz', cond: (s) => s.flags.denizReturned, lines: ['Bei MONOLITH gab es Obstkörbe und Angst. Hier gibt es Pizza und dich. Ich bleib.'] },
   { who: 'deniz', cond: (s) => !!s.ach?.pizza, lines: ['Ich erzähl immer noch jedem von unserer Bitcoin-Pizza. Die Leute gucken mich an, als hätte ich ein Haus verfuttert.'] },
   { who: 'deniz', cond: (s) => s.flags.offerMade && !s.flags.soldOut, lines: ['Kral hat dir ein Angebot gemacht? Lass mich raten: zu viel Geld, zu wenig Herz.'] },
@@ -224,11 +224,11 @@ export const TALK = [
   { who: 'deniz', cond: (s, h) => h.netWorth() >= 1e6, lines: ['Millionäre aus Lindental. Ich hab mir neue Socken gekauft. Sonst ändert sich nix.'] },
   { who: 'deniz', cond: (s) => !!s.keep?.gameboy, lines: ['Ich hab den Gameboy wieder zum Laufen gebracht. Mein Spielstand von 2009 ist noch drauf. Ich war richtig gut damals.'] },
 
-  // ===================== Techniker (Halle, Rechenzentrum, Fjord) =====================
+  // ===================== Kollege (Halle, Rechenzentrum, Fjord – Elektrik und Handel; Techniker gibt es nicht mehr, nur Robi) =====================
   { who: 'tech', lines: [
     'Alles im grünen Bereich, Chef. Bis auf den Kaffeeautomaten. Der zeigt wieder Fehler sieben.',
     'Die Lüfter singen heute in A-Dur. Das ist gut. In Moll wird es teuer.',
-    'Ich hab heute zwölf Miner abgestaubt. Ich niese jetzt in Hashrate.',
+    'Ich hab heute zwölf Kabel neu verlegt. Ich träume jetzt in Ampere.',
     'Faustregel: Riecht ein Gerät komisch, ist es kaputt. Riecht es gar nicht, ist es neu.',
     'Deniz sagt, ich soll Sie nicht mit Kleinkram stören. Also nur kurz: schöne Anlage.',
   ] },
@@ -310,17 +310,17 @@ export const KEEPSAKES = [
   {
     id: 'radio', fac: 'keller', spot: [0.34, 0.0, 4.855, Math.PI / 2], label: 'Altes Röhrenradio', name: 'Opas Röhrenradio, 1962',
     text: 'Hinter dem Heizkessel, unter einer Decke im Gerümpel vom Vormieter: ein Holzradio mit Stoffbespannung. Innen klebt ein Zettel in Opas Schrift: <b>„Mein erstes. Gebaut 1962, für Lisbeth. Rauscht nie.“</b> Du drehst am Knopf – und es knistert tatsächlich.',
-    gain: 'Opa +1 · +40 Werkstatt-Erfahrung', reward: { rel: { opa: 1 }, xp: { hw: 40 }, msg: { from: 'Opa Heinz', text: 'Das Radio! Das hab ich 1971 dem alten Krause geliehen, als ich in deinem Haus die Leitungen gezogen hab – und nie zurückgekriegt. Behalt es, Junge. Und dreh ab und zu Kurzwelle.' } },
+    gain: 'Opa +1 · +40 Erfahrung', reward: { rel: { opa: 1 }, xp: { hw: 40 }, msg: { from: 'Opa Heinz', text: 'Das Radio! Das hab ich 1971 dem alten Krause geliehen, als ich bei ihm im Haus die Leitungen gezogen hab – und nie zurückgekriegt. Behalt es, Junge. Und dreh ab und zu Kurzwelle.' } },
   },
   {
-    id: 'loetkolben', fac: 'werkstatt', spot: [2.42, 0.0, 0.5, 0.35], label: 'Alter Lötkolben', name: 'Papas erster Lötkolben',
+    id: 'loetkolben', fac: 'werkstatt', spot: [2.68, 0.0, 0.22, 1.5], label: 'Alter Lötkolben', name: 'Papas erster Lötkolben', // hinter dem Werkbank-Bein (x 2,8), wie im Text
     text: 'Unter der Werkbank, eingeklemmt hinter einem Bein: ein Lötkolben mit angekokeltem Holzgriff. Eingeritzt: <b>„F. B. 1979“</b>. Damit hat Papa als Lehrling sein Gesellenstück gelötet. Die Spitze ist noch gut.',
     gain: 'Reparaturen dauerhaft 5 % günstiger', reward: { mod: [{ key: 'repair', mult: 0.95, src: 'keep' }], msg: { from: 'Papa', text: 'Mein erster Lötkolben! Den hab ich seit dem Umzug in den Laden gesucht. Behalt ihn. Er bringt Glück beim Reparieren.' } },
   },
   {
     id: 'pruefer', fac: 'halle', spot: [18.32, 0.0, 10.78, 0.9], label: 'Alter Spannungsprüfer', name: 'Opas Spannungsprüfer',
     text: 'Am Fuß des hintersten Stahlträgers, halb unter Kabelbindern: ein gelber Spannungsprüfer, zerkratzt und verstaubt. Auf dem Griff steht <b>„H. Brandt, Elektromeister“</b>. Opa hat 1974 die Hauptverteilung dieser Halle angeschlossen – und offenbar etwas vergessen.',
-    gain: 'Opa +1 · +80 Werkstatt-Erfahrung', reward: { rel: { opa: 1 }, xp: { hw: 80 }, msg: { from: 'Opa Heinz', text: 'Mein Prüfer! Den hab ich 1974 wochenlang gesucht. Ich hatte sogar deinen Vater im Verdacht. Sag ihm bitte nichts.' } },
+    gain: 'Opa +1 · +80 Erfahrung', reward: { rel: { opa: 1 }, xp: { hw: 80 }, msg: { from: 'Opa Heinz', text: 'Mein Prüfer! Den hab ich 1974 wochenlang gesucht. Ich hatte sogar deinen Vater im Verdacht. Sag ihm bitte nichts.' } },
   },
   {
     id: 'usbstick', fac: 'rz', spot: [6.4, 0.0, 4.78, 0.6], label: 'Alter USB-Stick', name: '„BTC 2011 – NICHT LÖSCHEN“',

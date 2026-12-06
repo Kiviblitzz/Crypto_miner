@@ -10,6 +10,7 @@
 //   start?: {from, text} | (s) => {from, text} (Handy-Nachricht, sobald das Ziel dran ist), done: {from?, text} (Nachricht beim Erreichen), card?: 'stiftung'|'kral' }
 //   st = s.egoals.st[id] – eigener Fortschritt des Ziels (wird gespeichert).
 import { toDay, HALVINGS } from './history.js';
+import { FACILITY } from './world.js';
 
 // Preis: roiDays Tage Reinertrag bei refElec $/kWh (Hashpreis beim Erscheinen), zwischen minPerTH und usdPerTH (Stand S23) je TH/s
 export const FUTURE = { every: 300, jitter: 35, effStep: 0.88, effMin: 5, hashStep: { hydro: 1.15, air: 1.12 }, maxW: { hydro: 12000, air: 6000 }, usdPerTH: { hydro: 20.7, air: 23.6 }, minPerTH: 4, roiDays: 500, refElec: 0.05 };
@@ -45,7 +46,12 @@ export function siteNet(g, id) {
   if (sm.tripped) return -rent;
   return sm.rev * sm.throttle - Math.max(0, sm.watt / 1000 * 24 - g.solarKwh(id)) * sm.elec - rent;
 }
-const rentSites = (g) => g.s.unlocked.filter((id) => g.siteRent(id) > 0);
+const rentSites = (g) => g.s.unlocked.filter((id) => id !== 'kinder' && id !== 'keller' && g.siteRent(id) > 0); // „Alle Standorte im Plus“: ohne Wohnung und Keller (dort wohnst bzw. bastelst du, keine Miet-Halle)
+const siteNames = (ids) => ids.map((id) => FACILITY[id]?.short || id).join(', ');
+// Hallen, die man über den Ausbau „… kaufen“ (world.js UPGRADES) besitzen kann – gemietet, solange der Ausbau fehlt
+const HALL_BUY = { halle: 'buyhall', rz: 'buyrz', fjord: 'buyfjord' };
+const hallsHave = (s) => Object.keys(HALL_BUY).filter((id) => s.unlocked.includes(id));
+const hallsRented = (s) => hallsHave(s).filter((id) => !s.fac[id]?.up?.[HALL_BUY[id]]);
 
 export const ENDLESS_GOALS = [
   {
@@ -72,14 +78,14 @@ export const ENDLESS_GOALS = [
   },
   {
     id: 'allplus', text: 'Alle Standorte gleichzeitig im Plus',
-    sub: (s, g) => `Jeder Standort mit Miete verdient mehr, als Strom und Miete kosten (${rentSites(g).map((id) => ({ werkstatt: 'Werkstatt', halle: 'Halle', rz: 'RZ', fjord: 'Fjord' })[id] || id).join(', ')}) · Tipp: Solar aufs Dach, sparsamste Miner`,
+    sub: (s, g) => `Alle Mietstandorte im Plus (${siteNames(rentSites(g))})`,
     ready: (s, g) => rentSites(g).length >= 2,
     check: (s, g) => { const r = rentSites(g); return r.length >= 2 && r.every((id) => siteNet(g, id) > 0); },
     progress: (s, g) => { const r = rentSites(g); return [r.filter((id) => siteNet(g, id) > 0).length, r.length, 'count']; },
     done: { from: 'Papa', text: 'Jeder Standort schreibt schwarze Zahlen. Das hab ich mit einem einzigen Laden in 25 Jahren nicht geschafft.' },
   },
   {
-    id: 'mw120', text: 'Fahr die Fjordhalle mit 120 MW unter Volllast', sub: () => 'Ausbau auf 120 MW, dann über 90 % Last',
+    id: 'mw120', text: 'Fjordhalle auf 120 MW Volllast', sub: () => 'Ausbau auf 120 MW, dann über 90 % Last',
     ready: (s) => s.unlocked.includes('fjord'),
     check: (s, g) => { const sm = g.summary?.fjord; return !!sm && s.fac.fjord.power >= 2 && !sm.tripped && sm.watt >= 0.9 * sm.capKw * 1000; },
     progress: (s, g) => { const sm = g.summary?.fjord; return [sm?.watt || 0, 0.9 * (s.fac.fjord.power >= 2 && sm ? sm.capKw : 120000) * 1000, 'watt']; },
@@ -111,10 +117,12 @@ export const ENDLESS_GOALS = [
     action: { label: 'Reparaturhalle bauen · 30 Mio. $', cost: 30e6 }, fx: { mod: [{ key: 'fail', mult: 0.5, src: 'service' }] },
     done: { from: 'Papa', text: 'Eine ganze Halle nur zum Reparieren. Montags komm ich vorbei und zeig denen, wie man lötet.' },
   },
+  // Hallen kauft man einzeln über die Ausbauten („Halle kaufen“ …) – das Ziel zählt nur noch, was gemietet ist (bis v0.52: 200 Mio. $ für alle drei,
+  // auch für schon gekaufte). Erledigt, sobald keine Halle mehr gemietet ist; wer schon alles besitzt, hat es sofort.
   {
-    id: 'eigentum', text: 'Kauf deine Hallen', sub: () => 'Lagerhalle, Rechenzentrum und Fjordhalle gehören dir: keine Miete mehr',
-    ready: (s) => !!s.egoals.done.allplus, // erst nach „Alle Standorte im Plus“ (das Ziel zählt Standorte mit Miete)
-    action: { label: 'Hallen kaufen · 200 Mio. $', cost: 200e6 }, fx: { mod: ['halle', 'rz', 'fjord'].map((fac) => ({ key: 'rent', mult: 0, fac, src: 'eigentum' })) },
+    id: 'eigentum', text: 'Restliche Hallen kaufen', sub: (s) => (hallsRented(s).length ? `Noch gemietet: ${siteNames(hallsRented(s))} · kaufen unter Ausbauten` : 'Alle Hallen gehören dir'),
+    ready: (s) => !!s.egoals.done.allplus && hallsHave(s).length > 0, // erst nach „Alle Standorte im Plus“ (das Ziel zählt Standorte mit Miete)
+    check: (s) => hallsRented(s).length === 0, progress: (s) => [hallsHave(s).length - hallsRented(s).length, hallsHave(s).length, 'count'],
     done: { from: 'Mama', text: 'Keine Miete mehr? Dann kannst du ja endlich mal was zurücklegen.' },
   },
   {

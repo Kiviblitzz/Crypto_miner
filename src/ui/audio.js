@@ -16,6 +16,7 @@ export class Audio {
       // Rauschen (Lüfter)
       const len = ctx.sampleRate * 2, buf = ctx.createBuffer(1, len, ctx.sampleRate), d = buf.getChannelData(0);
       let last = 0; for (let i = 0; i < len; i++) { const w = Math.random() * 2 - 1; last = (last + 0.02 * w) / 1.02; d[i] = last * 3.5; }
+      this.noiseBuf = buf; // auch fürs Hochdrehen beim Einschalten (spinUp)
       const src = ctx.createBufferSource(); src.buffer = buf; src.loop = true;
       this.noiseFilter = ctx.createBiquadFilter(); this.noiseFilter.type = 'lowpass'; this.noiseFilter.frequency.value = 600;
       this.noiseGain = ctx.createGain(); this.noiseGain.gain.value = 0;
@@ -66,6 +67,27 @@ export class Audio {
   click() { this.blip(1400, 0.03, 'square', 0.05); }
   buy() { this.blip(660, 0.06, 'triangle', 0.15); setTimeout(() => this.blip(990, 0.09, 'triangle', 0.15), 60); }
   powerOn() { if (!this.fxOn()) return; const t = this.ctx.currentTime, o = this.ctx.createOscillator(), g = this.ctx.createGain(); o.type = 'sine'; o.frequency.setValueAtTime(140, t); o.frequency.exponentialRampToValueAtTime(520, t + 0.45); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.16, t + 0.08); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.6); o.connect(g).connect(this.sfx); o.start(t); o.stop(t + 0.65); setTimeout(() => this.blip(1046, 0.08, 'triangle', 0.1), 420); }
+  // Lüfter dreht hörbar hoch (Einschalten): gefiltertes Rauschen, das in dur Sekunden von tief nach hoch läuft und dann ins normale Brummen (setLoad) übergeht
+  spinUp(dur = 2.2, vol = 0.2) {
+    if (!this.fxOn() || !this.noiseBuf) return; const ctx = this.ctx, t = ctx.currentTime;
+    const src = ctx.createBufferSource(); src.buffer = this.noiseBuf; src.loop = true;
+    const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 1.2; f.frequency.setValueAtTime(110, t); f.frequency.exponentialRampToValueAtTime(1150, t + dur);
+    const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + dur * 0.35); g.gain.setValueAtTime(vol, t + dur * 0.85); g.gain.exponentialRampToValueAtTime(0.0001, t + dur + 1.1);
+    src.connect(f).connect(g).connect(this.sfx); src.start(t); src.stop(t + dur + 1.2);
+  }
+  // Erstes Einschalten eines PCs: Netzteil-Klack, Lüfter drehen hoch, nach einer Sekunde der kurze Selbsttest-Piep
+  boot() { if (!this.fxOn()) return; this.blip(95, 0.07, 'square', 0.1); this.spinUp(2.3, 0.22); setTimeout(() => this.blip(1000, 0.16, 'square', 0.07), 1050); setTimeout(() => this.powerOn(), 2200); }
+  // Sicherung raus: Klack, dann fällt das Brummen der Geräte nach unten weg
+  powerCut() {
+    if (!this.fxOn()) return; const ctx = this.ctx, t = ctx.currentTime; this.blip(90, 0.06, 'square', 0.16);
+    const o = ctx.createOscillator(), g = ctx.createGain(); o.type = 'sawtooth'; o.frequency.setValueAtTime(100, t); o.frequency.exponentialRampToValueAtTime(28, t + 1.3);
+    const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 320; g.gain.setValueAtTime(0.09, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 1.4);
+    o.connect(f).connect(g).connect(this.sfx); o.start(t); o.stop(t + 1.5);
+  }
+  // Sicherung wieder drin: kurzer Anlaufton, die Lüfter kommen wieder
+  powerBack() { if (!this.fxOn()) return; this.blip(110, 0.05, 'square', 0.12); this.spinUp(1.1, 0.12); setTimeout(() => this.powerOn(), 350); }
+  // Großer Sprung (neue Hashrate ein Vielfaches der alten): aufsteigender Dreiklang, heller als die Kasse
+  jump() { [784, 988, 1175, 1568].forEach((f, i) => setTimeout(() => this.blip(f, i === 3 ? 0.32 : 0.1, 'triangle', 0.14), i * 85)); }
   install() { if (!this.fxOn()) return; this.blip(170, 0.09, 'triangle', 0.14); setTimeout(() => this.blip(880, 0.035, 'square', 0.035), 80); setTimeout(() => this.blip(1320, 0.05, 'sine', 0.04), 150); }
   tick() { if (!this.fxOn()) return; const now = performance.now(); if (this.lastTick && now - this.lastTick < 900) return; this.lastTick = now; this.blip(2400 * (0.95 + Math.random() * 0.1), 0.025, 'sine', 0.03); }
   clockTick() { this.blip(2300, 0.012, 'sine', 0.035); }

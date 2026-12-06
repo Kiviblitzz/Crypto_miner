@@ -1,0 +1,56 @@
+# HASHWERK-Loop: Protokoll
+
+Ein Block pro Runde, der neueste oben. Gepflegt vom Skill `/hashwerk-loop`.
+
+## Runde 5 – 2026-12-06 10:16 – v0.56.1 (feste Abgleiche, zum ersten Mal)
+Geprüft: nur die neuen festen Abgleiche aus Schritt 1b – Wunsch-Abgleich (56 wörtliche Sätze, 23 im Spiel) und Ansichten-Abgleich (alle Paare aus `vergleiche.md`, Werte im selben Moment abgeschrieben).
+– Ertrag einer Grafikkarte: Shop, Inspektor und Sprung-Zahl zeigen jetzt dieselbe Zahl (eine Rechnung `Game.revenueNow`, wie die echte Gutschrift); die Gewinn-Zeile in HUD und Bude nimmt denselben Ertrag wie „+x BTC/Tag“
+– Dock zählte „Handy 5“, Handy und PC „4“ – jetzt überall gleich; „Klicken zum Spielen“ steht nicht mehr über einem frisch geöffneten Fenster; ausgegrautes „English (bald)“ ausgeblendet
+– Feste Wunsch-Liste `docs/loop/wunsch-liste.md` (der Skill verwies auf einen Abschnitt, den es nicht gab)
+– Geparkt als Fragen: Shop-Angebote im Fähigkeiten-Baum, „Autotuning −10 % Strom“. Backlog: Englisch, vier Dollar-Formatierer, Kleinkram aus dem Abgleich
+Neue Prüfungen: `ansicht-ertrag-gleich`, Hinweis-Fall in `echt-esc-matrix` (jetzt 134 Szenarien, alle grün).
+
+## Runde 4 – 2026-12-06 09:38 – v0.56.0
+Geprüft: Erste Stunde, Story & Ziele, Welt-Logik, Texte & Namen, Menüs & Bedienung (5 Tester mit eigenem Spiel über `drive.mjs`) · dazu zwei Meldungen des Auftraggebers mit Bildern (3D-Monitor, Esc).
+– **Auftraggeber 1, Monitor:** Der 3D-Monitor zeigt jetzt dasselbe wie der Browser im Sitzen (gleiche Reiter, Seite, Zahlen, Farben) statt einer Bastel-Ansicht mit Konsole
+– **Auftraggeber 2, Esc:** Esc im PC-Fenster pausierte, statt zu schließen. Ursache: Fenster bei gefangener Maus, echtes Chrome schluckt dann das Esc. Jetzt fest: Fenster offen ⇒ Maus frei; Karten ohne Fenster (Morgenkarte) schließen beim Freigeben der Maus zuerst
+– **Allgemein statt Einzelfall:** Der Playtest bildet Chromes Mausfang nach (statt ihn abzuschalten), `echt-esc-matrix` sammelt alle Fenster selbst ein (Tastenliste, Inspektor je Ding, alles im Raum) und hat einen Wächter gegen „Pause hinter offenem Fenster“. Gegenprobe: Ohne die Reparatur wird er rot. Feste Abgleiche jede Runde im Skill (wörtliche Wünsche, dasselbe Ding an zwei Stellen, echter Browser) und Lücken-Regel, `docs/loop/vergleiche.md`. Erster Fund danach: Morgenkarte (behoben), drei verschiedene Ertragszahlen für dieselbe Karte (Backlog)
+– Story & Geld: Zwangsverkäufe zählen nicht mehr als „eigener Verkauf“, Schwer-Stichtage fest, Boni nach dem Sieg, Deniz nicht doppelt Teilhaber, Kral nicht doppelt, Bank siezt
+– Menüs & erste Stunde: weggedrücktes Ereignis bleibt als Pille unterm Ziel, Reiter „Spiel“ in den Einstellungen, Klassenkarte wartet hinter Pause, Live-Werte beim laufenden Speicherplatz, „· Miete“ am Minus, Marker vom Flur
+– Welt: Kabeltrassen unter der Decke (keine Kabel mehr über den Laufweg), Doppelboden im RZ, Kabel an Tower, Rahmen, Lüftern und Klima, Sicherung macht auch tagsüber dunkel, Notausgang-Schild mit Notlicht, gelbe LEDs bei pausierten Geräten, weniger Status-Symbole im RZ, Fjord-Schnee erst ab November
+Neue Prüfungen: 12 Szenarien (jetzt 133, alle grün, Mausfang wie in echtem Chrome).
+
+## Runde 3 – 2026-12-06 07:00 – v0.55.0
+Geprüft: Leistung & Technik (Messungen im vollen RZ, Bundle, Speicher), Spielgefühl (erste Stunde, Erfolge, Rückmeldungen), Balance & Tempo (Langlauf: 28 Läufe 2010–2024, dazu Nachlauf nach den Fixes), Vergleich mit beliebten Tycoon-Spielen · Gefunden: rund 65 (P0 1, P1 etwa 8, P2 etwa 30, Rest P3/Ideen) · Verbessert (5 Fixer parallel, nach Dateien getrennt, dazu Nacharbeiten):
+– P0 weg: Nach einer Pleite bleiben die drei besten Miner samt billigstem Standort (Pfändungsschutz), Limit-Orders lösen sich bei Rechnung, Bank und Insolvenz auf
+– Sackgassen: Papa regelt den Keller ab Juni 2011, Gründerkredit der Bank ab Sommer 2015, wenn die 25.000 $ für die GmbH fehlen (ablehnbar, Zinsen offen genannt)
+– Spielgefühl: kurzes Hochfahren statt „Miner startet …“, erste Grafikkarte wird gefeiert („41× so schnell!“), Erfolge sofort, Morgenkarte nach dem Schlafen, Sicherung mit Flackern, Notlicht und „Klack“
+– „Schwer“ trifft jetzt auch Halter; neue Zwischenziele (FPGA, Cold-Wallet vor der GoxBank, erstes Rack, Firmware, Vermögensstufen, China-Bann)
+– Leistung: volles RZ 3.610 → 701 Draw-Calls, Standortwechsel ohne Einfrieren, erster Shop-Klick 718 → 12 ms, kein GPU-Leck
+– Technik: Build in drei Teilen, Schriften lokal, Langlauf als Werkzeug (`npm run sim`), Fahrer klickt die richtigen Knöpfe
+Neue Prüfungen: 44 Szenarien (jetzt 121, alle grün). Offen geblieben: Spieler, die ASICs spät kaufen, kommen 2015 ohne Einkommen kaum an Halle und GmbH (Backlog „Offen“). Sechs Fragebögen an den Auftraggeber.
+
+## Runde 2 – 2026-12-06 04:40 – v0.54.0
+Geprüft: Bauen & Inspektor, Shop & Pakete, Umzüge & Standorte, Fähigkeiten & Mini-Spiele, Börse & Kurse (3 Tester mit eigenem Spiel über `drive.mjs`), Geld & Alltag (Langlauf-Simulation in Node: 28 Läufe, 7 Strategien × 4 Schwierigkeiten, 2010–2024) · Gefunden: rund 90 (P0 1, P1 etwa 12, P2 etwa 40, Rest P3/Ideen) · Verbessert (4 Fixer parallel, nach Dateien getrennt, dazu eigene Fixes):
+– P0-Sackgasse in Kapitel 1/2 weg (Papa hilft, wenn sonst nichts mehr geht); ignorierte Mahnung zahlt mit Coins statt Strom zu sperren; keine Aufschub-Schleife bei der Bank; Notverkauf nur so viel wie nötig
+– kein Teleport im Haus über Karte und Tür-Dialog; Türzug an Wohnungstür und NOC-Glastür; unsichtbare Kellerteile nicht mehr greifbar
+– Börse: Limit-Orders zählen zum Vermögen und gehen in der Pleite mit unter, Chart mit echten Spitzen, Achsen, Limit-Linie, Gebühr in Prozent, verständliche Optionen
+– Bauen: Ziel zählt PCs erst mit System, Kontingent-Meldung, Installer erst mit Board, „Kein Strom“ im Inspektor, Platzier-Grund am roten Geist, Lizenz im Konfigurator, Miner mit Kabel, Paketgröße nach Inhalt
+– Standorte und Ziele: Miete im Tür-Dialog, Marker passt zur Ziel-Zeile, neue Zwischenziele für Werkstatt- und RZ-Wartezeiten, gebrauchter Robi von Deniz, Schlagzeilen passend zu den Tageskursen
+Neue Prüfungen: 36 Szenarien (jetzt 77, alle grün). Langlauf-Skript liegt als Entwurf in `scripts/sim/`. Drei Fragen an den Auftraggeber (Ertrag nach Difficulty, Altcoin-Tageskurse, Zimmer über dem Laden).
+
+## Runde 1b – 2026-12-06 02:15 – v0.53.1 (Sofort-Fix)
+Zweiter Blick auf Runde 1 fand eine Regression (P0): „Perlenhochzeit“ am zweiten Spieltag, Lötkolben ohne Namen – Code war hinter Kommentare gerutscht. Behoben, neue Quelltext-Prüfung im Playtest. Übrige Funde des zweiten Blicks (Notverkauf der Grafikkarte, Ziel „Zweiten PC bauen“ verschwindet, Hängen an der Wohnungstür u. a.) gehen in Runde 2.
+
+## Runde 1 – 2026-12-06 02:02 – v0.53.0
+Geprüft: Erste Stunde, Story & Ziele, Welt-Logik, Texte & Namen, Menüs & Bedienung (5 Tester, je mit eigenem Spiel über `drive.mjs`) · Gefunden: rund 130 (P0 1, P1 etwa 20, P2 etwa 60, Rest P3/Ideen) · Verbessert (4 Fixer parallel, nach Dateien getrennt):
+– Papa-Sackgasse weg, Hindernisse ersetzen die Ziel-Zeile, Ziel-Zeile nie leer, Wartezeilen mit richtigem Datum, kein Kral-Angebot nach dem Sieg
+– Schwierigkeit „Entspannt / Normal / Schwer“, viele Namen und Texte kürzer und einheitlich, Tasten in Texten nach Belegung
+– Steckdosenleiste an der Wanddose mit Kabeln, Heizkörper als Sperrfläche, 15 weitere Welt-Logik-Fehler, kein Hängenbleiben an Kanten
+– Uhr im HUD, „Pausiert“-Schild, Esc und Tasten bei Fokus auf Reglern, Esc beim Aufstellen, Beenden-Knopf, Lektionskarten nur mit echter Taste, Monitor-Meldungen verdecken nichts
+– Kleine Coin-Beträge im HUD als „0,000000768“ statt „7,68e-7“
+– Playtest: 21 → 38 Szenarien (neu: `scenarios-welt.mjs`, `scenarios-ui.mjs`); Werkzeug-Fehler behoben (Mausfang nach Neuladen, Platzwahl bei „Neues Spiel“, Messfehler „leere Ziel-Zeile“)
+Offen/geparkt: 15 Punkte unter „Offen“ (meist P3), 1 Frage unter „Wartet auf Auftraggeber“ (10 % Coin-Bonus im Leicht-Modus vs. echte Daten).
+
+## Runde 0 – 2026-12-05 – Einrichtung (v0.52.1)
+Eingerichtet: Skills `/hashwerk-loop` und `/hashwerk-spielen`, Playtest (`scripts/playtest/playtest.mjs`, 8 Szenarien), Fahrer zum freien Spielen (`scripts/playtest/drive.mjs`), Test-Haken (`src/testhooks.js`), Game-Dev-Skills (siehe `.claude/skills/QUELLEN.md`). Erste Funde stehen im Backlog unter „Offen“.

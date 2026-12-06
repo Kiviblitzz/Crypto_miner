@@ -107,10 +107,10 @@ export const PARTS = [...GPUS, ...CPUS, ...PSUS, ...MOBOS];
 //   mult = Graumarkt-Aufschlag auf den Preis, solange das Kontingent gilt
 export const PLACEABLES = [
   // Rig-Rahmen
-  { id: 'tower', kind: 'rig', cat: 'rigs', name: 'Tower-PC-Gehäuse', release: '2005-01', price: 60, size: [0.5, 0.5], maxGpu: 3, minTier: 0, maxTier: 2, desc: 'Klassisches Gehäuse mit Glasseite. Max. 3 GPUs.' },
+  { id: 'tower', kind: 'rig', cat: 'rigs', name: 'Tower-PC', release: '2005-01', price: 60, size: [0.5, 0.5], maxGpu: 3, minTier: 0, maxTier: 2, desc: 'Klassisches Gehäuse mit Glasseite. Max. 3 GPUs.' },
   { id: 'crate', kind: 'rig', cat: 'rigs', skill: 'riser', name: 'Milchkisten-Rig', release: '2011-01', price: 15, size: [0.5, 0.5], maxGpu: 4, minTier: 0, maxTier: 3, desc: 'Der Klassiker 2011: Mainboard in der Milchkiste, GPUs an Risern obendrauf. Max. 4.' },
-  { id: 'frame6', kind: 'rig', cat: 'rigs', skill: 'riser', name: 'Alu-Open-Frame 6×', release: '2013-06', price: 70, size: [1.0, 0.5], maxGpu: 6, minTier: 0, desc: 'Offener Alu-Rahmen für 6 Karten.' },
-  { id: 'frame8', kind: 'rig', cat: 'rigs', skill: 'riser', name: 'Alu-Open-Frame 8×', release: '2016-01', price: 90, size: [1.0, 0.5], maxGpu: 8, minTier: 1, desc: 'Breiter Rahmen für 8 Karten.' },
+  { id: 'frame6', kind: 'rig', cat: 'rigs', skill: 'riser', name: 'Alu-Rahmen 6×', release: '2013-06', price: 70, size: [1.0, 0.5], maxGpu: 6, minTier: 0, desc: 'Offener Alu-Rahmen für 6 Karten.' },
+  { id: 'frame8', kind: 'rig', cat: 'rigs', skill: 'riser', name: 'Alu-Rahmen 8×', release: '2016-01', price: 90, size: [1.0, 0.5], maxGpu: 8, minTier: 1, desc: 'Breiter Rahmen für 8 Karten.' },
   { id: 'frame12', kind: 'rig', cat: 'rigs', skill: 'riser', name: 'Stahl-Rahmen 12×', release: '2017-06', price: 150, size: [1.5, 0.5], maxGpu: 12, minTier: 2, desc: 'Profi-Rahmen für 12 GPUs.' },
 
   // Einzelgeräte (FPGA / USB / ASIC) – algo + hash
@@ -155,7 +155,7 @@ export const PLACEABLES = [
 
   // Halter
   { id: 'shelf', kind: 'holder', cat: 'holder', name: 'Schwerlastregal (8 Plätze)', release: '2000-01', price: 150, size: [1.0, 0.5], slots: 8, minTier: 1, desc: 'Stahlregal für 8 Geräte (ASICs/FPGAs).' },
-  { id: 'rack', kind: 'holder', cat: 'holder', name: '42U-Rack (12 Plätze)', release: '2000-01', price: 1400, size: [1.0, 1.5], slots: 12, minTier: 3, desc: 'Serverschrank mit 12 Einschüben.' },
+  { id: 'rack', kind: 'holder', cat: 'holder', name: 'Serverrack (12 Plätze)', release: '2000-01', price: 1400, size: [1.0, 1.5], slots: 12, minTier: 3, desc: 'Serverschrank mit 12 Einschüben.' },
   { id: 'container', kind: 'holder', cat: 'holder', name: '40-ft-Mining-Container (200)', release: '2017-01', price: 90000, size: [12.5, 3.0], slots: 200, minTier: 5, selfCooled: true, desc: 'Schlüsselfertiger Container mit eigener Kühlung (Lüfterwand bzw. Wasserkreislauf) für 200 ASICs.' },
 
   // Kühlung: cool = abgeführte Wärme in W, watt = eigener Verbrauch

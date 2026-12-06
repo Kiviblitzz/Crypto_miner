@@ -88,7 +88,7 @@ export function moveScene(ui, info = {}) {
     fx.classList.add('morning'); ui.audio?.alarm?.();
     setTimeout(() => {
       fx.classList.add('out'); setTimeout(() => { fx.remove(); ui.sleeping = false; }, 900);
-      const n = info.crates || 0; ui.toast(`Erster Morgen über dem Laden${n ? ` · ${n === 1 ? 'eine Kiste' : `${n} Kisten`} am Rolltor` : ''}`, 'good', 5000);
+      const n = info.crates || 0; ui.toast(`Erster Morgen in der Werkstatt${n ? ` · ${n === 1 ? 'eine Kiste' : `${n} Kisten`} am Rolltor` : ''}`, 'good', 5000);
     }, 1100);
   }, 2400);
 }

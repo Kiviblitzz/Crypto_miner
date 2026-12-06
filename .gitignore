@@ -1,6 +1,11 @@
 node_modules
 dist
 .DS_Store
-.claude/
+.claude/*
+!.claude/agents/
+!.claude/skills/
+playtest-out
+playtest-drive
 release
 play/hashwerk-artifact.html
+scripts/sim/out/

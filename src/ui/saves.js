@@ -3,7 +3,7 @@
 // Esc schließt zuerst die Rückfrage, dann die Liste – erst danach greift main.js (Pause). Speicherlogik: src/sim/saves.js
 import './saves.css';
 import { fmtDate, fmtUSD } from '../sim/game.js';
-import { FACILITY } from '../data/world.js';
+import { FACILITY, DIFFICULTY } from '../data/world.js';
 import { SLOTS } from '../sim/saves.js';
 
 const h = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; };
@@ -140,7 +140,7 @@ export class SavesUI {
     for (const e of L.slots) body.append(this.row(e, mode, inGame));
     if (mode === 'load' && L.autos.length) { sec('Autosaves'); for (const e of L.autos) body.append(this.row(e, mode, inGame)); }
     if (mode === 'load' && L.rescue) { sec('Nach einem Fehler'); body.append(this.row(L.rescue, mode, inGame)); }
-    if (mode === 'save') body.append(h('<div class="sv-foot">Autosave: alle 3 Minuten, morgens und beim Standortwechsel.</div>'));
+    if (mode === 'save') body.append(h(`<div class="sv-foot">${st.cur ? `Dein Spiel speichert auf ${esc(this.label(st.cur))}. Ein anderer Platz bekommt eine Kopie, die du getrennt weiterspielen kannst.<br/>` : ''}Autosave: alle 3 Minuten, morgens und beim Standortwechsel.</div>`)); // Kopie: eigene Kennung, das laufende Spiel bleibt an seinem Platz (sim/saves.js)
     if (msg) body.prepend(h(`<div class="sv-msg">${esc(msg)}</div>`));
   }
   row(e, mode, inGame) {
@@ -148,11 +148,13 @@ export class SavesUI {
     const r = h(`<div class="sv-row" data-name="${e.name}"><div class="sv-main"><div class="sv-t"><b>${esc(name)}</b></div><div class="sv-i"></div><div class="sv-d"></div></div><div class="sv-act"></div></div>`);
     const t = r.querySelector('.sv-t'), i = r.querySelector('.sv-i'), d = r.querySelector('.sv-d'), act = r.querySelector('.sv-act');
     const tag = (txt, cls = '') => t.append(h(`<span class="sv-tag ${cls}">${esc(txt)}</span>`));
-    if (cur) { r.classList.add('cur'); tag('dieses Spiel'); }
+    if (cur) { r.classList.add('cur'); tag('läuft gerade'); }
     if (!e.exists) { r.classList.add('sv-free'); i.textContent = 'Frei'; }
     else {
-      i.textContent = this.info(e) || '–'; d.textContent = when(e.savedAt);
-      if (e.label && e.kind !== 'rescue') tag(e.label, 'dim');
+      const gs = cur && e.ok ? this.game.s : null; // laufender Platz: Werte von jetzt, dazu wann zuletzt gesichert wurde
+      i.textContent = (gs ? this.info({ day: gs.day, cash: gs.cash, site: gs.current }) : this.info(e)) || '–'; d.textContent = gs && e.savedAt ? `zuletzt gespeichert ${when(e.savedAt)}` : when(e.savedAt);
+      if (e.ok && DIFFICULTY[e.diff]) tag(DIFFICULTY[e.diff].name, 'dim'); // Entspannt / Normal / Schwer
+      if (e.label && e.kind !== 'rescue') { const tg = h(`<span class="sv-tag dim">${esc(e.label)}</span>`); if (e.label === 'Kopie') tg.title = 'Eigenes Spiel – läuft getrennt vom Original weiter'; t.append(tg); }
       if (!e.ok) { r.classList.add('bad'); tag(`Beschädigt – ${WHY[e.why] || e.why}`, 'bad'); }
     }
     const btn = (txt, cls, fn, icon) => { const b = h(`<button class="btn small ${cls}">${icon ? svg(icon, 15) : ''}<span>${esc(txt)}</span></button>`); b.onclick = (ev) => { ev.stopPropagation(); fn(); }; act.append(b); return b; };
@@ -168,7 +170,7 @@ export class SavesUI {
   }
   saveTo(e) {
     const st = this.store, own = e.name === st.cur;
-    const go = (overwrite) => { const r = st.saveTo(this.game, e.name, { overwrite }); if (!r.ok) { this.render(r.why === 'gesperrt' ? 'Speichern ist nach dem Fehler gesperrt.' : 'Speichern ging nicht.'); return; } this.closeAll(); this.ui.toast(`Gespeichert: ${this.label(e.name)}.`, 'good', 2400); };
+    const go = (overwrite) => { const r = st.saveTo(this.game, e.name, { overwrite }); if (!r.ok) { this.render(r.why === 'gesperrt' ? 'Speichern ist nach dem Fehler gesperrt.' : 'Speichern ging nicht.'); return; } const cp = r.ok && st.cur && e.name !== st.cur; this.closeAll(); this.ui.toast(cp ? `Kopie auf ${this.label(e.name)} – dein Spiel läuft auf ${this.label(st.cur)} weiter.` : `Gespeichert: ${this.label(e.name)}.`, 'good', cp ? 4200 : 2400); };
     if (!e.exists || own) { go(false); return; }
     this.ask(`${this.label(e.name)} überschreiben?`, e.ok ? `${this.info(e)}\n${when(e.savedAt)}` : 'Beschädigter Stand', 'Überschreiben', () => go(true));
   }

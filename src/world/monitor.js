@@ -1,9 +1,6 @@
 // PC-Monitor in der Wohnung: Kamerafahrt an den Bildschirm, die Börsen-Seite als echtes HTML auf der Bildschirmfläche
-// (matrix3d-Overlay, am Ende pixelgenau) und ohne Fokus eine scharfe Mini-Ansicht auf der Canvas-Textur.
+// (matrix3d-Overlay, am Ende pixelgenau) und ohne Fokus dieselbe Seite auf der Canvas-Textur.
 import * as THREE from 'three';
-import { fmtUSD, fmtCoin, fmtDate, fmtHash } from '../sim/game.js';
-import { PART } from '../data/hardware.js';
-import { coinRate } from '../ui/market.js';
 
 const UP = new THREE.Vector3(0, 1, 0), _c = new THREE.Vector3();
 export const pcScreen = (world) => world.room?.screens?.find((s) => s.kind === 'pc' && s.mesh) || null;
@@ -72,51 +69,91 @@ export class MonitorOverlay {
   }
 }
 
-// ---------- Mini-Ansicht auf der Monitor-Textur (ohne Fokus): aus 2–3 m lesbar ----------
-const FUN = 'Fredoka, Nunito, Arial, sans-serif', TXT = 'Nunito, Arial, sans-serif';
-export function drawPcScreen(world, sc) {
-  const cv = sc.canvas, g = cv.getContext('2d'), W = cv.width, H = cv.height, k = W / 1024, game = world.game, s = game.s;
-  g.setTransform(k, 0, 0, k, 0, 0); g.textBaseline = 'alphabetic'; g.textAlign = 'left';
-  const w = 1024, hh = H / k;
-  const un = world.pcUnread?.() || 0, blink = Math.floor(world.t) % 2 === 0; // neue Nachrichten im Messenger (market.js → chat.js)
-  if (s.feat && !s.flags.miningStarted) { g.fillStyle = '#050403'; g.fillRect(0, 0, w, hh); g.fillStyle = un && blink ? '#4cc47a' : '#3a2a18'; g.beginPath(); g.arc(w - 36, hh - 32, un ? 11 : 8, 0, 7); g.fill(); return; } // aus, Standby-LED (blinkt bei neuer Nachricht)
-  const sm = game.summary[world.facId];
-  if (world.bootT != null && world.t - world.bootT < 5.5) { // Booten: die alte Konsole
-    g.fillStyle = '#140b04'; g.fillRect(0, 0, w, hh); g.fillStyle = '#ffb347'; g.font = 'bold 50px monospace'; g.fillText('miner v0.3 – ' + fmtDate(s.day), 28, 72, w - 56);
-    const pc = game.facObjects(world.facId).find((o) => o.type === 'tower'), gpu = pc?.parts?.gpus?.[0], a = pc && sm?.per.get(pc.uid);
-    const boot = ['Starte Miner ...', gpu ? `GPU gefunden: ${PART[gpu].name}` : `Keine GPU – rechne mit der CPU (${PART[pc?.parts?.cpu]?.name || 'CPU'})`, 'Verbinde mit dem Bitcoin-Netz ...', `Schürfe! ${a?.units?.[0]?.h ? fmtHash(a.units[0].h, 'sha256') : ''}`];
-    g.font = 'bold 46px monospace'; boot.slice(0, 1 + Math.floor((world.t - world.bootT) / 1.1)).forEach((l, i) => g.fillText(l, 28, 170 + i * 76, w - 56));
+// ---------- Monitor aus dem Zimmer: derselbe Bildschirm wie beim Hinsetzen ----------
+// Market.mirror baut die Seite (Reiterleiste, Börse bzw. Nachrichten) unsichtbar in der Größe wie im Sitzen; hier wird sie auf die Textur gemalt:
+// Flächen, Verläufe, Ränder, Texte an ihrer echten Stelle, Icons und Gesichter (SVG) als Bild, der Chart direkt aus seinem Canvas.
+const BOOT_S = 2.6; // wie BOOT_MS in ui.js: so lange fährt der PC beim ersten Einschalten hoch
+const _img = new Map(); let _imgNew = false, _w = null;
+function svgImage(el, color, w, h) {
+  const c = el.cloneNode(true); c.setAttribute('width', Math.max(1, Math.round(w))); c.setAttribute('height', Math.max(1, Math.round(h)));
+  const src = new XMLSerializer().serializeToString(c).replace(/currentColor/g, color); let im = _img.get(src);
+  if (!im) { if (_img.size > 160) _img.clear(); im = new Image(); im.onload = () => { _imgNew = true; if (_w) _w.screensDirty = true; }; im.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(src)}`; _img.set(src, im); }
+  return im.complete && im.naturalWidth ? im : null;
+}
+const len = (v, ref) => (String(v).trim().endsWith('%') ? (parseFloat(v) / 100) * ref : parseFloat(v) || 0);
+function rrect(g, cs, x, y, w, h) { // Pfad (ohne beginPath) mit den Ecken des Elements
+  const m = Math.min(w, h) / 2, r = [cs.borderTopLeftRadius, cs.borderTopRightRadius, cs.borderBottomRightRadius, cs.borderBottomLeftRadius].map((v) => Math.max(0, Math.min(m, len(String(v).split(' ')[0], w))));
+  if (r.some((q) => q > 0) && g.roundRect) g.roundRect(x, y, w, h, r); else g.rect(x, y, w, h);
+}
+function shadows(cs) {
+  const v = cs.boxShadow; if (!v || v === 'none') return [];
+  return v.split(/,(?![^(]*\))/).map((p) => { const col = (p.match(/rgba?\([^)]*\)/) || ['rgba(0,0,0,0)'])[0], n = (p.replace(col, '').match(/-?[\d.]+px/g) || []).map(parseFloat); return { col, x: n[0] || 0, y: n[1] || 0, blur: n[2] || 0, spread: n[3] || 0, inset: /inset/.test(p) }; });
+}
+function gradient(g, bi, x, y, w, h) {
+  const st = [...bi.matchAll(/(rgba?\([^)]*\))\s*([\d.]+%)?/g)]; if (st.length < 2) return null;
+  const gr = bi.startsWith('radial') ? g.createRadialGradient(x, y, 0, x, y, Math.hypot(w, h) * 0.8) : g.createLinearGradient(x, y, x, y + h); // im Spiel: radial oben links, linear von oben nach unten
+  st.forEach((m, i) => gr.addColorStop(Math.max(0, Math.min(1, m[2] ? parseFloat(m[2]) / 100 : i / (st.length - 1))), m[1]));
+  return gr;
+}
+function box(g, cs, x, y, w, h) {
+  const sh = shadows(cs), big = (f) => { g.beginPath(); g.rect(x - 4000, y - 4000, w + 8000, h + 8000); f(); };
+  for (const s of sh) if (!s.inset && !s.blur && (s.x || s.y || s.spread)) { g.save(); big(() => rrect(g, cs, x, y, w, h)); g.clip('evenodd'); g.beginPath(); rrect(g, cs, x + s.x - s.spread, y + s.y - s.spread, w + 2 * s.spread, h + 2 * s.spread); g.fillStyle = s.col; g.fill(); g.restore(); } // harte Schatten (Knopfkante, Trennlinie)
+  if (cs.backgroundColor && !/^(transparent|rgba\(0, 0, 0, 0\))$/.test(cs.backgroundColor)) { g.beginPath(); rrect(g, cs, x, y, w, h); g.fillStyle = cs.backgroundColor; g.fill(); }
+  if (/^(linear|radial)-gradient/.test(cs.backgroundImage)) { const gr = gradient(g, cs.backgroundImage, x, y, w, h); if (gr) { g.beginPath(); rrect(g, cs, x, y, w, h); g.fillStyle = gr; g.fill(); } }
+  for (const s of sh) if (s.inset && !s.blur && (s.spread || s.x || s.y)) { g.save(); g.beginPath(); rrect(g, cs, x, y, w, h); g.clip(); big(() => rrect(g, cs, x + s.x + s.spread, y + s.y + s.spread, w - 2 * s.spread, h - 2 * s.spread)); g.fillStyle = s.col; g.fill('evenodd'); g.restore(); } // Rahmen innen
+  for (const [side, bx, by, bw, bh] of [['Top', 0, 0, 1, 0], ['Bottom', 0, 1, 1, 0], ['Left', 0, 0, 0, 1], ['Right', 1, 0, 0, 1]]) {
+    const bw0 = parseFloat(cs[`border${side}Width`]) || 0; if (!bw0 || cs[`border${side}Style`] === 'none') continue;
+    g.fillStyle = cs[`border${side}Color`]; g.fillRect(x + bx * (w - bw0), y + by * (h - bw0), bw ? w : bw0, bh ? h : bw0);
+  }
+}
+function text(g, node, cs, R, out) {
+  const v = node.nodeValue, a = v.search(/\S/); if (a < 0) return;
+  const rg = document.createRange(); rg.setStart(node, a); rg.setEnd(node, v.trimEnd().length);
+  const rs = [...rg.getClientRects()].filter((r) => r.width > 0); if (!rs.length) return;
+  g.font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`; g.fillStyle = cs.color; g.textBaseline = 'alphabetic'; g.textAlign = 'left';
+  if ('letterSpacing' in g) g.letterSpacing = cs.letterSpacing === 'normal' ? '0px' : cs.letterSpacing;
+  const up = cs.textTransform === 'uppercase', fm = g.measureText('Hg'), asc = fm.fontBoundingBoxAscent ?? parseFloat(cs.fontSize) * 0.8, des = fm.fontBoundingBoxDescent ?? parseFloat(cs.fontSize) * 0.2;
+  const put = (t, r) => { t = up ? t.toUpperCase() : t; g.fillText(t, r.left - R.left, r.top - R.top + (r.height - asc - des) / 2 + asc); out.push(t); };
+  if (rs.every((r) => Math.abs(r.top - rs[0].top) < 2)) { put(v.slice(a).trimEnd().replace(/\s+/g, ' '), rs[0]); return; }
+  const lines = []; // umgebrochener Text (Hinweis unter dem Chart): Wort für Wort in seine Zeile
+  for (const m of v.matchAll(/\S+/g)) { rg.setStart(node, m.index); rg.setEnd(node, m.index + m[0].length); const r = rg.getClientRects()[0]; if (!r) continue; const L = lines[lines.length - 1]; if (L && Math.abs(L.r.top - r.top) < 2) L.t += ` ${m[0]}`; else lines.push({ t: m[0], r }); }
+  for (const L of lines) put(L.t, L.r);
+}
+function paint(g, el, R, out) {
+  const cs = getComputedStyle(el); if (cs.display === 'none' || cs.visibility === 'hidden' || +cs.opacity === 0) return;
+  const r = el.getBoundingClientRect(), x = r.left - R.left, y = r.top - R.top, w = r.width, h = r.height, tag = el.tagName.toLowerCase();
+  if (tag === 'svg') { const im = w && h && svgImage(el, cs.color, w, h); if (im) g.drawImage(im, x, y, w, h); return; }
+  if (tag === 'canvas') { if (w && h && el.width && el.height) g.drawImage(el, x, y, w, h); return; }
+  if (tag === 'input') { // Häkchen bzw. Schieber in den Extras der Börse
+    g.fillStyle = 'rgba(255,255,255,.16)';
+    if (el.type === 'checkbox') { g.beginPath(); g.roundRect?.(x, y, w, h, 3); g.fillStyle = el.checked ? '#f0b54a' : 'rgba(255,255,255,.16)'; g.fill(); }
+    else if (el.type === 'range') { const k = (+el.value - +el.min) / ((+el.max - +el.min) || 1); g.fillRect(x, y + h / 2 - 2, w, 4); g.fillStyle = '#f0b54a'; g.fillRect(x, y + h / 2 - 2, w * k, 4); g.beginPath(); g.arc(x + w * k, y + h / 2, h * 0.4, 0, 7); g.fill(); }
     return;
   }
-  // Börse im Kleinen: Kurs groß, Änderung, 30-Tage-Linie, Mining-Status, Bestand
-  const bg = g.createLinearGradient(0, 0, 0, hh); bg.addColorStop(0, '#1b1a1d'); bg.addColorStop(1, '#0e0e10'); g.fillStyle = bg; g.fillRect(0, 0, w, hh);
-  const p = game.price('BTC'), p7 = game.price('BTC', s.day - 7), ch = p7 > 0 ? (p / p7 - 1) * 100 : null, L = 56, R = w - 56;
-  g.fillStyle = '#f7931a'; g.beginPath(); g.arc(L + 22, 58, 22, 0, 7); g.fill(); g.fillStyle = '#1a1206'; g.font = `700 30px ${FUN}`; g.textAlign = 'center'; g.fillText('₿', L + 22, 69); g.textAlign = 'left';
-  g.fillStyle = '#b4aa9d'; g.font = `700 40px ${TXT}`; g.fillText('BITCOIN', L + 62, 73);
-  if (ch != null) { g.textAlign = 'right'; g.fillStyle = ch >= 0 ? '#73d99f' : '#ff8a80'; g.font = `700 48px ${FUN}`; g.fillText(`${ch >= 0 ? '▲' : '▼'} ${Math.abs(ch).toLocaleString('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} %`, R, 74); g.textAlign = 'left'; }
-  g.fillStyle = '#f5efe6'; g.font = `700 172px ${FUN}`; g.fillText(fmtUSD(p), L - 6, 236, R - L);
-  // 30 Tage
-  const pts = []; for (let d = s.day - 30; d <= s.day; d++) { const v = game.price('BTC', d); if (v > 0) pts.push(v); }
-  if (pts.length > 2) {
-    const mn = Math.min(...pts), mx = Math.max(...pts), y0 = 268, y1 = 360, X = (i) => L + (i / (pts.length - 1)) * (R - L), Y = (v) => y1 - ((v - mn) / (mx - mn || 1)) * (y1 - y0);
-    const gr = g.createLinearGradient(0, y0, 0, y1 + 10); gr.addColorStop(0, 'rgba(240,181,74,.28)'); gr.addColorStop(1, 'rgba(240,181,74,0)');
-    g.beginPath(); pts.forEach((v, i) => (i ? g.lineTo(X(i), Y(v)) : g.moveTo(X(i), Y(v)))); g.lineTo(R, y1 + 10); g.lineTo(L, y1 + 10); g.closePath(); g.fillStyle = gr; g.fill();
-    g.beginPath(); pts.forEach((v, i) => (i ? g.lineTo(X(i), Y(v)) : g.moveTo(X(i), Y(v)))); g.strokeStyle = '#f0b54a'; g.lineWidth = 6; g.lineJoin = 'round'; g.lineCap = 'round'; g.stroke();
-    g.fillStyle = '#f0b54a'; g.beginPath(); g.arc(R, Y(pts[pts.length - 1]), 11, 0, 7); g.fill();
-  }
-  // Mining-Status: groß, das zweite, was man aus der Entfernung lesen können soll
-  const r = coinRate(game, 'BTC'), on = r.perDay > 0, tripped = sm?.tripped;
-  g.fillStyle = on ? '#73d99f' : tripped ? '#ff8a80' : '#f0b54a'; g.beginPath(); g.arc(L + 20, 438, on && Math.floor(world.t) % 2 ? 15 : 13, 0, 7); g.fill();
-  g.font = `700 82px ${FUN}`; g.fillText(on ? `schürft ${fmtCoin(r.perDay)} BTC/Tag` : tripped ? 'Sicherung raus!' : 'Miner pausiert', L + 56, 466, R - L - 56);
-  const wl = s.wallet.BTC, have = world.liveBtc?.() ?? wl.ex + wl.cold; // wie im HUD: mit dem heute schon Geschürften (Market setzt liveBtc)
-  g.fillStyle = '#b4aa9d'; g.font = `700 50px ${TXT}`; g.fillText(`Du hast ${fmtCoin(have)} BTC`, L, 548, R - L);
-  if (un) msgBanner(g, w, hh, un, blink);
+  const op = +cs.opacity < 1; if (op) { g.save(); g.globalAlpha *= +cs.opacity; }
+  if (w && h) box(g, cs, x, y, w, h);
+  const clip = w && h && !/^visible( visible)?$/.test(cs.overflow); if (clip) { g.save(); g.beginPath(); rrect(g, cs, x, y, w, h); g.clip(); }
+  for (const n of el.childNodes) { if (n.nodeType === 3) text(g, n, cs, R, out); else if (n.nodeType === 1) paint(g, n, R, out); }
+  if (clip) g.restore(); if (op) g.restore();
 }
-// „1 neue Nachricht“: grüne Leiste oben über der Börse, blinkt im Sekundentakt – ohne Handy die Benachrichtigung schlechthin
-function msgBanner(g, w, hh, n, on) {
-  const y = 0, bh = 104;
-  g.fillStyle = on ? '#2f9d5c' : '#1f6b3f'; g.fillRect(0, y, w, bh);
-  g.fillStyle = '#eafff0'; g.beginPath(); g.roundRect?.(46, y + 26, 72, 52, 10); if (!g.roundRect) g.rect(46, y + 26, 72, 52); g.fill();
-  g.strokeStyle = on ? '#2f9d5c' : '#1f6b3f'; g.lineWidth = 6; g.lineJoin = 'round'; g.beginPath(); g.moveTo(52, y + 32); g.lineTo(82, y + 56); g.lineTo(112, y + 32); g.stroke();
-  g.fillStyle = '#ffffff'; g.font = `700 64px ${FUN}`; g.textAlign = 'left'; g.fillText(n === 1 ? '1 neue Nachricht' : `${n} neue Nachrichten`, 146, y + 74, w - 190);
+
+// Rückgabe false: nichts Neues, Textur bleibt (World.drawScreens lädt sie dann nicht neu hoch). sc.drawn: was gerade drauf steht (Playtest)
+export function drawPcScreen(world, sc) {
+  const cv = sc.canvas, g = cv.getContext('2d'), W = cv.width, H = cv.height, game = world.game, s = game.s; _w = world;
+  const un = world.pcUnread?.() || 0, blink = Math.floor(world.t) % 2 === 0; // neue Nachrichten im Messenger (market.js → chat.js)
+  const flat = (sig, f) => { if (sc.sig === sig) return false; sc.sig = sig; sc.drawn = { off: sig }; g.setTransform(W / 1024, 0, 0, W / 1024, 0, 0); f(1024, H / (W / 1024)); return true; };
+  if (game.summary?.[world.facId]?.tripped) return flat('aus', (w, hh) => { g.fillStyle = '#020202'; g.fillRect(0, 0, w, hh); }); // Sicherung raus: Bildschirm schwarz
+  if (s.feat && !s.flags.miningStarted) return flat(`standby${un ? (blink ? 2 : 1) : 0}`, (w, hh) => { g.fillStyle = '#050403'; g.fillRect(0, 0, w, hh); g.fillStyle = un && blink ? '#4cc47a' : '#3a2a18'; g.beginPath(); g.arc(w - 36, hh - 32, un ? 11 : 8, 0, 7); g.fill(); }); // aus, Standby-LED (blinkt bei neuer Nachricht)
+  if (world.focus?.page && world.focusK >= 1 && sc.sig) return false; // man sitzt davor: die echte Seite liegt darüber
+  const boot = world.powerT != null && world.t - world.powerT < BOOT_S; // gerade eingeschaltet: im Kasten „Dein PC schürft“ steht, was das PC-Fenster zeigt
+  const m = world.pcMirror?.({ boot, size: (top) => monitorPose(world, top) });
+  if (!m) return flat('leer', (w, hh) => { g.fillStyle = '#121214'; g.fillRect(0, 0, w, hh); });
+  const sig = `${m.sig}|${W}x${H}`; if (sig === sc.sig && !_imgNew) return false;
+  _imgNew = false;
+  const R = m.el.getBoundingClientRect(); if (!R.width || !R.height) return false;
+  g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = '#121214'; g.fillRect(0, 0, W, H);
+  g.setTransform(W / R.width, 0, 0, H / R.height, 0, 0); // Seite im Seitenverhältnis des Bildschirms, auf die Textur gestreckt
+  const out = []; paint(g, m.el, R, out);
+  sc.sig = sig; sc.drawn = { ...m.drawn, boot, texts: out };
+  return true;
 }
