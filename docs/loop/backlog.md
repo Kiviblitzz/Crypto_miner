@@ -46,6 +46,30 @@ Format: `- [P1] Bereich: Problem (Quelle) → Datei`. P0 Absturz/Datenverlust/Sa
 - [P3] Technik: `creditPending`/`s.accr` merkt sich nur eine Coin pro Tag. Heute ruft es nur BTC auf, wer es für weitere Coins nutzt, muss das erst erweitern (Quelle: Runde 1, UI-Fixer) → `src/sim/game.js`
 
 ## Wartet auf Auftraggeber
+- **ICO-Größe** (Runde 3, Langlauf): Der ICO bringt bis zu 30 Mio. $ in Ether für höchstens 400.000 $ Kosten und ohne Pflichten, die größte Gratis-Spitze im Spiel. Fragebogen:
+  ```json
+  {"questions":[{"question":"Der ICO bringt bis zu 30 Mio. $ in Ether für höchstens 400.000 $ Kosten und ohne Pflichten. Wie groß soll er sein?","header":"ICO","multiSelect":false,"options":[{"label":"Kleiner und mit Pflicht (Empfohlen)","description":"Höchstens 10 % des Vermögens bzw. 5 Mio. $; Token-Halter bekommen 3 Jahre 10 % der Mining-Erlöse"},{"label":"Nur kleiner","description":"Höchstens 5 Mio. $, sonst wie jetzt"},{"label":"So lassen","description":"Großer Gratis-Topf wie jetzt"}]}]}
+  ```
+- **ASIC-Vorbestellung 2013** (Runde 3, Langlauf): Ob man reich wird, entscheidet in allen 23 Testläufen fast nur der erste ASIC bis März 2013. Eingebaut ist jetzt nur Deniz’ Hinweis im Dezember 2012 (nicht auf Schwer). Fragebogen:
+  ```json
+  {"questions":[{"question":"Der erste ASIC bis März 2013 entscheidet fast alles. Deniz warnt jetzt im Dezember 2012 vor. Soll man ab Januar 2013 auch vorbestellen können?","header":"ASIC 2013","multiSelect":false,"options":[{"label":"Ja, Vorbestellung (Empfohlen)","description":"Wie die echten Avalon-Batches: ab Januar anzahlen, Lieferung im Februar/März"},{"label":"Nur der Hinweis","description":"Bleibt wie jetzt: Nachricht im Dezember, kaufen erst, wenn es sie gibt"},{"label":"Gar kein Hinweis","description":"Wer es verpasst, hat Pech – wie in echt"}]}]}
+  ```
+- **Pakete tragen** (Runde 3, Spielgefühl): Heute ist das Paket an der Tür mit einem Klick ausgepackt. Fragebogen:
+  ```json
+  {"questions":[{"question":"Sollen Pakete getragen werden? Du hebst den Karton an der Tür auf, trägst ihn zum PC und packst ihn dort aus.","header":"Pakete","multiSelect":false,"options":[{"label":"Ja, Karton tragen (Empfohlen)","description":"Karton in den Händen, auspacken am PC oder Tisch – fühlt sich echter an, kostet ein paar Sekunden Laufen"},{"label":"Nur am Anfang tragen","description":"Die ersten Pakete trägt man selbst, später packt man direkt an der Tür aus"},{"label":"So lassen wie jetzt","description":"Paket an der Tür anklicken, Teile sind sofort im Lager"}]}]}
+  ```
+- **Aufträge in Wartezeiten** (Runde 3, Vergleich): Zwischen zwei Kapiteln wartet man oft über ein Jahr nur auf ein Datum (z. B. „2019 mit Gewinn abschließen“). Neue Zwischenziele helfen etwas, ein eigenes System fehlt. Fragebogen:
+  ```json
+  {"questions":[{"question":"Zwischen zwei Kapiteln wartet man oft über ein Jahr nur auf ein Datum. Was soll es in solchen Phasen zu tun geben?","header":"Leerlauf","multiSelect":false,"options":[{"label":"Aufträge von Leuten (Empfohlen)","description":"Papa, Opa, Lindqvist & Co. melden sich mit kleinen Aufträgen mit Frist (z. B. „30 Tage ohne Sicherungsausfall“). Belohnung: Geld, Punkte, Beziehung"},{"label":"Herausforderungen mit Uhr","description":"Ab und zu eine sichtbare Herausforderung mit Zeitlimit und Belohnung, ohne Person dahinter"},{"label":"Bonusziele dann zeigen","description":"Die versteckten Bonusziele werden in Wartezeiten sichtbar"},{"label":"So lassen","description":"Wartezeiten bleiben, man spult vor"}]}]}
+  ```
+- **Verkaufs-Rückblick** (Runde 3, Vergleich): 124 BTC für 7,46 $ verkauft – das Spiel merkt es sich nicht sichtbar. Fragebogen:
+  ```json
+  {"questions":[{"question":"Sollen deine eigenen Bitcoin-Verkäufe später mit dem heutigen Kurs gezeigt werden (z. B. „124 BTC für 7,46 $ verkauft – heute 7,2 Mio. $ wert“)?","header":"Verkäufe","multiSelect":false,"options":[{"label":"Ja, mit Witz (Empfohlen)","description":"Kleiner Bereich im Logbuch plus eine Zeile in der Börse, Deniz kommentiert trocken"},{"label":"Ja, nur Zahlen","description":"Nüchterne Liste im Logbuch"},{"label":"Nur im Jahresrückblick","description":"Wie jetzt beim ersten Winter, aber für alle Verkäufe des Jahres"},{"label":"Nein","description":"Kein Vergleich, damit sich Verkaufen nicht schlecht anfühlt"}]}]}
+  ```
+- **Platz in der Fjordhalle** (Runde 3, Vergleich): Mit 48 Racks steht „Platz 48/48“, die Halle (64 × 40 m) sieht aber fast leer aus. Fragebogen:
+  ```json
+  {"questions":[{"question":"In der Fjordhalle zeigt das Spiel mit 48 Racks schon „Platz 48/48“, obwohl die Halle fast leer aussieht. Was soll gelten?","header":"Fjord-Platz","multiSelect":false,"options":[{"label":"Platz nach Fläche (Empfohlen)","description":"Kleine Racks belegen weniger Platz. Die Halle ist erst voll, wenn sie voll aussieht"},{"label":"Nur Container dort","description":"In der Fjordhalle stellt man nur Container auf"},{"label":"So lassen, mit Hinweis","description":"Bleibt bei 48 Plätzen, der Shop sagt: „Hier lohnen nur Container.“"}]}]}
+  ```
 - **Mining-Ertrag genau nach echter Difficulty** (Runde 2, Börse-Test): Das Spiel rechnet mit fest 144 Blöcken am Tag. In Boomjahren (2011, 2013, 2017) wurden real mehr gefunden, darum bringt Mining im Spiel 10–23 % weniger, als die echte Schwierigkeit ergibt. Kurse und Daten stimmen, nur die Formel. Korrektur verschiebt die Balance. Fragebogen:
   ```json
   {"questions":[{"question":"Bitcoin-Ertrag soll exakt zur echten Schwierigkeit passen. In Boomjahren (2011, 2013, 2017) bringt Mining dadurch bis zu 20 % mehr. Korrigieren?","header":"Ertrag","multiSelect":false,"options":[{"label":"Ja, korrigieren (Empfohlen)","description":"Ertrag wie in echt; falls es zu schnell wird, werden Ziele oder Preise drumherum angepasst, nie die Kurse"},{"label":"Nein, so lassen","description":"Etwas weniger Ertrag als in echt, Balance bleibt wie jetzt"}]}]}

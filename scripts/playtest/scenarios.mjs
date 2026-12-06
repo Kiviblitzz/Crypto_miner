@@ -30,6 +30,8 @@ function swallowed() {
 import { UI_SCENARIOS } from './scenarios-ui.mjs';
 import { SCENARIOS_DATEN } from './scenarios-daten.mjs';
 import { SCENARIOS_BOERSE } from './scenarios-boerse.mjs';
+import { SCENARIOS_SIM } from './scenarios-sim.mjs';
+import { SCENARIOS_TECHNIK } from './scenarios-technik.mjs';
 
 const words = (s) => (s || '').split(/\s+/).filter(Boolean).length;
 // sichtbar: nicht .hidden, hat eine Fläche, nicht unsichtbar gestellt (offsetParent taugt nicht: bei position: fixed immer null)
@@ -406,4 +408,6 @@ export const SCENARIOS = [
   ...UI_SCENARIOS,
   ...SCENARIOS_DATEN,
   ...SCENARIOS_BOERSE,
+  ...SCENARIOS_SIM,
+  ...SCENARIOS_TECHNIK,
 ];
