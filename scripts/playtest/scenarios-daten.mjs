@@ -1,13 +1,15 @@
 // Szenarien des Fixers „Daten“ (Runde 2 und 3): Ziele, Robi-Ausweg, Schlagzeilen, Umzugs-Texte, Kleinkram in den Daten;
 // Runde 3: Schwer, Kapitel-1-Ausweg über Papa, neue Zwischenziele, ASIC-Ankündigung, Fork-Auszahlung, Chronik beim Umzug.
+// Fixer „Sim/Story“: sim-ico-raus, sim-asic-hinweis, sim-entspannt, sim-auftraege, sim-fjord-flaeche (ganz unten).
 // Meist reine Daten-Prüfungen in Node; wo Spiel-Logik nötig ist, über window.__hw (mit t.note gesagt).
 import { toDay } from '../../src/data/history.js';
 import { CHAPTERS, NEWS, FACILITY, UPGRADES, MESSAGES, DIFFICULTY, FEATURES } from '../../src/data/world.js';
-import { EVENT } from '../../src/data/events.js';
+import { EVENT, EVENTS } from '../../src/data/events.js';
 import { HOME_EVENTS } from '../../src/data/papa.js';
 import { BANK_EVENTS } from '../../src/data/events_bank.js';
 import { ENDLESS_GOALS } from '../../src/data/endless.js';
-import { PLACEABLE } from '../../src/data/hardware.js';
+import { PLACEABLE, PLACEABLES, FIRST_ASIC_DAY } from '../../src/data/hardware.js';
+import { JOBS, JOB_GAP, JOB_MAX } from '../../src/data/auftraege.js';
 import { SKILL } from '../../src/data/skills.js';
 import { Game } from '../../src/sim/game.js';
 import { kralCall, epilog } from '../../src/data/finale.js';
@@ -94,8 +96,8 @@ export const SCENARIOS_DATEN = [
         t.check(ok, `${new Date(it.day * 864e5).toISOString().slice(0, 10)} „${it.text}“ – Spielkurs ${p}, Hoch der letzten Tage ${mx}`);
       }
       t.check(n >= 10, `${n} Schlagzeilen mit Kurs geprüft`);
-      t.check(/67\.540/.test(NEWS.find((x) => x.day === toDay('2021-11-10')).text), 'Allzeithoch 2021 = höchster Tageskurs im Spiel (67.540 $)');
-      const m4 = MESSAGES.find((m) => m.id === 'm4'); t.check(/0,40 \$/.test(m4.text) && Math.abs(g.price('BTC', toDay('2010-11-06')) - 0.4) < 0.005, `Deniz' 0,40 $ am 06.11.2010 (${m4.text})`);
+      t.check(/67\.560/.test(NEWS.find((x) => x.day === toDay('2021-11-10')).text), 'Allzeithoch 2021 = höchster Tageskurs im Spiel (67.560 $)');
+      const m4 = MESSAGES.find((m) => m.id === 'm4'); t.check(/0,39 \$/.test(m4.text) && Math.abs(g.price('BTC', toDay('2010-11-06')) - 0.39) < 0.005, `Deniz' 0,39 $ am 06.11.2010 (${m4.text})`);
     },
   },
   {
@@ -138,7 +140,7 @@ export const SCENARIOS_DATEN = [
     async run(t) {
       const { easy, normal, hard } = DIFFICULTY;
       t.check(hard.elec === 1.2 && hard.exLoss === 1.5 && Math.abs(hard.fee - 4 / 3) < 1e-9 && hard.loanCoin === 0.6 && hard.moveDays === 30, `Schwer-Werte (elec ${hard.elec}, exLoss ${hard.exLoss}, fee ${hard.fee}, loanCoin ${hard.loanCoin}, moveDays ${hard.moveDays})`);
-      t.check(easy.elec === 0.85 && easy.cash === 1200 && easy.exLoss === 0.5 && !('fee' in easy) && !('moveDays' in easy) && !('loanCoin' in easy), 'Entspannt unverändert');
+      t.check(easy.elec === 0.75 && easy.cash === 1500 && easy.exLoss === 0.5 && !('rev' in easy) && !('fee' in easy) && !('moveDays' in easy) && !('loanCoin' in easy), `Entspannt: Strom ×0,75 statt Coin-Bonus, Börsen-Pech halb, mehr Startgeld (elec ${easy.elec}, cash ${easy.cash}; sim-entspannt)`);
       t.check(normal.cash === 1000 && normal.exLoss === 1 && !('elec' in normal) && !('fee' in normal) && !('moveDays' in normal) && !('loanCoin' in normal), 'Normal unverändert');
       t.warn(words(hard.desc) <= 12 && !/Fixer|Runde|Faktor/.test(hard.desc), `Beschreibung kurz („${hard.desc}“)`);
       const gn = prep('normal'), gh = prep('hard');
@@ -258,14 +260,12 @@ export const SCENARIOS_DATEN = [
     },
   },
   {
-    name: 'daten-r3-nachrichten', title: 'ASIC-Ankündigung Dezember 2012 (nicht auf Schwer), Fork 2017 zahlt auf den Bestand beim Eintreffen, ein Chronik-Eintrag beim Umzug',
+    name: 'daten-r3-nachrichten', title: 'ASIC-Hinweis erst mit den ersten ASICs im Shop (Details: sim-asic-hinweis), Fork 2017 zahlt auf den Bestand beim Eintreffen, ein Chronik-Eintrag beim Umzug',
     async run(t) {
       const m = MESSAGES.find((x) => x.id === 'mAsic');
       if (t.check(!!m, 'Nachricht mAsic vorhanden')) {
-        t.check(m.from === 'Deniz' && /Spezialchips/.test(m.text) && /Leg was zurück/.test(m.text), `Deniz: „${m.text}“`);
-        const g = prep(), gh = prep('hard'), ge = prep('easy'); g.s.day = gh.s.day = ge.s.day = toDay('2012-12-10'); g.checkMessages(); gh.checkMessages(); ge.checkMessages();
-        t.check(msgs(g.s).includes('mAsic') && msgs(ge.s).includes('mAsic') && !msgs(gh.s).includes('mAsic'), 'Kommt im Dezember 2012 auf Normal und Entspannt, nicht auf Schwer');
-        const g2 = prep(); g2.s.day = toDay('2012-11-20'); g2.checkMessages(); t.check(!msgs(g2.s).includes('mAsic'), 'Nicht schon im November');
+        t.check(m.from === 'Deniz' && /im Shop/.test(m.text) && !/Leg was zurück|bald/.test(m.text), `Deniz: „${m.text}“`);
+        const g = prep(); g.s.day = toDay('2012-12-10'); g.checkMessages(); t.check(!msgs(g.s).includes('mAsic'), 'Keine Vorwarnung im Dezember 2012 mehr');
       }
       // Fork 2017: wer nach der Nachricht Coins umbucht, bekommt nicht den Cold-Wallet-Satz für alles
       { const g = prep(), s = g.s; s.day = toDay('2017-08-01'); s.wallet.BTC.ex = 100; s.wallet.BTC.cold = 0; for (const e of Object.keys(EVENT)) if (e !== 'fork17') s.ev.done[e] = 1;
@@ -385,6 +385,161 @@ export const SCENARIOS_DATEN = [
         s.day += 3; g.checkMessages(); const m = s.messages.find((x) => x.id === 'm17'); t.check(!!m && !/^Viktor Kral, MONOLITH/.test(m.text), `Nachtrag drei Tage später: „${m?.text}“`); }
       for (const left of [false, true]) { const g = prep(), s = g.s; s.flags.denizLeft = left; s.day = toDay('2021-05-21'); g.checkMessages(); const m = s.messages.find((x) => x.id === 'm26');
         t.check(!!m && (left ? !/für uns/.test(m.text) && /Kral/.test(m.text) : /für uns/.test(m.text)), `Deniz ${left ? 'bei MONOLITH' : 'im Team'}: „${m?.text}“`); }
+    },
+  },
+  // ================= Fixer „Sim/Story“ =================
+  {
+    name: 'sim-ico-raus', title: 'ICO raus: ico/icoreg kommen nie mehr, alter Stand mit offenem ICO (und icoreg in der Warteschlange) lädt, Ether bleibt, kein Papierkram in Ereignissen',
+    async run(t) {
+      t.check(!EVENT.ico && !EVENT.icoreg && !EVENTS.some((e) => /^ico/.test(e.id)), 'Ereignisse ico und icoreg gibt es nicht mehr');
+      const PAPER = /Anw[aä]lt|Aufsicht|Prospekt|Formular|Steuerberater|Papierkram|Antrag|Vorkaufsrecht|Behörde|Bußgeld|Whitepaper/;
+      const src = (v) => (typeof v === 'function' ? String(v) : String(v ?? ''));
+      const bad = EVENTS.filter((e) => [e.title, e.text, ...(e.choices || []).flatMap((c) => [c.label, c.hint, c.reply])].some((p) => PAPER.test(src(p)))).map((e) => e.id);
+      t.check(!bad.length, `Kein Papierkram (Anwalt, Aufsicht, Antrag …) in Ereignissen (${bad.join(', ') || 'keins'})`);
+      const sp = EVENT.strompreisbremse, last = sp.choices[sp.choices.length - 1];
+      t.check(sp.choices.length === 2 && !last.cost && !last.need && sp.choices.every((c) => /"mult":0\.8/.test(JSON.stringify(c.fx))), `Strompreisbremse: Papa erledigt es, eine Entscheidung, beide −20 % Strom (${sp.choices.map((c) => c.label).join(' / ')})`);
+      t.check(EVENT.einbruch.choices[0].label === 'Alarmanlage einbauen', `Einbruch: „${EVENT.einbruch.choices[0].label}“`);
+      // Alter Stand (Node): ICO offen, icoreg wartet, Ether aus dem ICO
+      { const g = prep(), s = g.s; s.day = toDay('2017-07-20'); s.wallet.ETH.ex = 250; s.flags.ico = s.day; s.stats.icoUSD = 50000;
+        s.ev.open = { id: 'ico', key: 'ico', day: s.day, until: s.day + 30 }; s.ev.later = [{ id: 'icoreg', day: s.day + 100 }, { id: 'forgedeliv', day: s.day + 5 }]; delete s.jobs;
+        const g2 = new Game(), ok = g2.load(JSON.stringify(s)), s2 = g2.s;
+        t.check(ok && s2.ev.open === null, `Laden klappt, das offene ICO ist weg (ok=${ok}, offen=${s2.ev.open?.id || '–'})`);
+        t.check(!s2.ev.later.some((l) => l.id === 'icoreg') && s2.ev.later.some((l) => l.id === 'forgedeliv'), `Warteschlange: icoreg raus, andere bleiben (${s2.ev.later.map((l) => l.id).join(', ')})`);
+        t.check(s2.wallet.ETH.ex === 250 && !!s2.flags.ico && s2.stats.icoUSD === 50000, 'Ether, Flag und Statistik aus dem ICO bleiben');
+        let seen = [], err = null; try { for (let i = 0; i < 40; i++) { g2.advanceDay(); const o = s2.ev.open; if (o) { seen.push(o.id); const e = EVENT[o.id]; g2.chooseEvent(e?.fallback ?? (e?.choices?.length || 1) - 1, true); } } } catch (e) { err = e; }
+        t.check(!err && !seen.some((id) => /^ico/.test(id)), `40 Tage weiter ohne Fehler und ohne ICO (${err ? err.message : seen.join(', ') || 'keine Ereignisse'})`); }
+      // Im Spiel: alten Stand mit offenem ICO laden, Zeit laufen lassen
+      await t.newGame('normal');
+      const r = await t.hw(() => { const g = window.__hw.game, raw = JSON.parse(JSON.stringify(g.s)); raw.ev.open = { id: 'ico', key: 'ico', day: raw.day, until: raw.day + 30 }; raw.ev.later = [{ id: 'icoreg', day: raw.day + 1 }]; raw.wallet.ETH.ex = 42; raw.flags.ico = raw.day; delete raw.jobs;
+        const ok = g.load(JSON.stringify(raw)); return { ok, open: g.s.ev.open?.id || null, later: g.s.ev.later.map((l) => l.id), eth: g.s.wallet.ETH.ex, jobs: !!g.s.jobs }; });
+      t.check(r.ok && !r.open && !r.later.includes('icoreg') && r.eth === 42 && r.jobs, `Im Spiel geladen: offen=${r.open}, Schlange=${r.later.join(',') || '–'}, ETH ${r.eth}, Aufträge-Zustand ${r.jobs}`);
+      await t.advance(3000);
+      const r2 = await t.hw(() => ({ open: window.__hw.game.s.ev.open?.id || null }));
+      t.check(!/^ico/.test(r2.open || ''), `Danach kein ICO-Ereignis (${r2.open || '–'})`);
+      await t.shot('alter-stand');
+    },
+  },
+  {
+    name: 'sim-asic-hinweis', title: 'ASIC-Hinweis: Deniz meldet sich genau an dem Tag, an dem der erste ASIC im Shop steht – auf jeder Stufe, ohne Vorwarnung, eine Nachricht',
+    async run(t) {
+      t.note('Reine Node-Prüfung (Game ohne Browser).');
+      const first = Math.min(...PLACEABLES.filter((d) => d.kind === 'device' && d.algo === 'sha256' && d.look !== 'fpga' && d.look !== 'usb').map((d) => d.releaseDay));
+      t.check(FIRST_ASIC_DAY === first && FIRST_ASIC_DAY === PLACEABLE.gla1.releaseDay, `FIRST_ASIC_DAY = Glacier A1 (${new Date(FIRST_ASIC_DAY * 864e5).toISOString().slice(0, 10)})`);
+      const asicNow = (g) => PLACEABLES.some((d) => d.kind === 'device' && d.algo === 'sha256' && d.look !== 'fpga' && d.look !== 'usb' && g.available(d));
+      for (const diff of ['easy', 'normal', 'hard']) {
+        const g = prep(diff), s = g.s; unlock(s, ['keller', 'werkstatt']); s.chapter = 2;
+        const step = (d) => { s.day = d; g.checkMessages(); g.skDue(); };
+        step(toDay('2012-12-10')); const dec = msgs(s).includes('mAsic');
+        step(FIRST_ASIC_DAY - 1); const pre = msgs(s).includes('mAsic') || g.knows('asic') || asicNow(g);
+        step(FIRST_ASIC_DAY); const news = s.messages.filter((m) => m.day === FIRST_ASIC_DAY && /ASIC/.test(m.text));
+        t.check(!dec && !pre, `${diff}: nichts vorher (Dezember: ${dec}, Vortag: ${pre})`);
+        t.check(msgs(s).includes('mAsic') && asicNow(g) && g.knows('asic') && news.length === 1 && news[0].from === 'Deniz', `${diff}: am Tag der ersten ASICs genau eine Nachricht von Deniz, Shop hat einen, Fähigkeit gelernt (${news.length}× „${news[0]?.text}“)`);
+      }
+      { const g = prep(), s = g.s; s.messages.push({ id: 'mAsic', day: toDay('2012-12-05'), from: 'Deniz', text: 'alt', read: true }); s.day = FIRST_ASIC_DAY; g.checkMessages();
+        t.check(msgs(s).filter((id) => id === 'mAsic').length === 1 && msgs(s).includes('m14'), 'Alter Stand mit dem früheren Dezember-Hinweis: kein zweites mAsic, dafür m14 am Tag der ersten ASICs'); }
+      { const g = prep(), s = g.s; s.day = FIRST_ASIC_DAY; g.checkMessages(); t.check(!msgs(s).includes('m14'), 'Neuer Stand: kein m14 neben mAsic'); }
+      t.check(toDay(EVENT.forgebox.when.date) > FIRST_ASIC_DAY, `Forgebox-Vorbestellung erst danach (${EVENT.forgebox.when.date})`);
+      const tw = MESSAGES.find((x) => x.id === 't_gpuwait'); t.check(!/ASIC/.test(tw.text), `Deniz-Tipp „GPUs lohnen nicht“ ohne ASIC-Vorwarnung („${tw.text}“)`);
+      t.check(!SKILL.asic.dueMsg, 'Fähigkeit „ASIC in Betrieb nehmen“ ohne eigene zweite Nachricht (kommt mit mAsic)');
+    },
+  },
+  {
+    name: 'sim-entspannt', title: 'Entspannt: kein Coin-Bonus mehr (gleicher Ertrag wie Normal), dafür mehr Startgeld, Papa hilft bis 8.000 $, Shop −10 %, halb so viele Ausfälle, seltener Pech',
+    async run(t) {
+      const { easy, normal, hard } = DIFFICULTY;
+      t.check(![easy, normal, hard].some((d) => 'rev' in d), 'Keine Stufe hat einen Ertrags-Faktor (rev)');
+      const mk = (diff) => { const g = prep(diff), s = g.s; s.day = toDay('2013-03-01'); unlock(s, ['keller', 'werkstatt']); g.addObject('werkstatt', 'gla1', 3, 3, 0, null, true); g.dayUpdate(true); return g; };
+      const ge = mk('easy'), gn = mk('normal'), re = ge.dailyProfit().rev, rn = gn.dailyProfit().rev;
+      t.check(rn > 0 && Math.abs(re - rn) < 1e-9 && ge.fx('rev') === gn.fx('rev'), `Gleiche Farm, gleicher Ertrag: Entspannt ${re.toFixed(2)} $ = Normal ${rn.toFixed(2)} $ am Tag`);
+      const e0 = prep('easy'), n0 = prep('normal');
+      t.check(e0.s.cash === 1500 && n0.s.cash === 1000 && e0.s.papaLoan.total === 1500, `Startgeld (Papas Darlehen): Entspannt ${e0.s.cash} $, Normal ${n0.s.cash} $`);
+      t.check(e0.papaMax() === 8000 && n0.papaMax() === 5000 && prep('hard').papaMax() === 5000, `Papa legt aus bis: Entspannt ${e0.papaMax()} $, Normal ${n0.papaMax()} $`);
+      const pe = e0.itemPrice(PLACEABLE.gla1), pn = n0.itemPrice(PLACEABLE.gla1);
+      t.check(Math.abs(pe / pn - 0.9) < 0.01, `Shop: ${pe} $ statt ${pn} $ (−10 %)`);
+      t.check(e0.fx('fail') === 0.5 && n0.fx('fail') === 1, `Ausfälle ×${e0.fx('fail')} (Normal ×${n0.fx('fail')})`);
+      const bads = EVENTS.filter((e) => e.bad).map((e) => e.id);
+      t.check(bads.length >= 4 && EVENTS.filter((e) => e.bad).every((e) => e.when?.chance != null), `Pech-Ereignisse markiert und alle zufällig (${bads.join(', ')})`);
+      { let d = toDay('2012-06-01'); while (d % 7 !== 3) d++; const R = Math.random; Math.random = () => 0.03;
+        try { const ke = e0.evDue(EVENT.storm, d), kn = n0.evDue(EVENT.storm, d), kh = prep('hard').evDue(EVENT.storm, d); t.check(!ke && !!kn && !!kh, `Gewitter (4 % je Woche): Wurf 0,03 trifft auf Normal/Schwer, nicht auf Entspannt (×0,6)`); } finally { Math.random = R; } }
+      t.check(words(easy.desc) <= 7 && /Papa/.test(easy.desc) && /billiger/.test(easy.desc) && /Pech/.test(easy.desc) && !/Coin|Ertrag|%/.test(easy.desc), `Text passt: „${easy.desc}“`);
+      await t.page.click('#btn-new');
+      await t.page.waitForSelector('[data-diff="easy"]', { state: 'visible', timeout: 10000 });
+      const txt = await t.hw(() => document.querySelector('[data-diff="easy"] small')?.textContent || '');
+      t.check(txt === easy.desc, `Knopf „Entspannt“ zeigt: „${txt}“`);
+      await t.shot('schwierigkeit');
+    },
+  },
+  {
+    name: 'sim-auftraege', title: 'Aufträge: 15–25 Stück über alle Kapitel, Angebot nur in ruhigen Phasen („Machen“/„Keine Zeit“), höchstens zwei, Belohnung, Frist ohne Strafe, game.jobs() für die Oberfläche',
+    async run(t) {
+      const SENDERS = ['Papa', 'Mama', 'Opa Heinz', 'Deniz', 'Kemal', 'Jonas', 'Herr Lindqvist'];
+      t.check(JOBS.length >= 15 && JOBS.length <= 25 && new Set(JOBS.map((j) => j.id)).size === JOBS.length, `${JOBS.length} Aufträge, IDs eindeutig`);
+      const miss = JOBS.filter((j) => !SENDERS.includes(j.from) || !j.title || !/^„.*“$/.test(j.ask) || !j.goal || !(j.days > 0) || !j.kind || !(j.n > 0) || !j.yes || !j.no || !j.done || !j.miss || !(j.reward?.cash || j.reward?.pts || j.reward?.rel)).map((j) => j.id);
+      t.check(!miss.length, `Jeder Auftrag: Absender, Anfrage „…“, Ziel, Frist, Messung, Belohnung, Texte (${miss.join(', ') || 'alle'})`);
+      const per = [0, 1, 2, 3, 4, 5].map((c) => JOBS.filter((j) => j.ch[0] <= c && c <= j.ch[1]).length);
+      t.check(per.every((n) => n >= 2), `Je Kapitel mindestens zwei (${per.join(' · ')})`);
+      const evs = JOBS.map((j) => EVENT['auftrag_' + j.id]);
+      t.check(evs.every((e) => e && e.chain && e.choices.length === 2 && e.choices[0].label === 'Machen' && e.choices[1].label === 'Keine Zeit' && !e.choices[1].cost && !e.choices[1].need), 'Für jeden Auftrag ein Ereignis mit „Machen“ / „Keine Zeit“ (kommt nur über die Ruhephase)');
+      t.check(JOBS.every((j) => words(j.goal) <= 7), `Ziele kurz (${JOBS.filter((j) => words(j.goal) > 7).map((j) => j.goal).join(' | ') || 'alle'})`);
+      const quiet = () => { const g = prep(), s = g.s; for (const go of CHAPTERS[0].goals) s.goals[go.id] = go.skip ? 'date' : true; return g; };
+      const run = (g, n) => { const s = g.s; for (let i = 0; i < n; i++) { g.advanceDay(); const o = s.ev.open; if (o && EVENT[o.id]?.job) return { day: s.day, e: EVENT[o.id] }; if (o) { const e = EVENT[o.id]; g.chooseEvent(e.fallback ?? e.choices.length - 1, true); } } return null; };
+      // Ruhephase (alles erledigt, Warten aufs Datum): Angebot kommt, frühestens nach JOB_GAP Tagen
+      { const g = quiet(), s = g.s, d0 = s.day, hit = run(g, 70);
+        t.check(!!hit && hit.day - d0 >= JOB_GAP - 1, `Angebot in der Ruhephase: ${hit?.e.id} nach ${hit ? hit.day - d0 : '–'} Tagen („${hit?.e.title}“)`);
+        if (hit) { const cash = s.cash, rel = JSON.stringify(s.rel), rep = g.chooseEvent(1);
+          t.check(s.cash === cash && JSON.stringify(s.rel) === rel && !g.jobs().length && s.jobs.done[hit.e.job] === 'no' && /^<b>/.test(rep), `„Keine Zeit“ kostet nichts (${rep})`); } }
+      // Nicht ruhig: Kapitel-1-Ziele offen, gerade Fortschritt → kein Angebot
+      { const g = prep(), s = g.s; s.jobs.gDay = s.day; s.jobs.gk = s.chapter * 1000 + Object.keys(s.goals).length; s.jobs.last = s.day - 999; g.jobsDay(s.day);
+        t.check(!s.ev.open && !g.jobQuiet(), 'Mitten im Kapitel (offene Ziele, gerade Fortschritt): kein Angebot'); }
+      // Annehmen: game.jobs() mit genau dieser Form
+      { const g = quiet(), s = g.s, hit = run(g, 70); if (hit) g.chooseEvent(0); const J = g.jobs();
+        const keys = J[0] ? Object.keys(J[0]).join(',') : '';
+        t.check(J.length === 1 && keys === 'id,from,title,goal,progress,progressText,daysLeft,reward', `game.jobs(): ${keys}`);
+        const j = J[0] || {}; t.check(typeof j.progress === 'number' && j.progress >= 0 && j.progress <= 1 && typeof j.progressText === 'string' && j.progressText && j.daysLeft === JOBS.find((x) => x.id === j.id)?.days && typeof j.reward === 'string' && j.reward, `Eintrag: ${JSON.stringify(j)}`); }
+      // Erfüllt: Belohnung + Nachricht; Frist vorbei: Nachricht ohne Strafe; höchstens JOB_MAX
+      { const g = prep(), s = g.s, toasts = []; g.on('toast', (m) => toasts.push(m)); s.contacts.kemal = { met: s.day, on: s.day, n: 0 };
+        const pts0 = s.sk.bonus || 0; g.jobAccept('kemal_reserve'); s.bag.rhd5770 = 4; g.jobsDay(s.day);
+        const last = s.messages[s.messages.length - 1];
+        t.check(!g.jobs().length && typeof s.jobs.done.kemal_reserve === 'number' && (s.sk.bonus || 0) === pts0 + 1 && last.from === 'Kemal' && toasts.some((x) => /Auftrag erledigt/.test(x)), `Erfüllt: Punkt, Nachricht von Kemal („${last.text}“), Hinweis „${toasts.find((x) => /Auftrag/.test(x))}“`);
+        g.jobAccept('papa_sicherung'); s.jobs.on[0].until = s.day; const cash = s.cash, rel = JSON.stringify(s.rel); g.jobsDay(s.day); const m2 = s.messages[s.messages.length - 1];
+        t.check(s.jobs.done.papa_sicherung === 'miss' && s.cash === cash && JSON.stringify(s.rel) === rel && m2.from === 'Papa', `Frist vorbei: freundlich, keine Strafe („${m2.text}“)`);
+        const a = ['deniz_drei', 'mama_sauna', 'jonas_vierer'].map((id) => g.jobAccept(id)); t.check(JOB_MAX === 2 && a.join() === 'true,true,false' && g.jobs().length === 2, `Höchstens zwei gleichzeitig (${a.join(', ')})`); }
+      // Alter Stand ohne Aufträge lädt
+      { const g = prep(), raw = JSON.parse(JSON.stringify(g.s)); delete raw.jobs; const g2 = new Game(), ok = g2.load(JSON.stringify(raw));
+        t.check(ok && Array.isArray(g2.s.jobs?.on) && !g2.jobs().length, 'Alter Stand ohne s.jobs: lädt, leerer Auftrags-Zustand'); }
+      // Im Spiel: Angebot erscheint über das Ereignis-System
+      await t.newGame('normal');
+      const r = await t.hw(() => { const g = window.__hw.game, s = g.s; for (const go of g.chapter().goals) s.goals[go.id] = go.skip ? 'date' : true; s.ev.open = null; s.ev.last = s.day - 10; s.jobs.last = s.day - 99; s.jobs.gDay = s.day - 99; s.flags.miningStarted ||= s.day; if (s.learn) s.learn.cur = null;
+        g.jobsDay(s.day); return { open: s.ev.open?.id || null, quiet: g.jobQuiet(), offer: g.jobOffer()?.id || null }; });
+      await t.advance(1500);
+      t.check(/^auftrag_/.test(r.open || ''), `Angebot offen im Spiel (${r.open}, ruhig: ${r.quiet}, nächstes: ${r.offer})`);
+      await t.shot('angebot');
+      const r2 = await t.hw(() => { const g = window.__hw.game; g.chooseEvent(0); return g.jobs(); });
+      t.check(r2.length === 1 && r2[0].progressText, `Angenommen: ${r2[0]?.title} · ${r2[0]?.progressText} · noch ${r2[0]?.daysLeft} Tage · ${r2[0]?.reward}`);
+    },
+  },
+  {
+    name: 'sim-fjord-flaeche', title: 'Fjordhalle zählt nach Fläche: 48 Racks belegen 288 von 7.200 Plätzen, 48 Container machen sie voll; andere Standorte unverändert, „Platz x/y“ stimmt',
+    async run(t) {
+      const g = prep(), s = g.s; unlock(s, ['keller', 'werkstatt', 'halle', 'rz', 'fjord']); s.chapter = 5;
+      const put = (type, n, items = 1) => { s.fac.fjord.objects = []; for (let i = 0; i < n; i++) s.fac.fjord.objects.push({ uid: s.nextUid++, type, x: 2 + (i % 8) * 6, z: 2 + Math.floor(i / 8) * 5, rot: 0, mode: 'auto', items: Array.from({ length: items }, () => ({ id: 's19', b: 0 })) }); g.dayUpdate(true); };
+      const U = (id, f) => g.slotUnits(PLACEABLE[id], f);
+      t.check(g.slotsMax('fjord') === 7200 && FACILITY.fjord.slots === 48, `Fjordhalle: ${g.slotsMax('fjord')} Plätze (48 Container à ${FACILITY.fjord.area})`);
+      t.check(U('container', 'fjord') === 150 && U('rack', 'fjord') === 6 && U('shelf', 'fjord') === 2 && U('s19', 'fjord') === 1 && U('frame12', 'fjord') === 3 && U('evap', 'fjord') === 0, 'Fläche je Gerät: Container 150, Rack 6, Regal 2, ASIC 1, 12er-Rahmen 3, Kühlung 0');
+      t.check(g.slotsMax('halle') === 60 && g.slotsMax('rz') === 200 && U('container', 'rz') === 1 && U('rack', 'halle') === 1, 'Halle 60, RZ 200 Plätze wie bisher (je Gerät einer)');
+      put('rack', 48); let c = g.facCap('fjord');
+      t.check(c.used === 288 && c.max === 7200 && !c.full && g.slotOk('fjord', PLACEABLE.rack), `48 Racks: Platz ${c.used}/${c.max}, nicht voll, weitere passen`);
+      put('container', 48); c = g.facCap('fjord');
+      t.check(c.used === 7200 && c.full && !g.slotOk('fjord', PLACEABLE.s19), `48 Container: Platz ${c.used}/${c.max}, voll`);
+      put('container', 47); for (let i = 0; i < 149; i++) s.fac.fjord.objects.push({ uid: s.nextUid++, type: 's19', x: 60, z: 30, rot: 0, mode: 'auto' }); g.dayUpdate(true);
+      t.check(!g.slotOk('fjord', PLACEABLE.container) && g.slotOk('fjord', PLACEABLE.s19) && g.slotsFree('fjord', PLACEABLE.container) === 0 && g.slotsFree('fjord', PLACEABLE.s19) === 1, `Fast voll: Container passt nicht mehr, ein ASIC schon (${g.facCap('fjord').used}/7200)`);
+      { put('container', 48); const raw = JSON.stringify(s), g2 = new Game(); g2.load(raw); const c2 = g2.facCap('fjord'); t.check(c2.used === 7200 && c2.used <= c2.max, `Alter Stand mit 48 Containern: ${c2.used}/${c2.max}, nicht drüber`); }
+      // Oberfläche: „Platz x/y“ (UI.capInfo)
+      await t.newGame('normal');
+      const r = await t.hw(() => { const { game: g, ui } = window.__hw, s = g.s; for (const id of ['keller', 'werkstatt', 'halle', 'rz', 'fjord']) if (!s.unlocked.includes(id)) s.unlocked.push(id);
+        s.fac.fjord.objects = []; for (let i = 0; i < 48; i++) s.fac.fjord.objects.push({ uid: s.nextUid++, type: 'rack', x: 2 + (i % 8) * 6, z: 2 + Math.floor(i / 8) * 5, rot: 0, mode: 'auto', items: [{ id: 's19', b: 0 }] });
+        g.dayUpdate(true); const ci = ui.capInfo('fjord'); return { plc: ci.plc, live: ui.livePlc(ci) }; });
+      t.check(r.plc === '288/7200', `Anzeige: „${r.live}“ (${r.plc})`);
     },
   },
 ];

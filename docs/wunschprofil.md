@@ -122,3 +122,21 @@ Zitate sind wörtlich (Tippfehler bleiben stehen), damit der Ton erhalten bleibt
 - **Esc, wörtlich:** „esc um aus menüs zu kommen ist auch mega schlecht man geht eiunfach ins pause menü anstatt das menü zu schliessen das geht so nicht dass soll alles bnesser werden“. Esc schließt immer zuerst das offene Fenster, auch wenn die Maus gefangen war und man lange gelesen hat. Erst ein weiteres Esc öffnet die Pause.
 - **Allgemein, wörtlich:** „es geht mir nicht um diesesn einen spezifischen fall sondern dass man es hinkriegt dass so fälle im allgemeinen verglichen werden“. Der Loop prüft deshalb jede Runde fest: wörtliche Wünsche gegen das Gebaute, dasselbe Ding an zwei Stellen gegeneinander und echte Browser-Bedingungen. Jeder Fehler, den der Auftraggeber selbst findet, wird zu einer allgemeinen Prüfung (`docs/loop/vergleiche.md`, Skill `hashwerk-loop` Schritt 1b).
 - **Regel für den Vertreter:** Wörtlich vor Auslegung. Widerspricht eine Deutung einem wörtlichen Satz, gilt der Satz.
+
+## Paket 23 – Spiel fertig für Steam 1.0 (06.12.2026, Fragen am Anfang der Runde)
+- **Auftrag, wörtlich:** „bau das spiel fertig, das es einen anfang ein endde immer interressant bleibt und genau so bei steam veröffentlicht werden kann und richtig gut verkauft wird. stell mir die fragen am anfang“
+- **Start:** „Gleich Vollversion 1.0“ statt Early Access. Preis: „9,99 €“.
+- **Kursdaten:** „Gleich ersetzen“: Bitstamp ab 2012, für 2010–2011 das Mt.Gox-Archiv (Restrisiko, weil es dafür keine saubere Lizenz gibt). Es bleiben echte Kurse, nur die Quelle wechselt.
+- **Sprachen:** Deutsch, Englisch und weitere: „französisch niederländisch, Chinesisch (vereinfacht), Russisch, Spanisch, Portugiesisch (BR)“. Übersetzt wird ohne Muttersprachler-Prüfung.
+- **Ruhige Phasen:** „Aufträge von Leuten“: Papa, Opa, Lindqvist und Co. melden sich mit kleinen Aufträgen mit Frist. Belohnung: Geld, Punkte, Beziehung.
+- **ASIC 2013, wörtlich:** „hinweis dann wenn es sie gibt“. Deniz meldet sich, wenn die ersten ASICs wirklich zu haben sind. Keine Vorbestellung und keine Vorwarnung im Dezember.
+- **Erklären, wörtlich:** „sachen besser erklären wie zb vorsdpulen etc orientier dich an anderen games“
+- **Einbauen:** Pakete tragen (Karton an der Tür aufheben, zum PC tragen, dort auspacken) und Fjordhalle nach Fläche (kleine Racks brauchen weniger Platz). **Nicht gewählt:** Verkaufs-Rückblick, Zimmer über dem Laden.
+- **ICO, wörtlich:** „mach das raus dass soll einfacher sein ohne anwalt etc so sachen sind zu kompliziert. das komplizierte soll es sein eine funktionierende farm aufzubauen mit pcs in rigs und kühlern etc“
+  - **Regel daraus:** Schwer sein soll der Aufbau der Farm (PCs, Rigs, Kühlung, Strom, Platz). Papierkram wie Anwälte, Aufsicht oder Prospekte bleibt draußen oder wird ganz einfach.
+- **Balance:**
+  - Entspannt gibt keinen Coin-Bonus mehr, das Mining bleibt echt. Entspannt hilft dafür mit mehr Startgeld, billigeren Teilen und weniger Pech.
+  - Der Ertrag richtet sich nach der echten Difficulty statt nach fest 144 Blöcken am Tag.
+  - Autotuning bleibt, wie es ist (nicht gewählt).
+- **Shop im Baum:** „Im Baum lassen“. Gebrauchtmarkt und Vorbestellen bleiben Knoten im Fähigkeiten-Baum.
+- **Store-Grafiken:** „Ich, aus dem Spiel“. Capsules, Header, Screenshots und das Trailer-Skript entstehen aus dem Spiel selbst.

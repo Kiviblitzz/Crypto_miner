@@ -1,5 +1,5 @@
 // Ego-Ansicht: eigene Hände (modelliert: Handrücken, Fingerglieder, Daumen, Hoodie-Ärmel mit Bündchen),
-// Bau-Tablet beim Platzieren, Taschenlampe. Wird in einer eigenen Szene über das Bild gezeichnet
+// Bau-Tablet beim Platzieren, Taschenlampe, Karton beim Paket-Tragen. Wird in einer eigenen Szene über das Bild gezeichnet
 // (Tiefenpuffer geleert), damit die Hände nie in Wände oder Geräte hineinragen.
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
@@ -37,6 +37,7 @@ export class ViewModel {
     this.lamp.position.set(0.12, -0.08, 0); camera.add(this.lamp); camera.add(this.lamp.target); this.lamp.target.position.set(0, 0, -2.5);
     this.lampOn = false;
     this.t = 0; this.raise = 0;
+    this.box = null; this.fx = []; this.disposeFn = null; // Karton in den Händen, laufende Weglege-/Auspack-Bewegungen; Freigeben setzt die Welt (models.disposeTree)
     this.root.traverse((o) => { o.frustumCulled = false; });
   }
   // Unterarm im Ärmel + Hand (side 1 = rechts, -1 = links). Vorne = -Z, Handrücken zeigt nach oben.
@@ -84,7 +85,50 @@ export class ViewModel {
     this.tabTex.needsUpdate = true;
   }
   toggleLamp() { this.lampOn = !this.lampOn; this.lamp.intensity = this.lampOn ? 15 : 0; return this.lampOn; }
-  update(dt, { moving, bob, placing, visible, uiOpen }) {
+  // ---------- Karton tragen (World.setCarry) ----------
+  // g: Karton (house.parcelModel), size [b, h, t]; null = Hände frei. how beim Weglegen: 'drop' (sinkt schnell weg) | 'now' (sofort weg, z. B. Laden)
+  setCarry(g, size, how = 'drop') {
+    const b = this.box;
+    if (b) { this.box = null; if (how === 'now') this.free(b.g); else this.fx.push({ g: b.g, t: 0, kind: 'drop', y0: b.g.position.y, x0: b.g.position.x }); }
+    if (!g) return;
+    g.rotation.order = 'YXZ'; g.traverse((o) => { o.frustumCulled = false; if (o.isMesh) o.castShadow = o.receiveShadow = false; });
+    this.root.add(g); this.box = { g, size, k: 0, walk: 0, low: 0, nudge: 0 };
+  }
+  // Auspacken: der Karton in der Hand wird gegen den offenen (house.openParcelModel) getauscht – Klappen gehen auf, dann sinkt er aus dem Bild
+  unpack(open) {
+    const b = this.box; if (!b) { this.free(open); return; }
+    this.box = null; open.position.copy(b.g.position); open.rotation.copy(b.g.rotation); open.rotation.order = 'YXZ';
+    open.traverse((o) => { o.frustumCulled = false; }); this.root.add(open); this.free(b.g);
+    this.fx.push({ g: open, t: 0, kind: 'open', y0: open.position.y, x0: open.position.x });
+  }
+  nudge() { if (this.box) this.box.nudge = 1; } // Abstellen ging nicht: kurz rütteln
+  free(g) { this.root.remove(g); this.disposeFn?.(g); }
+  updateCarry(dt, { moving, bob, placing, uiOpen, focus }) {
+    // Karton vorne unten im Bild: Oberkante 0,24 m unter den Augen, Vorderkante 0,5 m davor – Deckel mit Etikett und ein Stück Vorderseite, das untere Viertel des Bildes.
+    // Wackelt beim Laufen (Kopfwippen), atmet im Stand; hinter Fenstern tiefer, beim Bauen (Tablet) und am Monitor ganz weg
+    const b = this.box, TOP = -0.24, Z0 = -0.5;
+    if (b) {
+      const [, h, d] = b.size, ph = bob * 0.5;
+      b.k = Math.min(1, b.k + dt / 0.32); const up = 1 - (1 - b.k) ** 3; // Aufheben: kommt von unten ins Bild
+      b.walk += ((moving ? 1 : 0) - b.walk) * Math.min(1, dt * 6);
+      b.low += ((placing || focus ? 1 : uiOpen ? 0.55 : 0) - b.low) * Math.min(1, dt * 8);
+      b.nudge = Math.max(0, b.nudge - dt * 2.5); const nz = Math.sin(b.nudge * 30) * 0.012 * b.nudge;
+      const sx = Math.sin(ph) * 0.014 * b.walk + nz, sy = Math.abs(Math.cos(ph)) * 0.012 * b.walk + Math.sin(this.t * 1.6) * 0.003;
+      b.g.position.set(sx, TOP - h + sy - (1 - up) * 0.4 - b.low * 0.5, Z0 - d / 2);
+      b.g.rotation.set(-0.08 + Math.sin(ph * 2) * 0.012 * b.walk, Math.PI + Math.sin(ph) * 0.03 * b.walk, Math.sin(ph) * 0.03 * b.walk); // Deckel leicht zur Kamera (Reihenfolge YXZ, um 180° gedreht: negatives x kippt zur Kamera), Etikett lesbar (Inhalt der Vorlage ist um 180° gedreht)
+      b.g.visible = b.low < 0.97;
+    }
+    for (const f of [...this.fx]) {
+      f.t += dt; const g = f.g;
+      if (f.kind === 'drop') { const k = Math.min(1, f.t / 0.22); g.position.y = f.y0 - k * k * 0.45; if (k >= 1) { this.fx.splice(this.fx.indexOf(f), 1); this.free(g); } continue; }
+      // Klappen auf und zur Kamera kippen (0,25 s), kurz hineinschauen (Polsterpapier, Inhalt), dann sinkt er aus dem Bild (bis 0,85 s)
+      const op = Math.min(1, f.t / 0.25), e = 1 - (1 - op) ** 3, [fa, fb] = g.userData.flaps || [];
+      if (fa) fa.rotation.x = 2.0 * e; if (fb) fb.rotation.x = -2.0 * e;
+      const sink = Math.max(0, (f.t - 0.5) / 0.35); g.position.y = f.y0 + 0.1 * e - sink * sink * 0.6; g.rotation.x = -0.08 - 0.62 * e + sink * 0.4;
+      if (f.t >= 0.85) { this.fx.splice(this.fx.indexOf(f), 1); this.free(g); }
+    }
+  }
+  update(dt, { moving, bob, placing, visible, uiOpen, focus = false }) {
     this.t += dt;
     this.root.visible = visible;
     // Szene folgt der Kamera
@@ -101,5 +145,6 @@ export class ViewModel {
     this.left.rotation.set(0.35, 0.25, -0.1);
     this.tablet.position.set(-0.02 + walkX, -0.2 + walkY - (1 - this.raise) * 0.2, -0.42);
     this.tablet.rotation.set(-0.55, 0.06, 0.02);
+    this.updateCarry(dt, { moving, bob, placing, uiOpen, focus });
   }
 }

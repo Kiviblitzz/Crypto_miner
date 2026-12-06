@@ -48,7 +48,7 @@ export function chronicle(s, events, max = 10) {
   for (const e of s.ev?.log || []) {
     const base = String(e.id).split(':')[0];
     if (base === 'pizza' && seen.has('pizza')) continue; seen.add(base);
-    const w = events?.[e.id]?.weight ?? WEIGHT[e.id] ?? (base === 'eg' ? 5 : 3);
+    const w = events?.[e.id]?.weight ?? WEIGHT[e.id] ?? (base === 'eg' ? 5 : base === 'job' ? 1 : 3); // job: Aufträge (src/sim/jobs.js) – Nebensache
     out.push({ d: e.d, t: e.t, w });
   }
   return out.map((x, i) => ({ ...x, i })).sort((a, b) => b.w - a.w || a.d - b.d).slice(0, max).sort((a, b) => a.d - b.d || a.i - b.i);
@@ -121,9 +121,10 @@ export function whatIf(g) {
 
 // ---------- Abspann ----------
 export const CREDITS = [
-  ['Spielidee & Umsetzung', 'HASHWERK – ein Fan-Projekt'],
+  ['Spielidee & Umsetzung', 'HASHWERK'],
   ['3D-Grafik', 'three.js'],
-  ['Bitcoin-Kurse und Hashrate', 'Coin Metrics Community Data (CC BY-NC 4.0)'],
+  ['Bitcoin-Kurse', 'Mt.Gox-Archiv (bis 2011) · Bitstamp (ab 2012)'],
+  ['Hashrate und Difficulty', 'Bitcoin Block Arrival Time Dataset (CC0) · Electrum'],
   ['Besetzung', 'Frank Brandt · Sabine Brandt · Heinz Brandt · Deniz · Viktor Kral'],
   ['In der Hauptrolle', 'Du'],
   ['Hinweis', 'Alle Namen, Firmen, Börsen und Geräte sind frei erfunden. Ähnlichkeiten mit echten Personen wären Zufall. Keine Anlageberatung.'],

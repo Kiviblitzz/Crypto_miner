@@ -19,6 +19,8 @@ import { LETTERS } from '../data/world.js';
 import { papaRig, papaTalk, moveScene, papaPrompt } from './papa.js'; // Papas Miner, Umzug ins Zimmer über dem Laden
 import { keyLabel as K, keyHtml as KH, kbd, keyFor, is as keyIs } from '../keys.js'; // Tasten nach der Belegung (Einstellungen)
 import { get as getPrefs, save as savePrefs } from '../prefs.js';
+import { Tipps } from './tipps.js'; // Tipps beim ersten Mal, Hilfe in der Pause, Erklärungen an den HUD-Zahlen
+import { jobRows, jobsPane, jobList } from './jobs.js'; // Aufträge (game.jobs): Zeilen unterm Ziel, Logbuch-Reiter
 
 const $ = (s) => document.querySelector(s);
 const h = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; };
@@ -91,6 +93,7 @@ export class UI {
     this.g = game; this.w = world; this.cat = 'rigs'; this.marketCoin = 'BTC'; this.lastBuildDay = -1;
     this.mk = new Market(this); // Browser „Shop | Börse“ (market.js): Fenster und PC-Monitor
     this.dock(); this.speedBar();
+    this.tipps = new Tipps(this, SPEEDS);
     world.onSelect = (uid) => this.inspect(uid);
     world.onHeat = () => this.sites();
     world.onEmpire = (on) => { this.dock(); this.hintKind = on ? 'empire' : null; this.modeHint(); document.body.classList.toggle('empire', on); };
@@ -102,6 +105,8 @@ export class UI {
     world.onParcel = (id) => this.pickParcel(id); // Paket vor der Wohnungstür aufheben (die Welt zeigt die Kartons: world.syncParcels)
     world.onProp = (p) => this.useProp(p);
     world.onSnap = () => this.audio?.install?.();
+    world.onCarry = () => { this.keysHint(); this.goals(); }; // Paket tragen (World.carry): Tasten-Leiste und Ziel-Zeile („auspacken“ statt „holen“)
+    world.onCarryNote = (txt) => this.toast(esc(txt), 'info', 2200);
     world.onNoAim = () => { // E ohne Ziel: das markierte Ziel in Reichweite benutzen
       const t = this.objTarget, g = this.g; if (!t) return;
       const lt = t.kind?.startsWith('loose:') ? t.kind.slice(6) : null; if (lt && g.s.loose?.[lt]) { world.onLoose(lt); return; }
@@ -251,7 +256,7 @@ export class UI {
     if (dk !== this.dateKey) { // nur bei Minutenwechsel ins DOM schreiben
       this.dateKey = dk;
       const icon = day ? '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4.2" fill="currentColor"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6"/></svg>' : '<svg viewBox="0 0 24 24" width="18" height="18"><path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a6.8 6.8 0 0 0 10.5 10.5z" fill="currentColor"/></svg>';
-      $('#date').innerHTML = `${fmtDate(s.day, true)}${clk ? `<span class="clk">${clk}</span>` : ''}<span class="tod" title="${day ? 'Tag' : 'Nacht'}">${icon}</span>${inHeatwave(s.day) ? '<span class="hw-ic" title="Hitzewelle: +6 °C Umgebung"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M10 4.5a2 2 0 0 1 4 0v9.2a4 4 0 1 1-4 0z"/><circle cx="12" cy="16.8" r="1.6" fill="currentColor"/><path d="M12 9v6"/></svg></span>' : ''}`;
+      $('#date').innerHTML = `${fmtDate(s.day, true)}${clk ? `<span class="clk">${clk}</span>` : ''}<span class="tod">${icon}</span>${inHeatwave(s.day) ? '<span class="hw-ic"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M10 4.5a2 2 0 0 1 4 0v9.2a4 4 0 1 1-4 0z"/><circle cx="12" cy="16.8" r="1.6" fill="currentColor"/><path d="M12 9v6"/></svg></span>' : ''}`;
     }
     this.pauseTag(); // Tempo 0: klares „Pausiert“-Schild
     const p = g.dailyProfit();
@@ -269,7 +274,7 @@ export class UI {
     const loss = mOn && !!s.flags.miningStarted && p.net < -0.005 && !(s.flags.tutor && !g.has('market')); // Tagesverlust nie still: rote Zeile auch ohne Auto-Verkauf (Anlernen: ab der Börse)
     for (const [id, ok] of [['#st-profit', cashFlow || loss], ['#st-hash', mOn], ['#st-nw', g.has('rigs')], ['#st-btc', !s.flags.tutor || g.has('market')]]) $(id).style.display = ok ? '' : 'none';
     document.body.classList.toggle('tut-nobtc', !!s.flags.tutor && !g.has('market')); // Anlernen: Bitcoin-Kurs erst mit der Börse (CSS erzwingt sonst die Anzeige)
-    $('#st-cash').title = `Konto · am 1. jedes Monats werden Miete und Strom abgebucht (${g.has('phone') ? 'Handy → Konto' : 'am PC unter „Konto“'})`; $('#st-nw').title = 'Kontostand + Coins + Wiederverkaufswert der Hardware − Kredit, Papas Darlehen und Rechnungen'; $('#st-profit').title = 'Mining-Ertrag minus Strom, Miete, Löhne und Zinsen pro Tag';
+    // Erklärungen zu Kontostand, Vermögen, Gewinn: eigener Tooltip mit Aufschlüsselung (ui/tipps.js hudTips)
     const ob = g.owed?.() || 0, dl = (g.nextBillDay?.() ?? s.day + 99) - s.day, est = ob <= 0 && mOn && s.flags.miningStarted && dl <= 5 ? g.billEstimate() : 0;
     const bsub = ob > 0 ? `${BILL_STAGE[Math.min(3, s.bills.open.stage)]}: ${fmtUSD(ob)} offen` : est >= 1 ? `Abrechnung ${dl <= 1 ? 'morgen' : `in ${dl} Tagen`}: ~${fmtUSD(est)}` : ''; // Monatserster: Miete und Strom (Text unterm Kontostand)
     // Kontostand: feste Knoten, nur Text und Klasse wechseln – sonst begänne das Aufleuchten (flashCash) alle 200 ms von vorn und bliebe hängen
@@ -334,6 +339,8 @@ export class UI {
       if (fu && where) { if (fu.id === 'keller') { route('keller', fu.short, 'unlock'); final = where === 'low'; tdoor = { kind: 'kellertuer', label: 'Kellertür' }; } else { route('haustuer', fu.short, 'unlock'); tdoor = { kind: 'haustuer', label: 'Haustür' }; } }
       else if (fu && door) { pos = [door.c[0], Math.min(1.7, door.c[1] + 0.5), door.c[2]]; label = fu.short; kind = 'unlock'; aimed = w.aim?.door === door; }
     }
+    if (!pos && play && w.carry && (where || home)) { if (where === 'up' || where === 'low') route('kinder', 'Wohnung'); else { const pc = g.facObjects(w.facId).find((o) => o.type === 'tower'), u = w.room?.unpack?.[0]; const at = pc ? [pc.x, 0.78, pc.z] : u && [u.c[0], u.c[1] + u.s[1] / 2 + 0.1, u.c[2]]; if (at) { pos = at; label = 'Auspacken'; kind = 'unpack'; aimed = !!w.aim?.unpack; } } } // Karton in der Hand: zum PC (Auspack-Platz)
+    if (!pos && play && !w.carry && (where || home) && g.s.parcels?.length && !w.parcelsLying?.()) { const m = w.dropMarks?.()[0]; if (m) { pos = m.pos; label = 'Paket'; kind = 'parcel'; aimed = w.aim?.parcel === m.id; } } // abgestellter Karton
     if (!pos && play && where && gl === 'Paket holen' && parcelFirst) { route('parcels', 'Paket', 'parcel'); { const q = pos && w.toScreen(...pos); if (q && q.dist < 1.7 && q.on) pos = null; } }
     if (!pos && play && home && gl === 'Abends ins Bett') { const pr = w.room?.props?.find((p) => p.action === 'sleep'); if (pr) { pos = [pr.c[0], pr.c[1] + (pr.s?.[1] || 0.4) / 2 + 0.35, pr.c[2]]; label = 'Bett'; kind = 'bed'; aimed = w.aim?.prop === pr; } }
     if (!pos && play && (home || where) && (gl === 'Grafikkarte einbauen' || gl === 'Stärkeres Netzteil einbauen') && !(home || where === 'up')) route('kinder', 'Wohnung'); // Paket im Treppenhaus/Keller ausgepackt: erst zurück in die Wohnung
@@ -367,7 +374,7 @@ export class UI {
     const ex = sp.side < 0 ? 150 : innerWidth - 150, ey = Math.min(innerHeight - 140, fcTop, Math.max(200, sp.front ? sp.y : innerHeight * 0.55));
     el.style.transform = sp.on ? `translate(${Math.round(sp.x)}px, ${Math.round(Math.min(sp.y, innerHeight - 120))}px)` : `translate(${ex}px, ${Math.round(ey)}px)`;
     // nicht mit Meldungen und Lektionskarten überlappen (der Marker scheint sonst durch die Handy-Karte)
-    const mr = el.querySelector('.om-in').getBoundingClientRect(); let hit = false; for (const t of document.querySelectorAll('#toasts .toast, #featcards .featcard, .hcard:not(.wait)')) { const r = t.getBoundingClientRect(); if (mr.right > r.left - 12 && mr.left < r.right + 12 && mr.bottom > r.top - 12 && mr.top < r.bottom + 12) { hit = true; break; } } el.style.visibility = hit ? 'hidden' : '';
+    const mr = el.querySelector('.om-in').getBoundingClientRect(); let hit = false; for (const t of document.querySelectorAll('#toasts .toast, #featcards .featcard, .hcard:not(.wait), #tipcard')) { const r = t.getBoundingClientRect(); if (mr.right > r.left - 12 && mr.left < r.right + 12 && mr.bottom > r.top - 12 && mr.top < r.bottom + 12) { hit = true; break; } } el.style.visibility = hit ? 'hidden' : '';
     const t = el.querySelector('.om-t'), full = label; if (t.textContent !== full) t.textContent = full;
   }
   // Kleines Brief-Symbol über dem PC-Monitor: Ungelesenes wartet, ist aber gerade nicht das Ziel (kein Pfeil am Rand)
@@ -397,7 +404,7 @@ export class UI {
     if (!el.querySelector('.wv')) el.innerHTML = '<div class="v"><span class="cn">₿</span> <span class="wv"></span></div><div class="l"><span class="wu"></span><span class="wr"> · <span class="pos wrate"></span></span></div>'; // feste Knoten, nur der Text wechselt (sonst startet jede Animation 10× pro Sekunde neu)
     const put = (sel, t) => { const e = el.querySelector(sel); if (e && e.textContent !== t) e.textContent = t; };
     put('.wv', fmtCoin(live)); put('.wu', usd < 0.01 ? '< 1 Cent' : `≈ ${fmtUSD(usd)}`); put('.wrate', `+${fmtCoin(rate)} BTC/Tag`); { const wr = el.querySelector('.wr'), d = rate > 0 ? '' : 'none'; if (wr && wr.style.display !== d) wr.style.display = d; } // Ertrag als Coins, am Bestand – nicht am Kontostand
-    if (el.title !== tip) el.title = tip;
+    if (el.title) el.title = ''; // Auto-Verkaufs-Anteil steht im Tooltip (ui/tipps.js hudTips)
     const pl = document.getElementById('pcb-live'); if (pl) { const boot = performance.now() < (this.bootUntil || 0), pb = this.pendingBtc() + (w.ex + w.cold - (this.btcAtStart ?? 0)); const t2 = boot ? 'Fährt hoch …' : '₿ ' + fmtCoin(Math.max(0, pb)); if (pl.textContent !== t2) pl.textContent = t2; pl.parentElement?.classList.toggle('booting', boot); const lb = pl.parentElement?.querySelector('.lab'), l2 = boot ? 'Gleich geht’s los' : 'Schon geschürft'; if (lb && lb.textContent !== l2) lb.textContent = l2; } // dieselben gültigen Stellen wie oben (₿ 0,000361), nach dem kurzen Hochfahren
   }
   bumpWallet() { const el = $('#st-wallet'); if (!el) return; el.classList.remove('bump'); void el.offsetWidth; el.classList.add('bump'); }
@@ -545,11 +552,11 @@ export class UI {
       let s = esc(it.desc || '');
       if (it.kind === 'device') { const of = g.devOffer(it, fac); s = `${fmtHash(it.hash, it.algo)} · ${fmtWatt(it.watt)} · ${ALGO_LABEL[it.algo]}<br/>≈ <b class="${of.net >= 0 ? 'pos' : 'neg'}">${of.net >= 0 ? '+' : ''}${fmtUSD(of.net)}/Tag</b> hier · ${this.roiText(of.roi)}${it.hydro ? ' · nur in Rack/Container' : ''}`; }
       if (it.kind === 'cooling') s = `Kühlt ${fmtWatt(it.cool)} · verbraucht ${fmtWatt(it.watt)}`;
-      if (it.kind === 'holder') s = `${esc(it.desc)}<br/><span class="rc-dim">1 Stellplatz für ${it.slots} Geräte</span>`;
+      if (it.kind === 'holder') s = `${esc(it.desc)}<br/><span class="rc-dim">${g.slotUnits(it, fac) > 1 ? g.slotUnits(it, fac) + ' Plätze' : '1 Stellplatz'} für ${it.slots} Geräte</span>`;
       if (it.kind === 'device' && g.facTier(fac) >= 1 && !it.hydro) s += `<br/><span class="rc-dim">Tipp: im Regal teilen sich 8 Miner einen Stellplatz</span>`;
       const left = g.stockLeft(it), sold = left === 0; if (left !== Infinity) s += `<br/><span class="stock ${sold ? 'neg' : ''}">${sold ? 'Kontingent: ' + esc(g.stockText(it)) : `Kontingent: noch ${left} Stück diesen Monat`}</span>`;
       if ((it.kind === 'device' || it.kind === 'holder') && g.slotOk(fac, it) && g.rentStart(fac) > 0) s += `<br/><b class="rc-warn">${this.rentNote(fac)}</b>`; // erstes Gerät am Miet-Standort
-      const noSlot = pm ? !g.orderRoomOk(it) : !g.slotOk(fac, it); if (noSlot) s += `<br/><span class="stock neg">${pm && g.pendingSlots() ? 'Kein Platz mehr – Bestelltes belegt die letzten Plätze' : `Alle ${g.slotsMax(fac)} Plätze belegt`}</span>`;
+      const noSlot = pm ? !g.orderRoomOk(it) : !g.slotOk(fac, it); if (noSlot) s += `<br/><span class="stock neg">${pm && g.pendingSlots() ? 'Kein Platz mehr – Bestelltes belegt die letzten Plätze' : g.slotsUsed(fac) >= g.slotsMax(fac) ? `Alle ${g.slotsMax(fac)} Plätze belegt` : 'Zu wenig Platz frei'}</span>`;
       const card = h(`<div class="item ${price > g.s.cash || it.hydro || noSlot ? 'dis' : ''}" data-price="${price}" data-id="${it.id}" ${it.hydro ? 'data-hydro="1"' : ''} ${noSlot ? 'data-full="1"' : ''}><div class="t"><span>${esc(it.name)}${isNew ? '<span class="new">NEU</span>' : ''}</span><span class="p">${this.money(price)}</span></div><div class="s">${s}</div><div class="miss">${this.missText(price)}</div><button class="btn small primary place" ${price > g.s.cash || it.hydro ? 'disabled' : ''}>${this.buyLabel(price)}</button></div>`);
       try { const url = this.w.thumbnail(it.id); if (url) card.prepend(h(`<div class="thumb"><img alt="" src="${url}"/></div>`)); } catch (e) { /* ohne Vorschau weiter */ }
       if (sold) { card.dataset.sold = '1'; card.classList.add('dis'); card.querySelector('.place').disabled = true; card.addEventListener('click', (e) => { e.stopImmediatePropagation(); this.toast(`${it.name}: ${g.stockText(it)}`, 'bad'); }); }
@@ -574,7 +581,7 @@ export class UI {
     if (parcels.length || orders.length) {
       const n = orders.reduce((a, o) => a + o.items.length, 0), bits = [];
       if (orders.length) bits.push(`${n === 1 ? 'Eine Bestellung' : `${n} Bestellungen`} unterwegs – kommt morgen früh`);
-      if (parcels.length) bits.push(`<b>${parcels.length === 1 ? 'Ein Paket' : `${parcels.length} Pakete`} vor deiner Wohnungstür</b> (${esc(parcels.slice(0, 3).map((p) => p.label).join(', '))}${parcels.length > 3 ? ' …' : ''}) – hingehen und ${kbd('use')}`);
+      if (parcels.length) bits.push(`<b>${parcels.length === 1 ? 'Ein Paket' : `${parcels.length} Pakete`} vor deiner Wohnungstür</b> (${esc(parcels.slice(0, 3).map((p) => p.label).join(', '))}${parcels.length > 3 ? ' …' : ''}) – hingehen, mit ${kbd('use')} aufheben und am PC auspacken`);
       const bar = h(`<div class="shipbar">${PKG_SVG}<span>${bits.join('<br/>')}</span></div>`);
       if (parcels.length && !this.w.syncParcels) { const b = h('<button class="btn small primary">Reinholen</button>'); b.onclick = (e) => { e.stopPropagation(); for (const p of [...parcels]) this.pickParcel(p.id); }; bar.append(b); } // Welt ohne Paket-Kartons: hier hereinholen
       list.append(bar);
@@ -638,7 +645,7 @@ export class UI {
   // Pause → „Hauptmenü“: speichern, dann neu laden – dort Weiterspielen oder Neues Spiel
   toTitle() { if (!this.g.save()) { this.toast('Speichern fehlgeschlagen – bleib lieber hier.', 'bad', 3000); return; } location.reload(); }
   pause(on) {
-    if (!on) this.settings?.pauseOff?.(); // Pause zu: die Einstellungen darüber auch
+    if (!on) { this.settings?.pauseOff?.(); this.tipps?.helpOff(); } // Pause zu: die Einstellungen und die Hilfe darüber auch
     if (on) this.psSync();
     if (on) { const yb = $('#ps-year'); if (yb) yb.style.display = this.g.s.flags?.yrSeen || this.pref?.year === false ? '' : 'none'; } // Jahresrückblick-Schalter erst nach dem ersten Rückblick
     if (on && !this.paused) this.pausedAt = performance.now();
@@ -723,6 +730,7 @@ export class UI {
     const g = this.g, el = $('#keys'); if (!el) return;
     const unread = unreadChats(g.s);
     const ks = [['build', 'Shop'], ['market', 'Börse']].filter(([f]) => g.has(f));
+    if (this.w.carry) ks.unshift(['drop', 'Karton abstellen']);
     if (g.has('phone')) ks.unshift(['phone', unread ? `Handy (${unread})` : 'Handy']);
     if (this.w.facId === 'keller' && this.w.dusty) ks.unshift(['lamp', this.w.vm?.lampOn ? 'Lampe aus' : 'Taschenlampe']);
     el.innerHTML = ks.map(([a, l]) => `<span>${kbd(a)}${l}</span>`).join('') + '<span><kbd>Esc</kbd>Menü</span>';
@@ -981,8 +989,9 @@ export class UI {
   // Neuer Standort zum ersten Mal: Geräte von dort mitnehmen, wo der Strom teurer ist? („Deine 5 PCs mitnehmen?“)
   offerMove(to, tries = 0) {
     if (this.modalKind) { if (tries < 20) setTimeout(() => this.offerMove(to, tries + 1), 1500); return; } // erst, wenn kein anderes Fenster offen ist
-    const g = this.g, list = g.moveCandidates(to), free = g.slotsMax(to) - g.slotsUsed(to); if (!list.length || free <= 0) return;
-    const take = list.slice(0, free), n = take.length, fee = take.reduce((a, c) => a + c.fee, 0), save = take.reduce((a, c) => a + c.save, 0), F = FACILITY[to];
+    const g = this.g, list = g.moveCandidates(to); let room = g.slotsMax(to) - g.slotsUsed(to); if (!list.length || room <= 0) return;
+    const take = list.filter((c) => { const u = g.slotUnits(PLACEABLE[c.o.type], to) || 1; if (u > room) return false; room -= u; return true; }); if (!take.length) return;
+    const n = take.length, fee = take.reduce((a, c) => a + c.fee, 0), save = take.reduce((a, c) => a + c.save, 0), F = FACILITY[to];
     const pcs = take.every((c) => c.o.type === 'tower'), rigs = take.every((c) => PLACEABLE[c.o.type].kind === 'rig'), noun = pcs ? (n === 1 ? 'PC' : 'PCs') : rigs ? (n === 1 ? 'Rig' : 'Rigs') : n === 1 ? 'Gerät' : 'Geräte';
     const froms = [...new Set(take.map((c) => c.from))].map((id) => FACILITY[id].short).join(' und '), first = g.s.fac.kinder.objects.some((x) => g.isFirstPc(x)) && take.some((c) => c.from === 'kinder');
     const body = h(`<div class="story"><div class="ch">Umziehen?</div><p><b>Deine ${n} ${noun} mitnehmen?</b><br/>${esc(froms)} → ${esc(F.name)}: dort ist der Strom günstiger${save > 0.005 ? ` – spart etwa <b>${fmtUSD(save)}/Tag</b>` : ''}.${list.length > n ? ` Es passen ${n} von ${list.length}.` : ''}${first ? '<br/>Dein erster PC bleibt in der Wohnung.' : ''}${fee ? `<br/>Umzug: ${fmtUSD(fee)}.` : ''}${F.rent && g.rentStart(to) > 0 ? `<br/>Ab dann ${RENT_NAME[to] || 'Miete'} ${this.money(g.rentStart(to) * 30.4)}/Monat.` : ''}</p><div class="row" style="justify-content:flex-end;gap:8px"><button class="btn">Lieber nicht</button><button class="btn primary" ${fee > g.s.cash ? 'disabled' : ''}>Alle mitnehmen${fee ? ` · ${this.money(fee)}` : ''}</button></div></div>`);
@@ -1077,7 +1086,7 @@ export class UI {
     if (!running) {
       // Live-Vorschau: was der PC mit den eingebauten Teilen schafft
       const hs = [p.cpu, ...p.gpus].filter(Boolean).reduce((a, id) => a + (PART[id].hash.sha256 || 0), 0), watt = g.rigWatt(o);
-      const rev = hs ? g.revenueNow({ sha256: hs }, 'BTC', 99) : 0, px = g.price('BTC') || 1, d1 = s.day + 1, per = COIN.BTC.emission?.(d1) * (g.fx?.('rev') ?? 1) / (g.netHash('BTC', d1) + (s.lastNet?.BTC || 0)); // wie Game.dayRates – dieselbe Zahl wie oben, sobald er läuft
+      const rev = hs ? g.revenueNow({ sha256: hs }, 'BTC', 99) : 0, px = g.price('BTC') || 1, d1 = s.day + 1, per = COIN.BTC.emission?.(d1) * (g.fx?.('rev') ?? 1) / (g.netHashPay('BTC', d1) + (s.lastNet?.BTC || 0)); // wie Game.dayRates – dieselbe Zahl wie oben, sobald er läuft
       const cn = per > 0 ? hs * per : rev / px, rows = [['Rechenleistung', hs ? fmtHash(hs, 'sha256') : '–'], ['Verbrauch', !g.partIds(o).length ? '–' : p.psu ? `${watt} W von ${PART[p.psu].cap} W` : `${watt} W`], ['Ertrag / Tag', rev ? `<span class="pos">≈ ${cn >= 10 ? Math.round(cn).toLocaleString('de-DE') : fmtCoin(cn)} BTC</span> <span style="color:var(--dim)">(${fmtUSD(cn * px)})</span>` : '–']]; // wie Monitor und HUD (nicht auf ganze Coins gerundet)
       if (g.firstReady(o) || s.flags.pcBuilt) sec.append(h(`<div class="kv pcb-sum">${rows.map(([k, v]) => `<div class="k">${k}</div><div class="v">${v}</div>`).join('')}</div>`));
       const ready = g.firstReady(o), miss = g.firstMissing(o).length;
@@ -1170,7 +1179,7 @@ export class UI {
     const el = $('#goals'), g = this.g, s = g.s;
     const ch = CHAPTERS[s.chapter];
     el.innerHTML = ''; this.shownGoal = null; this.goalLine = ''; this.goalLesson = null; // goalLesson: Ziel-Zeile ist eine Lektion („Karte ansehen“) – der Marker zeigt dann nicht auf Nachrichten
-    const fin = () => { this.evPill(el); el.classList.toggle('empty', !el.childElementCount); }; // unter dem Ziel: aufgeschobene Entscheidung (evPill)
+    const fin = () => { jobRows(this, el); this.evPill(el); el.classList.toggle('empty', !el.childElementCount); }; // unter dem Ziel: Aufträge (jobs.js), dann die aufgeschobene Entscheidung (evPill)
     const line = (txt, cls = '', title = '', extra = '') => (this.goalLine = txt, el.append(h(`<div class="goal ${cls}" ${title ? `title="${esc(title)}"` : ''}><div class="ck"></div><div>${esc(txt)}${extra}</div></div>`)));
     // Hindernis (offene Rechnung, Strom gesperrt, Papas Umschlag): ersetzt die Zeile, statt angehängt zu werden
     const blk = g.blocker?.(); if (blk?.text) { line(blk.text, `next block ${blk.kind || ''}`); fin(); return; }
@@ -1186,9 +1195,9 @@ export class UI {
       const wd = ch.goals.filter((x) => !s.goals[x.id] && x.skip && x.orDate).reduce((d, x) => (g.orDate(ch, x) > d ? g.orDate(ch, x) : d), g.chMinDate?.(ch) || ch.minDate);
       const ww = first ? this.goalWait(first) : '', wdD = Math.max(toDay(wd), g.chReadyDay?.(ch) || 0); // Kapitel-Sperre: höchstens ein Wechsel pro 30 Tage (Game.chReadyDay)
       if (first?.id === 'gpuorder' && g.lesson() === 'market') { this.goalLesson = 'market'; line('Börse ansehen'); } // Anlernen: zwischen Einschalten und Shop – erst die Börse ansehen
-      else if (ww) line(ww, 'wait'); // z. B. „Erste ASICs ab Februar 2013“
+      else if (ww) line(ww, 'wait'); // z. B. „Noch keine ASICs im Handel“
       else if (s.flags.miningStarted && s.day < wdD && ch.goals.every((x) => s.goals[x.id] || x.skip)) { const wi = new Date(wdD * 864e5).toISOString().slice(0, 10); line(ch.unlock ? `${FACILITY[ch.unlock].short} ab ${this.monthYear(wi)}` : `Finale ab ${this.monthYear(wi)}`, 'wait', toDay(wd) > s.day ? ch.waitText || '' : ''); }
-      else { const les = g.lesson(), lt = les ? LESSON_LINE[les] || FEATURES[les]?.title : ''; if (lt) { this.goalLesson = les; line(lt); } else if (s.flags.miningStarted) line('PC schürfen lassen', 'wait'); } // nie leer: die laufende Lektion (ohne Taste), sonst weiter schürfen
+      else { const les = g.lesson(), lt = les ? (les === 'parcel' && this.w.carry ? 'Paket am PC auspacken' : LESSON_LINE[les] || FEATURES[les]?.title) : ''; if (lt) { this.goalLesson = les; line(lt); } else if (s.flags.miningStarted) line('PC schürfen lassen', 'wait'); } // nie leer: die laufende Lektion (ohne Taste), sonst weiter schürfen
       fin(); return;
     }
     this.shownGoal = go;
@@ -1215,7 +1224,7 @@ export class UI {
   // Warte-Zeile für ein Ziel, das noch nicht gehen kann (sonst '')
   goalWait(go) {
     if (go.id === 'wfpga') { const f1 = PLACEABLE.fpga1; if (f1 && f1.releaseDay > this.g.s.day) return `FPGAs gibt es ab ${this.monthYear(f1.release.length === 7 ? f1.release + '-01' : f1.release)}`; } // Entspannt: Werkstatt schon vor Juli 2011
-    if (go.id === 'asic' && !this.g.s.flags.boughtAsic && !this.asicOk()) { const d = this.asicDay(); return d ? `Erste ASICs ab ${this.monthYear(d.length === 7 ? d + '-01' : d)}` : ''; }
+    if (go.id === 'asic' && !this.g.s.flags.boughtAsic && !this.asicOk()) return 'Noch keine ASICs im Handel';
     return '';
   }
   // Grund schon da? Ziele erscheinen erst nach ihrer Nachricht bzw. Freischaltung; „Fülle …“ erst ab etwa 70 %
@@ -1235,7 +1244,7 @@ export class UI {
   // Was ist gerade der nächste Handgriff? Ersetzt den Zieltext, statt eine zweite Zeile aufzumachen
   goalStep(go) {
     const g = this.g, s0 = g.s;
-    if (go.id === 'gpu') { const bag = g.bagList('gpu'), pc0 = g.facObjects('kinder').find((x) => x.type === 'tower' && x.parts); if (bag.length) return !pc0 || bag.some((b) => !g.psuWhy(pc0, b.id)) ? '' : 'Stärkeres Netzteil einbauen'; if (s0.parcels?.length) return 'Paket holen'; if (s0.orders?.length) return 'Abends ins Bett'; return ''; } // Hindernis ersetzt die Zeile (das Wie steht im Inspektor)
+    if (go.id === 'gpu') { const bag = g.bagList('gpu'), pc0 = g.facObjects('kinder').find((x) => x.type === 'tower' && x.parts); if (bag.length) return !pc0 || bag.some((b) => !g.psuWhy(pc0, b.id)) ? '' : 'Stärkeres Netzteil einbauen'; if (s0.parcels?.length) return this.w.carry ? 'Paket am PC auspacken' : 'Paket holen'; if (s0.orders?.length) return 'Abends ins Bett'; return ''; } // Hindernis ersetzt die Zeile (das Wie steht im Inspektor)
     if (go.id === 'tech' && !s0.flags.robiGift && PLACEABLE.robi && g.skillLock?.(PLACEABLE.robi) && !g.s.unlocked.some((id) => (s0.fac[id]?.objects || []).some((o) => o.type === 'robi'))) return 'Robi-Fähigkeit lernen'; // ohne Fähigkeit gibt es Robi nicht im Shop
     if (go.id === 'wfpga') { const f1 = PLACEABLE.fpga1, ww = this.goalWait(go); if (ww) return ww; if (f1 && g.skillLock?.(f1)) return 'FPGA-Fähigkeit lernen'; if (s0.unlocked.some((id) => (s0.fac[id]?.objects || []).some((o) => g.bitNeed?.(o)))) return 'Bitstream laden'; return ''; } // zählt erst mit geladenem Bitstream
     if (go.id === 'rzfw' && g.skOn?.() && !g.knows?.('firmware')) return 'Firmware-Fähigkeit lernen';
@@ -1654,7 +1663,7 @@ export class UI {
         <div class="kv" style="margin:4px 0"><div class="k">Anschluss</div><div class="v">${fmtNum(f.power[fs.power].kw, 1)} kW</div>
         <div class="k">Strompreis</div><div class="v">${g.elecPrice(f.id) ? fmtUSD(g.elecPrice(f.id)) + '/kWh' : 'Pauschale in der Warmmiete'}</div>
         <div class="k">Miete</div><div class="v">${this.rentLabel(f, un)}</div>${un && fs.cut ? '<div class="k">Strom</div><div class="v neg">gesperrt – Rechnung offen</div>' : ''}
-        ${un ? `<div class="k">Last</div><div class="v">${fmtWatt(sm.watt)}</div><div class="k">Temperatur</div><div class="v ${sm.temp > 38 ? 'neg' : ''}">${fmtNum(sm.temp, 1)} °C</div><div class="k">Stellplätze</div><div class="v ${g.slotsUsed(f.id) >= g.slotsMax(f.id) ? 'neg' : ''}">${g.slotsUsed(f.id)} / ${g.slotsMax(f.id)}</div>` : `<div class="k">Stellplätze</div><div class="v">${f.slots}</div>`}</div></div>`);
+        ${un ? `<div class="k">Last</div><div class="v">${fmtWatt(sm.watt)}</div><div class="k">Temperatur</div><div class="v ${sm.temp > 38 ? 'neg' : ''}">${fmtNum(sm.temp, 1)} °C</div><div class="k">Stellplätze</div><div class="v ${g.slotsUsed(f.id) >= g.slotsMax(f.id) ? 'neg' : ''}">${g.slotsUsed(f.id)} / ${g.slotsMax(f.id)}</div>` : `<div class="k">Stellplätze</div><div class="v">${g.slotsMax(f.id).toLocaleString('de-DE')}</div>`}</div></div>`);
       if (un) {
         const nx = f.power[fs.power + 1];
         if (nx) { const pc = g.powerCost(f.id), wait = g.powerWaitUntil?.(f.id), b = h(`<button class="btn small">${esc(nx.label)}: ${fmtNum(nx.kw, nx.kw < 10 ? 1 : 0)} kW (${wait ? `ab ${fmtDate(wait)}` : usd0(pc)})</button>`); b.disabled = s.cash < pc || !!wait; b.onclick = () => { if (g.upgradePower(f.id)) { this.toast('Stromanschluss ausgebaut!', 'good'); this.company(); this.sites(); } }; c.append(b); }
@@ -1776,8 +1785,9 @@ export class UI {
 
   ranking(tab = this.logTab || 'rank') {
     this.g.learned?.('ranking');
+    if (tab === 'jobs' && !jobList(this.g).length) tab = 'rank'; // Aufträge-Reiter nur, solange es welche gibt
     this.logTab = tab;
-    if (tab !== 'rank') { if (tab === 'ach') { this.achNew = 0; this.dock(); } this.openModal(this.logShell(tab, tab === 'ach' ? this.achPane() : this.chronPane()), 'narrow logbook-card', 'ranking'); return; }
+    if (tab !== 'rank') { if (tab === 'ach') { this.achNew = 0; this.dock(); } this.openModal(this.logShell(tab, tab === 'ach' ? this.achPane() : tab === 'jobs' ? jobsPane(this) : this.chronPane()), 'narrow logbook-card', 'ranking'); return; }
     const g = this.g, s = g.s, net = g.netHash('BTC'), mine = g.algoHash('sha256'), entries = this.rankEntries(), rank = entries.findIndex((e) => e.me) + 1;
     const body = h(`<div><h3 class="lb-sub">Rangliste der Bitcoin-Miner</h3><p style="color:var(--dim);margin-top:-2px">Netz-Hashrate: <b style="color:#fff">${fmtHash(net)}</b> · Dein Anteil: <b style="color:#ffb000">${pctDE(mine / net)} %</b> · Platz <b>${rank}</b> von ${entries.length}</p>
       <table class="tbl"><tr><th>#</th><th>Miner</th><th>Hashrate</th><th>Anteil</th></tr>${entries.map((e, i) => `<tr class="${e.me ? 'me' : ''} ${e.rival ? 'rival' : ''}"><td>${i + 1}</td><td>${esc(e.name)}</td><td>${fmtHash(e.h)}</td><td>${pctDE(e.h / net)} %</td></tr>`).join('')}</table>
@@ -1827,7 +1837,8 @@ export class UI {
     const s = this.g.s, AL = ACHIEVEMENTS.filter((a) => !a.legacy || s.ach?.[a.id]), n = AL.filter((a) => s.ach?.[a.id]).length;
     const box = h('<div class="logbook"><div class="lb-head"><h2>Logbuch</h2><div class="lb-tabs" role="tablist"></div></div></div>');
     const tabs = box.querySelector('.lb-tabs');
-    for (const [k, l] of [['rank', 'Rangliste'], ['ach', `Erfolge <small>${n}/${AL.length}</small>`], ['log', 'Chronik']]) {
+    const nj = jobList(this.g).length;
+    for (const [k, l] of [...(nj ? [['jobs', `Aufträge <small>${nj}</small>`]] : []), ['rank', 'Rangliste'], ['ach', `Erfolge <small>${n}/${AL.length}</small>`], ['log', 'Chronik']]) {
       const b = h(`<button class="lb-tab ${tab === k ? 'on' : ''}" role="tab" aria-selected="${tab === k}">${l}${k === 'ach' && this.achNew && tab !== 'ach' ? '<i class="lb-dot"></i>' : ''}</button>`);
       b.onclick = () => { if (tab !== k) this.ranking(k); };
       tabs.append(b);
@@ -1863,7 +1874,7 @@ export class UI {
     const g = this.g;
     g.on('year', (y) => { if (this.pref?.year === false) return; (this.yearQ ||= []).push(y); this.tryYear(); });
     g.on('achievement', (id) => { if (ACH[id]) { this.achNew = (this.achNew || 0) + 1; this.dock(); } });
-    setInterval(() => { this.evPill(); if (this.yearQ?.length) this.tryYear(); else { const o = this.g.s.ev?.open; if (o && this.evSnooze !== o.key && !this.popupBusy()) this.tryEvent(); } }, 1000); // zurückgestellte Fenster kommen, sobald Ruhe ist
+    setInterval(() => { jobRows(this); this.evPill(); if (this.yearQ?.length) this.tryYear(); else { const o = this.g.s.ev?.open; if (o && this.evSnooze !== o.key && !this.popupBusy()) this.tryEvent(); } }, 1000); // zurückgestellte Fenster kommen, sobald Ruhe ist
     const box = $('#pause .pause-set');
     if (box && !$('#ps-year')) {
       const b = h('<button id="ps-year" class="ps-t"></button>'); box.append(b);
@@ -1980,7 +1991,7 @@ export class UI {
   skills(sel) { if (!this.g.has('skills') && this.g.s.flags?.tutor) return; skillsMenu(this, sel); } // noch kein Baum: T tut nichts
   // Esc zuerst für das, was gerade offen ist: Mini-Spiel, Installer, Details im Baum (main.js) – true = erledigt
   // Karten ohne Fenster-Modus (Maus bleibt gefangen) haben eigene Esc-Tasten – die erreicht Esc im echten Browser nicht, nur das Freigeben der Maus. Dann schließt es hier.
-  escSoft() { if (this.morningOff) { this.morningOff(); return true; } return false; }
+  escSoft() { if (this.morningOff) { this.morningOff(); return true; } if (this.tipps?.escSoft()) return true; return false; } // Morgenkarte, dann Tipp-Karte
   escLocal() {
     if (this.mg) { this.mg.cancel(); return true; } if (this.osWiz) return osAbort(this); if (skCloseDetail(this)) return true;
     if (this.modalKind === 'phone' && this.phoneTab === 'msgs' && this.phoneChat?.back()) return true; // Handy-Chat: erst zurück zur Liste
@@ -2315,7 +2326,7 @@ export class UI {
     };
     // Neu kaufen und einbauen – reicht das Netzteil nicht, kommt das passende gleich mit (Preis im Knopf)
     const buyIn = (id, idx) => {
-      if (g.parcelMode()) { const r = g.orderPlan(uid, id, idx); if (!r) { this.toast(esc(g.buyPlan(o, id, idx)?.why || 'Nicht genug Geld.'), 'bad'); this.inspect(uid); return; } this.rbOpen = null; this.w.ghostPart?.(null); this.ordered(`${PART[id].name}${r.psu ? ` + ${PART[r.psu].name}` : ''}`, ' Paket holen, dann hier aus dem Lager einbauen.'); this.inspect(uid); return; }
+      if (g.parcelMode()) { const r = g.orderPlan(uid, id, idx); if (!r) { this.toast(esc(g.buyPlan(o, id, idx)?.why || 'Nicht genug Geld.'), 'bad'); this.inspect(uid); return; } this.rbOpen = null; this.w.ghostPart?.(null); this.ordered(`${PART[id].name}${r.psu ? ` + ${PART[r.psu].name}` : ''}`, ' Paket holen, am PC auspacken, dann hier einbauen.'); this.inspect(uid); return; }
       const before = revOf(), t = PART[id].type, r = g.buyInstall(uid, id, idx);
       if (!r) { this.toast(esc(g.buyPlan(o, id, idx)?.why || 'Nicht genug Geld.'), 'bad'); this.inspect(uid); return; }
       this.rbOpen = null; this.w.ghostPart?.(null); this.inspect(uid); this.w.animateInstall?.(uid, t); this.audio?.install?.();
@@ -2379,8 +2390,8 @@ export class UI {
     const qr = h('<div class="row rb-quick"></div>'); // Serien-Einbau steht oben (kitSec)
     const gpWait = g.bagList('gpu').length > 0 || Object.keys(pend).some((pid) => PART[pid]?.type === 'gpu'); // Karten im Lager oder unterwegs: kein Vorschlag, der mehr Karten bestellt als Plätze frei sind
     if (pm) { // Paket-Modus: dieselben Abkürzungen als Bestellung (Teile kommen morgen ins Lager)
-      if (!p.mobo || !p.cpu || !p.psu) { const pl = g.basePlan(o); if (pl?.items.length) { const b = h(`<button class="btn small" ${pl.total > g.s.cash ? 'disabled' : ''}>Basis-Teile bestellen · ${this.money(pl.total)}</button>`); b.onclick = () => { if (!g.orderBase(uid)) this.toast('Nicht genug Geld.', 'bad'); else this.ordered('Basis-Teile', ' Paket holen, dann hier einbauen.'); this.inspect(uid); }; qr.append(b); } }
-      else if (p.gpus.length < cap && !gpWait) { const bg = this.bestGpu(), pl = bg && g.fillPlan(o, bg.id); if (pl) { const b = h(`<button class="btn small" title="${pl.k}× ${esc(bg.name)}${pl.psu ? ` + ${esc(PART[pl.psu].name)}` : ''}">${pl.k}× ${esc(bg.name)} bestellen · ${this.money(pl.total)}</button>`); b.onclick = () => { if (!g.orderFill(uid, bg.id)) this.toast('Nicht genug Geld.', 'bad'); else this.ordered(`${pl.k}× ${bg.name}${pl.psu ? ` + ${PART[pl.psu].name}` : ''}`, ' Paket holen, dann hier einbauen.'); this.inspect(uid); }; qr.append(b); } }
+      if (!p.mobo || !p.cpu || !p.psu) { const pl = g.basePlan(o); if (pl?.items.length) { const b = h(`<button class="btn small" ${pl.total > g.s.cash ? 'disabled' : ''}>Basis-Teile bestellen · ${this.money(pl.total)}</button>`); b.onclick = () => { if (!g.orderBase(uid)) this.toast('Nicht genug Geld.', 'bad'); else this.ordered('Basis-Teile', ' Paket holen, am PC auspacken, dann hier einbauen.'); this.inspect(uid); }; qr.append(b); } }
+      else if (p.gpus.length < cap && !gpWait) { const bg = this.bestGpu(), pl = bg && g.fillPlan(o, bg.id); if (pl) { const b = h(`<button class="btn small" title="${pl.k}× ${esc(bg.name)}${pl.psu ? ` + ${esc(PART[pl.psu].name)}` : ''}">${pl.k}× ${esc(bg.name)} bestellen · ${this.money(pl.total)}</button>`); b.onclick = () => { if (!g.orderFill(uid, bg.id)) this.toast('Nicht genug Geld.', 'bad'); else this.ordered(`${pl.k}× ${bg.name}${pl.psu ? ` + ${PART[pl.psu].name}` : ''}`, ' Paket holen, am PC auspacken, dann hier einbauen.'); this.inspect(uid); }; qr.append(b); } }
     }
     else if (!p.mobo || !p.cpu || !p.psu) { const b = h('<button class="btn small">Basis-Teile kaufen & einbauen</button>'); b.onclick = () => { const r = g.quickBase(uid); if (!r) this.toast('Nicht genug Geld.', 'bad'); this.inspect(uid); }; qr.append(b); }
     else if (p.gpus.length < cap && !gpWait) { const bg = this.bestGpu(); if (bg) { const k = cap - p.gpus.length, pr = g.itemPrice(bg) * k; const b = h(`<button class="btn small">${k}× ${esc(bg.name)} kaufen · ${this.money(pr)}</button>`); b.onclick = () => { const n = g.fillGpus(uid, bg.id); if (!n) this.toast('Nicht genug Geld.', 'bad'); else { this.w.animateInstall?.(uid, 'gpu'); this.audio?.install?.(); } this.inspect(uid); }; qr.append(b); } }
@@ -2426,7 +2437,7 @@ export class UI {
     if (g.canUnlock(nx.id)) return `<b>${esc(nx.short)} freischalten:</b> geh durch die Tür${nx.cost ? ` (${fmtUSD(nx.cost)})` : ''}.`;
     const ci = CHAPTERS.findIndex((x) => x.unlock === nx.id), ch = CHAPTERS[ci]; if (!ch || s.chapter > ci) return '';
     const open = ch.goals.filter((x) => !s.goals[x.id] && !x.orDate);
-    if (open.length) { const ww = this.goalWait(open[0]); return `Für ${esc(FAC_ACC[nx.id] || nx.short)} fehlt noch: <b>${esc(open[0].text)}</b>${ww ? ` · ${esc(ww)}` : ''}`; } // z. B. „Erste ASICs ab Februar 2013“
+    if (open.length) { const ww = this.goalWait(open[0]); return `Für ${esc(FAC_ACC[nx.id] || nx.short)} fehlt noch: <b>${esc(open[0].text)}</b>${ww ? ` · ${esc(ww)}` : ''}`; } // z. B. „Noch keine ASICs im Handel“
     const rd = g.chReadyDay ? g.chReadyDay(ch) : (g.chSkip(ch) ? s.day : toDay(g.chMinDate?.(ch) || ch.minDate)); if (rd > s.day) return `${esc(nx.short)}: ab ${this.monthYear(new Date(rd * 864e5).toISOString().slice(0, 10))}.${toDay(g.chMinDate?.(ch) || ch.minDate) > s.day && ch.waitText ? ' ' + esc(ch.waitText) : ''}`; // Schwer: Umzug 30 Tage später, dazu höchstens ein Kapitelwechsel pro 30 Tage
     return '';
   }

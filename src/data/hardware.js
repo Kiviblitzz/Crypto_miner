@@ -182,6 +182,8 @@ export const PLACEABLES = [
 export const PLACEABLE = Object.fromEntries(PLACEABLES.map((p) => [p.id, p]));
 export const PART = Object.fromEntries(PARTS.map((p) => [p.id, p]));
 for (const it of [...PLACEABLES, ...PARTS]) it.releaseDay = toDay(it.release);
+// Tag, an dem der erste echte ASIC-Miner (SHA-256, kein FPGA, kein USB-Stick) im Shop steht – Deniz' Hinweis kommt genau dann (world.js mAsic)
+export const FIRST_ASIC_DAY = Math.min(...PLACEABLES.filter((d) => d.kind === 'device' && d.algo === 'sha256' && d.look !== 'fpga' && d.look !== 'usb').map((d) => d.releaseDay));
 
 export const CATEGORIES = [
   { id: 'rigs', name: 'Rigs', icon: '🖥️' },

@@ -229,6 +229,7 @@ export function buildRoom(def, opt = {}) { // opt.home: Werkstatt nach dem Umzug
     B.spawn = { x: 3.2, z: 2.7, look: [1.6, 0.9] };
     B.wake = { lie: [0.5, 0.36, 3.08], lieYaw: -0.5, stand: [1.4, 2.5], look: [1.9, 0.55] }; // Aufwachen auf der Matratze (World.wakeUp)
     B.props = [{ c: [2.6, 1.08, 0.13], s: [0.55, 0.4, 0.12], label: 'PC-Monitor', hint: 'Börse', action: 'market' }, { c: [0.5, 0.25, 2.5], s: [0.95, 0.4, 2.0], label: 'Matratze', hint: 'Schlafen', action: 'sleep' }];
+    B.unpack = [{ c: [2.75, 1.0, 0.27], s: [1.5, 0.6, 0.56], label: 'Schreibtisch' }]; // Paket tragen: am Schreibtisch auspacken (World.unpackCarry; der PC selbst zählt auch)
     B.letterSpots = { deniz: [2.6, 0.776, 0.34, 0.06], papa: [3.3, 0.742, 0.4, -0.3] }; // Start ohne Handy: Deniz' Zettel auf der Tastatur, Papas Umschlag neben dem Mauspad (letters.js)
   } else if (def.style === 'basement') {
     S = shell(def, {
@@ -349,6 +350,7 @@ export function buildRoom(def, opt = {}) { // opt.home: Werkstatt nach dem Umzug
     B.looseSpots = { mobo: [2.76, 0.578, 0.2, 0.04, 'im Kellerregal'], cpu: [3.25, 0.578, 0.2, -0.14, 'im Kellerregal'], psu: [3.25, 1.078, 0.2, 0.12, 'im Kellerregal'], gpu: [2.76, 1.322, 0.2, 0.06, 'im Kellerregal'] }; // alles im Regal, nichts auf dem Boden
     { const fb = new THREE.Group(); fb.position.set(5.3, 1.3, 0.09); S.back.add(fb); box(fb, 0.5, 0.7, 0.12, mat('fusebox', { color: 0xd8d4c8, roughness: 0.6 }), 0, 0, 0); for (let i = 0; i < 6; i++) box(fb, 0.05, 0.1, 0.02, M.black(), -0.15 + i * 0.06, 0.45, 0.07); box(fb, 0.03, 0.03, 0.01, M.ledGreen(), 0.18, 0.6, 0.07); }
     B.props = [{ c: [5.3, 1.65, 0.15], s: [0.55, 0.75, 0.2], label: 'Sicherungskasten', hint: 'Meine Bude', action: 'company' }]; // Hinweis folgt dem Fensternamen (World.updateAim)
+    B.unpack = [{ c: [3.0, 0.95, 0.27], s: [1.0, 1.7, 0.56], label: 'Kellerregal' }]; // Paket tragen: am Regal auspacken (Rigs im Keller zählen auch)
   } else if (def.style === 'workshop') {
     S = shell(def, {
       floorMat: mat('floorWork', { map: TEX.concrete([4, 3], 132), roughness: 0.85 }),

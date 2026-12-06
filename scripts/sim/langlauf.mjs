@@ -10,7 +10,7 @@
 //   node scripts/sim/auswertung.mjs ./out                          Tabellen, Median/Spanne über Seeds, Funde
 // Optionen:
 //   --strat=a,b     nichts, nichtsohne, anfaenger, vorsicht, halter, zocker, hodler (siehe STRATS unten)
-//   --diff=a,b      easy, normal, hard; easy0 = easy ohne Coin-Bonus; Variante als Laufzeit-Patch: hard:elec=1.3:cash=600
+//   --diff=a,b      easy, normal, hard; Variante als Laufzeit-Patch: hard:elec=1.3:cash=600
 //                   (setzt Felder von DIFFICULTY.<stufe> nur im Worker, das Repo bleibt unberührt)
 //   --par=N         Läufe gleichzeitig (Standard: halbe Kernzahl – der Rechner wird geteilt)
 //   --bis=JJJJ-MM-TT  Enddatum · --dump=2013-05-01,2017-08-01  Spielstand an diesen Tagen als .save.json ablegen
@@ -89,7 +89,7 @@ if (isMainThread) {
   const bis = args.bis || '2024-12-31';
   if (!/^\d{4}-\d{2}-\d{2}$/.test(bis)) { console.error(`--bis=${bis}: Datum als JJJJ-MM-TT`); process.exit(2); }
   for (const st of strats) if (!STRAT_NAMES.includes(st)) { console.error(`Strategie unbekannt: ${st} (${STRAT_NAMES.join(', ')})`); process.exit(2); }
-  for (const d of diffs) if (!/^(easy0|(easy|normal|hard)(:[A-Za-z]\w*=-?[\d.]+)*)$/.test(d)) { console.error(`--diff ${d}: easy, normal, hard, easy0 oder z. B. hard:elec=1.3:cash=600`); process.exit(2); }
+  for (const d of diffs) if (!/^((easy|normal|hard)(:[A-Za-z]\w*=-?[\d.]+)*)$/.test(d)) { console.error(`--diff ${d}: easy, normal, hard oder z. B. hard:elec=1.3:cash=600`); process.exit(2); }
   const smoke = await smokeTest(repo);
   if (smoke.length) {
     console.error(`Rauchtest: Das Spiel passt nicht mehr zum Skript (${repo}):\n  - ${smoke.join('\n  - ')}`);
@@ -175,8 +175,8 @@ function find(prio, typ, msg, extra = {}) { // extra.at: Datum des Funds, wenn e
 const g = new Game();
 const toasts = []; g.on('toast', (t, kind) => { toasts.push({ d: g.s.day, t: String(t).replace(/<[^>]+>/g, ''), kind }); });
 // Varianten (nur zur Messung, Laufzeit-Patch im Worker, Repo bleibt unberührt):
-// easy0 = „Entspannt“ ohne den 10-%-Coin-Bonus; stufe:feld=wert:… setzt Felder von DIFFICULTY.<stufe>, z. B. hard:elec=1.3:cash=600
-const [baseDiff, ...patch] = job.diff === 'easy0' ? ['easy', 'rev=1'] : String(job.diff).split(':');
+// stufe:feld=wert:… setzt Felder von DIFFICULTY.<stufe>, z. B. hard:elec=1.3:cash=600
+const [baseDiff, ...patch] = String(job.diff).split(':');
 if (!DIFFICULTY[baseDiff]) throw new Error('Schwierigkeit unbekannt: ' + baseDiff);
 for (const kv of patch) { const [k, v] = kv.split('='); if (!(k in DIFFICULTY[baseDiff])) log(`Hinweis: DIFFICULTY.${baseDiff}.${k} gibt es nicht (wird neu gesetzt)`); DIFFICULTY[baseDiff][k] = Number(v); }
 g.newGame(baseDiff); g.startTutor();

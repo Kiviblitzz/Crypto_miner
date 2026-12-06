@@ -15,7 +15,8 @@ import { SKILL_METHODS, migrateSkills, skEmpty } from './skills.js'; // Fähigke
 import { XP_POT, BIOSMOD } from '../data/skills.js';
 import { HOME_EVENTS } from '../data/papa.js';
 import { PAPA_METHODS } from './papa.js'; // Papas Miner (Neben-Quest) und Umzug ins Zimmer über dem Laden
-for (const e of [...BANK_EVENTS, ...BILL_EVENTS, ...HOME_EVENTS]) if (!EVENT[e.id]) { EVENTS.push(e); EVENT[e.id] = e; } // Bankgespräch (Game.dispoDay), Mahnung (Game.billsDay), Umzug (Game.papaDay)
+import { JOB_METHODS, JOB_EVENTS, migrateJobs, jobsEmpty } from './jobs.js'; // Aufträge von Leuten in ruhigen Phasen (Daten: src/data/auftraege.js)
+for (const e of [...BANK_EVENTS, ...BILL_EVENTS, ...HOME_EVENTS, ...JOB_EVENTS]) if (!EVENT[e.id]) { EVENTS.push(e); EVENT[e.id] = e; } // Bankgespräch (Game.dispoDay), Mahnung (Game.billsDay), Umzug (Game.papaDay), Aufträge (Game.jobsDay)
 
 const STARTER_GPU = 'rhd5770'; // erste Karte im Shop: ~108 W, passt zu Papas altem 400-W-Netzteil
 const LAST_DATA_DAY = BTC_PRICE.lastDay;
@@ -30,7 +31,7 @@ const isoPlus = (iso, n) => (n && typeof iso === 'string' ? new Date((toDay(iso)
 const FAC_TO = { keller: 'in den Keller', werkstatt: 'in die Werkstatt', halle: 'in die Halle', rz: 'ins Rechenzentrum', fjord: 'in die Fjordhalle' }; // Richtung für Nachrichten
 const CH_GAP = 30; // höchstens ein Kapitelwechsel in so vielen Tagen (ab Kapitel 2)
 const FAC_THE = { keller: 'der Keller', werkstatt: 'die Werkstatt', halle: 'die Halle', rz: 'das Rechenzentrum', fjord: 'die Fjordhalle' }, FAC_PRON = { keller: 'ihn', werkstatt: 'sie', halle: 'sie', rz: 'es', fjord: 'sie' }, FAC_IN = { keller: 'im Keller', werkstatt: 'in der Werkstatt', halle: 'in der Halle', rz: 'im Rechenzentrum', fjord: 'in der Fjordhalle' }; // Bank-Nachricht: „die Werkstatt bleibt eingemottet … fahr sie wieder an“
-const PAPA_MAX = 5000; // Papas Darlehen höchstens (Startgeld + ausgelegte Rechnungen), dann hilft er nicht mehr
+const PAPA_MAX = 5000; // Papas Darlehen höchstens (Startgeld + ausgelegte Rechnungen), dann hilft er nicht mehr – Entspannt mehr (Game.papaMax, DIFFICULTY.papa)
 export const BUILD_FEE = 0.1; // Montageaufschlag für fertig montierte PCs/Rigs (Neukunde; Stammkunden zahlen weniger: FEE_TIERS in contacts.js)
 
 const RELEASES = [...PLACEABLES, ...PARTS].filter((it) => it.releaseDay > START_DAY && (it.kind === 'device' || it.kind === 'rig' || it.type));
@@ -82,6 +83,7 @@ export class Game {
     s.orders = []; s.parcels = []; s.unpacked = []; s.nextParcel = 0;
     s.sk = skEmpty(); for (const id of ['bauen', 'cpustart']) { s.sk.known[id] = START_DAY; s.sk.src[id] = 'msg'; } // Deniz am ersten Tag (m0)
     s.keep = {}; s.talk = { last: {}, week: {}, joy: {}, got: {}, seen: {}, line: {} }; // Fundstücke, Gespräche (src/data/story.js)
+    s.jobs = jobsEmpty(START_DAY); // Aufträge (src/sim/jobs.js)
     const pc = this.addObject('kinder', 'tower', 1.75, 0.75, 0, { mobo: null, cpu: null, psu: null, gpus: [] }, true);
     pc.mode = 'off'; pc.os = 'xp'; // Einschalten erst, wenn alle Teile drin sind; auf der alten Platte ist noch Papas Windows XP
     while (s.newsIdx < NEWS.length && NEWS[s.newsIdx].day < s.day) s.newsIdx++;
@@ -129,12 +131,14 @@ export class Game {
       if (!Number.isFinite(s.cash)) s.cash = 0;
       for (const c of COINS) { s.wallet[c.id] ||= { ex: 0, cold: 0 }; if (s.autoSell[c.id] == null) s.autoSell[c.id] = DEFAULT_AUTOSELL; }
       s.ev ||= { done: {}, open: null, log: [], later: [], last: 0 }; s.ev.done ||= {}; s.ev.log ||= []; s.ev.later ||= [];
+      s.ev.later = s.ev.later.filter((l) => l && EVENT[l.id]); // entfallene Ereignisse (z. B. ICO-Kette ico/icoreg) nicht mehr nachreichen; ein offenes räumt migrateBills ab, Ether und Flags bleiben
       s.rel ||= { papa: 0, mama: 0, opa: 0, deniz: 0 }; s.mods ||= []; s.ach ||= {}; s.flags ||= {};
       if (!s.flags.tempo6) { s.speed = { 0: 0, 1: 4, 2: 4, 3: 5, 4: 6 }[s.speed] ?? 4; s.flags.tempo6 = true; } // Tempo neu: 1 = Echtzeit; alte Stufen auf die passenden neuen
       s.stats ||= { minedUSD: 0, sold: 0, spentHW: 0, elec: 0, history: [] }; s.stats.history ||= [];
       this.migrateBills(s); // Monatsabrechnung, Papas Darlehen, entfallene Bankfrist
       s.futureHW ||= []; s.netEff ||= 1; s.egoals ||= { done: {}, st: {}, cur: null }; s.egoals.done ||= {}; s.egoals.st ||= {}; s.fin ||= {}; s.ngPlus ||= 0; s.enews ||= {};
       s.keep ||= {}; s.talk ||= { last: {}, week: {}, joy: {}, got: {}, seen: {}, line: {} };
+      migrateJobs(s); // Aufträge: alte Stände bekommen einen leeren Zustand (erstes Angebot frühestens nach JOB_GAP Tagen)
       this.initProgress(s);
       this.migrateEcon(s);
       if (s.goals.rigs8 && s.goals.night === undefined) s.goals.night = 'date'; // alte Stände: früheres Kapitel-2-Ziel „8 Rigs“ zählt für den Nachtstromzähler
@@ -166,7 +170,7 @@ export class Game {
   // ---------- Technologien ----------
   // Faktoren aus Ereignissen (s.mods), Schwierigkeit, Personal, Ausbauten, Beziehungen. Techniken und Fähigkeiten wirken nur noch über Handgriffe am Gerät (src/sim/skills.js)
   fx(key, facId = null) { let m = this.fxExt(key, facId);
-    for (const md of this.s.mods || []) if (md.key === key && (!md.fac || md.fac === facId) && this.s.day < md.until) m *= md.mult; return m * this.relFx(key, facId) * (key === 'rev' || key === 'monolith' ? this.diff(key) : 1); }
+    for (const md of this.s.mods || []) if (md.key === key && (!md.fac || md.fac === facId) && this.s.day < md.until) m *= md.mult; return m * this.relFx(key, facId) * (key === 'monolith' ? this.diff(key) : 1); } // Schwierigkeit wirkt nie auf den Ertrag (Entspannt ohne Coin-Bonus), nur auf Krals Hashrate
   // Beziehungen ab Stufe 3 wirken (Texte: REL_PERK in events.js; Opa: siehe powerCost)
   relFx(key, facId) {
     const r = this.s.rel; if (!r) return 1;
@@ -193,6 +197,12 @@ export class Game {
     if (id === 'BTC' && day <= c.hash.dailyEnd) return c.hash(day); // echte Netz-Hashrate
     return c.hash(day) * Math.exp(noise(day, 99 + id.charCodeAt(0)) * 0.03);
   }
+  // Netz für den Ertrag: bei Bitcoin aus der echten Difficulty (nicht aus der geschätzten Hashrate). Gleiches Rauschen und gleicher Endlosmodus wie netHash.
+  netHashPay(id, day = this.s.day) {
+    const n = this.netHash(id, day), c = COIN[id];
+    if (!c.payHash || day > LAST_DATA_DAY || day < c.start) return n;
+    return n * (c.payHash(day) / c.hash(day));
+  }
   // Endlosmodus: Kurs- (k=0) bzw. Hashraten-Faktor (k=1) eines vergangenen Tages aus der Historie, heute der laufende Wert
   endlessMult(id, day, k) {
     const s = this.s, e = s.endless[id]; if (!e) return 1;
@@ -211,7 +221,7 @@ export class Game {
   revPerHash(id, day = this.s.day) {
     if (!this.coinActive(id, day)) return 0;
     const own = this.s.lastNet[id] || 0;
-    return (COIN[id].emission(day) * this.price(id, day)) / (this.netHash(id, day) + own);
+    return (COIN[id].emission(day) * this.price(id, day)) / (this.netHashPay(id, day) + own);
   }
   dagOk(vram, coinId, day = this.s.day) {
     const c = COIN[coinId];
@@ -232,7 +242,7 @@ export class Game {
   // Ertrag für Anzeigen (Shop, Inspektor, Sprung): genau wie die echte Gutschrift (dayRates: Netz und Ausschüttung von morgen, Kurs von heute) – so steht überall dieselbe Zahl
   revenueNow(hash, coinId, vram = 99) {
     const s = this.s, d = s.day, d1 = d + 1, algo = this.coinAlgo(coinId, d), h = hash[algo] || 0; if (!h || !this.coinActive(coinId, d) || !this.dagOk(vram, coinId, d)) return 0;
-    const ln = s.lastNet || {}, per = (c) => COIN[c].emission(d1) * this.fx('rev') / (this.netHash(c, d1) + (ln[c] || 0));
+    const ln = s.lastNet || {}, per = (c) => COIN[c].emission(d1) * this.fx('rev') / (this.netHashPay(c, d1) + (ln[c] || 0));
     let r = h * per(coinId) * this.price(coinId, d);
     if (coinId === 'LTC' && d1 >= COIN.DOGE.mergedFrom) r += h / (this.netHash('DOGE', d1) + (ln.DOGE || 0)) * COIN.DOGE.emission(d1) * this.price('DOGE', d);
     return r;
@@ -248,7 +258,7 @@ export class Game {
   }
   hashprice(algo, day) {
     let best = 0;
-    for (const c of COINS) { if (this.coinActive(c.id, day) && c.algo(day) === algo) best = Math.max(best, (c.emission(day) * c.price(day)) / c.hash(day)); }
+    for (const c of COINS) { if (this.coinActive(c.id, day) && c.algo(day) === algo) best = Math.max(best, (c.emission(day) * c.price(day)) / (c.payHash || c.hash)(day)); }
     return best;
   }
 
@@ -435,7 +445,7 @@ export class Game {
     if (this.siteGone(to)) return 'Da wohnst du nicht mehr';
     if (this.isFirstPc(o)) return 'Dein erster PC bleibt in der Wohnung';
     if (!this.placeableAllowed(def, to)) return `Passt nicht in ${F.short}`;
-    if (!this.slotOk(to, def)) return `${F.short}: alle ${this.slotsMax(to)} Plätze belegt`;
+    if (!this.slotOk(to, def)) return this.slotsUsed(to) >= this.slotsMax(to) ? `${F.short}: alle ${this.slotsMax(to)} Plätze belegt` : `${F.short}: zu wenig Platz frei`;
     const fee = this.moveFee(o, to, from); if (fee && !this.canAfford(fee)) return `Umzug kostet ${fmtUSD(fee)}`;
     if (!this.freeSpot(to, def)) return `${F.short}: kein Fleck mehr frei`;
     return '';
@@ -501,7 +511,7 @@ export class Game {
   coinRates() { return this.dayRates().r; }
   dayRates() {
     const s = this.s, c0 = this.rateCache; if (c0 && c0.sum === this.summary && c0.day === s.day && c0.s === s) return c0;
-    const day = s.day + 1, r = {}, e = {}, perH = {}, ln = s.lastNet || {}, coinPerH = (c) => (perH[c] ??= COIN[c].emission(day) * this.fx('rev') / (this.netHash(c, day) + (ln[c] || 0)));
+    const day = s.day + 1, r = {}, e = {}, perH = {}, ln = s.lastNet || {}, coinPerH = (c) => (perH[c] ??= COIN[c].emission(day) * this.fx('rev') / (this.netHashPay(c, day) + (ln[c] || 0)));
     for (const id of s.unlocked) {
       const sm = this.summary?.[id]; if (!sm || sm.tripped) continue;
       e[id] = [Math.max(0, (sm.watt / 1000) * 24 - this.solarKwh(id, day)), sm.elec];
@@ -649,14 +659,19 @@ export class Game {
     this.s.fac[facId].objects.push(o); if (rig && !kit) this.contactOrder(src.type); this.dayUpdate(true); this.capWarn(facId); this.emit('objects', facId); if (kit) this.emit('bag'); return o;
   }
   // ---------- Schnell bauen & Stellplätze (Kern-Kreislauf: mehr Geräte → Standort voll → größerer Standort) ----------
-  // Stellplätze: Rigs, Einzelgeräte und Halter (Regal, Rack, Container) brauchen je einen, Kühlung und Deko nicht
+  // Stellplätze: Rigs, Einzelgeräte und Halter (Regal, Rack, Container) brauchen je einen, Kühlung und Deko nicht.
+  // Standorte mit FACILITY.area (Fjordhalle) zählen nach Grundfläche: Platz = ein Feld von 0,5 × 0,5 m, ein Gerät belegt so viele Felder wie seine Fläche
+  // (ASIC 1, Regal 2, Rack 6, 12er-Rahmen 3, Container 150); max = slots × area. So ist die Halle erst voll, wenn sie auch voll aussieht
   slotKind(def) { const k = def?.kind; return k === 'rig' || k === 'device' || k === 'holder'; }
-  slotsUsed(facId) { let n = 0; for (const o of this.s.fac[facId]?.objects || []) if (this.slotKind(PLACEABLE[o.type])) n++; return n; }
+  slotUnits(def, facId) { if (!this.slotKind(def)) return 0; if (!FACILITY[facId]?.area) return 1; const [w, d] = def.size || [0.5, 0.5]; return Math.max(1, Math.round(w / 0.5) * Math.round(d / 0.5)); }
+  slotsUsed(facId) { let n = 0; for (const o of this.s.fac[facId]?.objects || []) n += this.slotUnits(PLACEABLE[o.type], facId); return n; }
   // Plätze mit Geräten, die schürfen können: Rig fertig bestückt (mit Karte), Einzelgerät, Regal/Rack mit mindestens einem Gerät – leere Gehäuse zählen für „voll“ nicht
   slotLive(o) { const d = PLACEABLE[o.type]; return d.kind === 'device' || (d.kind === 'rig' && this.pcReady(o)) || (d.kind === 'holder' && (o.items?.length || 0) > 0); }
-  slotsLive(facId) { let n = 0; for (const o of this.s.fac[facId]?.objects || []) if (this.slotKind(PLACEABLE[o.type]) && this.slotLive(o)) n++; return n; }
-  slotsMax(facId) { return FACILITY[facId]?.slots ?? Infinity; }
-  slotOk(facId, def) { if (this.siteGone(facId)) return false; return !this.slotKind(def) || this.slotsUsed(facId) < this.slotsMax(facId); } // Grenze: jedes aufgestellte Gerät belegt einen Platz; in der gekündigten Wohnung gar nichts mehr
+  slotsLive(facId) { let n = 0; for (const o of this.s.fac[facId]?.objects || []) if (this.slotKind(PLACEABLE[o.type]) && this.slotLive(o)) n += this.slotUnits(PLACEABLE[o.type], facId); return n; }
+  slotsMax(facId) { const F = FACILITY[facId]; if (!F) return Infinity; return F.area ? (F.slots ?? 0) * F.area : F.slots ?? Infinity; }
+  slotOk(facId, def) { if (this.siteGone(facId)) return false; return !this.slotKind(def) || this.slotsUsed(facId) + this.slotUnits(def, facId) <= this.slotsMax(facId); } // Grenze: jedes aufgestellte Gerät belegt einen Platz (Fjordhalle: seine Fläche); in der gekündigten Wohnung gar nichts mehr
+  // Wie viele Geräte dieser Art passen noch hin? (Fjordhalle: freie Fläche durch die Fläche des Geräts)
+  slotsFree(facId, def) { const u = this.slotUnits(def, facId) || 1; return Math.max(0, Math.floor((this.slotsMax(facId) - this.slotsUsed(facId)) / u)); }
   // Belegung eines Standorts: Plätze, Strom am aktuellen Anschluss; voll = alle Plätze mit lauffähigen Geräten belegt oder letzter Ausbau zu 95 % ausgelastet
   facCap(facId) {
     const fd = FACILITY[facId], f = this.s.fac[facId], sm = this.summary?.[facId];
@@ -667,7 +682,7 @@ export class Game {
   }
   // Auslastung für Ziele: laufende Plätze (Rig mit GPU, Gerät, Halter anteilig nach Bestückung) bzw. Strom am letzten Ausbau
   facUse(facId) {
-    let n = 0; for (const o of this.s.fac[facId]?.objects || []) { const d = PLACEABLE[o.type]; if (d.kind === 'device') n++; else if (d.kind === 'rig') n += this.pcReady(o) ? 1 : 0; else if (d.kind === 'holder') n += Math.min(1, (o.items?.length || 0) / d.slots); }
+    let n = 0; for (const o of this.s.fac[facId]?.objects || []) { const d = PLACEABLE[o.type], u = this.slotUnits(d, facId); if (d.kind === 'device') n += u; else if (d.kind === 'rig') n += this.pcReady(o) ? u : 0; else if (d.kind === 'holder') n += u * Math.min(1, (o.items?.length || 0) / d.slots); }
     const c = this.facCap(facId); return Math.min(1, Math.max(n / c.max, c.watt / c.maxW));
   }
   // Erstmals voll: kleiner Story-Moment (ui: 'facfull'), merkt sich den Tag in s.full
@@ -978,7 +993,7 @@ export class Game {
   // Freie Stellplätze für Bestellungen: an allen Standorten, wo das Gerät stehen darf – minus alles, was schon bestellt oder ausgepackt ist
   orderRoom(def) {
     if (!this.slotKind(def)) return Infinity; let free = 0;
-    for (const id of this.liveSites()) if (this.placeableAllowed(def, id)) free += Math.max(0, this.slotsMax(id) - this.slotsUsed(id));
+    for (const id of this.liveSites()) if (this.placeableAllowed(def, id)) free += this.slotsFree(id, def); // Fjordhalle: nach Fläche
     return free - this.pendingSlots();
   }
   orderRoomOk(def) { return this.orderRoom(def) >= 1; }
@@ -1418,7 +1433,7 @@ export class Game {
     // Vorab gutgeschrieben wurde nur der behaltene Anteil eines Coins (s.accr.coin) – Auto-Verkauf und andere Coins laufen voll weiter
     const accrC = s.accr?.day === D ? s.accr.coin || 'BTC' : null, keepK = (c) => (c === accrC && startK > 0 ? Math.max(0, 1 - Math.max(f0, s.accr.f || 0)) / startK : 1);
     let elecCost = 0; const elecBy = {}; // Strom je Standort: läuft über den Monat auf, abgebucht wird am 1. (issueBill)
-    const netOwn = {}, perH = {}, coinPerH = (c) => (perH[c] ??= COIN[c].emission(day) * this.fx('rev') / (this.netHash(c, day) + (s.lastNet[c] || 0))); // je Coin einmal pro Tag
+    const netOwn = {}, perH = {}, coinPerH = (c) => (perH[c] ??= COIN[c].emission(day) * this.fx('rev') / (this.netHashPay(c, day) + (s.lastNet[c] || 0))); // je Coin einmal pro Tag
     for (const id of s.unlocked) {
       const f = s.fac[id], sm = this.facSummary(id, day);
       const wasTripped = f.tripped;
@@ -1509,6 +1524,7 @@ export class Game {
     // Story
     this.checkMessages(); this.checkGoals(true); this.checkEvents();
     this.papaDay(day); // Papas Miner, Umzugsangebot (src/sim/papa.js)
+    this.jobsDay(day); // Aufträge: prüfen, Frist, in ruhigen Phasen ein neues Angebot (src/sim/jobs.js)
     this.endlessDay();
     if (day % 30 === 0) s.mods = s.mods.filter((m) => m.until > day);
     if (day >= toDay('2021-05-26') && day <= toDay('2021-12-31') && !s.flags.offerMade && s.flags.gmbh && !s.flags.won && !s.fin?.wonDay) { s.flags.offerMade = true; this.emit('offer', Math.max(40e6, Math.round(this.netWorthFast() * 1.4 / 1e6) * 1e6)); } // nach der Milliarde kauft Kral nicht mehr
@@ -1613,7 +1629,7 @@ export class Game {
   }
   // Preis nach Hashpreis (wie am echten Markt): Hersteller verlangen etwa FUTURE.roiDays Tage Reinertrag bei FUTURE.refElec $/kWh
   futureBase(it, day = this.s.day) {
-    if (this.hpNowDay !== day) { this.hpNowDay = day; this.hpNowV = COIN.BTC.emission(day) * this.price('BTC', day) / this.netHash('BTC', day) * 1e12; } // $ pro TH/s und Tag
+    if (this.hpNowDay !== day) { this.hpNowDay = day; this.hpNowV = COIN.BTC.emission(day) * this.price('BTC', day) / this.netHashPay('BTC', day) * 1e12; } // $ pro TH/s und Tag
     const th = it.hash / 1e12, eff = it.watt / th, k = it.hydro ? 'hydro' : 'air';
     const usd = Math.min(th * FUTURE.usdPerTH[k], Math.max(th * FUTURE.minPerTH, FUTURE.roiDays * th * (this.hpNowV - eff / 1000 * 24 * FUTURE.refElec)));
     return Number.isFinite(usd) ? Math.max(500, Math.round(usd / 50) * 50) : it.price || 5000;
@@ -1803,7 +1819,7 @@ export class Game {
     const title = this.evText(e, 'title'); // vor der Wirkung: die Mahnung heißt nach dem Bezahlen sonst „Zahlungserinnerung“
     const fx = typeof ch.fx === 'function' ? ch.fx(this, s) : ch.fx || {};
     this.applyFx(fx);
-    s.ev.log.push({ d: s.day, id: e.id, i, t: fx.log || `${title}: ${typeof ch.label === 'function' ? ch.label(this) : ch.label}` }); if (s.ev.log.length > 300) s.ev.log.shift();
+    if (!ch.noLog) { s.ev.log.push({ d: s.day, id: e.logId || e.id, i, t: fx.log || `${title}: ${typeof ch.label === 'function' ? ch.label(this) : ch.label}` }); if (s.ev.log.length > 300) s.ev.log.shift(); } // noLog: z. B. „Keine Zeit“ bei Aufträgen; logId: Aufträge als „job:…“ (keine Story-Entscheidung)
     if (auto) this.toast(`${title}: ohne Antwort – ${fx.autoText || (typeof ch.label === 'function' ? ch.label(this) : ch.label)}`, 'info', 6000);
     this.dayUpdate(true);
     return typeof ch.reply === 'function' ? ch.reply(this) : ch.reply || null;
@@ -2355,8 +2371,9 @@ export class Game {
   }
   // Papa hilft immer, solange das Darlehen samt dieser Hilfe höchstens PAPA_MAX beträgt. Die Beziehung macht nur den Ton (PAPA_HELP), sperrt aber nicht
   // Notfall: Kapitel 1–3 ohne Bank-Dispo, die Coins reichen nicht, letzte Mahnung oder Strom schon weg – dann legt Papa auch über PAPA_MAX aus, sonst gäbe es keinen Ausweg (Miete läuft weiter, Teile des ersten PCs sind unverkäuflich)
-  papaRescue() { const s = this.s, o = s.bills?.open; return !!o && s.chapter <= 2 && (o.stage || 0) >= 2 && !this.dispoOk() && !this.billCoinOk() && this.papaLeft() + this.owed() > PAPA_MAX + 0.005; }
-  papaHelpWhy() { const s = this.s; if (!s.bills?.open) return 'Es ist nichts offen'; if (s.chapter > 2) return 'Dafür ist Hashwerk längst zu groß – Papa hat so viel nicht'; if (this.papaLeft() + this.owed() > PAPA_MAX + 0.005 && !this.papaRescue()) return this.papaLeft() >= 1 ? `Papa hat dir schon ${fmtUSD(this.papaLeft())} geliehen` : 'So viel hat Papa nicht'; return ''; }
+  papaMax() { return PAPA_MAX * this.diff('papa'); } // Entspannt: Papa legt mehr aus
+  papaRescue() { const s = this.s, o = s.bills?.open; return !!o && s.chapter <= 2 && (o.stage || 0) >= 2 && !this.dispoOk() && !this.billCoinOk() && this.papaLeft() + this.owed() > this.papaMax() + 0.005; }
+  papaHelpWhy() { const s = this.s; if (!s.bills?.open) return 'Es ist nichts offen'; if (s.chapter > 2) return 'Dafür ist Hashwerk längst zu groß – Papa hat so viel nicht'; if (this.papaLeft() + this.owed() > this.papaMax() + 0.005 && !this.papaRescue()) return this.papaLeft() >= 1 ? `Papa hat dir schon ${fmtUSD(this.papaLeft())} geliehen` : 'So viel hat Papa nicht'; return ''; }
   papaHelpOk() { return !this.papaHelpWhy(); }
   // Papa legt die offene Rechnung aus und schreibt sie zum Umzugsdarlehen (ab dem zweiten Mal: Papa −1)
   papaHelp() {
@@ -2478,6 +2495,7 @@ export class Game {
 
 Object.assign(Game.prototype, SKILL_METHODS); // Fähigkeiten 2.0 (src/sim/skills.js)
 Object.assign(Game.prototype, PAPA_METHODS); // Papas Miner und Umzug (src/sim/papa.js)
+Object.assign(Game.prototype, JOB_METHODS); // Aufträge (src/sim/jobs.js)
 
 // ---------- Formatierung ----------
 const nf = (d) => new Intl.NumberFormat('de-DE', { maximumFractionDigits: d, minimumFractionDigits: d });

@@ -37,9 +37,10 @@ function runDev() {
   p.on('exit', (code) => process.exit(code ?? 0));
 }
 
-// nur das, was die App braucht: package.json, electron/, dist/, steam/ und steamworks.js (nur die Binärdateien der Zielplattform)
+// nur das, was die App braucht: package.json, electron/, dist/, steam/steam_appid.txt und steamworks.js (nur die Binärdateien der Zielplattform).
+// Der Rest von steam/ (Store-Texte, Bilder, Erfolgsliste) gehört nicht ins Spiel.
 function ignoreFor(platform) {
-  const keep = ['/package.json', '/electron', '/dist', '/steam', '/node_modules', '/node_modules/steamworks.js'];
+  const keep = ['/package.json', '/electron', '/dist', '/steam', '/steam/steam_appid.txt', '/node_modules', '/node_modules/steamworks.js'];
   const other = { win32: ['linux64', 'osx'], linux: ['win64', 'osx'] }[platform] || [];
   return (p) => {
     if (p === '') return false;
@@ -48,7 +49,7 @@ function ignoreFor(platform) {
       if (other.some((d) => p.startsWith(`/node_modules/steamworks.js/dist/${d}`))) return true;
       return /\.(lib|d\.ts|md)$/.test(p);
     }
-    return !['/electron/', '/dist/', '/steam/'].some((d) => p.startsWith(d));
+    return !['/electron/', '/dist/'].some((d) => p.startsWith(d));
   };
 }
 

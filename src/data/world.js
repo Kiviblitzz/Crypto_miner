@@ -1,7 +1,7 @@
 // Standorte, Kapitel, Story-Nachrichten und Nachrichten-Ticker
 import { toDay } from './history.js';
 import { keyLabel as K } from '../keys.js'; // Tasten in Nachrichten nach der Belegung (Einstellungen)
-import { PLACEABLE } from './hardware.js';
+import { PLACEABLE, FIRST_ASIC_DAY } from './hardware.js';
 
 export const FACILITIES = [
   {
@@ -38,6 +38,7 @@ export const FACILITIES = [
     id: 'fjord', tier: 5, name: 'Fjordhalle', short: 'Fjord', place: 'Sogn, Norwegen (Wasserkraft)', w: 64, d: 40, h: 12,
     power: [{ kw: 30000, label: '30 MW Wasserkraft' }, { kw: 60000, cost: 8000000, label: '60 MW' }, { kw: 120000, cost: 20000000, label: '120 MW' }],
     elec: 'fixed', elecFixed: 0.035, rent: 80000, cost: 3000000, baseCool: 3000000, ambient: -12, grid: 0.5, slots: 48, move: 400, // Schwertransport nach Norwegen
+    area: 150, // Platz nach Grundfläche (Game.slotUnits): 48 Container-Plätze à 150 Felder von 0,5 × 0,5 m = 7.200 Plätze (1.800 m² von 2.560 m², Rest Gänge); ein ASIC belegt 1, ein Rack 6
     style: 'fjord', desc: 'Grüner Strom aus dem Wasserkraftwerk, eiskalte Luft vom Fjord. Das Endspiel.',
   },
 ];
@@ -238,7 +239,7 @@ export const MESSAGES = [
   { id: 'm0b', date: '2010-10-01', from: 'Deniz', text: 'Den Miner hab ich dir schon draufgespielt. Deine Kiste schürft jetzt mit.' },
   { id: 'm2', date: '2010-10-09', from: 'Deniz', text: 'Tipp: Crimson-Karten minen viel schneller als Verdant. Die RHD 5770 reicht für den Anfang.' },
   { id: 'm3', cond: (s, h) => h.maxTemp() > 32, from: 'Mama', text: 'Ich hab dir vorhin die Wäsche vor die Tür gestellt. Warum ist es bei dir so warm? Und was brummt da?' },
-  { id: 'm4', date: '2010-11-06', from: 'Deniz', text: '0,40 $ pro Bitcoin!! Ich glaub, ich spinne.' },
+  { id: 'm4', date: '2010-11-06', from: 'Deniz', text: '0,39 $ pro Bitcoin!! Ich glaub, ich spinne.' },
   // Grund fürs Ziel „Strom-Nachzahlung“ (papa1): Herr Krause merkt, dass zwei Rechner rund um die Uhr laufen
   { id: 'mKrause', cond: (s) => s.chapter === 0 && !!s.goals.rig2 && !s.flags.papa1, from: 'Herr Krause', text: 'Bei Ihnen brummt’s Tag und Nacht. Die Pauschale war für einen Kühlschrank, nicht für zwei Rechner. Macht 2.000 $ Nachzahlung – dann reden wir über den Hobbyraum im Keller.' },
   // Grund für die Deko im Shop: Mama findet die Bude ungemütlich
@@ -255,8 +256,10 @@ export const MESSAGES = [
   { id: 'm12b', cond: (s) => s.flags.debt && s.day >= toDay('2012-06-01') && !s.messages.some((m) => m.id === 'm12'), from: 'Papa', text: 'Der Laden ist gerettet! Zweirad Öztürk ist schon ausgezogen – die Werkstatt hinten gehört dir.' },
   { id: 'm13', date: '2012-11-28', from: 'Deniz', text: 'Halving! Nur noch 25 BTC pro Block. Unsere Erträge halbieren sich.' },
   // ASIC-Fenster ankündigen (nur ein Hinweis, keine Vorbestellung): wer im Februar/März 2013 kauft, kommt durch. Auf Schwer ohne Hinweis
-  { id: 'mAsic', tip: true, cond: (s) => s.diff !== 'hard' && s.day >= toDay('2012-12-03') && s.day < toDay('2013-02-01'), from: 'Deniz', text: 'Da kommen bald Spezialchips nur fürs Mining. ASICs heißen die. Leg was zurück, so 3.000 $.' },
-  { id: 'm14', date: '2013-02-01', from: 'Deniz', text: 'Die ersten ASICs sind da. Eine Kiste schafft so viel wie 100 Grafikkarten.' },
+  // ASICs: Deniz meldet sich genau an dem Tag, an dem der erste ASIC-Miner im Shop steht (FIRST_ASIC_DAY, hardware.js) – keine Vorwarnung, auf jeder Stufe.
+  // Bringt zugleich die Fähigkeit „ASIC in Betrieb nehmen“ (skills.js, gleicher Tag). m14: nur alte Stände, die den früheren Dezember-Hinweis schon hatten
+  { id: 'mAsic', tip: true, cond: (s) => s.day >= FIRST_ASIC_DAY && s.day < FIRST_ASIC_DAY + 40 && !s.messages.some((m) => m.id === 'm14'), from: 'Deniz', text: 'Die ersten ASICs sind im Shop! Chips nur fürs Mining, eine Kiste schafft so viel wie 100 Grafikkarten. Hinstellen, Pool-Adresse eintragen, fertig. Sind aber knapp.' },
+  { id: 'm14', cond: (s) => s.day >= FIRST_ASIC_DAY && s.day < FIRST_ASIC_DAY + 40 && s.messages.some((m) => m.id === 'mAsic' && m.day < FIRST_ASIC_DAY), from: 'Deniz', text: 'Die ersten ASICs sind im Shop. Eine Kiste schafft so viel wie 100 Grafikkarten. Hinstellen, Pool-Adresse eintragen, fertig.' },
   // Grund fürs Werkstatt-Ziel „Coins in die Cold-Wallet“ (wcold): kommt mit dem Ziel, also nach der GmbH
   { id: 'mGox', cond: (s) => s.chapter === 2 && !!s.goals.gmbh && !s.goals.wcold && s.day < toDay('2014-02-07'), from: 'Deniz', text: 'GoxBank lässt sich mit Auszahlungen ewig Zeit. Ich trau denen nicht mehr. Hol deine Coins da runter, ab in die Cold-Wallet.' },
   { id: 'm15', date: '2013-11-29', from: 'Mama', text: 'Im Fernsehen reden sie über Bitcoin. Über 1.000 Dollar! Ist das dein Ding?' },
@@ -283,7 +286,7 @@ export const MESSAGES = [
   { id: 'm35', cond: (s) => s.flags.won, from: 'Deniz', text: 'EINE MILLIARDE. Von deiner feuchten Bude bis hier. Wahnsinn.' },
   { id: 'm36', date: '2026-11-19', from: 'Deniz', text: 'Wir sind im Heute angekommen. Ab jetzt weiß keiner, was kommt.' },
   // ---------- Deniz-Tipps (ab Kapitel 2; tip: true – im Chat als „Tipp“ markiert) ----------
-  { id: 't_gpuwait', tip: true, cond: (s) => s.chapter === 1 && s.day < toDay('2013-01-20') && (s.stats.pauseRun || 0) >= 30, from: 'Deniz', text: 'GPUs lohnen gerade nicht – Bitcoin halten, 2013 kommen ASICs. Spul ruhig vor.' }, // ≥ 75 % der Rigs seit 30 Tagen unrentabel pausiert (Game.progressDay)
+  { id: 't_gpuwait', tip: true, cond: (s) => s.chapter === 1 && s.day < FIRST_ASIC_DAY && (s.stats.pauseRun || 0) >= 30, from: 'Deniz', text: 'GPUs lohnen gerade nicht. Lass sie aus, halt die Bitcoin und spul ruhig vor.' }, // ≥ 75 % der Rigs seit 30 Tagen unrentabel pausiert (Game.progressDay)
   { id: 't_idle', tip: true, cond: (s) => s.chapter >= 1 && s.stats.idle > 0, from: 'Deniz', text: 'Ein Gerät pausiert – Strom kostet mehr, als es schürft. Anderer Coin oder verkaufen.' },
   { id: 't_hot', tip: true, cond: (s, h) => s.chapter >= 1 && h.maxTemp() > 34, from: 'Deniz', get text() { return `Über 34 Grad bei dir! Ab 38 drosseln die Karten. Lüfter gibt’s im Shop (${K('build')}).`; } },
   { id: 't_trip', tip: true, cond: (s) => s.chapter >= 1 && !!s.flags.everTripped, from: 'Deniz', get text() { return `Drück ${K('company')}: Da siehst du, was dein Anschluss schafft. Erst Strom ausbauen, dann neue Geräte.`; } },
@@ -345,7 +348,7 @@ export const NEWS = [
   ['2021-05-21', 'China verbietet Krypto-Mining – Hashrate bricht ein'],
   ['2021-08-15', 'GPU-Preise auf Rekordniveau: VTX 3080 für 1.600 $ gehandelt'],
   ['2021-11-07', 'Kaspa startet – ein Block pro Sekunde'],
-  ['2021-11-10', 'Bitcoin-Allzeithoch am Montag: 67.540 $'],
+  ['2021-11-10', 'Bitcoin-Allzeithoch am Montag: 67.560 $'],
   ['2022-05-12', 'Stablecoin-Kollaps reißt den Markt mit'],
   ['2022-07-17', 'Hitzewelle und Energiekrise: Strom so teuer wie nie'],
   ['2022-09-15', 'The Merge: Ethereum wechselt zu Proof-of-Stake – GPU-Mining endet'],
@@ -465,8 +468,10 @@ export const UPGRADES = {
 };
 
 // Schwierigkeitsgrade (Faktoren über Game.diff(key)); cash: Papas Umzugsdarlehen = Startgeld (s.papaLoan). IDs bleiben (Spielstände speichern sie)
+// Ertrag und Coins sind auf jeder Stufe gleich (kein rev-Faktor mehr). Entspannt hilft über Geld und Glück: papa = Faktor auf Papas Grenze (Game.papaMax, 5.000 $ → 8.000 $),
+// hw = Shop-Preise, wear = Ausfälle, badEvents = Pech-Ereignisse (events.js bad: true), monolith = nur Krals Hashrate (Rangliste)
 export const DIFFICULTY = {
-  easy: { name: 'Entspannt', desc: 'Mehr Startgeld, weniger Pech, alles billiger.', cash: 1200, wear: 0.5, dispo: 0.5, exLoss: 0.5, badEvents: 0.6, hw: 0.9, elec: 0.85, rev: 1.1, monolith: 0.8 },
+  easy: { name: 'Entspannt', desc: 'Papa hilft mehr, alles billiger, weniger Pech.', cash: 1500, papa: 1.6, wear: 0.5, dispo: 0.5, exLoss: 0.5, badEvents: 0.6, hw: 0.9, elec: 0.75, monolith: 0.8 },
   normal: { name: 'Normal', desc: 'So ist das Spiel gedacht.', cash: 1000, wear: 1, dispo: 1, exLoss: 1, badEvents: 1, hw: 1 },
   // Schwer trifft auch den Halte-Weg (Runde 3): fee = Faktor Börsengebühr (1,5 % → 2 %), loanCoin = Faktor Coin-Anteil am Kreditrahmen (25 % → 15 %),
   // moveDays = Umzüge und Ausweich-Daten der Ziele so viele Tage später (Game.diffAdd), exLoss = Börsenpleiten härter (Cold-Wallet schützt weiter)

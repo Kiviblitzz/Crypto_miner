@@ -14,6 +14,8 @@ export const ACTIONS = [
   { id: 'lamp', name: 'Taschenlampe', group: 'act', def: ['KeyF'] },
   { id: 'heat', name: 'Wärmebild', group: 'act', def: ['KeyI'] },
   { id: 'goal', name: 'Ziel bezahlen', group: 'act', def: ['KeyG'] },
+  { id: 'drop', name: 'Karton abstellen', group: 'act', def: ['KeyQ'] }, // Paket tragen (World.dropCarry): abstellen, wo man steht
+  { id: 'tip', name: 'Tipp wegklicken', group: 'act', def: ['Enter', 'NumpadEnter'] }, // Tipp-Karte unten links (ui/tipps.js); Enter brauchen sonst nur Mini-Spiele
   { id: 'rotate', name: 'Drehen', group: 'place', def: ['KeyR'] },
   { id: 'cancel', name: 'Abbrechen', group: 'place', def: ['KeyX', 'Backspace'] },
   { id: 'sell', name: 'Ausgewähltes verkaufen', group: 'place', def: ['Delete'] },
@@ -122,5 +124,5 @@ const escHtml = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<':
 export function keyHtml(act) { return escHtml(keyLabel(act)); }
 export function kbd(act, cls = '') { return `<kbd${cls ? ` class="${cls}"` : ''}>${keyHtml(act)}</kbd>`; }
 // Anlern-Karten (data/world.js FEATURES.key): Standard-Beschriftung → Aktion; unbekannt: so lassen
-const BY_DEF = { E: 'use', H: 'phone', B: 'build', M: 'market', T: 'skills', C: 'company', L: 'ranking', K: 'map', I: 'heat', G: 'goal', F: 'lamp', Leertaste: 'speed' };
+const BY_DEF = { E: 'use', H: 'phone', B: 'build', M: 'market', T: 'skills', C: 'company', L: 'ranking', K: 'map', I: 'heat', G: 'goal', Q: 'drop', F: 'lamp', Leertaste: 'speed' };
 export function keyFor(defLabel) { const a = BY_DEF[defLabel]; return a ? keyLabel(a) : defLabel; }

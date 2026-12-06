@@ -54,7 +54,7 @@ export const SCENARIOS_BOERSE = [
     name: 'boerse-chart-spitzen', title: 'Chart „Alles“ zeigt echte Hochs (Dez. 2013, Dez. 2017, Nov. 2021), Tooltip nennt den echten Tageswert',
     async run(t) {
       await quickStart(t);
-      for (const [day, peak, txt] of [[toDay('2014-01-05'), 1135, '1.135 $'], [toDay('2017-12-31'), 19640, '19.640 $'], [toDay('2021-12-20'), 67540, '67.540 $']]) {
+      for (const [day, peak, txt] of [[toDay('2014-01-05'), 1132, '1.132 $'], [toDay('2017-12-31'), 19190, '19.190 $'], [toDay('2021-12-20'), 67560, '67.560 $']]) {
         await unlockTrading(t, day); await openMarket(t, 'BTC', 99999); await t.wait(300);
         const c = await chartTexts(t), mx = Math.max(...c.cols.filter(Boolean).map((k) => k[1]));
         t.check(mx >= peak * 0.999, `höchster gezeichneter Wert ${mx} $ ≈ echtes Hoch ${peak} $`);

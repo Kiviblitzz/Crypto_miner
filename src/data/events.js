@@ -6,6 +6,7 @@
 //       | { yearly: 'MM-DD', from: '2011', to?, window }  – jedes Jahr
 //       | { from, to, chance, repeat? }                    – Zufall, einmal pro Woche gewürfelt (chance je Woche)
 //   chain: true                                           – kommt nur als Folge eines anderen Ereignisses (fx.next)
+//   bad: true                                             – Pech (Zufall): Chance × DIFFICULTY.badEvents (Entspannt seltener, Schwer öfter)
 //   cond(s, h, g): zusätzliche Bedingung; expire: Tage bis zur automatischen Antwort (Standard 21)
 //   fallback: Index der Antwort, wenn der Spieler nicht entscheidet (Standard: letzte)
 //   choices: [{ label, hint?, cost?, need?(s,h,g), fx: {…} | (g, s) => {…}, reply? }]
@@ -17,8 +18,8 @@
 //   powerWait (mult 0 = Stromausbau bis zum Ablauf gesperrt, je Standort)
 // Beträge skalieren mit der Ära: amt(g, Tage, min) = so viele Tagesumsätze, mindestens min.
 import { FACILITY } from './world.js';
-import { PLACEABLE, PART } from './hardware.js';
-import { toDay, GPU_BOOM } from './history.js';
+import { PLACEABLE, PART, FIRST_ASIC_DAY } from './hardware.js';
+import { toDay, dayToDate, GPU_BOOM } from './history.js';
 import { CONTACT, FEE_TIERS } from './contacts.js';
 import { WHOLESALE } from './skills.js';
 import { keyLabel as K } from '../keys.js'; // Tasten in Texten nach der Belegung (Einstellungen)
@@ -354,7 +355,7 @@ export const EVENTS = [
     fallback: 3,
   },
   {
-    id: 'noise', from: 'Mama', title: 'Frau Kowalczyk aus dem Vorderhaus', when: { from: '2011-03-01', to: '2013-12-31', chance: 0.15 }, cond: (s, h, g) => s.unlocked.includes('keller') && kellerKw(g) > 1.5,
+    id: 'noise', bad: true, from: 'Mama', title: 'Frau Kowalczyk aus dem Vorderhaus', when: { from: '2011-03-01', to: '2013-12-31', chance: 0.15 }, cond: (s, h, g) => s.unlocked.includes('keller') && kellerKw(g) > 1.5,
     text: '„Frau Kowalczyk aus dem Vorderhaus hat mich beim Bäcker abgefangen. Aus deinem Keller brummt es Tag und Nacht, sagt sie, ihr Fernseher flimmert. Kannst du was machen? Ich hab mich ganz schön geschämt.“',
     choices: [
       { label: 'Dämmmatten kaufen', cost: 250, hint: 'Ruhe im Haus · Mama +1', fx: { rel: { mama: 1 }, log: 'Dämmmatten im Keller verlegt' }, reply: '<b>Mama:</b> Danke, Schatz. Beim Bäcker hat sie mir heute sogar zugewunken.' },
@@ -363,7 +364,7 @@ export const EVENTS = [
     ],
   },
   {
-    id: 'storm', from: 'Opa Heinz', title: 'Gewitter über Lindental', when: { from: '2011-05-01', to: '2016-09-30', chance: 0.04, repeat: 120 }, cond: (s) => { const m = month(s); return m >= 4 && m <= 8 && s.unlocked.includes('keller'); },
+    id: 'storm', bad: true, from: 'Opa Heinz', title: 'Gewitter über Lindental', when: { from: '2011-05-01', to: '2016-09-30', chance: 0.04, repeat: 120 }, cond: (s) => { const m = month(s); return m >= 4 && m <= 8 && s.unlocked.includes('keller'); },
     text: '„Blitz in den Trafo an der Dorfstraße. Bei dir im Haus ist der Strom weg. Ich kann dir ein Notstromaggregat leihen, das säuft aber Diesel.“',
     choices: [
       { label: 'Aggregat leihen', cost: (g) => Math.round(Math.max(40, rev(g) * 0.4)), hint: 'Diesel für einen Tag · Opa +1', fx: { rel: { opa: 1 } }, reply: '<b>Opa:</b> Und nicht drinnen laufen lassen, Junge!' },
@@ -408,12 +409,13 @@ export const EVENTS = [
 
   // ---------- 2013 ----------
   {
-    id: 'forgebox', from: 'Deniz', title: 'Forgebox nimmt Vorbestellungen an', when: { date: '2013-01-20', window: 14 },
-    text: '„Forgebox aus Kansas baut ASIC-Miner! 60 GH/s in einer Kiste – so viel wie hundert Grafikkarten. Lieferung angeblich im März. <b>1.300 $</b> pro Stück, Vorkasse.“',
+    // erst nach den ersten ASICs im Shop (FIRST_ASIC_DAY): Deniz' ASIC-Hinweis (world.js mAsic) bleibt die erste Nachricht dazu, Forgebox ist danach nur noch die Vorkasse-Falle
+    id: 'forgebox', from: 'Deniz', title: 'Forgebox nimmt Vorbestellungen an', when: { date: dayToDate(FIRST_ASIC_DAY + 10).toISOString().slice(0, 10), window: 14 },
+    text: '„Forgebox aus Kansas baut jetzt auch ASICs: 60 GH/s pro Kiste, so viel wie der Glacier A1. Nur Vorbestellung, Lieferung angeblich im April. <b>1.300 $</b> pro Stück, Vorkasse.“',
     choices: [
       { label: 'Einen vorbestellen', cost: 1300, hint: 'Lieferung … irgendwann · Preis fest', fx: (g, s) => ({ flag: 'forgebox', stat: { forgeN: 1 }, do: () => { s.flags.forgeDay = s.day; }, next: [{ id: 'forgedeliv', inDays: 150 + Math.floor(Math.random() * 91) }], log: 'Januar 2013: einen Forgebox-Miner vorbestellt' }), reply: '<b>Deniz:</b> Bestellnummer 4711. Ich hab ein gutes Gefühl.' },
       { label: 'Drei vorbestellen', cost: 3900, hint: 'Lieferung … irgendwann · Preis fest', fx: (g, s) => ({ flag: 'forgebox', stat: { forgeN: 3 }, do: () => { s.flags.forgeDay = s.day; }, next: [{ id: 'forgedeliv', inDays: 150 + Math.floor(Math.random() * 91) }], log: 'Januar 2013: drei Forgebox-Miner vorbestellt' }), reply: '<b>Deniz:</b> Drei! Wir werden Könige.' },
-      { label: 'Abwarten, bis es echte Geräte gibt', hint: 'Ab Februar liefert Glacier die ersten A1 in den Handel', fx: {}, reply: '<b>Deniz:</b> Vernünftig. Ich kauf trotzdem einen Aufkleber.' },
+      { label: 'Lieber was, das schon da ist', hint: 'Den Glacier A1 gibt es im Shop, sofort lieferbar', fx: {}, reply: '<b>Deniz:</b> Vernünftig. Ich kauf trotzdem einen Aufkleber.' },
     ],
     fallback: 2,
   },
@@ -560,8 +562,8 @@ export const EVENTS = [
   {
     id: 'kralhalle', from: 'Viktor Kral', title: 'Kral zieht nach Lindental', when: { date: '2016-03-07', window: 30 },
     text: (s) => (has(s, 'halle')
-      ? '„Nachbarn, Brandt! MONOLITH mietet die Halle neben Ihrer. Übrigens: Für die Trafostation zwischen unseren Hallen gibt es ein Vorkaufsrecht. 60.000 $. Ich biete mit.“'
-      : '„MONOLITH mietet im Gewerbegebiet Lindental-Nord – da, wo Sie irgendwann hinwollen. Für die Trafostation dort gibt es ein Vorkaufsrecht. 60.000 $. Ich biete mit.“'),
+      ? '„Nachbarn, Brandt! MONOLITH mietet die Halle neben Ihrer. Übrigens: Die Trafostation zwischen unseren Hallen steht zum Verkauf. 60.000 $. Ich biete mit.“'
+      : '„MONOLITH mietet im Gewerbegebiet Lindental-Nord – da, wo Sie irgendwann hinwollen. Die Trafostation dort steht zum Verkauf. 60.000 $. Ich biete mit.“'),
     choices: [
       { label: 'Trafostation kaufen', cost: 60000, hint: 'Stromausbau der Lagerhalle dauerhaft −20 %', fx: { mod: [{ key: 'powerCost', mult: 0.8, fac: 'halle' }, { key: 'monolith', mult: 0.98 }], flag: 'trafo', log: 'März 2016: Trafostation vor Kral gekauft' }, reply: '<b>Kral:</b> Gut gespielt, Brandt. Diesmal.' },
       { label: 'Kral soll sie haben', hint: 'Stromausbau der Lagerhalle dauerhaft +25 %', fx: { mod: [{ key: 'powerCost', mult: 1.25, fac: 'halle' }, { key: 'monolith', mult: 1.03 }], log: 'März 2016: Kral bekommt die Trafostation' }, reply: '<b>Kral:</b> Vernünftig. Ich schicke Ihnen eine Rechnung für die Mitbenutzung.' },
@@ -632,32 +634,13 @@ export const EVENTS = [
     fallback: 3,
   },
   {
-    id: 'einbruch', from: 'Papa', title: 'Einbruch!', when: { from: '2017-06-20', to: '2022-06-30', chance: 0.04, repeat: 365 },
+    id: 'einbruch', bad: true, from: 'Papa', title: 'Einbruch!', when: { from: '2017-06-20', to: '2022-06-30', chance: 0.04, repeat: 365 },
     cond: (s) => GPU_BOOM(s.day) > 1.4 && gpuCount(s, LINDENTAL) >= 12 && !s.flags.alarm,
     text: (s, h, g) => { const p = memo('theft', theftPlan)(g); return `„Heute Nacht hat jemand das Rolltor aufgehebelt. <b>${p.n} Grafikkarten</b> sind weg – Wert ${usd(p.v)}. Die Polizei sagt: Mining-Karten sind gerade begehrter als Autoradios.“`; },
     choices: [
-      { label: 'Anzeige, Versicherung, Alarmanlage', cost: memo('alarm2', (g) => fam(g, 1500, 0.5, 60000)), hint: 'Versicherung zahlt 40 % · nie wieder Einbruch', fx: (g) => { const v = steal(g, memo('theft', theftPlan)(g).take); return { cash: v * 0.4, flag: 'alarm', log: `Einbruch: ${usd(v)} Grafikkarten gestohlen, Alarmanlage eingebaut` }; }, reply: '<b>Papa:</b> Kameras an jeder Ecke. Jetzt sieht uns sogar die Katze zu.' },
+      { label: 'Alarmanlage einbauen', cost: memo('alarm2', (g) => fam(g, 1500, 0.5, 60000)), hint: 'Versicherung zahlt 40 % · nie wieder Einbruch', fx: (g) => { const v = steal(g, memo('theft', theftPlan)(g).take); return { cash: v * 0.4, flag: 'alarm', log: `Einbruch: ${usd(v)} Grafikkarten gestohlen, Alarmanlage eingebaut` }; }, reply: '<b>Papa:</b> Kameras an jeder Ecke. Jetzt sieht uns sogar die Katze zu.' },
       { label: 'Deniz sucht auf Kleinanzeigen', hint: 'Mit Glück kommt die Hälfte zurück', fx: (g, s) => { const p = memo('theft', theftPlan)(g); const lucky = Math.random() < 0.5; s.flags.theftLucky = lucky ? 1 : 0; const v = steal(g, lucky ? p.take.slice(0, Math.ceil(p.take.length / 2)) : p.take); return { rel: { deniz: 1 }, log: `Einbruch: ${usd(v)} Grafikkarten gestohlen${lucky ? ' – Deniz fand einen Teil wieder' : ''}` }; }, reply: (g) => (g.s.flags.theftLucky ? '<b>Deniz:</b> „Gebrauchte Karten, Abholung Lindental“ – der Depp hat sie bei uns um die Ecke angeboten. Die Hälfte ist zurück!' : '<b>Deniz:</b> Nichts. Die sind wahrscheinlich schon in Polen.') },
       { label: 'Abhaken', hint: 'Die Karten sind weg', fx: (g) => { const v = steal(g, memo('theft', theftPlan)(g).take); return { log: `Einbruch: ${usd(v)} Grafikkarten gestohlen` }; }, reply: '<b>Papa:</b> Ich häng wenigstens ein neues Schloss dran.' },
-    ],
-    fallback: 2,
-  },
-  {
-    id: 'ico', from: 'Deniz', title: 'Ein eigener Token?', when: { date: '2017-07-15', window: 30 }, cond: (s) => !!s.flags.gmbh || tier(s) >= 3,
-    text: (s, h, g) => `„Alle machen ICOs! Wir verkaufen ‚HashwerkToken‘ gegen Ether – Anteile an unserer künftigen Hashrate. Anwalt, Whitepaper, Werbung: <b>${usd(icoCost(g))}</b>. Einsammeln könnten wir <b>${usd(icoRaise(g))}</b>.“`,
-    choices: [
-      { label: 'ICO starten', cost: (g) => icoCost(g), hint: 'Käufer zahlen in Ether · die Finanzaufsicht schaut zu', fx: (g, s) => { const v = icoRaise(g); s.stats.icoUSD = v; return { ...buy(g, 'ETH', v), flag: 'ico', next: [{ id: 'icoreg', inDays: Math.max(30, toDay('2017-11-10') - s.day) }], msg: { from: 'Deniz', text: 'Unser ICO ist durch! Verkauf die Ethereum, bevor die Blase platzt.' }, log: `Juli 2017: HashwerkToken-ICO bringt ${usd(v)}` }; }, reply: '<b>Deniz:</b> Ausverkauft in elf Minuten. ELF. Ich muss mich hinlegen.' },
-      { label: 'Wir sind Miner, keine Zocker', hint: 'Opa +1', fx: { rel: { opa: 1 }, log: 'Juli 2017: keinen ICO gemacht' }, reply: '<b>Opa:</b> Recht so. Geld kommt vom Arbeiten. Oder vom Schürfen, meinetwegen.' },
-    ],
-    fallback: 1,
-  },
-  {
-    id: 'icoreg', chain: true, from: 'Finanzaufsicht', title: 'Post von der Finanzaufsicht', cond: (s) => !!s.flags.ico,
-    text: (s) => `„Ihr HashwerkToken ist nach unserer Auffassung ein Wertpapier. Für Wertpapiere braucht es einen Prospekt. Den haben Sie nicht.“ Der ICO hat ${usd(s.stats.icoUSD || 0)} eingesammelt.`,
-    choices: [
-      { label: 'Anwälte reichen den Prospekt nach', cost: (g) => nice(Math.max(50000, (g.s.stats.icoUSD || 0) * 0.06)), hint: 'Der Token bleibt, die Aufsicht ist zufrieden', fx: { flag: 'icoOk', log: 'November 2017: Prospekt für den HashwerkToken nachgereicht' }, reply: '<b>Anwältin:</b> 412 Seiten. Die liest keiner. Genau so muss das sein.' },
-      { label: 'Rückkauf: Anleger auszahlen', cost: (g) => nice((g.s.stats.icoUSD || 0) * 0.8), hint: '80 % des Erlöses zurück · Opa +1, Papa +1', fx: { rel: { opa: 1, papa: 1 }, flag: 'icoBack', log: 'November 2017: HashwerkToken zurückgekauft' }, reply: '<b>Papa:</b> Anständig. So hab ich dich erzogen. Glaube ich.' },
-      { label: 'Aussitzen', hint: 'Riskant: Bußgeld möglich', fx: (g, s) => { const fine = Math.random() < 0.5 ? nice((s.stats.icoUSD || 0) * 0.25) : 0; s.flags.icoFine = fine; return { cash: -fine, log: fine ? `November 2017: Bußgeld von ${usd(fine)} für den HashwerkToken` : 'November 2017: Finanzaufsicht hat den Fall eingestellt' }; }, reply: (g) => (g.s.flags.icoFine ? `<b>Finanzaufsicht:</b> Bußgeldbescheid über ${usd(g.s.flags.icoFine)}. Zahlbar sofort.` : '<b>Deniz:</b> Die haben den Fall eingestellt. Zu viele ICOs, zu wenig Beamte.') },
     ],
     fallback: 2,
   },
@@ -913,13 +896,12 @@ export const EVENTS = [
   // ---------- 2023 ----------
   {
     id: 'strompreisbremse', from: 'Papa', title: 'Die Strompreisbremse', when: { date: '2023-03-08', window: 14 },
-    text: '„Der Staat deckelt die Strompreise – rückwirkend ab Januar. Aber nur mit Antrag: Formulare, Nachweise, Verbrauchsprognosen. Für große Verbraucher gibt’s extra Regeln.“',
+    text: '„Der Staat deckelt die Strompreise, rückwirkend ab Januar. Ich hab das schon für dich angemeldet, war nur ein Abend am Küchentisch. Du musst nichts machen.“',
     choices: [
-      { label: 'Steuerberater macht den Antrag', cost: memo('spb', (g) => amt(g, 2, 800)), hint: '10 Monate: −20 % Strom in Lindental und Frankfurt', fx: { mod: facMods([...LINDENTAL, 'rz'], 'elec', 0.8, 300), log: 'März 2023: Strompreisbremse beantragt (Steuerberater)' }, reply: '<b>Steuerberater:</b> Formular 7b, Anlage C. Mein Lieblingsformular.' },
-      { label: 'Mit Papa selbst ausfüllen', hint: '10 Monate: −10 % Strom · Papa +1 · Erfahrung', fx: { mod: facMods([...LINDENTAL, 'rz'], 'elec', 0.9, 300), rel: { papa: 1 }, xp: { trade: 30 }, log: 'März 2023: Strompreisbremse mit Papa beantragt' }, reply: '<b>Papa:</b> Drei Abende, zwei Kannen Kaffee. Die Hälfte haben wir falsch, aber die Hälfte richtig.' },
-      { label: 'Kein Papierkram', hint: 'Voller Strompreis', fx: {}, reply: '<b>Papa:</b> Verschenktes Geld. Aber gut, ist deins.' },
+      { label: 'Papa zum Essen einladen', cost: 150, hint: '10 Monate: −20 % Strom in Lindental und Frankfurt · Papa +2', fx: { mod: facMods([...LINDENTAL, 'rz'], 'elec', 0.8, 300), rel: { papa: 2 }, log: 'März 2023: Strompreisbremse – Papa hat alles erledigt' }, reply: '<b>Papa:</b> Schnitzel und ein Bier. So wird man gern bezahlt.' },
+      { label: 'Danke, Papa!', hint: '10 Monate: −20 % Strom in Lindental und Frankfurt · Papa +1', fx: { mod: facMods([...LINDENTAL, 'rz'], 'elec', 0.8, 300), rel: { papa: 1 }, log: 'März 2023: Strompreisbremse – Papa hat alles erledigt' }, reply: '<b>Papa:</b> Gern. Dafür sind Väter da.' },
     ],
-    fallback: 2,
+    fallback: 1,
   },
   {
     id: 'mamarente', from: 'Mama', title: 'Mama geht in Rente', when: { date: '2023-08-01', window: 14 },
@@ -1067,14 +1049,14 @@ export const EVENTS = [
     fallback: 1,
   },
   {
-    id: 'e_hitze', from: 'Deniz', title: 'Hitzesommer', when: { from: '2027-01-01', chance: 0.08, repeat: 365 },
+    id: 'e_hitze', bad: true, from: 'Deniz', title: 'Hitzesommer', when: { from: '2027-01-01', chance: 0.08, repeat: 365 },
     cond: (s) => month(s) >= 5 && month(s) <= 7,
     text: (s, h, g) => { const f = hottest(g); return `„Schon wieder ein Rekordsommer. Die Außenluft ist so warm, dass alle Kühlungen schwächeln – zwei Wochen lang.“ ${poss(f, 'nom', 'Dein')} hat <b>${nf(0).format(g.summary[f]?.temp || 30)} °C</b>.`; },
     choices: heatChoices(0.8),
     fallback: 2,
   },
   {
-    id: 'e_strom', from: 'Stadtwerke Lindental', title: 'Unruhe an der Strombörse', when: { from: '2027-01-01', chance: 0.05, repeat: 730 },
+    id: 'e_strom', bad: true, from: 'Stadtwerke Lindental', title: 'Unruhe an der Strombörse', when: { from: '2027-01-01', chance: 0.05, repeat: 730 },
     text: '„Die Großhandelspreise steigen. Für die nächsten sechs Monate rechnen wir mit 20 % teurerem Strom – es sei denn, Sie sichern sich jetzt einen Festpreis.“',
     choices: [
       { label: 'Festpreis sichern', cost: memo('es', (g) => nice(Math.max(2000, elecDay(g, g.s.unlocked) * 15))), hint: '180 Tage: Strom 2 % günstiger statt 20 % teurer', fx: { mod: [{ key: 'elec', mult: 0.98, days: 180 }], log: 'Strombörse: Festpreis gesichert' }, reply: '<b>Papa:</b> Festpreis. Das Wort mag ich.' },
@@ -1103,8 +1085,6 @@ function netzTarget(s, g) { const id = s.ev.netzFac || netzFac(s, g); return id 
 // FXT: verlorene Bitcoin zum Kurs vom Pleitetag ×1,1 plus aufgekaufte Forderungen ×1,1
 function refundFxt(s, g) { return ((s.stats.lostBtc?.fxt || 0) * g.price('BTC', toDay('2022-11-11')) + (s.stats.fxtClaim || 0)) * 1.1; }
 function hostFee(g) { const id = top(g.s), cap = g.summary?.[id]?.capKw || kw(g.s, id); return nice(cap * 0.2 * 24 * 30.4 * 0.06); }
-function icoCost(g) { return nice(Math.min(400000, Math.max(25000, g.netWorthFast() * 0.08))); }
-const icoRaise = memo('icoRaise', (g) => nice(Math.min(30e6, icoCost(g) * 1.5 + Math.max(0, g.netWorthFast()) * 0.25)));
 function aiFac(s) { return has(s, 'fjord') ? 'fjord' : 'rz'; }
 function kiFac(s) { return has(s, 'rz') ? 'rz' : 'halle'; }
 const kiOffer = memo('kiOffer', (g) => { const f = kiFac(g.s); return nice(kw(g.s, f) * 0.5 * 8760 * 0.08 * 1.5); });

@@ -1,0 +1,92 @@
+/* Tipps (ui/tipps.js), Hilfe in der Pause, Erklärungen an den HUD-Zahlen, Aufträge (ui/jobs.js) */
+
+/* ---------- Tipp-Karte: unten links über den Standort-Reitern, deckt weder Ziel, Fadenkreuz noch Lektionskarte ---------- */
+#tipcard { position: fixed; left: 28px; bottom: 84px; z-index: 29; width: 340px; max-width: calc(100vw - 56px); padding: 12px 16px 11px; border-radius: 18px;
+  background: var(--glass-strong, rgba(16,19,25,.9)); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); box-shadow: var(--soft, 0 10px 30px rgba(0,0,0,.28)), inset 0 0 0 1px rgba(255,198,64,.22);
+  color: var(--text); animation: tcin .35s cubic-bezier(.2,.7,.2,1); transition: opacity .35s, transform .35s; }
+#tipcard.out { opacity: 0; transform: translateY(10px); }
+@keyframes tcin { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+#tipcard .tc-k { display: flex; align-items: center; gap: 7px; font: 700 12px var(--font); letter-spacing: .6px; color: var(--acc); }
+#tipcard .tc-k svg { flex: none; }
+#tipcard .tc-x { margin-left: auto; width: 24px; height: 24px; border: 0; border-radius: 50%; cursor: pointer; background: rgba(255,255,255,.07); color: var(--text2, #b7c0cc); font: 700 11px var(--font); display: grid; place-items: center; }
+#tipcard .tc-x:hover { background: rgba(255,255,255,.14); color: #fff; }
+#tipcard .tc-t { margin: 4px 0 3px; font: 600 19px/1.2 var(--font-fun, var(--font)); }
+#tipcard .tc-b { font: 500 14.5px/1.45 var(--font); color: var(--text); }
+#tipcard .tc-b kbd, #hilfe .hl-tip kbd, #hudtip kbd { margin: 0 1px; vertical-align: 1px; }
+#tipcard .tc-f { display: flex; align-items: center; gap: 4px; margin-top: 8px; font: 600 12px var(--font); color: var(--dim); }
+#tipcard .tc-f kbd { margin-right: 3px; }
+#tipcard .tc-f span { margin-left: auto; }
+/* nur im freien Spiel zu sehen: Fenster, Pause, Karte, Schlafszene, Morgenkarte, Einstellungen verdecken sie nicht, sie wartet */
+body:not([data-mode="play"]) #tipcard, body:has(#pause:not(.hidden)) #tipcard, body.settings-open #tipcard, body.cine #tipcard, body.empire #tipcard,
+body:has(#sleepfx) #tipcard, body:has(#morning:not(.out)) #tipcard, body:has(#modal:not(.hidden)) #tipcard { visibility: hidden; }
+@media (max-width: 720px) { #tipcard { left: 8px; right: 8px; width: auto; bottom: 200px; } }
+@media (prefers-reduced-motion: reduce) { #tipcard { animation: none; transition: none; } }
+
+/* ---------- Pause: Einstellungen | Hilfe in einer Zeile ---------- */
+.pause-hl { display: flex; gap: 10px; width: 100%; }
+#pause .pause-card .pause-hl #pause-settings { flex: 1.65 1 0; min-width: 0; padding-right: 10px !important; gap: 8px; }
+#pause .pause-card .pause-hl #pause-help { flex: 1 1 0; min-width: 0; padding-right: 10px !important; gap: 8px; }
+#pause .pause-card .pause-hl .btn .bt { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+body.help-open #pause .pause-card { visibility: hidden; }
+
+/* ---------- Hilfe (über der Pause, unter den Einstellungen) ---------- */
+#hilfe { position: fixed; inset: 0; z-index: 54; display: grid; place-items: center; padding: 16px; background: rgba(22, 16, 12, .42); -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px); }
+#hilfe .hl-card { height: auto; max-height: min(720px, calc(100vh - 32px)); }
+#hilfe .hl-body { padding-bottom: 18px; }
+#hilfe .hl-sec h3 { margin: 18px 0 6px; font: 700 12px var(--font); letter-spacing: 1.4px; text-transform: uppercase; color: var(--acc); }
+#hilfe .hl-tip { padding: 10px 14px 11px; margin: 0 0 8px; border-radius: 14px; background: rgba(255, 236, 210, .05); box-shadow: inset 0 0 0 1px rgba(255, 236, 210, .07); }
+#hilfe .hl-tip b { display: block; font: 600 16px/1.2 var(--font-fun, var(--font)); }
+#hilfe .hl-tip p { margin: 4px 0 0; font: 500 14px/1.45 var(--font); color: var(--text2, #d8d0c4); }
+#hilfe .hl-empty { margin: 22px 0 8px; font: 600 14px/1.45 var(--font); color: var(--dim); text-align: center; }
+#hilfe .set-foot { flex: none; }
+
+/* ---------- Erklärung an den Zahlen oben ---------- */
+#hudtip { position: fixed; z-index: 60; width: max-content; max-width: 300px; padding: 10px 14px 11px; border-radius: 14px; pointer-events: none;
+  background: rgba(16, 19, 25, .94); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); box-shadow: 0 10px 30px rgba(0,0,0,.35), inset 0 0 0 1px rgba(255,255,255,.07);
+  font: 500 13px/1.4 var(--font); color: var(--text); text-shadow: none; text-transform: none; letter-spacing: 0; }
+#hudtip.hidden { display: none; }
+#hudtip .ht-h { font: 700 12px var(--font); letter-spacing: 1px; text-transform: uppercase; color: var(--acc); margin-bottom: 3px; }
+#hudtip p { margin: 0 0 6px; }
+#hudtip p:last-child { margin-bottom: 0; }
+#hudtip .ht-dim { color: var(--dim); font-size: 12.5px; }
+#hudtip .ht-keys { color: var(--text2, #b7c0cc); font-size: 12.5px; }
+#hudtip .ht-r { display: flex; justify-content: space-between; gap: 18px; padding: 2px 0; font-size: 13px; }
+#hudtip .ht-r span { color: var(--text2, #b7c0cc); }
+#hudtip .ht-r b { font-weight: 700; font-variant-numeric: tabular-nums; }
+#hudtip .ht-r.pos b, #hudtip .pos { color: var(--good); }
+#hudtip .ht-r.neg b, #hudtip .neg { color: var(--bad); }
+#hudtip .ht-r.sum { margin-top: 3px; padding-top: 5px; border-top: 1px solid rgba(255,255,255,.12); }
+#hudtip .ht-r.sum span { color: var(--text); font-weight: 600; }
+#hudtip .ht-r + p { margin-top: 6px; }
+#hudtip small { font-size: 11.5px; margin-left: 4px; }
+
+/* ---------- Aufträge: Zeilen unterm Ziel (vor der Entscheidungs-Pille) ---------- */
+#jobrows { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin-top: 6px; pointer-events: auto; cursor: pointer; }
+#jobrows .jobrow { position: relative; display: flex; flex-direction: column; gap: 5px; max-width: 420px; padding: 7px 14px 8px 12px; border-radius: 14px; overflow: hidden;
+  background: var(--glass, rgba(16,19,25,.72)); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); box-shadow: 0 4px 14px rgba(0,0,0,.2); font: 600 13px var(--font); color: var(--text); text-shadow: none; animation: slideInR .3s cubic-bezier(.2,.7,.2,1); }
+#jobrows .jobrow:hover { background: rgba(30, 35, 44, .85); }
+#jobrows .jr-l { display: flex; align-items: center; gap: 9px; white-space: nowrap; }
+#jobrows .jr-ic { flex: none; width: 8px; height: 8px; border-radius: 2px; background: #7cc4ff; box-shadow: 0 0 0 4px rgba(124,196,255,.16); }
+#jobrows .jr-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+#jobrows .jr-t b { font-weight: 700; color: #bfe2ff; }
+#jobrows .jr-p { flex: none; color: var(--text2, #b7c0cc); font: 600 12.5px var(--font); font-variant-numeric: tabular-nums; }
+#jobrows .jr-d { flex: none; color: var(--dim); font: 600 12px var(--font); }
+#jobrows .jobrow.urg .jr-d { color: #ffb36b; }
+#jobrows .jr-bar { height: 3px; border-radius: 2px; background: rgba(255,255,255,.12); overflow: hidden; }
+#jobrows .jr-bar i { display: block; height: 100%; background: #7cc4ff; border-radius: 2px; }
+#jobrows .jr-more { flex-direction: row; padding: 5px 12px; color: var(--text2, #b7c0cc); font-size: 12px; }
+@media (max-width: 720px) { #jobrows .jobrow { max-width: none; } }
+
+/* ---------- Logbuch-Reiter „Aufträge“ ---------- */
+.lb-jobs .jobcard { padding: 12px 16px 12px; margin: 0 0 10px; border-radius: 14px; background: rgba(255,255,255,.04); box-shadow: inset 0 0 0 1px rgba(255,255,255,.07); }
+.lb-jobs .jc-h { display: flex; align-items: baseline; gap: 10px; }
+.lb-jobs .jc-h b { font: 600 17px/1.2 var(--font-fun, var(--font)); }
+.lb-jobs .jc-from { margin-left: auto; color: var(--dim); font: 600 12.5px var(--font); white-space: nowrap; }
+.lb-jobs .jc-g { margin-top: 4px; color: var(--text2, #b7c0cc); font: 500 14px/1.4 var(--font); }
+.lb-jobs .jc-bar { height: 6px; margin: 10px 0 7px; border-radius: 3px; background: rgba(255,255,255,.1); overflow: hidden; }
+.lb-jobs .jc-bar i { display: block; height: 100%; background: linear-gradient(90deg, #5fb4ff, #7cc4ff); border-radius: 3px; }
+.lb-jobs .jc-f { display: flex; flex-wrap: wrap; gap: 6px 16px; font: 600 13px var(--font); color: var(--text2, #b7c0cc); }
+.lb-jobs .jc-d { color: var(--dim); }
+.lb-jobs .jobcard.urg .jc-d { color: #ffb36b; }
+.lb-jobs .jc-r { margin-left: auto; color: var(--good); }
+.lb-jobs .lb-empty { color: var(--dim); }

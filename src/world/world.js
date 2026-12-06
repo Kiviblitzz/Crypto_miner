@@ -27,7 +27,7 @@ const GradeShader = {
     ' c.rgb *= mix(1.0 - vignette, 1.0, v); gl_FragColor = c; }',
 };
 import { buildRoom, buildOutside, buildDustyClutter } from './rooms.js';
-import { buildHouse, HOUSE_OFF, parcelModel } from './house.js';
+import { buildHouse, HOUSE_OFF, parcelModel, openParcelModel } from './house.js';
 // Raumlicht-Profile je Aufenthaltsort (Himmel, Sonne, Mond, Umgebung); fließend überblendet, unabhängig von der geladenen Szene
 const AMB = { room: { hemi: 1, sun: 1, moon: 1, env: 1 }, dusty: { hemi: 0.22, sun: 0.25, moon: 0.4, env: 0.2 }, hall: { hemi: 0.3, sun: 0.6, moon: 0.3, env: 0.32 } };
 const ROOM_LIGHTS = 3, TOWER_LIGHTS = 4; // feste Lichtzahl in Wohnung und Keller: beim nahtlosen Wechsel werden keine Shader neu übersetzt
@@ -45,6 +45,7 @@ import { fmtHash, fmtUSD, fmtDate, fmtCoin } from '../sim/game.js';
 import { MonitorOverlay, monitorPose, drawPcScreen } from './monitor.js';
 
 const tmpV = new THREE.Vector3(), tmpM = new THREE.Matrix4();
+const UNPACK = { label: 'Auspacken', hint: 'Auspacken', action: 'unpack' }; // Fadenkreuz mit Karton in der Hand (UI.prompt zeigt „E Auspacken“)
 
 // Teilbaum freigeben: disposeTree (models.js) – Geometrien, Materialien, Texturen außer geteilten, Vorlagen nur abmelden
 
@@ -109,7 +110,8 @@ export class World {
     // Ohne Promise-API (alte Browser) bleibt nur das Ereignis; sonst entscheidet requestLock anhand des Fehlers
     document.addEventListener('pointerlockerror', () => { if (!this.lockPromise) this.lockFailed = true; this.onLockChange?.(false); });
     this.doorGroup = new THREE.Group(); this.scene.add(this.doorGroup);
-    this.scene.add(this.camera); this.vm = new ViewModel(this.camera);
+    this.scene.add(this.camera); this.vm = new ViewModel(this.camera); this.vm.disposeFn = disposeTree;
+    this.carry = null; this.drops = new Map(); this.dropGroup = new THREE.Group(); this.dropGroup.name = 'drops'; this.scene.add(this.dropGroup); // Paket tragen: Karton in der Hand, abgestellte Kartons (syncParcels)
     this.aim = null;
 
     // Licht
@@ -332,6 +334,7 @@ export class World {
     disposeTree(this.doorGroup); this.doorGroup.clear();
     for (const d of this.room.doors || []) { if (d.auto) continue; const m = new THREE.Mesh(new THREE.BoxGeometry(...d.s), new THREE.MeshBasicMaterial({ visible: false })); m.position.set(...d.c); m.userData.door = d; this.doorGroup.add(m); } // auto: Haustüren im Treppenhaus gehen von selbst auf
     for (const p of this.room.props || []) { const m = new THREE.Mesh(new THREE.BoxGeometry(...p.s), new THREE.MeshBasicMaterial({ visible: false })); m.position.set(...p.c); m.userData.prop = p; this.doorGroup.add(m); }
+    for (const u of this.room.unpack || []) { const m = new THREE.Mesh(new THREE.BoxGeometry(...u.s), new THREE.MeshBasicMaterial({ visible: false })); m.position.set(...u.c); m.userData.unpack = u; this.doorGroup.add(m); } // Auspacken (Schreibtisch, Kellerregal): nur mit Karton in der Hand greifbar
     // Freien Platz zum Erscheinen suchen (falls dort inzwischen etwas steht)
     if (!opt.pose && this.collides(this.player.pos.x, this.player.pos.z, this.player.radius)) {
       outer: for (let r = 0.5; r < span; r += 0.5) for (let a = 0; a < 16; a++) { const x = sp.x + Math.cos(a / 16 * Math.PI * 2) * r, z = sp.z + Math.sin(a / 16 * Math.PI * 2) * r; if (!this.collides(x, z, this.player.radius)) { this.player.pos.set(x, this.player.pos.y, z); break outer; } }
@@ -512,23 +515,37 @@ export class World {
     for (const [m, base] of this.house.lampMats) m.emissiveIntensity = base * (0.06 + 0.94 * this.lk.hall);
   }
   // ---------- Pakete vor der Wohnungstür (game.s.parcels: [{id, label, items}]) ----------
+  // Tragen (Paket 23): Aufheben nimmt den Karton in die Hände (this.carry, ViewModel zeigt ihn vorne unten). Erst Auspacken am PC, Schreibtisch,
+  // Kellerregal, an einer Werkbank oder einem Rig bucht die Teile – über denselben Weg wie früher das Aufheben (onParcel → UI.pickParcel →
+  // Game.pickupParcel). Bis dahin bleibt das Paket in game.s.parcels: Speichern mit Karton in der Hand oder abgestellt verliert nichts, nach dem
+  // Laden liegt es wieder vor der Tür (carry und drops gehören zum Spielstand carryS). Abstellen (Taste „drop“): Karton steht vor einem auf dem
+  // Boden (this.drops; im Haus Haus-Koordinaten, sonst Raum-Koordinaten) und lässt sich wieder aufheben. Man trägt immer nur einen.
+  parcelSeed(id) { return typeof id === 'number' ? id : [...String(id)].reduce((a, c) => (a * 31 + c.charCodeAt(0)) % 9973, 7); } // gleiche Kartongröße vor der Tür, in der Hand und abgestellt
+  parcelOf(id) { return (this.game.s?.parcels || []).find((p) => p.id === id) || null; }
+  parcelMesh(p) { const g = parcelModel(p.label, this.parcelSeed(p.id), this.parcelKind(p.items)); g.userData.pid = p.id; g.traverse((m) => { m.userData.parcel = p.id; m.userData.parcelLabel = p.label; }); return g; }
+  carrying() { return this.carry ? { id: this.carry.id, label: this.carry.label } : null; } // für die Oberfläche (Ziel-Zeile, Marker, Tastenleiste)
   syncParcels() {
+    const s = this.game.s, list = Array.isArray(s?.parcels) ? s.parcels : [];
+    if (this.carryS !== s) { this.carryS = s; this.setCarry(null, 'now'); for (const id of [...this.drops.keys()]) this.removeDrop(id); this.parcelKey = null; } // neuer oder geladener Stand: alles liegt wieder vor der Tür
+    const ids = new Set(list.map((p) => p.id));
+    if (this.carry && !ids.has(this.carry.id)) this.setCarry(null, 'now'); // anders erledigt (z. B. Stand ohne das Paket)
+    for (const id of [...this.drops.keys()]) if (!ids.has(id)) this.removeDrop(id);
     const h = this.house; if (!h) return;
-    const list = Array.isArray(this.game.s?.parcels) ? this.game.s.parcels : [];
-    const key = list.map((p) => p.id + ':' + (p.label || '')).join('|'); if (key === this.parcelKey) return; this.parcelKey = key;
-    const want = new Set(list.map((p) => p.id));
-    for (const g of [...h.parcels.children]) { if (want.has(g.userData.pid)) continue; if (g.userData.picked && !g.userData.flying) { g.userData.flying = 0.001; g.traverse((m) => { if (m.isMesh) m.raycast = () => {}; }); continue; } if (!g.userData.flying) { h.parcels.remove(g); disposeTree(g); } }
-    const have = new Map(h.parcels.children.filter((g) => !g.userData.flying).map((g) => [g.userData.pid, g]));
+    const pile = list.filter((p) => p.id !== this.carry?.id && !this.drops.has(p.id)); // Stapel vor der Tür: ohne Karton in der Hand und abgestellte
+    const key = pile.map((p) => p.id + ':' + (p.label || '')).join('|'); if (key === this.parcelKey) return; this.parcelKey = key;
+    const want = new Set(pile.map((p) => p.id));
+    for (const g of [...h.parcels.children]) if (!want.has(g.userData.pid)) { h.parcels.remove(g); disposeTree(g); }
+    const have = new Map(h.parcels.children.map((g) => [g.userData.pid, g]));
     const [bx, , bz] = h.points.parcels, slots = [[-0.05, 0.12, 0.05], [0.5, 0.14, -0.08], [-0.03, -0.32, 0.1], [0.52, -0.3, -0.05]]; // je 0,55 m Raster: große Pakete (0,5 m) stoßen nicht aneinander; links ≥ 4,20 (Flurwand 4,18), rechts ≤ 5,30 (Brüstung), vorne ≥ 3,6 (Türzarge)
     let x0 = 9, x1 = -9, z0 = 9, z1 = -9, top = 0; const heights = [0, 0, 0, 0];
-    list.forEach((p, i) => {
+    pile.forEach((p, i) => {
       let g = have.get(p.id);
-      if (!g) { g = parcelModel(p.label, typeof p.id === 'number' ? p.id : String(p.id).length * 7 + i, this.parcelKind(p.items)); g.userData.pid = p.id; g.traverse((m) => { m.userData.parcel = p.id; m.userData.parcelLabel = p.label; }); h.parcels.add(g); }
+      if (!g) { g = this.parcelMesh(p); h.parcels.add(g); }
       const sI = i % 4, [sx, sz, ry] = slots[sI], [w, hh, d] = g.userData.size;
       g.position.set(bx + sx, heights[sI], bz + sz); g.rotation.y = ry + (i >= 4 ? (sI % 2 ? -0.1 : 0.1) : 0); heights[sI] += hh; // obere Lage leicht verdreht, ragt aber nicht ins Nachbarpaket
       x0 = Math.min(x0, bx + sx - w / 2); x1 = Math.max(x1, bx + sx + w / 2); z0 = Math.min(z0, bz + sz - d / 2); z1 = Math.max(z1, bz + sz + d / 2); top = Math.max(top, heights[sI]);
     });
-    h.parcelSolid = list.length ? { x0: x0 - 0.04, x1: x1 + 0.04, z0: z0 - 0.04, z1: z1 + 0.04, y0: -0.1, y1: top } : null;
+    h.parcelSolid = pile.length ? { x0: x0 - 0.04, x1: x1 + 0.04, z0: z0 - 0.04, z1: z1 + 0.04, y0: -0.1, y1: top } : null;
   }
   // Kartongröße nach Inhalt: Gehäuse kommt im hohen Karton (mit Teilen: zweiter Karton obendrauf), Miner und viele Teile im großen
   parcelKind(items) {
@@ -544,24 +561,111 @@ export class World {
     if (dev || n >= 4) return 'l';
     return mid ? 'm' : 's';
   }
+  // Paket aufheben (Fadenkreuz, oder E am Marker ohne Ziel: UI.onNoAim mit dem ersten Paket der Liste). Ist das gewünschte schon in der Hand
+  // oder außer Reichweite, nimmt man das nächste erreichbare vom Stapel – aufgehoben wird nie aus der Ferne
   pickParcel(id) {
-    const g = this.house?.parcels.children.find((c) => c.userData.pid === id); if (g) g.userData.picked = true;
-    this.aimLockUntil = this.t + 0.4;
-    this.onParcel?.(id);
+    const cand = [id, ...(this.house?.parcels.children || []).map((g) => g.userData.pid)];
+    for (const c of cand) { if (c === this.carry?.id || !this.parcelOf(c)) continue; const g = this.parcelGroup(c); if (g && this.inReach(g)) return this.takeParcel(c); }
+    return false;
+  }
+  parcelGroup(id) { const d = this.drops.get(id); if (d) return this.dropHere(d) ? d.g : null; return this.house && this.hoff ? this.house.parcels.children.find((g) => g.userData.pid === id) || null : null; }
+  inReach(g) { g.getWorldPosition(tmpV); const c = this.camera.position; return Math.hypot(tmpV.x - c.x, tmpV.z - c.z) < 2.6 && Math.abs(tmpV.y - c.y) < 2.2; }
+  // In die Hände nehmen. Trägt man schon einen, wird getauscht: der alte kommt dahin, wo der neue lag (vom Stapel: zurück auf den Stapel)
+  takeParcel(id) {
+    const p = this.parcelOf(id); if (!p || this.carry?.id === id) return false;
+    const old = this.carry, spot = this.drops.get(id) || null;
+    this.removeDrop(id);
+    if (old) { this.setCarry(null, 'now'); if (spot) this.addDrop(old.id, { ...spot }); }
+    this.setCarry(p);
+    this.aimLockUntil = this.t + 0.3; if (this.aim) { this.aim = null; this.onAim?.(null); }
     this.parcelKey = null; this.syncParcels();
-    if (g && !g.userData.flying) g.userData.picked = false; // nicht angenommen: bleibt liegen
+    this.onSnap?.(); // kurzer Klack (UI: Einbau-Geräusch)
+    return true;
   }
-  updateParcels(dt) {
-    const h = this.house; if (!h) return;
-    for (const g of [...h.parcels.children]) {
-      if (!g.userData.flying) continue;
-      const f = (g.userData.flying += dt), k = Math.min(1, f / 0.45), cam = this.camera, o = this.hoff || [0, 0, 0];
-      const tgt = cam.position.clone().addScaledVector(cam.getWorldDirection(new THREE.Vector3()), 0.35).add(new THREE.Vector3(o[0], o[1] - 0.45, o[2]));
-      g.position.lerp(tgt, k * 0.3); g.scale.setScalar(Math.max(0.001, 1 - 1.5 * k)); g.rotation.y += dt * 4;
-      if (k >= 1) { h.parcels.remove(g); disposeTree(g); }
+  setCarry(p, how = 'drop') {
+    if (!p) { if (!this.carry) return; this.carry = null; this.vm.setCarry(null, null, how); this.onCarry?.(null); return; }
+    const g = this.parcelMesh(p); this.carry = { id: p.id, label: p.label, size: g.userData.size };
+    this.vm.setCarry(g, g.userData.size); this.onCarry?.(this.carrying());
+  }
+  // Auspacken: nur in einem Raum (nicht im Treppenhaus). Der Karton geht in der Hand auf und verschwindet, die Teile kommen ins Lager
+  unpackOk() { return !!this.carry && (!this.hoff || this.playerInRoom()); }
+  unpackCarry() {
+    const c = this.carry; if (!c || !this.unpackOk()) return false;
+    this.carry = null; this.vm.unpack(openParcelModel(c.size));
+    this.aimLockUntil = this.t + 0.5; if (this.aim) { this.aim = null; this.onAim?.(null); }
+    const r = this.onParcel?.(c.id); // derselbe Weg wie früher beim Aufheben (Teile ins Lager, Geräusch, Meldung „Ausgepackt: …“)
+    const back = !r && this.parcelOf(c.id); if (back) this.setCarry(back); else this.onCarry?.(null); // nicht angenommen: wieder in der Hand
+    this.parcelKey = null; this.syncParcels();
+    return !!r;
+  }
+  // E ohne Ziel mit Karton: steht man direkt vor PC, Schreibtisch, Regal oder Werkbank (Blick ungefähr hin), wird dort ausgepackt
+  unpackNear() {
+    if (!this.unpackOk() || !this.room) return false;
+    const P = this.player.pos, f = this.player.forward(new THREE.Vector3()), boxes = [...(this.room.unpack || []), ...(this.room.props || []).filter((p) => p.action === 'market' || p.action === 'techs')];
+    for (const o of this.game.facObjects(this.facId)) if (PLACEABLE[o.type]?.kind === 'rig') { const r = this.rectOf(o); boxes.push({ c: [(r.x0 + r.x1) / 2, 0, (r.z0 + r.z1) / 2], s: [r.x1 - r.x0, 1, r.z1 - r.z0] }); }
+    for (const b of boxes) {
+      const x0 = b.c[0] - b.s[0] / 2, x1 = b.c[0] + b.s[0] / 2, z0 = b.c[2] - b.s[2] / 2, z1 = b.c[2] + b.s[2] / 2;
+      const near = Math.hypot(Math.max(x0, Math.min(P.x, x1)) - P.x, Math.max(z0, Math.min(P.z, z1)) - P.z), dx = b.c[0] - P.x, dz = b.c[2] - P.z, dl = Math.hypot(dx, dz) || 1;
+      if (near < 0.85 && (dx * f.x + dz * f.z) / dl > 0.3) return this.unpackCarry();
     }
+    return false;
   }
-  parcelsLying() { return (this.house?.parcels.children || []).filter((g) => !g.userData.flying).length; }
+  // Abstellen: vor einem auf den Boden (eben, frei, nicht in Türen und nicht auf Stufen); am Stapel vor der Wohnungstür zurück auf den Stapel
+  dropCarry() {
+    const c = this.carry; if (!c || this.cine || this.placing) return false;
+    const spot = this.dropSpot(c.size);
+    if (!spot) { this.vm.nudge(); this.onCarryNote?.('Hier ist kein Platz für den Karton.'); return false; }
+    this.setCarry(null, 'drop'); if (!spot.pile) this.addDrop(c.id, spot);
+    this.parcelKey = null; this.syncParcels(); this.onSnap?.();
+    return true;
+  }
+  dropSpot([w, , d]) {
+    const P = this.player.pos, yaw = this.player.yaw, fx = -Math.sin(yaw), fz = -Math.cos(yaw), ry = yaw + Math.PI, o = this.hoff || [0, 0, 0];
+    const ca = Math.abs(Math.cos(ry)), sa = Math.abs(Math.sin(ry)), hx = (ca * w + sa * d) / 2, hz = (sa * w + ca * d) / 2, rr = Math.hypot(hx, hz);
+    const inRoom = !this.hoff || this.playerInRoom(), fac = inRoom ? this.facId : null;
+    if (!inRoom && this.house) { const [ax, ay, az] = this.houseXYZ(), pp = this.house.points.parcels; if (Math.abs(ay - pp[1]) < 0.3 && Math.hypot(ax - pp[0], az - pp[2]) < 1.6) return { pile: true }; }
+    const d0 = Math.max(0.62, rr + this.player.radius + 0.06);
+    for (const dist of [d0, d0 + 0.2]) {
+      const x = P.x + fx * dist, z = P.z + fz * dist, r = { x0: x - hx, x1: x + hx, z0: z - hz, z1: z + hz }, near = (a, m) => r.x1 > a.x0 - m && r.x0 < a.x1 + m && r.z1 > a.z0 - m && r.z0 < a.z1 + m;
+      let y = P.y;
+      if (inRoom) {
+        if (r.x0 < 0.02 || r.z0 < 0.02 || r.x1 > this.def.w - 0.02 || r.z1 > this.def.d - 0.02) continue;
+        if ((this.room.doors || []).some((dr) => near({ x0: dr.c[0] - dr.s[0] / 2, x1: dr.c[0] + dr.s[0] / 2, z0: dr.c[2] - dr.s[2] / 2, z1: dr.c[2] + dr.s[2] / 2 }, 0.45))) continue; // nicht vor die Tür
+      } else {
+        const g0 = this.groundAt(x, z, P.y); if (g0 == null) continue; y = g0;
+        if ([[r.x0, r.z0], [r.x1, r.z0], [r.x0, r.z1], [r.x1, r.z1]].some(([a, b]) => { const g = this.groundAt(a, b, g0); return g == null || Math.abs(g - g0) > 0.01; })) continue; // Stufe oder Kante
+        if ((this.hwalk || []).some((wk) => wk.door && near(wk, 0.3))) continue; // nicht in den Türdurchgang
+      }
+      if (Math.abs(y - P.y) > 0.05 || this.collides(x, z, rr)) continue;
+      return { x: x + (this.hoff ? o[0] : 0), y: y + (this.hoff ? o[1] : 0), z: z + (this.hoff ? o[2] : 0), ry, hx, hz, fac, house: !!this.hoff };
+    }
+    return null;
+  }
+  addDrop(id, spot) {
+    const p = this.parcelOf(id); if (!p) return;
+    const g = this.parcelMesh(p); g.rotation.y = spot.ry; this.dropGroup.add(g);
+    this.drops.set(id, { ...spot, g }); this.updateDrops();
+  }
+  removeDrop(id) { const d = this.drops.get(id); if (!d) return; this.drops.delete(id); this.dropGroup.remove(d.g); disposeTree(d.g); }
+  // Abgestellte Kartons: nur in der passenden Szene (Wohnung bzw. Keller nur dort, Treppenhaus in beiden, andere Standorte nur dort)
+  dropHere(d) { return d.house ? !!this.hoff && (!d.fac || d.fac === this.facId) : !this.hoff && d.fac === this.facId; }
+  dropPos(d) { const o = d.house && this.hoff ? this.hoff : [0, 0, 0]; return [d.x - o[0], d.y - o[1], d.z - o[2]]; }
+  updateDrops() {
+    this.dropGroup.visible = this.mode !== 'map' && this.mode !== 'title';
+    for (const d of this.drops.values()) { const on = this.dropHere(d); d.g.visible = on; if (on) d.g.position.set(...this.dropPos(d)); }
+  }
+  dropRects() { const out = []; for (const d of this.drops.values()) { if (!this.dropHere(d)) continue; const [x, y, z] = this.dropPos(d); out.push({ x0: x - d.hx, x1: x + d.hx, z0: z - d.hz, z1: z + d.hz, y }); } return out; } // Kollision und Aufstellen
+  updateParcels() {
+    if (this.carryS !== this.game.s) this.syncParcels(); // neuer oder geladener Stand
+    if (this.drops.size) this.updateDrops();
+  }
+  parcelsLying() { return this.house?.parcels.children.length || 0; } // Stapel vor der Wohnungstür (ohne Karton in der Hand, ohne abgestellte)
+  // Für Marker der Oberfläche: abgestellte Kartons in dieser Szene ({ id, pos: Oberkante in Szenen-Koordinaten }), nächster zuerst
+  dropMarks() {
+    const out = [], c = this.camera.position;
+    for (const [id, d] of this.drops) { if (!this.dropHere(d)) continue; const [x, y, z] = this.dropPos(d); out.push({ id, pos: [x, y + (d.g.userData.size?.[1] || 0.3) + 0.05, z], dist: Math.hypot(x - c.x, z - c.z) }); }
+    return out.sort((a, b) => a.dist - b.dist);
+  }
   // ---------- Aufwachen (neues Spiel): auf der Matratze liegen, Augen auf, blinzeln, aufsetzen, aufstehen ----------
   wakeUp(cb) {
     const wk = this.room?.wake;
@@ -1028,6 +1132,7 @@ export class World {
     const hit = (a) => a.x0 < r.x1 - e && a.x1 > r.x0 + e && a.z0 < r.z1 - e && a.z1 > r.z0 + e;
     for (const o of this.game.facObjects(this.facId)) if (o.uid !== ignoreUid && hit(this.rectOf(o))) return 'Belegt';
     const b = this.room.blocked.find(hit); if (b) return b.n && !b.walk ? 'Zu nah ' + b.n : 'Kein Stellplatz';
+    if (this.drops.size && this.dropRects().some((q) => Math.abs(q.y) < 0.3 && hit(q))) return 'Da steht ein Karton'; // abgestellter Karton (Paket tragen)
     if (!this.placing?.template?.stock && this.game.crateRects?.(this.facId).some(hit)) return 'Zu nah an den Umzugskisten'; // Umzugskisten stehen im Weg (beim Auspacken nicht)
     return null;
   }
@@ -1101,6 +1206,7 @@ export class World {
       for (const s of this.hsolid) if (s.y1 > y0 && s.y0 < y1 && hitRect(s)) return true;
       const ps = this.house.parcelSolid; if (ps && ps.y1 - o[1] > y0 && ps.y0 - o[1] < y1 && hitRect({ x0: ps.x0 - o[0], x1: ps.x1 - o[0], z0: ps.z0 - o[2], z1: ps.z1 - o[2] })) return true;
     }
+    if (this.drops.size) for (const q of this.dropRects()) if (Math.abs(q.y - py) < 0.6 && hitRect(q)) return true; // abgestellte Kartons
     return false;
   }
 
@@ -1132,7 +1238,8 @@ export class World {
       if (this.mode !== 'play' || this.paused) return; // im Pausenmenü keine Spieltasten
       if (e.key === 'Escape' && (this.placing || performance.now() - (this.escPlaceAt || 0) < 400)) { this.cancelPlacement(); this.escPlaceAt = performance.now(); e.stopImmediatePropagation(); return; } // Esc beim Aufstellen: nur abbrechen (dasselbe Esc öffnet nicht noch die Pause)
       if (keyIs('rotate', e) && this.placing) { this.placing.rot = (this.placing.rot + 1) % 4; this.updatePlacement(); }
-      if (keyIs('use', e) && !this.placing) this.primaryAction();
+      if (keyIs('use', e) && !this.placing && !(e.repeat && (this.carry || this.aim?.parcel != null))) this.primaryAction(); // gehaltenes E: Karton nicht dauernd aufheben/tauschen
+      if (keyIs('drop', e) && !this.placing && !e.repeat) this.dropCarry(); // Karton abstellen
       if (keyIs('cancel', e) && this.placing) this.cancelPlacement();
       if (keyIs('lamp', e)) { const on = this.vm.toggleLamp(); this.onLamp?.(on); }
     });
@@ -1142,7 +1249,10 @@ export class World {
   primaryAction() {
     if (this.cine) return;
     if (this.placing) { this.confirmPlacement(); return; }
-    const a = this.aim; if (!a) { this.onNoAim?.(); return; }
+    const a = this.aim;
+    if (a?.unpack) { this.unpackCarry(); return; } // Karton in der Hand, Blick auf PC, Schreibtisch, Regal, Werkbank
+    if (a?.swap != null) { this.takeParcel(a.swap); return; } // anderen Karton nehmen, den getragenen dorthin
+    if (!a) { if (this.carry && this.unpackNear()) return; this.onNoAim?.(); return; }
     if (a.keep) { this.onKeep?.(a.keep); return; }
     if (a.letter) { this.onLetter?.(a.letter); return; }
     if (a.parcel != null) { this.pickParcel(a.parcel); return; }
@@ -1157,14 +1267,18 @@ export class World {
     if (this.placing) { if (this.aim) { this.aim = null; this.onAim?.(null); } this.selBox.visible = false; this.outline.selectedObjects = []; return; }
     this.raycaster.setFromCamera(new THREE.Vector2(0, 0), this.camera);
     this.raycaster.far = this.reach() + 1.5;
-    const hits = this.raycaster.intersectObjects([...this.aimObjects(), ...this.doorGroup.children, ...(this.looseGroup?.children || []), this.room.root, ...(this.hoff && this.house ? this.house.aimables : [])], true);
+    const hits = this.raycaster.intersectObjects([...this.aimObjects(), ...this.doorGroup.children, ...(this.looseGroup?.children || []), this.room.root, ...(this.hoff && this.house ? this.house.aimables : []), ...(this.drops.size ? [this.dropGroup] : [])], true);
     { const extra = [...(this.keepGroup?.children || []), ...(this.letterGroup?.children || []), ...(this.papaGroup?.children || []), ...(this.people?.children || []).map((p) => p.userData.hit).filter(Boolean)]; if (extra.length) { hits.push(...this.raycaster.intersectObjects(extra, true)); hits.sort((a, b) => a.distance - b.distance); } } // Fundstücke und ansprechbare Personen
     this.raycaster.far = Infinity;
     const shown = hits.filter((x) => !x.object.isSprite && shownTree(x.object)); // ausgeblendete Gruppen (Kellerteile, solange man in der Wohnung ist) nicht greifbar – der Raycaster prüft „visible“ nicht
     let aim = null; const looseHit = shown.some((x) => x.object.userData.loose);
     const keepHit = shown.some((x) => x.object.userData.keep), papaHit = shown.some((x) => x.object.userData.prop?.papa);
+    const carry = this.unpackOk();
     for (const h of shown) {
       const o = h.object;
+      if (o.userData.unpack) { if (carry && h.distance < 2.2) { aim = { prop: UNPACK, unpack: true, dist: h.distance }; break; } continue; } // Auspack-Fläche: ohne Karton durchsichtig
+      if (carry && h.distance < 2.2 && (o.userData.prop?.action === 'market' || o.userData.prop?.action === 'techs' || (o.userData.uid != null && PLACEABLE[this.game.findObj(o.userData.uid)?.type]?.kind === 'rig'))) { aim = { prop: UNPACK, unpack: true, unpackUid: o.userData.uid ?? null, dist: h.distance }; break; } // Monitor, Werkbank, PC/Rig
+      if (o.userData.parcel != null && this.carry) { aim = { prop: { label: 'swap:' + o.userData.parcel, hint: 'Karton tauschen' }, swap: o.userData.parcel, dist: h.distance }; break; }
       if (o.userData.keep) { aim = { keep: o.userData.keep, dist: h.distance }; break; }
       if (o.userData.letter) { aim = { letter: o.userData.letter, dist: h.distance }; break; }
       if (o.userData.parcel != null) { aim = { parcel: o.userData.parcel, label: o.userData.parcelLabel, dist: h.distance }; break; }
@@ -1182,7 +1296,7 @@ export class World {
     const akey = (a) => (a ? a.uid || (a.loose && 'loose:' + a.loose) || (a.keep && 'keep:' + a.keep) || (a.letter && 'letter:' + a.letter) || (a.parcel != null && 'parcel:' + a.parcel) || (a.door || a.prop)?.label : null), key = akey(aim), prev = akey(this.aim);
     this.aim = aim;
     if (key !== prev) this.onAim?.(aim);
-    const e = aim?.uid && this.entries.get(aim.uid), lp = aim?.loose && this.looseItems?.[aim.loose], pp = aim?.parcel != null && this.house?.parcels.children.find((g) => g.userData.pid === aim.parcel);
+    const e = (aim?.uid || aim?.unpackUid) && this.entries.get(aim.uid || aim.unpackUid), lp = aim?.loose && this.looseItems?.[aim.loose], pid = aim?.parcel ?? aim?.swap, pp = pid != null && this.parcelGroup(pid);
     this.outline.selectedObjects = e ? [e.group] : lp ? [lp] : pp ? [pp] : [];
     if (aim?.keep && this.keepItems?.[aim.keep]) this.outline.selectedObjects = [this.keepItems[aim.keep]]; else if (aim?.letter && this.letterItems?.[aim.letter]) this.outline.selectedObjects = [this.letterItems[aim.letter]]; else if (aim?.prop?.npc) this.outline.selectedObjects = [aim.prop.npc];
     if (!this.selected) this.selBox.visible = false;
@@ -1682,9 +1796,9 @@ export class World {
         if (this.outline && !this.outline.pulsePeriod) this.outline.edgeStrength = 1.15 - 0.7 * k;
       } else { this.fc = null; if (this.focusLight) this.focusLight.intensity = 0; if (this.outline) this.outline.edgeStrength = 1.15; }
     }
-    this.vm.update(dt, { moving: this.player.moving && this.mode === 'play', bob: this.player.bob, placing: !!this.placing, visible: (this.mode === 'play' || this.mode === 'ui') && !this.cine, uiOpen: this.mode === 'ui' });
+    this.vm.update(dt, { moving: this.player.moving && this.mode === 'play', bob: this.player.bob, placing: !!this.placing, visible: (this.mode === 'play' || this.mode === 'ui') && !this.cine, uiOpen: this.mode === 'ui', focus: this.focusK > 0 });
     this.monOverlay?.update(); // Börsen-Seite auf dem Monitor folgt der Kamera
-    this.updateHouseDoors(dt); this.updateZone(dt); this.updateParcels(dt);
+    this.updateHouseDoors(dt); this.updateZone(dt); this.updateParcels();
     // Tag/Nacht
     // Optik-Uhr: Licht folgt der Spielzeit weich, hängt aber nie mehr als eine Spielstunde hinterher; bei Tagen pro Sekunde
     // läuft es höchstens einen Tag in 4 s (kein Flackern). Neuer oder geladener Stand: sofort die Spielzeit

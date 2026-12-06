@@ -43,7 +43,7 @@ export const UI_SCENARIOS = [
       });
       t.check(!!r.afterSell, `Nach dem ersten Verkauf steht etwas da („${r.afterSell}“)`);
       t.check(!!r.halle && /Oktober 2017/.test(r.halle), `Lagerhalle Juli 2017: Wartezeile mit dem echten Datum („${r.halle}“)`);
-      t.check(/ASIC/.test(r.asic) && /2013/.test(r.asic), `Werkstatt 2012: „Erste ASICs ab …“ statt ASIC-Ziel („${r.asic}“)`);
+      t.check(/Noch keine ASICs im Handel/.test(r.asic) && !/2013/.test(r.asic), `Werkstatt 2012: „Noch keine ASICs im Handel“ ohne Datum vorab (Paket 23: „hinweis dann wenn es sie gibt“) statt ASIC-Ziel („${r.asic}“)`);
       for (const [k, v] of Object.entries(r)) t.warn(words(v) <= 6, `${k}: Zeile höchstens 6 Wörter („${v}“, ${words(v)})`);
     },
   },
@@ -947,6 +947,240 @@ UI_SCENARIOS.push(
       await t.press('Escape'); await t.advance(1600);
       const f = await t.hw(() => { const { world: w, ui } = window.__hw, sc = w.room.screens.find((x) => x.kind === 'pc' && x.mesh); w.drawScreens(); const mk = ui.mk, tabs = mk.tabs('pc', w.room.props.find((p) => p.label === 'PC-Monitor')), bar = document.createElement('div'); bar.innerHTML = mk.tabHtml(tabs, '').join(''); return { tex: sc.drawn?.tabs || '', exp: [...bar.querySelectorAll('.mkb-tab')].map((b) => b.querySelector('span').textContent + (b.querySelector('.mkb-n') ? ` (${b.querySelector('.mkb-n').textContent})` : '')).join(' | ') }; });
       t.check(f.tex === f.exp, `Nach dem Aufstehen: Monitor-Reiter wie renderTabs (Textur „${f.tex}“, erwartet „${f.exp}“)`);
+    },
+  },
+);
+
+// ---------- Tipps beim ersten Mal, Hilfe in der Pause, HUD-Erklärungen, Aufträge (ui/tipps.js, ui/jobs.js) ----------
+// Gemeinsamer Start: PC läuft, Grafikkarte bestellt (Paket kommt morgen) – das erste echte Warten im Spiel
+const tippStart = (t) => t.hw(() => {
+  const { game: g, ui } = window.__hw, s = g.s;
+  g.readLetter('deniz'); g.readLetter('papa'); for (const k of Object.keys(s.loose || {})) g.pickUp(k); const o = g.facObjects('kinder').find((x) => x.type === 'tower'); for (const k of [...s.inv]) g.installLoose(o.uid, k); g.startMining(o.uid);
+  g.learned('market'); const gpu = g.partList('gpu').filter((p) => g.available(p)).sort((a, b) => g.itemPrice(a) - g.itemPrice(b))[0];
+  g.orderAdd([{ k: 'part', id: gpu.id, n: 1 }], g.itemPrice(gpu)); g.dayUpdate(); ui.goals();
+  return { lesson: g.lesson(), orders: s.orders.length, max: ui.speedMax() };
+});
+const tipCard = (t) => t.hw(() => { const c = document.querySelector('#tipcard:not(.out)'); return c ? { id: c.dataset.tip, html: c.querySelector('.tc-b').innerHTML, vis: getComputedStyle(c).visibility, r: c.getBoundingClientRect().toJSON() } : null; });
+const escState = (t) => t.hw(() => ({ paused: !!window.__hw.ui.paused, lock: !!document.pointerLockElement, card: !!document.querySelector('#tipcard:not(.out)'), mode: window.__hw.world.mode }));
+const clickGame = async (t) => { await t.page.mouse.click(683, 380); await t.wait(150); await t.advance(50); };
+// Pause öffnen wie ein Spieler (Esc); steht noch etwas davor (Brief, Lektionskarte), schließt das erste Esc das – dann noch einmal
+const openPause = async (t) => { for (let i = 0; i < 3; i++) { if (await t.hw(() => !!window.__hw.ui.paused)) return true; await t.page.keyboard.press('Escape'); await t.wait(450); await t.advance(50); } return t.hw(() => !!window.__hw.ui.paused); };
+
+UI_SCENARIOS.push(
+  {
+    name: 'tipp-vorspulen', title: 'Tipp „Vorspulen“ kommt beim ersten Warten (Paket morgen), nicht während der Tempo-Lektion, mit den echten Tasten – auch nach dem Umbelegen',
+    async run(t) {
+      await t.newGame('normal');
+      t.note('Abkürzung: Briefe, Teile, PC an, Grafikkarte bestellt per window.__hw (orderAdd wie der Shop).');
+      const st = await tippStart(t);
+      t.check(st.orders === 1 && st.lesson === 'speed2', `Warten aufs Paket, Lektion „Tempo“ läuft (Lektion ${st.lesson}, Bestellungen ${st.orders})`);
+      await t.wait(9000); await t.advance(50);
+      t.check(!(await tipCard(t)), 'Während die Tempo-Lektion läuft: keine Tipp-Karte (das Anlernen erklärt die Leertaste)');
+      await clickGame(t); await t.press('Space');
+      const sp = await t.hw(() => ({ speed: window.__hw.game.s.speed, lesson: window.__hw.game.lesson(), max: window.__hw.ui.speedMax() }));
+      t.check(sp.speed === 2 && sp.lesson !== 'speed2', `Leertaste: 60×, Lektion erledigt (Tempo ${sp.speed}, Lektion ${sp.lesson})`);
+      await t.wait(13500); await t.advance(50);
+      const c = await tipCard(t);
+      t.check(c?.id === 'vorspulen', `Nach 12 s Warten mit 60× kommt der Tipp „Vorspulen“ (Karte: ${c?.id || 'keine'})`);
+      if (c) {
+        t.check(c.html.includes('<kbd>Leertaste</kbd>') && c.html.includes('<kbd>1</kbd>') && c.html.includes(`<kbd>${sp.max}</kbd>`) && c.html.includes('<kbd>0</kbd>'), `Echte Tasten im Text: Leertaste, 1 bis ${sp.max}, 0 („${c.html.replace(/<[^>]+>/g, '')}“)`);
+        t.check(/Paket/.test(c.html) && /60×/.test(c.html), 'Sagt, warum (Paket kommt morgen) und welche Stufen es gibt');
+        t.check(c.r.left >= 0 && c.r.bottom <= 768 && c.r.left < 400 && c.r.top > 400, `Karte unten links im Bild (${Math.round(c.r.left)},${Math.round(c.r.top)}–${Math.round(c.r.right)},${Math.round(c.r.bottom)})`);
+        const cover = await t.hw(() => { const a = document.getElementById('tipcard').getBoundingClientRect(), hit = []; for (const s of ['#goals', '#sites', '#st-wallet', '#st-cash', '#featcards .featcard', '#keys', '#objmark .om-in']) for (const e of document.querySelectorAll(s)) { const b = e.getBoundingClientRect(); if (!b.width || getComputedStyle(e).visibility === 'hidden' || getComputedStyle(e).display === 'none') continue; if (a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top) hit.push(s); } return hit; });
+        t.check(!cover.length, `Karte deckt nichts zu (${cover.join(', ') || 'frei'})`);
+        await t.shot('karte');
+      }
+      const sv = await t.hw(() => window.__hw.game.s.tipps?.seen?.vorspulen);
+      t.check(sv > 0, `Im Spielstand als gesehen gemerkt (s.tipps.seen.vorspulen = ${sv})`);
+      await t.press('Enter');
+      t.check(!(await tipCard(t)), 'Enter (Aktion „Tipp wegklicken“) schließt die Karte');
+      // Umbelegen über die Einstellungen: Leertaste → V, der Tipp zeigt danach V
+      if (await openPause(t)) {
+        await t.page.click('#pause-settings'); await t.wait(200);
+        await t.page.click('.set-tab[data-t="keys"]'); await t.wait(150);
+        await t.page.click('.set-key[data-a="speed"] .kb[data-s="0"]'); await t.wait(100);
+        await t.page.keyboard.press('KeyV'); await t.wait(150);
+        await t.page.keyboard.press('Escape'); await t.wait(150); await t.page.keyboard.press('Escape'); await t.wait(400); await t.advance(50);
+        await t.hw(() => window.__hw.ui.tipps.show('vorspulen')); await t.advance(50);
+        const c2 = await tipCard(t);
+        t.check(!!c2 && c2.html.includes('<kbd>V</kbd>') && !c2.html.includes('Leertaste'), `Nach dem Umbelegen steht die neue Taste im Tipp („${(c2?.html || '').replace(/<[^>]+>/g, '')}“)`);
+        await t.hw(() => window.__hw.ui.tipps.closeCard(true));
+      } else t.check(false, 'Pause ging nicht auf – Umbelegen nicht geprüft');
+    },
+  },
+  {
+    name: 'tipp-esc', title: 'Tipp-Karte: Esc schließt erst die Karte, dann kommt die Pause – mit gefangener und mit freier Maus; Fenster gehen vor',
+    async run(t) {
+      await t.newGame('normal');
+      await tippStart(t); await t.hw(() => { window.__hw.game.learned('speed2'); window.__hw.ui.setSpeed(2); });
+      t.note('Karte per ui.tipps.show() (Testhaken), sonst echte Tasten und Mausfang-Nachbildung (lib.mjs).');
+      // a) Maus gefangen: Chrome schluckt Esc, gibt nur die Maus frei → die Karte geht zu, keine Pause
+      await clickGame(t);
+      let s0 = await escState(t); t.check(s0.lock, 'Vorher: Maus gefangen');
+      await t.hw(() => window.__hw.ui.tipps.show('vorspulen')); await t.wait(400); await t.advance(50);
+      await t.page.keyboard.press('Escape'); await t.wait(250); await t.advance(100);
+      let s1 = await escState(t);
+      t.check(!s1.card && !s1.paused, `Gefangene Maus: erstes Esc schließt nur die Karte (Karte ${s1.card}, Pause ${s1.paused})`);
+      // b) Maus frei (gerade freigegeben): Karte → Esc schließt sie, das nächste Esc pausiert
+      await t.hw(() => window.__hw.ui.tipps.show('nacht')); await t.wait(300); await t.advance(50);
+      s1 = await escState(t); t.check(s1.card && !s1.lock && s1.mode === 'play', `Freie Maus, Karte offen (Karte ${s1.card}, Maus ${s1.lock ? 'gefangen' : 'frei'})`);
+      await t.page.keyboard.press('Escape'); await t.wait(250); await t.advance(100);
+      let s2 = await escState(t); t.check(!s2.card && !s2.paused, `Freie Maus: Esc schließt die Karte, keine Pause (Karte ${s2.card}, Pause ${s2.paused})`);
+      await t.wait(400); await t.page.keyboard.press('Escape'); await t.wait(250); await t.advance(100);
+      s2 = await escState(t); t.check(s2.paused, 'Das nächste Esc öffnet die Pause');
+      const hid = await t.hw(() => { const c = document.getElementById('tipcard'); return !c || getComputedStyle(c).visibility === 'hidden'; });
+      t.check(hid, 'In der Pause ist keine Tipp-Karte zu sehen');
+      await t.page.keyboard.press('Escape'); await t.wait(400); await t.advance(100);
+      // c) Fenster geht vor: Karte offen, Börse auf → Karte unsichtbar, Esc schließt die Börse, die Karte wartet
+      await clickGame(t);
+      await t.hw(() => window.__hw.ui.tipps.show('zahlen')); await t.wait(300); await t.advance(50);
+      await t.press('KeyM'); await t.wait(250); await t.advance(100);
+      const w = await t.hw(() => ({ open: !!window.__hw.ui.mk?.where || window.__hw.ui.anyPanelOpen(), vis: getComputedStyle(document.getElementById('tipcard')).visibility }));
+      t.check(w.open && w.vis === 'hidden', `Börse offen: Karte versteckt (offen ${w.open}, Karte ${w.vis})`);
+      await t.wait(5400); await t.page.keyboard.press('Escape'); await t.wait(300); await t.advance(100);
+      const w2 = await t.hw(() => ({ open: !!window.__hw.ui.mk?.where || window.__hw.ui.anyPanelOpen(), paused: !!window.__hw.ui.paused, card: !!document.querySelector('#tipcard:not(.out)') }));
+      t.check(!w2.open && !w2.paused && w2.card, `Esc schließt zuerst die Börse, die Karte bleibt (offen ${w2.open}, Pause ${w2.paused}, Karte ${w2.card})`);
+      await t.shot('karte-nach-fenster');
+      // d) ✕ mit der Maus
+      await t.page.click('#tipcard .tc-x'); await t.wait(100); await t.advance(50);
+      t.check(!(await tipCard(t)), '✕ schließt die Karte');
+    },
+  },
+  {
+    name: 'tipp-aus', title: '„Tipps“ aus (Einstellungen → Spiel): keine Karte mehr, der Tipp landet trotzdem in der Hilfe; Schalter bleibt nach dem Neuladen aus',
+    async run(t) {
+      await t.newGame('normal');
+      t.note('Abkürzung: Warten aufs Paket wie in tipp-vorspulen, Tempo-Lektion per learned() erledigt.');
+      await tippStart(t); await t.hw(() => { window.__hw.game.learned('speed2'); window.__hw.ui.setSpeed(2); });
+      t.check(await openPause(t), 'Esc öffnet die Pause');
+      await t.page.click('#pause-settings'); await t.wait(200); await t.page.click('.set-tab[data-t="game"]'); await t.wait(150);
+      const row = await t.hw(() => { const r = [...document.querySelectorAll('#settings .set-row')].find((x) => /Tipps/.test(x.querySelector('b')?.textContent || '')); return r ? { txt: r.textContent.replace(/\s+/g, ' ').trim(), on: r.querySelector('.set-tg')?.classList.contains('on') } : null; });
+      t.check(!!row && row.on, `Einstellungen → Spiel: Schalter „Tipps“, an („${row?.txt || 'fehlt'}“)`);
+      await t.shot('einstellungen');
+      await t.hw(() => [...document.querySelectorAll('#settings .set-row')].find((x) => /Tipps/.test(x.querySelector('b')?.textContent || ''))?.querySelector('.set-tg')?.click());
+      const off = await t.hw(() => ({ on: window.__hw.ui.tipps.on(), file: localStorage.getItem('hashwerk_f_tipps') }));
+      t.check(!off.on && /"off":true/.test(off.file || ''), `Ausgeschaltet und fürs Gerät gemerkt (Datei: ${off.file})`);
+      await t.page.keyboard.press('Escape'); await t.wait(150); await t.page.keyboard.press('Escape'); await t.wait(400); await t.advance(50);
+      await clickGame(t); await t.wait(14500); await t.advance(50);
+      const r = await t.hw(() => ({ card: !!document.querySelector('#tipcard'), seen: window.__hw.game.s.tipps?.seen?.vorspulen }));
+      t.check(!r.card, 'Tipps aus: keine Karte');
+      t.check(r.seen > 0, `Der Tipp ist trotzdem still freigeschaltet (seen ${r.seen})`);
+      t.check(await openPause(t), 'Esc öffnet die Pause'); await t.page.click('#pause-help'); await t.wait(200);
+      const h = await t.hw(() => ({ tips: [...document.querySelectorAll('#hilfe .hl-tip')].map((e) => e.dataset.tip), tg: document.querySelector('#hilfe .set-tg')?.textContent.trim() }));
+      t.check(h.tips.includes('vorspulen') && h.tg === 'Aus', `Hilfe zeigt ihn und den Schalter auf „Aus“ (${h.tips.join(', ')}, Schalter ${h.tg})`);
+      await t.reload();
+      t.check(await t.hw(() => window.__hw.ui.tipps.on() === false), 'Nach dem Neuladen: Tipps bleiben aus');
+    },
+  },
+  {
+    name: 'tipp-hilfe', title: 'Pause → Hilfe: nur gesehene Tipps, nach Themen; Esc zurück in die Pause; Pausenkarte passt ins Bild; alte Spielstände übernehmen Bekanntes still',
+    async run(t) {
+      await t.newGame('normal');
+      await tippStart(t);
+      await t.hw(() => { const s = window.__hw.game.s; s.tipps.seen.vorspulen = s.day; s.tipps.seen.hitze = s.day; s.tipps.seen.auftraege = -s.day; });
+      t.note('Gesehen-Stand per window.__hw gesetzt (vorspulen, hitze, auftraege still).');
+      t.check(await openPause(t), 'Esc öffnet die Pause');
+      const pc = await t.hw(() => { const r = document.querySelector('#pause .pause-card').getBoundingClientRect(), b = document.getElementById('pause-help').getBoundingClientRect(), st = document.getElementById('pause-settings'); return { top: r.top, bottom: r.bottom, help: b.width > 0, setW: st.scrollWidth <= st.clientWidth + 1, setTxt: st.querySelector('.bt').scrollWidth <= st.querySelector('.bt').clientWidth + 1 }; });
+      t.check(pc.help && pc.top >= 0 && pc.bottom <= 768, `Pause: Knopf „Hilfe“, Karte passt ins Bild (${Math.round(pc.top)}–${Math.round(pc.bottom)})`);
+      t.check(pc.setTxt, '„Einstellungen“ passt neben „Hilfe“ (nicht abgeschnitten)');
+      await t.shot('pause');
+      await t.page.click('#pause-help'); await t.wait(250);
+      const h = await t.hw(() => ({ secs: [...document.querySelectorAll('#hilfe .hl-sec h3')].map((e) => e.textContent), tips: [...document.querySelectorAll('#hilfe .hl-tip')].map((e) => e.dataset.tip), txt: document.querySelector('#hilfe .hl-body').textContent }));
+      t.check(h.tips.length === 3 && ['vorspulen', 'hitze', 'auftraege'].every((x) => h.tips.includes(x)), `Genau die gesehenen Tipps (${h.tips.join(', ')})`);
+      t.check(h.secs.join('|') === 'Zeit & Schlafen|Strom & Hitze|Standorte & Aufträge', `Nach Themen gruppiert (${h.secs.join(' | ')})`);
+      t.check(!/undefined|NaN|null/.test(h.txt), 'Texte ohne Lücken (Hilfe-Fassung ohne die Lage von eben)');
+      t.check(/38 °C/.test(h.txt) && /Leertaste/.test(h.txt), 'Hitze erklärt 38 °C, Vorspulen nennt die Taste');
+      await t.shot('hilfe');
+      await t.page.keyboard.press('Escape'); await t.wait(250);
+      const a = await t.hw(() => ({ help: !!document.getElementById('hilfe'), paused: !!window.__hw.ui.paused, card: getComputedStyle(document.querySelector('#pause .pause-card')).visibility }));
+      t.check(!a.help && a.paused && a.card === 'visible', `Esc schließt nur die Hilfe, Pause bleibt (Hilfe ${a.help}, Pause ${a.paused})`);
+      await t.page.click('#pause-help'); await t.wait(200); await t.hw(() => window.__hw.ui.resume()); await t.advance(50);
+      t.check(await t.hw(() => !document.getElementById('hilfe') && !window.__hw.ui.paused), 'Weiterspielen schließt auch die Hilfe');
+      // alter Spielstand ohne Tipp-Stand: Bekanntes still als gesehen
+      const m = await t.hw(async () => {
+        const { game: g } = window.__hw, st = JSON.parse(JSON.stringify(g.s)); delete st.tipps; st.day += 200; st.stats.sold = 3; g.load(st);
+        await new Promise((r) => setTimeout(r, 1300)); return g.s.tipps;
+      });
+      t.check(!!m && m.seen.zahlen < 0 && m.seen.vorspulen < 0 && m.seen.nacht < 0 && m.seen.gebuehr == null, `Alter Stand: Zahlen, Vorspulen, Schlafen still übernommen, Rest offen (${JSON.stringify(m?.seen)})`);
+    },
+  },
+  {
+    name: 'auftraege-zeile', title: 'Aufträge: Zeilen unterm Ziel = game.jobs() (Absender, Fortschritt, Tage), Logbuch-Reiter „Aufträge“; ohne Aufträge nichts davon',
+    async run(t) {
+      await t.newGame('normal');
+      await tippStart(t); await t.hw(() => { const s = window.__hw.game.s; for (const k of ['vorspulen', 'zahlen', 'auftraege', 'nacht', 'abrechnung']) s.tipps.seen[k] = s.day; });
+      t.note('game.jobs per window.__hw überschrieben (die Simulation liefert die Schnittstelle).');
+      const JOBS = [
+        { id: 'j1', from: 'Herr Krause', title: 'Keller warm halten', goal: 'Halte den Keller bis Freitag über 18 °C', progress: 0.4, progressText: '2 / 5 Tage', daysLeft: 3, reward: 50 },
+        { id: 'j2', from: 'Deniz', title: '0,1 BTC schürfen', goal: 'Schürf 0,1 BTC', progress: 0.75, progressText: '0,075 / 0,1', daysLeft: 1, reward: 'Grafikkarte' },
+        null, { id: 'kaputt' }, { id: 'j3', title: 'Ohne Absender', progress: 7, daysLeft: null },
+      ];
+      const r = await t.hw((J) => {
+        const { game: g, ui } = window.__hw; g.jobs = () => J; ui.goals();
+        const rows = [...document.querySelectorAll('#jobrows .jobrow:not(.jr-more)')].map((e) => ({ id: e.dataset.job, txt: e.textContent.replace(/\s+/g, ' ').trim(), w: parseFloat(e.querySelector('.jr-bar i')?.style.width) }));
+        const g0 = document.querySelector('#goals .goal'), jr = document.getElementById('jobrows');
+        return { rows, order: !!g0 && !!jr && (g0.compareDocumentPosition(jr) & 4) > 0 };
+      }, JOBS);
+      t.check(r.rows.length === 3, `Drei gültige Aufträge, drei Zeilen (Unfug wird übersprungen) (${r.rows.length})`);
+      t.check(r.order, 'Zeilen stehen unter dem Ziel');
+      const r1 = r.rows.find((x) => x.id === 'j1'), r2 = r.rows.find((x) => x.id === 'j2'), r3 = r.rows.find((x) => x.id === 'j3');
+      t.check(/Herr Krause/.test(r1?.txt) && /Keller warm halten/.test(r1?.txt) && /2 \/ 5 Tage/.test(r1?.txt) && /noch 3 Tage/.test(r1?.txt) && r1?.w === 40, `Zeile 1 = jobs()[0] („${r1?.txt}“, Balken ${r1?.w})`);
+      t.check(/noch 1 Tag\b/.test(r2?.txt) && r2?.w === 75, `Zeile 2: „noch 1 Tag“, 75 % („${r2?.txt}“)`);
+      t.check(r3?.w === 100 && !/Tag/.test(r3?.txt), `Fortschritt über 1 wird gedeckelt, ohne Frist keine Tage („${r3?.txt}“)`);
+      await t.advance(1100); await t.wait(1100);
+      const keep = await t.hw(() => document.querySelectorAll('#jobrows .jobrow').length);
+      t.check(keep === 3, `Bleibt nach dem Sekunden-Takt stehen (${keep})`);
+      await t.shot('zeilen');
+      // Logbuch
+      const lb = await t.hw(() => { const { ui } = window.__hw; ui.ranking('jobs'); const tabs = [...document.querySelectorAll('.lb-tab')].map((e) => e.textContent.trim()), cards = [...document.querySelectorAll('.lb-jobs .jobcard')].map((e) => e.textContent.replace(/\s+/g, ' ').trim()); return { tabs, cards, on: document.querySelector('.lb-tab.on')?.textContent.trim() }; });
+      t.check(/^Aufträge/.test(lb.tabs[0] || '') && /^Aufträge/.test(lb.on || ''), `Logbuch: Reiter „Aufträge“ vorne und offen (${lb.tabs.join(' | ')})`);
+      t.check(lb.cards.length === 3 && /Belohnung: 50(,00)? \$/.test(lb.cards[0]) && /Belohnung: Grafikkarte/.test(lb.cards[1]) && /von Herr Krause/.test(lb.cards[0]), `Karten mit Absender und Belohnung (${lb.cards.join(' / ')})`);
+      await t.shot('logbuch');
+      const none = await t.hw(() => { const { game: g, ui } = window.__hw; ui.resume(); g.jobs = () => []; ui.goals(); const rows = document.querySelectorAll('#jobrows').length; ui.ranking('jobs'); const tabs = [...document.querySelectorAll('.lb-tab')].map((e) => e.textContent.trim()); ui.resume(); delete g.jobs; ui.goals(); return { rows, tabs, after: document.querySelectorAll('#jobrows').length }; });
+      t.check(!none.rows && !none.tabs.some((x) => /Aufträge/.test(x)) && /Rangliste/.test(none.tabs[0]), `Ohne Aufträge: keine Zeilen, kein Reiter (${none.tabs.join(' | ')})`);
+      t.check(!none.after, 'Ohne jobs() (Simulation noch ohne Aufträge): nichts, kein Fehler');
+    },
+  },
+  {
+    name: 'hud-tooltip', title: 'Maus auf die Zahlen oben (bei offenem Fenster): Erklärung mit Aufschlüsselung; Gewinn-Zeile = HUD-Zahl; keine doppelten Browser-Tooltips',
+    async run(t) {
+      await t.newGame('normal');
+      await tippStart(t); await t.hw(() => { const s = window.__hw.game.s; for (const k of ['vorspulen', 'zahlen', 'nacht', 'abrechnung']) s.tipps.seen[k] = s.day; });
+      await t.advance(400); await t.press('KeyM'); await t.wait(300); await t.advance(100);
+      const out = {};
+      for (const id of ['st-cash', 'st-profit', 'st-wallet', 'st-btc', 'date']) {
+        const vis = await t.hw((i) => { const e = document.getElementById(i); return !!e && e.style.display !== 'none' && e.getBoundingClientRect().width > 0; }, id);
+        if (!vis) { t.note(`#${id} gerade nicht zu sehen – übersprungen`); continue; }
+        await t.page.hover('#' + id); await t.wait(150);
+        out[id] = await t.hw(() => { const b = document.getElementById('hudtip'); return b && !b.classList.contains('hidden') ? { h: b.querySelector('.ht-h')?.textContent, txt: b.textContent.replace(/\s+/g, ' '), r: b.getBoundingClientRect().toJSON(), sum: b.querySelector('.ht-r.sum b')?.textContent } : null; });
+        t.check(!!out[id]?.h, `#${id}: Erklärung erscheint („${out[id]?.h || 'nichts'}“)`);
+        if (out[id]) t.check(out[id].r.left >= 0 && out[id].r.right <= 1366 && out[id].r.bottom <= 768, `#${id}: Erklärung ganz im Bild`);
+        if (id === 'st-profit' && out[id]) await t.shot('gewinn');
+      }
+      const hud = await t.hw(() => document.querySelector('#st-profit .v')?.textContent.trim());
+      if (out['st-profit']) t.check(!!out['st-profit'].sum && hud?.replace(/\s/g, '').includes(out['st-profit'].sum.replace(/[−\s]/g, '').replace(/^\+/, '')), `Gewinn-Zeile im Tooltip = HUD (${out['st-profit'].sum} / ${hud})`);
+      if (out['st-profit']) t.check(/Miete/.test(out['st-profit'].txt) && /Geschürft/.test(out['st-profit'].txt), 'Gewinn: Geschürft und Miete einzeln');
+      if (out.date) t.check(/Leertaste/.test(out.date.txt), `Datum: nennt Tempo und Tasten („${out.date.txt}“)`);
+      const titles = await t.hw(() => ['st-cash', 'st-nw', 'st-profit', 'st-wallet'].filter((i) => document.getElementById(i)?.title));
+      t.check(!titles.length, `Keine Browser-Tooltips zusätzlich (${titles.join(', ') || 'keine'})`);
+      await t.page.mouse.move(683, 500); await t.wait(150);
+      t.check(await t.hw(() => document.getElementById('hudtip')?.classList.contains('hidden')), 'Maus weg: Erklärung weg');
+    },
+  },
+  {
+    name: 'tipp-ansicht-1080', viewport: { width: 1920, height: 1080 }, title: 'Ansicht 1920×1080: Tipp-Karte, Auftragszeilen, Erklärung, Hilfe – nichts überlappt',
+    async run(t) {
+      await t.newGame('normal');
+      await tippStart(t); await t.hw(() => { const { game: g, ui } = window.__hw, s = g.s; for (const k of ['zahlen', 'nacht', 'abrechnung', 'auftraege']) s.tipps.seen[k] = s.day; g.learned('speed2'); ui.setSpeed(2); g.jobs = () => [{ id: 'a', from: 'Herr Krause', title: 'Keller warm halten', progress: 0.4, progressText: '2 / 5 Tage', daysLeft: 3, reward: 50 }]; ui.goals(); });
+      await t.page.mouse.click(960, 520); await t.wait(150); await t.advance(50);
+      await t.hw(() => window.__hw.ui.tipps.show('vorspulen')); await t.advance(300);
+      const c = await t.hw(() => { const a = document.getElementById('tipcard').getBoundingClientRect(), hit = []; for (const s of ['#goals', '#jobrows', '#sites', '#st-wallet', '#featcards .featcard', '#keys']) for (const e of document.querySelectorAll(s)) { const b = e.getBoundingClientRect(); if (!b.width || getComputedStyle(e).visibility === 'hidden') continue; if (a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top) hit.push(s); } return { hit, r: a.toJSON() }; });
+      t.check(!c.hit.length, `Karte deckt nichts zu (${c.hit.join(', ') || 'frei'})`);
+      await t.shot('karte-zeilen');
+      await t.press('KeyM'); await t.wait(250); await t.advance(100); await t.page.hover('#st-profit'); await t.wait(150); await t.shot('erklaerung');
+      await t.page.keyboard.press('Escape'); await t.wait(300); await t.advance(100);
+      t.check(await openPause(t), 'Esc öffnet die Pause');
+      await t.page.click('#pause-help'); await t.wait(250); await t.shot('hilfe');
     },
   },
 );

@@ -10,10 +10,10 @@ Format: `- [P1] Bereich: Problem (Quelle) → Datei`. P0 Absturz/Datenverlust/Sa
 |---|---|---|
 | 1 | Erste Stunde | Runde 4 |
 | 2 | Bauen & Inspektor | Runde 2 |
-| 3 | Shop, Pakete, Kontakte | Runde 2 |
+| 3 | Shop, Pakete, Kontakte | Runde 6 |
 | 4 | Börse & Kurse | Runde 2 |
 | 5 | Fähigkeiten & Mini-Spiele | Runde 2 |
-| 6 | Geld & Alltag | Runde 2 |
+| 6 | Geld & Alltag | Runde 6 |
 | 7 | Umzüge & Standorte | Runde 2 |
 | 8 | Story & Ziele | Runde 4 |
 | 9 | Welt-Logik | Runde 4 |
@@ -21,11 +21,17 @@ Format: `- [P1] Bereich: Problem (Quelle) → Datei`. P0 Absturz/Datenverlust/Sa
 | 11 | Menüs & Bedienung | Runde 4 |
 | 12 | Leistung & Technik | Runde 3 |
 | 13 | Spielgefühl | Runde 3 |
-| 14 | Balance & Tempo | Runde 3 |
+| 14 | Balance & Tempo | Runde 6 |
 | 15 | Vergleich mit populären Spielen | Runde 3 |
 | – | Feste Abgleiche (Wunsch, Ansichten, echter Browser) – jede Runde, nicht rotiert | Runde 5 |
 
 ## Offen
+### Steam 1.0 – Entscheidungen vom 06.12.2026 (Wunschprofil Paket 23)
+- [P0] Sprachen: alle Texte zentral, dann EN, FR, NL, ZH-Hans, RU, ES, PT-BR; Zahlen, Daten und Währung nach Sprache; Schrift-Fallback für Chinesisch und Kyrillisch (Issue #2). Grundlage steht (Runde 6: `src/i18n/`, `docs/i18n.md`, `scripts/i18n/extract.mjs`), Texte noch nicht umgestellt (etwa 2.500)
+- [P1] 1.0: 14 Fähigkeiten stehen als „Bald“ im Baum (abluft, tarif, elektrik, lager, pool, fpgakit, vorbestellen, gebraucht, serie, vermieten, sensoren, hydro, heizung, dual) – bauen statt zeigen; Gebrauchtmarkt und Vorbestellen bleiben im Baum („Im Baum lassen“) → `src/data/skills.js`, `src/sim/`, `src/ui/`
+- [P2] Steam-Bilder: Fjordhalle (Abhängestangen wie Regenschlieren, Blick nach draußen schwach), Werkstatt (Deckenkabel in Totalen) → `src/world/`
+- [P1] Anfang bis Ende: Das Ende ist die erste Milliarde. Im Langlauf (Runde 6, nach Difficulty-Umstellung) kommt „vorsicht“ 2020 in die Fjordhalle, steht dann aber bis Ende 2024 bei 46–69 Mio. $ (Entspannt 386 Mio. $) und gut 4 Jahre ohne neues Ziel; kein Lauf erreicht den Sieg. Prüfen, ob ein guter Spieler die Milliarde vor Datenende (2026-08) schafft (Strategien halter, zocker, hodler), sonst Kapitel 6 mit Zwischenzielen füllen oder das Ende anpassen. Dazu Spieler-Vertreter über alle Kapitel, Abspann beim Ziel → `src/data/world.js`, `scripts/sim/`
+
 - [P1] Sprachen: „Auf Englisch und Deutsch erstmal“ (wunschprofil.md:104) ist nicht umgesetzt; im Spiel gibt es nur Deutsch. Groß: Texte zentral sammeln, dann übersetzen (Issue #2). Bis dahin ist der ausgegraute Eintrag „English (bald)“ ausgeblendet (Quelle: Runde 5, Wunsch-Abgleich) → `src/prefs.js`, alle Texte
 - [P3] Bedienung: Im Sitzen ragt die HUD-Zeile „₿ … · +x BTC/Tag“ oben links in den Monitor-Rahmen (Quelle: Runde 5, Wunsch-Abgleich) → `src/style.css`
 - [P2] Ansichten-Abgleich: Vier Dollar-Formatierer für dieselben Zahlen (`fmtUSD`, `UI.money` rundet auf, `usd0`, `market.money`): Bestand HUD „≈ 0,724 $“ / Börse „≈ 0,72 $“, Ertrag Inspektor „0,239 $“ / Börse „0,24 $“, Verkaufsknopf „+47,30 $“ / Toast „48 $“. Eine Regel für Beträge unter 1 $ und eine Funktion (Quelle: Runde 5, Ansichten-Abgleich) → `src/sim/game.js` `fmtUSD`, `src/ui/ui.js`, `src/ui/market.js`
@@ -58,56 +64,17 @@ Format: `- [P1] Bereich: Problem (Quelle) → Datei`. P0 Absturz/Datenverlust/Sa
 - [P3] Technik: `creditPending`/`s.accr` merkt sich nur eine Coin pro Tag. Heute ruft es nur BTC auf, wer es für weitere Coins nutzt, muss das erst erweitern (Quelle: Runde 1, UI-Fixer) → `src/sim/game.js`
 
 ## Wartet auf Auftraggeber
-- **Shop-Angebote im Fähigkeiten-Baum** (Runde 5, Wunsch-Abgleich): Gebrauchtmarkt und Vorbestellen schaltet man mit Punkten im Ast „Geschäft“ frei, wörtlich sollten Shop-Angebote über Leute kommen und „nicht im baum auftauchen“ (wunschprofil.md:87). Knoten wegnehmen ist groß, darum gefragt. Fragebogen:
-  ```json
-  {"questions":[{"question":"Gebrauchtmarkt und Vorbestellen beim Hersteller schaltet man heute mit Punkten im Fähigkeiten-Baum frei. Du hattest gesagt, Shop-Angebote sollen über Leute kommen und nicht im Baum stehen. Wie soll es sein?","header":"Shop im Baum","multiSelect":false,"options":[{"label":"Über Leute (Empfohlen)","description":"Kemal bzw. ein Händler meldet sich per Nachricht, die Knoten verschwinden aus dem Baum. Wer sie schon hat, behält sie"},{"label":"Im Baum lassen","description":"Bleibt wie jetzt: mit Punkten freischalten"},{"label":"Beides","description":"Eine Person bietet es an, mit Punkten geht es früher"}]}]}
-  ```
-- **Autotuning ist ein Prozent-Skill** (Runde 5, Wunsch-Abgleich): „10 % weniger Strom bei gleicher Hashrate“ ohne Gegenpreis, wörtlich: „nicht einfach son skill 15% weniger Strom soll es nicht geben“ (wunschprofil.md:50). Fragebogen:
-  ```json
-  {"questions": [{"question": "Die Fähigkeit „Autotuning“ spart 10 % Strom bei gleicher Hashrate, ohne Nachteil. Du wolltest keine Skills wie „15 % weniger Strom“. Wie soll sie sein?", "header": "Autotuning", "multiSelect": false, "options": [{"label": "Handgriff mit Preis (Empfohlen)", "description": "Pro Gerät ein Tuning-Lauf: einen Tag offline, danach weniger Strom. Kostet Zeit statt einfach Prozente"}, {"label": "Rausnehmen", "description": "Knoten verschwindet, wer ihn hat, bekommt den Punkt zurück"}, {"label": "So lassen", "description": "Bleibt ein Schalter mit 10 % weniger Strom"}]}]}
-  ```
-- **ICO-Größe** (Runde 3, Langlauf): Der ICO bringt bis zu 30 Mio. $ in Ether für höchstens 400.000 $ Kosten und ohne Pflichten, die größte Gratis-Spitze im Spiel. Fragebogen:
-  ```json
-  {"questions":[{"question":"Der ICO bringt bis zu 30 Mio. $ in Ether für höchstens 400.000 $ Kosten und ohne Pflichten. Wie groß soll er sein?","header":"ICO","multiSelect":false,"options":[{"label":"Kleiner und mit Pflicht (Empfohlen)","description":"Höchstens 10 % des Vermögens bzw. 5 Mio. $; Token-Halter bekommen 3 Jahre 10 % der Mining-Erlöse"},{"label":"Nur kleiner","description":"Höchstens 5 Mio. $, sonst wie jetzt"},{"label":"So lassen","description":"Großer Gratis-Topf wie jetzt"}]}]}
-  ```
-- **ASIC-Vorbestellung 2013** (Runde 3, Langlauf): Ob man reich wird, entscheidet in allen 23 Testläufen fast nur der erste ASIC bis März 2013. Eingebaut ist jetzt nur Deniz’ Hinweis im Dezember 2012 (nicht auf Schwer). Fragebogen:
-  ```json
-  {"questions":[{"question":"Der erste ASIC bis März 2013 entscheidet fast alles. Deniz warnt jetzt im Dezember 2012 vor. Soll man ab Januar 2013 auch vorbestellen können?","header":"ASIC 2013","multiSelect":false,"options":[{"label":"Ja, Vorbestellung (Empfohlen)","description":"Wie die echten Avalon-Batches: ab Januar anzahlen, Lieferung im Februar/März"},{"label":"Nur der Hinweis","description":"Bleibt wie jetzt: Nachricht im Dezember, kaufen erst, wenn es sie gibt"},{"label":"Gar kein Hinweis","description":"Wer es verpasst, hat Pech – wie in echt"}]}]}
-  ```
-- **Pakete tragen** (Runde 3, Spielgefühl): Heute ist das Paket an der Tür mit einem Klick ausgepackt. Fragebogen:
-  ```json
-  {"questions":[{"question":"Sollen Pakete getragen werden? Du hebst den Karton an der Tür auf, trägst ihn zum PC und packst ihn dort aus.","header":"Pakete","multiSelect":false,"options":[{"label":"Ja, Karton tragen (Empfohlen)","description":"Karton in den Händen, auspacken am PC oder Tisch – fühlt sich echter an, kostet ein paar Sekunden Laufen"},{"label":"Nur am Anfang tragen","description":"Die ersten Pakete trägt man selbst, später packt man direkt an der Tür aus"},{"label":"So lassen wie jetzt","description":"Paket an der Tür anklicken, Teile sind sofort im Lager"}]}]}
-  ```
-- **Aufträge in Wartezeiten** (Runde 3, Vergleich): Zwischen zwei Kapiteln wartet man oft über ein Jahr nur auf ein Datum (z. B. „2019 mit Gewinn abschließen“). Neue Zwischenziele helfen etwas, ein eigenes System fehlt. Fragebogen:
-  ```json
-  {"questions":[{"question":"Zwischen zwei Kapiteln wartet man oft über ein Jahr nur auf ein Datum. Was soll es in solchen Phasen zu tun geben?","header":"Leerlauf","multiSelect":false,"options":[{"label":"Aufträge von Leuten (Empfohlen)","description":"Papa, Opa, Lindqvist & Co. melden sich mit kleinen Aufträgen mit Frist (z. B. „30 Tage ohne Sicherungsausfall“). Belohnung: Geld, Punkte, Beziehung"},{"label":"Herausforderungen mit Uhr","description":"Ab und zu eine sichtbare Herausforderung mit Zeitlimit und Belohnung, ohne Person dahinter"},{"label":"Bonusziele dann zeigen","description":"Die versteckten Bonusziele werden in Wartezeiten sichtbar"},{"label":"So lassen","description":"Wartezeiten bleiben, man spult vor"}]}]}
-  ```
-- **Verkaufs-Rückblick** (Runde 3, Vergleich): 124 BTC für 7,46 $ verkauft – das Spiel merkt es sich nicht sichtbar. Fragebogen:
-  ```json
-  {"questions":[{"question":"Sollen deine eigenen Bitcoin-Verkäufe später mit dem heutigen Kurs gezeigt werden (z. B. „124 BTC für 7,46 $ verkauft – heute 7,2 Mio. $ wert“)?","header":"Verkäufe","multiSelect":false,"options":[{"label":"Ja, mit Witz (Empfohlen)","description":"Kleiner Bereich im Logbuch plus eine Zeile in der Börse, Deniz kommentiert trocken"},{"label":"Ja, nur Zahlen","description":"Nüchterne Liste im Logbuch"},{"label":"Nur im Jahresrückblick","description":"Wie jetzt beim ersten Winter, aber für alle Verkäufe des Jahres"},{"label":"Nein","description":"Kein Vergleich, damit sich Verkaufen nicht schlecht anfühlt"}]}]}
-  ```
-- **Platz in der Fjordhalle** (Runde 3, Vergleich): Mit 48 Racks steht „Platz 48/48“, die Halle (64 × 40 m) sieht aber fast leer aus. Fragebogen:
-  ```json
-  {"questions":[{"question":"In der Fjordhalle zeigt das Spiel mit 48 Racks schon „Platz 48/48“, obwohl die Halle fast leer aussieht. Was soll gelten?","header":"Fjord-Platz","multiSelect":false,"options":[{"label":"Platz nach Fläche (Empfohlen)","description":"Kleine Racks belegen weniger Platz. Die Halle ist erst voll, wenn sie voll aussieht"},{"label":"Nur Container dort","description":"In der Fjordhalle stellt man nur Container auf"},{"label":"So lassen, mit Hinweis","description":"Bleibt bei 48 Plätzen, der Shop sagt: „Hier lohnen nur Container.“"}]}]}
-  ```
-- **Mining-Ertrag genau nach echter Difficulty** (Runde 2, Börse-Test): Das Spiel rechnet mit fest 144 Blöcken am Tag. In Boomjahren (2011, 2013, 2017) wurden real mehr gefunden, darum bringt Mining im Spiel 10–23 % weniger, als die echte Schwierigkeit ergibt. Kurse und Daten stimmen, nur die Formel. Korrektur verschiebt die Balance. Fragebogen:
-  ```json
-  {"questions":[{"question":"Bitcoin-Ertrag soll exakt zur echten Schwierigkeit passen. In Boomjahren (2011, 2013, 2017) bringt Mining dadurch bis zu 20 % mehr. Korrigieren?","header":"Ertrag","multiSelect":false,"options":[{"label":"Ja, korrigieren (Empfohlen)","description":"Ertrag wie in echt; falls es zu schnell wird, werden Ziele oder Preise drumherum angepasst, nie die Kurse"},{"label":"Nein, so lassen","description":"Etwas weniger Ertrag als in echt, Balance bleibt wie jetzt"}]}]}
-  ```
 - **Echte Tageskurse für Altcoins** (Runde 2, Börse-Test): Litecoin, Dogecoin, Ethereum und Co. laufen als glatte Kurven zwischen wenigen Punkten, neben der zackigen Bitcoin-Linie wirkt das künstlich. Fragebogen:
   ```json
   {"questions":[{"question":"Litecoin, Dogecoin, Ethereum und Co. laufen als glatte Kurven zwischen wenigen Punkten. Sollen sie echte Tageskurse wie Bitcoin bekommen?","header":"Altcoins","multiSelect":false,"options":[{"label":"Ja, echte Tageskurse (Empfohlen)","description":"Zackige echte Kurse aus derselben kostenlosen Quelle wie Bitcoin; Spiel wird etwas größer"},{"label":"Nur die großen Sprünge","description":"Mehr Stützpunkte an bekannten Tagen (z. B. Doge Jan. 2021), sonst wie jetzt"},{"label":"So lassen","description":"Glatte Kurven, keine neuen Daten"}]}]}
   ```
-- **Zimmer über dem Laden** (Runde 2, Standorte-Test): Nach dem Umzug schläft man auf Papas Feldbett in der Werkstatt, ein Zimmer gibt es nicht. Die Texte sagen jetzt ehrlich „Werkstatt“. Fragebogen:
-  ```json
-  {"questions":[{"question":"Nach dem Umzug schläfst du auf Papas Feldbett in der Werkstatt. Soll das Zimmer über dem Laden später echt kommen?","header":"Zimmer","multiSelect":false,"options":[{"label":"Feldbett bleibt, Text anpassen (Empfohlen)","description":"Kein neuer Raum, nur die Texte sagen ehrlich ‚Werkstatt‘"},{"label":"Zimmer kommt nach 30 Tagen","description":"Kleiner Raum über dem Laden mit Bett und PC, Treppe aus der Werkstatt"},{"label":"Eigene Wohnung später","description":"Ab der Halle eine bessere Wohnung mieten, wie ein Haus-Upgrade"}]}]}
-  ```
-- **Leicht-Modus und echte Daten** (Runde 1, Spieler-Vertreter): Im Modus „Entspannt“ bekommst du gerade 10 % mehr Coins, als dein Rechner mit den echten Daten schaffen würde. Das berührt die Grundregel „echte Kurse“, darum nicht selbst entschieden. Fragebogen:
-  ```json
-  {"questions":[{"question":"Im Modus „Entspannt“ bekommst du gerade 10 % mehr Coins, als dein Rechner mit den echten Daten schaffen würde. Soll das so bleiben?","header":"Leicht-Modus","multiSelect":false,"options":[{"label":"Statt Bonus mehr Startgeld (Empfohlen)","description":"Mining bleibt echt; Entspannt hilft mit mehr Geld von Papa, billigeren Teilen und weniger Pech"},{"label":"10 % Bonus behalten","description":"Leichter Modus darf etwas mehr Coins geben als real möglich"},{"label":"Gar keine Ertrags-Hilfe","description":"Entspannt hilft nur über weniger Pech und billigeren Strom"}]}]}
-  ```
 
 ## Für den Auftraggeber zum Testen
+- Ertrag nach Difficulty: Bitcoin bringt jetzt so viel, wie es die echte Difficulty hergab (2013 und Ende 2017 etwa ein Fünftel weniger als vorher, Mitte 2021 etwas mehr). Fühlt sich das Tempo noch gut an? (v0.57.0)
+- Aufträge: In ruhigen Phasen melden sich Leute (Nachbarn, Deniz, Firmen) mit kleinen Aufträgen. Zu viele, zu wenige, lohnen sie sich? (v0.57.0)
+- Tipps beim ersten Mal (Tempo, Vorspulen, Bauen …): Helfen sie, oder nerven sie? Abschaltbar in den Einstellungen (v0.57.0)
+- Pakete tragen: Karton an der Tür mit E aufheben, zum Tisch tragen, auspacken. Q stellt ab. Fühlt sich das gut an? (v0.57.0)
+- Entspannt: kein Coin-Bonus mehr, dafür mehr Startgeld, billigere Teile und Strom, weniger Pech. Ist es noch entspannt? (v0.57.0)
 - Esc mit echter Maus (Browser): Fenster öffnen, lesen, Esc → das Fenster geht zu, dann steht „Klicken zum Spielen“, weil der Browser das Spiel die Maus erst nach einem Klick wieder fangen lässt. Fühlt sich das okay an? Und in der Desktop-Version genauso? (v0.56.0)
 - 3D-Monitor im Zimmer: zeigt er jetzt wirklich dasselbe wie der Bildschirm beim Hinsetzen (Reiter, Seite, Zahlen)? Aus der Nähe und von der Tür aus ansehen (v0.56.0)
 - Werkstatt und Halle: Kabel gehen jetzt hoch in Trassen unter der Decke statt über den Boden. Sieht das echt aus? Sicherung raus am Tag: dunkel mit grünem Notausgang-Schild (v0.56.0)
@@ -124,6 +91,16 @@ Format: `- [P1] Bereich: Problem (Quelle) → Datei`. P0 Absturz/Datenverlust/Sa
 - Licht bei hohem Tempo (5 und mehr): Tag und Nacht wechseln jetzt schneller mit. Flackert oder springt etwas? (v0.53.0)
 
 ## Erledigt
+- [P0] Kursdaten: Coin Metrics (CC BY-NC) ersetzen durch Bitstamp ab 2012 und Mt.Gox-Archiv für 2010–2011; CREDITS anpassen (Issue #1) → `src/data/btc_daily.js`, `scripts/` – erledigt Runde 6: Mt.Gox-Archiv 2010-07-18 bis 2011-12-31, Bitstamp ab 2012-01-01, Difficulty aus der Blockchain; Bau-Skript `scripts/kursdaten/build_btc_daily.py` mit Prüfsummen; CREDITS, Pause und Abspann angepasst. Offen beim Auftraggeber: schriftliches Okay von Bitstamp, Rechtsblick auf das Mt.Gox-Archiv
+- [P1] ICO raus („ohne anwalt etc“); alle Papierkram-Ereignisse prüfen und vereinfachen, schwer ist der Farm-Aufbau → `src/data/events.js` – erledigt Runde 6: ICO samt Folge-Ereignissen raus, alte Spielstände bekommen offene ICO-Rechnungen gestrichen; Papierkram-Ereignisse gekürzt
+- [P1] ASIC 2013: Deniz meldet sich erst, wenn es die ASICs wirklich gibt („hinweis dann wenn es sie gibt“) – erledigt Runde 6: Hinweis erst ab dem ersten ASIC im Handel (`FIRST_ASIC_DAY`), Ziel-Zeile „Noch keine ASICs im Handel“ davor
+- [P1] Entspannt ohne Coin-Bonus, stattdessen mehr Startgeld, billigere Teile, weniger Pech → `src/sim/game.js` – erledigt Runde 6: kein Coin-Bonus mehr; Startgeld 1.500 $, Papa ×1,6, Teile −10 %, Strom −25 %, halb so viel Verschleiß und Pech. Langlauf: RZ etwa Mitte 2015
+- [P1] Ertrag nach echter Difficulty statt fest 144 Blöcken; Ziele und Preise drumherum prüfen (Langlauf) – erledigt Runde 6: Bitcoin-Ertrag aus der echten Difficulty (Belohnung × 86400 / (D × 2³²)); die geschätzte Hashrate bleibt für Netzanteil, Rangliste und Nachrichten. ASIC-Preise folgen demselben Hashpreis
+- [P1] Aufträge von Leuten in ruhigen Phasen (Frist, Belohnung Geld/Punkte/Beziehung) – erledigt Runde 6: 23 Aufträge (`src/data/auftraege.js`, `src/sim/jobs.js`) mit Frist und Belohnung, Zeile unter dem Ziel
+- [P1] Besser erklären: Tempo/Vorspulen, Steuerung, Systeme, wie es beliebte Spiele machen (kontextuelle Tipps beim ersten Mal) – erledigt Runde 6: Tipps beim ersten Mal (`src/data/tipps.js`, abschaltbar), Hilfe-Seiten, Erklär-Tooltips im HUD
+- [P2] Pakete tragen: Karton an der Tür aufheben, zum PC tragen, dort auspacken – erledigt Runde 6: Karton aufheben (E), tragen, am Tisch oder Platz auspacken, Q stellt ab
+- [P2] Fjordhalle nach Fläche: kleine Racks brauchen weniger Platz – erledigt Runde 6: Fläche statt Stückzahl (7.200 Plätze à 0,5 m Raster: ASIC 1, Rack 6, Container 150)
+- [P1] Steam 1.0: Early-Access-Hinweis raus, Store-Texte auf 1.0 und 9,99 €, Erfolge über Steamworks, Store-Grafiken aus dem Spiel (Capsules, Header, Library, 8 Screenshots, Trailer-Skript) → `steam/` – erledigt Runde 6: EA-Hinweis raus, `steam/STORE.md` auf 1.0 und 9,99 €, 30+ Erfolge in `steam/achievements.json` mit Brücke zu Steamworks, Bilder-Pipeline `scripts/steam/`, `steam/RELEASE-CHECKLISTE.md`, Trailer-Skript
 - [P2] Menüs & Bedienung: „Klicken zum Spielen“ blieb mitten über einem Fenster stehen, wenn man es ohne Klick davor öffnete (z. B. nach Esc gleich E am PC); ausgegrautes „English (bald)“ jetzt ausgeblendet; feste Wunsch-Liste `docs/loop/wunsch-liste.md` (Quelle: Runde 5, Wunsch-Abgleich) (v0.56.1)
 - [P2] Ansichten-Abgleich: Gewinn-Zeile (HUD, Bude) rechnete den Ertrag mit dem Netz von heute, „+x BTC/Tag“ mit dem von morgen (0,223 $ gegen 0,232 $); Dock zählte „Handy 5“, Handy und PC „4“ (offene Entscheidung doppelt, die hat ihre Pille). Jetzt eine Quelle; Prüfung in `ansicht-ertrag-gleich` (v0.56.1)
 - [P2] Ansichten-Abgleich: Dieselbe Grafikkarte brachte im Shop 9,55 $/Tag, im PC-Fenster 9,95 $ und als Sprung 10,02 $ (Shop und Sprung rechneten mit dem Netz von heute, die Gutschrift mit dem von morgen). Jetzt eine Rechnung für alle Anzeigen (`Game.revenueNow`, Sprung aus Coins × Kurs); Prüfung `ansicht-ertrag-gleich` (v0.56.1)

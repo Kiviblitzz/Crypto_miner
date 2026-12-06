@@ -19,12 +19,12 @@ const esc = async (t) => { await t.page.keyboard.press('Escape'); await t.wait(2
 // Wächter im Spiel: „Pause hinter offenem Fenster“ darf nie vorkommen, egal wodurch (merkt sich jeden Fall)
 const guard = (t) => t.hw(() => {
   window.__escBad = [];
-  setInterval(() => { const { world: w, ui } = window.__hw; const card = document.querySelector('#morning:not(.out)'); if (ui.paused && (ui.anyPanelOpen?.() || ui.mk?.where || card)) { const k = ui.modalKind || (ui.inspUid ? 'Inspektor' : ui.mk?.where ? 'Browser' : card ? 'Morgenkarte' : 'Shop'); if (!window.__escBad.includes(k)) window.__escBad.push(k); } }, 50);
+  setInterval(() => { const { world: w, ui } = window.__hw; const card = document.querySelector('#morning:not(.out)'), tip = document.querySelector('#tipcard:not(.out)'); if (ui.paused && (ui.anyPanelOpen?.() || ui.mk?.where || card || tip)) { const k = ui.modalKind || (ui.inspUid ? 'Inspektor' : ui.mk?.where ? 'Browser' : card ? 'Morgenkarte' : tip ? 'Tipp-Karte' : 'Shop'); if (!window.__escBad.includes(k)) window.__escBad.push(k); } }, 50);
 });
 async function ready(t) {
   await t.newGame('normal');
-  await t.hw(() => { const { game: g, ui } = window.__hw; g.readLetter?.('deniz'); g.readLetter?.('papa'); g.s.feat = null; g.s.flags.miningStarted = true; g.s.flags.tutor = 0; ui.closeModal?.(); ui.resume?.(); });
-  await t.note('Abkürzung: Briefe gelesen, alles freigeschaltet (g.s.feat = null), Anlernen aus');
+  await t.hw(() => { const { game: g, ui } = window.__hw; g.readLetter?.('deniz'); g.readLetter?.('papa'); g.s.feat = null; g.s.flags.miningStarted = true; g.s.flags.tutor = 0; ui.closeModal?.(); ui.resume?.(); ui.tipps?.setOn(false); });
+  await t.note('Abkürzung: Briefe gelesen, alles freigeschaltet (g.s.feat = null), Anlernen aus, Tipps von selbst aus (die Tipp-Karte kommt gezielt in 3c)');
   await t.advance(200); await guard(t);
 }
 // Ein Fall: Maus fangen (Klick), Fenster öffnen, länger als 5 s lesen (keine Geste mehr übrig), Esc
@@ -81,6 +81,16 @@ export const SCENARIOS_ECHT = [
         res.push(`Morgenkarte: ${!m.card && !m.paused ? 'ok' : m.paused ? 'PAUSE' : 'bleibt offen'}`);
         if (m.paused) { await t.hw(() => window.__hw.ui.resume()); await t.advance(100); }
       } else t.note('Morgenkarte ließ sich nicht öffnen – übersprungen');
+      // 3c) Tipp-Karte (ui/tipps.js): genauso – Esc schließt nur die Karte, auch bei gefangener Maus
+      await clickIn(t);
+      const tc = await t.hw(() => !!window.__hw.ui.tipps?.show('vorspulen'));
+      if (tc) {
+        await t.wait(600); await t.advance(50); await esc(t);
+        const m = await t.hw(() => ({ card: !!document.querySelector('#tipcard:not(.out)'), paused: !!window.__hw.ui.paused }));
+        t.check(!m.card && !m.paused, `Tipp-Karte bei gefangener Maus: erstes Esc schließt nur die Karte (Karte ${m.card}, Pause ${m.paused})`);
+        res.push(`Tipp-Karte: ${!m.card && !m.paused ? 'ok' : m.paused ? 'PAUSE' : 'bleibt offen'}`);
+        if (m.paused) { await t.hw(() => window.__hw.ui.resume()); await t.advance(100); }
+      } else t.check(false, 'Tipp-Karte ließ sich nicht öffnen');
       // 4) Pause selbst: Esc im Spiel → Pause, Esc → weiter, nie hängen bleiben
       await clickIn(t); await esc(t);
       let s = await look(t); t.check(s.paused && s.pause, `Esc im Spiel (Maus gefangen) öffnet die Pause (Pause ${s.paused})`);

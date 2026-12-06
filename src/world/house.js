@@ -466,6 +466,19 @@ export function parcelModel(text, seed = 0, kind = null) {
   g.userData.size = [w, h, d];
   return g;
 }
+// Offener Karton fürs Auspacken (ViewModel.unpack): vier Wände, Boden mit Polster und Inhalt, zwei Deckelklappen an den Längskanten.
+// size wie parcelModel().userData.size; Ursprung unten in der Mitte. userData.flaps: [vorne, hinten] (Drehpunkt an der Kante, rotation.x)
+export function openParcelModel(size) {
+  const [w, h, d] = size, g = new THREE.Group(), t = 0.007, base = parcelBase(), dark = mat('hParcelIn', { color: 0x5a4024, roughness: 1 });
+  const box = (sx, sy, sz, x, y, z, m = base, par = g) => { const b = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), m); b.position.set(x, y, z); par.add(b); return b; };
+  box(w, t, d, 0, t / 2, 0, dark);
+  for (const s of [-1, 1]) { box(w, h, t, 0, h / 2, s * (d / 2 - t / 2)); box(t, h, d - 2 * t, s * (w / 2 - t / 2), h / 2, 0); }
+  box(w - 0.05, Math.min(0.05, h * 0.3), d - 0.05, 0, t + Math.min(0.025, h * 0.15), 0, mat('hParcelFill', { color: 0xe8e2d4, roughness: 0.95 })); // Polsterpapier
+  box(Math.min(0.26, w * 0.6), 0.035, Math.min(0.1, d * 0.4), 0, t + Math.min(0.05, h * 0.3) + 0.012, 0, mat('hParcelPart', { color: 0x2a2d33, roughness: 0.5, metalness: 0.4 })); // Inhalt schaut heraus
+  const flaps = [1, -1].map((s) => { const p = new THREE.Group(); p.position.set(0, h, s * d / 2); g.add(p); box(w - 0.004, 0.005, d / 2 - 0.002, 0, 0.0025, -s * d / 4, base, p); return p; });
+  g.userData.flaps = flaps; g.userData.size = [w, h, d];
+  return g;
+}
 let _hit = null;
 const parcelHit = () => { if (!_hit) { _hit = new THREE.MeshBasicMaterial({ visible: false }); _hit.userData.shared = true; } return _hit; };
 

@@ -4,6 +4,7 @@ import { SaveStore } from './sim/saves.js';
 import { World } from './world/world.js';
 import { UI } from './ui/ui.js';
 import { CHAPTERS, DIFFICULTY } from './data/world.js';
+import { ACHIEVEMENTS } from './data/achievements.js';
 import { PLACEABLE } from './data/hardware.js';
 import { Audio } from './ui/audio.js';
 import { initTouch } from './ui/touch.js';
@@ -71,7 +72,7 @@ world.onPlace = (type, x, z, rot, template) => {
 const splash = document.getElementById('splash');
 const inGame = () => splash.classList.contains('hidden');
 let splashOrbit = true;
-// Hauptmenü: Versionsnummer und Feedback (Early Access). Ziel ist der Tracker, bis es die Steam-Diskussionen gibt (App-ID fehlt noch).
+// Hauptmenü: Versionsnummer und Feedback-Knopf. Ziel ist der Tracker, bis es die Steam-Diskussionen gibt (App-ID fehlt noch).
 const VERSION = platform.version() || __HW_VERSION__;
 const FEEDBACK_URL = 'https://github.com/Kiviblitzz/Crypto_miner/issues/new';
 document.getElementById('ver').textContent = `v${VERSION}`;
@@ -109,8 +110,17 @@ const newGame = () => saves.newGame((slot) => pickDifficulty((diff) => {
   store.startNew(game, slot, { overwrite: true }); // Platz ist gewählt (belegt nur nach Rückfrage)
 }, store.hasAny() ? newGame : null));
 document.getElementById('btn-new').onclick = newGame;
+// Steam-Erfolge (nur Desktop mit Steam und App-ID, sonst still aus): neuer Erfolg → platform.steamUnlock → electron/preload.cjs → electron/steam.cjs.
+// API-Name = ACH_ + ID in Großbuchstaben (wie steam/achievements.json, scripts/steam/achievements.mjs). Erfolge, die das Spiel beim Laden
+// still nachträgt, lösen kein Ereignis aus – enterGame meldet darum alle erreichten noch einmal (Steam übergeht schon freigeschaltete).
+const STEAM_ACH = new Set(ACHIEVEMENTS.filter((a) => !a.legacy).map((a) => a.id));
+const steamOn = platform.steamOk(), steamSent = new Set();
+const steamAch = (id) => { if (!steamOn || !STEAM_ACH.has(id) || steamSent.has(id)) return; if (platform.steamUnlock(`ACH_${id.toUpperCase()}`)) steamSent.add(id); }; // false: steam.cjs versucht es selbst erneut
+game.on('achievement', steamAch);
+const steamSync = () => { if (steamOn) for (const id of Object.keys(game.s?.ach || {})) steamAch(id); };
 // Geladen (Titelbild, Laden-Liste, Neustart mit Ladeauftrag): ins Spiel
 function enterGame(msg) {
+  steamSync();
   ui.resetSession(); splash.classList.add('hidden'); splashOrbit = false;
   ui.switchSite(game.s.current, { bed: game.homeOut() && game.s.current === 'werkstatt' }); // nach dem Umzug: am Feldbett
   ui.speedBar(); ui.ticker(); ui.keysHint(); world.setMode('play'); ui.toast(msg || 'Willkommen zurück!', 'good');

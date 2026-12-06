@@ -23,7 +23,7 @@ for (const dir of dirs) {
 }
 if (!runs.length && !crashes.length) { console.error(`Keine Läufe in ${dirs.join(', ')}`); process.exit(2); }
 
-const ORDER = ['nichts', 'nichtsohne', 'anfaenger', 'vorsicht', 'halter', 'zocker', 'hodler'], DORDER = ['easy', 'easy0', 'normal', 'hard'];
+const ORDER = ['nichts', 'nichtsohne', 'anfaenger', 'vorsicht', 'halter', 'zocker', 'hodler'], DORDER = ['easy', 'normal', 'hard'];
 const oi = (a, x) => { const i = a.indexOf(x); return i < 0 ? a.length : i; }, dbase = (d) => String(d).split(':')[0];
 runs.sort((a, b) => oi(ORDER, a.job.strat) - oi(ORDER, b.job.strat) || oi(DORDER, dbase(a.job.diff)) - oi(DORDER, dbase(b.job.diff)) || String(a.job.diff).localeCompare(String(b.job.diff)) || a.job.seed - b.job.seed);
 const D = (s) => (s ? Math.round(Date.parse(String(s).slice(0, 10)) / 864e5) : null), I = (d) => (d == null ? '–' : new Date(d * 864e5).toISOString().slice(0, 10));

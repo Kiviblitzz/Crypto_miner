@@ -384,7 +384,7 @@ export class Market {
   }
 
   // ---------- Chart: echte Tageskurse bis heute ----------
-  // Pro Pixelspalte alle Tage: Eröffnung, Tief, Hoch, Schluss – so gehen echte Spitzen nicht verloren (Dez. 2017: 19.640 $), auch bei „Alles“
+  // Pro Pixelspalte alle Tage: Eröffnung, Tief, Hoch, Schluss – so gehen echte Spitzen nicht verloren (Dez. 2017: 19.190 $), auch bei „Alles“
   chart() {
     const cv = this.pg?.querySelector('canvas'); if (!cv || !cv.isConnected) return;
     const W = cv.clientWidth, H = cv.clientHeight; if (!W || !H) return;

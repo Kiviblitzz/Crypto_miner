@@ -159,6 +159,7 @@ export function initSettings({ world, ui, audio }) {
     const s = P.get();
     body.append(row('Tagesbilanz nach dem Schlafen', 'Am Morgen eine kleine Karte: nachts geschürft, Kurs, Pakete, Rechnung', toggle(s.morning !== false, (on) => { P.set({ morning: on }); ui.psSync?.(); render(); })));
     body.append(row('Jahresrückblick', 'Am 1. Januar ein Blick aufs alte Jahr', toggle(s.year !== false, (on) => { P.set({ year: on }); ui.psSync?.(); render(); })));
+    if (ui.tipps) body.append(row('Tipps', 'Kleine Karte unten links, wenn etwas zum ersten Mal passiert. Nachlesen: Pause → Hilfe', toggle(ui.tipps.on(), (on) => { ui.tipps.setOn(on); render(); })));
   }
   function paneLang(body) {
     const s = P.get(), list = h('<div class="set-langs" role="radiogroup" aria-label="Sprache"></div>');

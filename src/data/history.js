@@ -1,7 +1,7 @@
 // Historische Stützpunkte (gerundet). Quellen: siehe docs/RECHERCHE.md
 // Alle Werte werden log-linear zwischen den Stützpunkten interpoliert.
 
-import { BTC_DAILY_FIRST, BTC_DAILY_PRICE, BTC_DAILY_HASH_GH } from './btc_daily.js';
+import { BTC_DAILY_FIRST, BTC_DAILY_PRICE, BTC_DAILY_HASH_GH, BTC_DAILY_DIFF } from './btc_daily.js';
 
 export const DAY_MS = 86400000;
 export const toDay = (s) => {
@@ -104,6 +104,9 @@ function daily(arr, scale, tail) {
 }
 export const BTC_PRICE = daily(BTC_DAILY_PRICE, 1, BTC_PRICE_PTS);
 export const BTC_HASH = daily(BTC_DAILY_HASH_GH, 1e9, BTC_HASH_PTS);
+// Ertrag nach echter Difficulty: Ein Hash bringt Belohnung × 86400 / (D × 2^32) pro Tag. Das entspricht einem Netz von D × 2^32 / 600 H/s,
+// das genau 144 Blöcke am Tag findet. Die geschätzte Hashrate (BTC_HASH) bleibt für Anzeigen (Netzanteil, Rangliste, Nachrichten).
+export const BTC_HASH_PAY = daily(BTC_DAILY_DIFF.map((d) => (d * 4294967296) / 600 / 1e9), 1e9, BTC_HASH_PTS);
 
 export const HALVINGS = ['2012-11-28', '2016-07-09', '2020-05-11', '2024-04-20', '2028-04-15', '2032-04-15'].map(toDay);
 export const BTC_REWARD = steps([

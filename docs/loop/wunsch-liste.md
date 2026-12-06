@@ -62,6 +62,11 @@ Urteile: **E** erfüllt · **T** teilweise · **N** nicht erfüllt · **D** Deut
 | 54 | „es geht mir nicht um diesesn einen spezifischen fall sondern … im allgemeinen verglichen werden“ | :123 | **T** | Ansichten- und Esc-Abgleich sind automatisch; der Wunsch-Abgleich hat keine feste Liste: Skill verweist auf einen Abschnitt, den es nicht gibt → Fund 1 |
 | 55 | Skill-Auftrag: „auf wirklich alles aber der soll nicht genau immer das gleiche angucken …“ | hashwerk-loop/SKILL.md:13 | P | Rotation in `backlog.md` vorhanden |
 | 56 | Skill-Auftrag: „ausser er ist sich ganz sicher dann Darf er zusätzlich neue Features …“ / „viel also der soll viel machen dürfen …“ / „Hört auf, wenn …“ | SKILL.md:15–18 | P | Arbeitsweise |
+| 57 | „bau das spiel fertig, das es einen anfang ein endde immer interressant bleibt und genau so bei steam veröffentlicht werden kann …“ | :127 | **T** | Runde 6: EA-Hinweis raus, Store-Text 1.0, Erfolge, Aufträge für ruhige Phasen. Offen: 14 „Bald“-Fähigkeiten, Sprachen, Abschluss-Durchlauf |
+| 58 | „hinweis dann wenn es sie gibt“ (ASIC 2013) | :132 | E | `FIRST_ASIC_DAY` in `data/hardware.js`, Ziel-Zeile davor „Noch keine ASICs im Handel“ |
+| 59 | „sachen besser erklären wie zb vorsdpulen etc orientier dich an anderen games“ | :133 | E (Code und Szenarien) | Tipps beim ersten Mal (`data/tipps.js`), Szenarien `tipp-*`, HUD-Tooltips |
+| 60 | „mach das raus dass soll einfacher sein ohne anwalt etc … das komplizierte soll es sein eine funktionierende farm aufzubauen …“ | :135 | E | ICO und Folge-Ereignisse raus, alte Stände migriert (`migrateBills`) |
+| 61 | „französisch niederländisch, Chinesisch (vereinfacht), Russisch, Spanisch, Portugiesisch (BR)“ | :130 | **N** | Grundlage `src/i18n/` steht, Texte noch nicht umgestellt (Runde 7/8) |
 
-**Zählung:** E 37 · T 3 · N 1 · D 1 · – 5 · P 9 (zusammen 56 Zeilen).
+**Zählung:** E 40 · T 4 · N 2 · D 1 · – 5 · P 9 (zusammen 61 Zeilen).
 

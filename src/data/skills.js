@@ -14,6 +14,7 @@ import { keyLabel as K } from '../keys.js'; // Tasten in Texten nach der Belegun
 //   due(s, g): Pflicht-Ausweg (keine Sackgasse) – ab dann automatisch gelernt, mit Handy-Nachricht dueMsg
 //   where: wohin „Zeig mir wo“ führt ('rig', 'rigNoOs', 'gpuRig', 'fpga', 'asic', 'broken', 'market', 'company', 'shop:<cat>')
 import { toDay } from './history.js';
+import { FIRST_ASIC_DAY } from './hardware.js'; // „ASIC in Betrieb nehmen“ kommt mit Deniz' Nachricht mAsic (world.js) am Tag der ersten ASICs im Shop
 
 export const SKILL_CATS = [
   { id: 'sch', name: 'Schrauben', pot: 'w', desc: 'Bauen, einbauen, Rahmen, Serien' },
@@ -91,7 +92,7 @@ export const SKILLS = [
   { id: 'fpga', nr: 21, cat: 'sof', name: 'FPGA-Boards bedienen', feel: 'Handgriff', play: true, from: '2011-07-01', learn: [{ via: 'pts', n: 2 }], desc: 'Fieldforge-Boards kaufen und nach dem Aufstellen den Bitstream laden (USB-JTAG-Kabel) – sonst rechnet das Board nicht.', use: 'Shop → Miner, dann Inspektor', hint: '20 W bei 210 MH/s – verlockend in der kleinen Wohnung, aber teuer.', where: 'shop:asic' },
   { id: 'fpgakit', nr: 22, cat: 'sch', name: 'FPGA-Bausatz löten', feel: 'Mini-Spiel', from: '2011-10-01', needs: ['loeten', 'fpga'], soon: 'Fieldforge als Bausatz (−35 %)', learn: [{ via: 'pts', n: 2 }], desc: 'Fieldforge als Bausatz für 35 % weniger.', use: 'Shop → Miner' },
   // ---------- ASIC-Zeit ----------
-  { id: 'asic', nr: 23, cat: 'sof', name: 'ASIC in Betrieb nehmen', feel: 'Handgriff', play: true, from: '2013-02-01', learn: [{ via: 'msg' }], due: (s) => s.day >= toDay('2013-02-01'), dueMsg: { from: 'Deniz', text: 'Die ersten ASICs! Pool-Adresse eintragen, fertig – den Rest machen die Kisten selbst. Gelernt: ASIC in Betrieb nehmen.' }, desc: 'ASIC-Miner aufstellen und am Pool anmelden.', use: 'Shop → Miner', where: 'shop:asic' },
+  { id: 'asic', nr: 23, cat: 'sof', name: 'ASIC in Betrieb nehmen', feel: 'Handgriff', play: true, from: '2013-02-01', learn: [{ via: 'msg' }], due: (s) => s.day >= FIRST_ASIC_DAY, desc: 'ASIC-Miner aufstellen und am Pool anmelden.', use: 'Shop → Miner', where: 'shop:asic' },
   { id: 'vorbestellen', nr: 24, cat: 'ges', name: 'Vorbestellen beim Hersteller', feel: 'Handgriff', from: '2012-06-01', soon: 'Listenpreis ohne Graumarkt-Aufschlag, Lieferung in 45–120 Tagen', learn: [{ via: 'pts', n: 2 }], desc: 'Bei knappen Geräten zum Listenpreis vorbestellen.', use: 'Shop → Miner' },
   { id: 'gebraucht', nr: 25, cat: 'ges', name: 'Gebrauchtmarkt', feel: 'Freischaltung', from: '2014-03-01', soon: 'Shop-Reiter „Gebraucht“', learn: [{ via: 'pts', n: 1 }], desc: 'Gebrauchte Karten und Miner für 35–60 % des Neupreises.', use: 'Shop' },
   { id: 'serie', nr: 26, cat: 'sch', name: 'Serienbau und Vorlagen', feel: 'Freischaltung', soon: 'Eigene Builds als Vorlage speichern und in Serie bestellen', learn: [{ via: 'pts', n: 2 }], desc: 'Bis zu 5 Builds speichern und als Bausatz-Serie bestellen.', use: 'Shop → Rigs' },

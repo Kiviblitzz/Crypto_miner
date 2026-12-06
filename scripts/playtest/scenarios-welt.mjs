@@ -537,3 +537,220 @@ SCENARIOS_WELT.push(
     },
   },
 );
+
+// ---------- Paket tragen: an der Tür aufheben → Karton in den Händen → am Schreibtisch/PC auspacken; Q stellt ihn ab ----------
+// Gelaufen wird echt (W halten), gedreht wie mit der Maus (Blickwinkel setzen). Wegpunkte in Haus-Koordinaten (= Szene der Wohnung).
+const walkH = async (t, pts, tol = 0.22) => {
+  for (const [x, z] of pts) for (let i = 0; i < 40; i++) {
+    const d = await t.hw(([a, b]) => { const w = window.__hw.world, P = w.player, o = w.hoff || [0, 0, 0], dx = a - o[0] - P.pos.x, dz = b - o[2] - P.pos.z, d = Math.hypot(dx, dz); if (d > 0.05) P.yaw = Math.atan2(-dx, -dz); P.pitch = -0.25; return d; }, [x, z]);
+    if (d < tol) break;
+    await t.hold('KeyW', Math.round(Math.min(320, 40 + d * 260)));
+  }
+  return t.hw(() => { const w = window.__hw.world, [x, y, z] = w.houseXYZ(); return { x: +x.toFixed(2), y: +y.toFixed(2), z: +z.toFixed(2), where: w.houseWhere(), fac: w.facId, carry: w.carry?.id ?? null }; });
+};
+// Blick auf einen Punkt (Haus-Koordinaten), wie mit der Maus
+const lookH = (t, x, y, z) => t.hw(([a, b, c]) => { const w = window.__hw.world, P = w.player, o = w.hoff || [0, 0, 0], dx = a - o[0] - P.pos.x, dz = c - o[2] - P.pos.z, dy = b - o[1] - (P.pos.y + P.eye); P.yaw = Math.atan2(-dx, -dz); P.pitch = Math.atan2(dy, Math.hypot(dx, dz)); P.apply(); }, [x, y, z]);
+const carryInfo = (t, part = 'rhd5770') => t.hw((pid) => {
+  const { game, world: w } = window.__hw, aim = w.aim;
+  return { carry: w.carry?.id ?? null, box: !!w.vm.box, boxVis: !!w.vm.box?.g.visible, fx: w.vm.fx.length, lying: w.parcelsLying(), drops: w.drops.size, parcels: game.s.parcels.map((p) => p.id), bag: game.s.bag?.[pid] || 0,
+    aim: aim ? (aim.parcel ?? (aim.swap != null ? 'tausch:' + aim.swap : aim.unpack ? 'auspacken' : aim.prop?.label || aim.uid || '?')) : null,
+    prompt: document.getElementById('prompt')?.classList.contains('hidden') ? '' : document.getElementById('prompt')?.textContent.trim() || '', where: w.houseWhere(), fac: w.facId };
+}, part);
+const putParcels = (t, list) => t.hw((L) => { const { game, world } = window.__hw; game.s.parcels = L.map(([id, label, part]) => ({ id, label, items: [{ k: 'part', id: part, n: 1 }], day: 1 })); world.parcelKey = null; world.syncParcels(); }, list);
+// vom Flur vor der Wohnungstür (Blick zum Stapel) ein Paket mit E aufheben
+const pickAtDoor = async (t) => {
+  for (let i = 0; i < 40 && (await t.hw(() => !!window.__hw.world.cine)); i++) await t.advance(250); // Aufwachen abwarten
+  let a = null;
+  for (let i = 0; i < 12; i++) { await lookH(t, 4.52, 0.12, 4.1); await t.advance(150); a = await carryInfo(t); if (a.aim != null && !/^tausch:/.test(a.aim)) break; } // Aufwachen/Kamerafahrt abwarten
+  await t.press('KeyE'); await t.advance(450);
+  a.after = (await carryInfo(t)).carry; a.dbg = await t.hw(() => { const w = window.__hw.world; return { cine: !!w.cine, mode: w.mode, x: +w.player.pos.x.toFixed(2), z: +w.player.pos.z.toFixed(2) }; });
+  return a;
+};
+
+SCENARIOS_WELT.push(
+  {
+    name: 'welt-paket-tragen', title: 'Paket tragen: an der Tür aufheben (Teile noch nicht im Lager), echt zum Schreibtisch laufen, dort auspacken',
+    async run(t) {
+      await t.newGame('normal'); await playMode(t);
+      t.note('Abkürzung: Paket (Grafikkarte) per window.__hw vor die Tür gelegt. Gelaufen wird mit W vom Zimmer aus, gedreht wie mit der Maus.');
+      await putParcels(t, [['pt1', 'Grafikkarte', 'rhd5770']]);
+      const bag0 = (await carryInfo(t)).bag;
+      let p = await walkH(t, [[3.4, 3.0], [4.55, 3.0], [4.55, 3.3]]);
+      t.check(p.where === 'up', `Durch die Wohnungstür auf den Flur gelaufen (${JSON.stringify(p)})`);
+      const a = await pickAtDoor(t);
+      t.check(a.aim === 'pt1' && /Paket holen/.test(a.prompt), `Fadenkreuz auf dem Paket: „${a.prompt}“`);
+      const b = await carryInfo(t);
+      t.check(b.carry === 'pt1' && b.box && b.boxVis, `E: Karton in den Händen (${JSON.stringify({ carry: b.carry, box: b.box, vis: b.boxVis })})`);
+      t.check(b.bag === bag0 && b.parcels.includes('pt1') && b.lying === 0, `Teile noch NICHT im Lager, Paket bleibt im Spielstand, Stapel leer (Lager ${b.bag}, Pakete ${b.parcels}, Stapel ${b.lying})`);
+      await lookH(t, 3.0, 1.2, 3.0); await t.advance(300); await t.shot('karton-in-der-hand-flur');
+      await t.press('Escape'); await t.wait(400); await t.advance(300);
+      const w1 = await t.hw(() => { const w = window.__hw.world; return { paused: !!window.__hw.ui.paused, carry: w.carry?.id ?? null, low: +(w.vm.box?.low || 0).toFixed(2) }; });
+      await t.press('Escape'); await t.wait(400); await t.advance(300);
+      const w2 = await carryInfo(t);
+      t.check(w1.paused && w1.carry === 'pt1' && w2.carry === 'pt1' && w2.boxVis, `Menü auf und zu: Karton bleibt in der Hand (${JSON.stringify(w1)}, danach ${w2.carry})`);
+      p = await walkH(t, [[4.55, 3.0], [3.4, 3.0], [2.75, 1.1]]);
+      t.check(p.where === 'apt' && p.carry === 'pt1', `Mit Karton zurück ins Zimmer zum Schreibtisch (${JSON.stringify(p)})`);
+      await lookH(t, 2.75, 0.95, 0.27); await t.advance(250);
+      const c = await carryInfo(t);
+      t.check(c.aim === 'auspacken' && /Auspacken/.test(c.prompt), `Am Schreibtisch: „${c.prompt}“`);
+      await t.shot('auspacken-hinweis');
+      await t.press('KeyE'); await t.advance(250);
+      const toast = await t.hw(() => [...document.querySelectorAll('#toasts .toast')].map((e) => e.innerText.replace(/\s+/g, ' ').trim()).join(' | ')); // Meldungen laufen in Echtzeit ab: gleich lesen
+      await t.shot('karton-geht-auf');
+      const d0 = await carryInfo(t);
+      t.check(d0.carry === null && d0.fx > 0, `Karton geht in der Hand auf (Bewegung läuft: ${d0.fx})`);
+      await t.advance(1000);
+      const d = await carryInfo(t);
+      t.check(d.bag === bag0 + 1 && !d.parcels.length && d.fx === 0 && !d.box, `Ausgepackt: Grafikkarte im Lager (${bag0} → ${d.bag}), Paket weg, Karton verschwunden`);
+      t.check(/Ausgepackt/.test(toast), `Meldung „Ausgepackt …“ (${toast})`);
+    },
+  },
+  {
+    name: 'welt-paket-abstellen', title: 'Paket tragen: Q stellt den Karton ab (wieder aufhebbar, steht im Weg), an der Wand kein Platz, Tausch am Stapel, Q am Stapel legt zurück',
+    async run(t) {
+      await t.newGame('normal'); await playMode(t);
+      t.note('Abkürzung: zwei Pakete per window.__hw vor die Tür gelegt. Gelaufen wird mit W, gedreht wie mit der Maus.');
+      await putParcels(t, [['pa1', 'Grafikkarte', 'rhd5770'], ['pa2', 'Netzteil', 'psu400']]);
+      await walkH(t, [[3.4, 3.0], [4.55, 3.0], [4.55, 3.3]]);
+      await pickAtDoor(t);
+      const first = (await carryInfo(t)).carry;
+      t.check(!!first, `Ein Karton in der Hand (${first})`);
+      await walkH(t, [[3.4, 3.0], [2.7, 2.2]]);
+      await t.hw(() => { const P = window.__hw.world.player; P.yaw = Math.PI / 2; P.pitch = -0.35; P.apply(); }); await t.advance(100);
+      await t.press('KeyQ'); await t.advance(400);
+      const a = await t.hw(() => { const w = window.__hw.world, d = [...w.drops.values()][0]; return { carry: w.carry?.id ?? null, n: w.drops.size, vis: !!d?.g.visible, x: d ? +d.x.toFixed(2) : null, z: d ? +d.z.toFixed(2) : null, hx: d?.hx, parcels: window.__hw.game.s.parcels.length, box: !!w.vm.box }; });
+      t.check(a.carry === null && a.n === 1 && a.vis && a.parcels === 2 && !a.box, `Q: Karton steht vor einem auf dem Boden, Paket bleibt im Spielstand (${JSON.stringify(a)})`);
+      await t.shot('karton-abgestellt');
+      await t.hold('KeyW', 900);
+      const p = await pos(t);
+      t.check(p.x > a.x + a.hx, `Abgestellter Karton steht im Weg (Spieler x ${p.x}, Karton bis ${(a.x + a.hx).toFixed(2)})`);
+      await lookH(t, a.x, 0.1, a.z); await t.advance(200);
+      const b0 = await carryInfo(t);
+      t.check(b0.aim === first && /Paket holen/.test(b0.prompt), `Abgestellten Karton anvisiert: „${b0.prompt}“`);
+      await t.press('KeyE'); await t.advance(400);
+      const b = await carryInfo(t);
+      t.check(b.carry === first && b.drops === 0, `Wieder aufgehoben (${b.carry}, abgestellt ${b.drops})`);
+      await walkH(t, [[3.55, 1.5]]);
+      await t.hw(() => { const P = window.__hw.world.player; P.yaw = -Math.PI / 2; P.pitch = -0.2; P.apply(); }); await t.advance(100);
+      await t.press('KeyQ'); await t.advance(300);
+      const c = await carryInfo(t);
+      t.check(c.carry === first && c.drops === 0, `Vor der Wand: kein Platz, Karton bleibt in der Hand (${c.carry}, abgestellt ${c.drops})`);
+      await walkH(t, [[3.4, 3.0], [4.55, 3.0], [4.55, 3.3]]);
+      await lookH(t, 4.52, 0.12, 4.1); await t.advance(200);
+      const d0 = await carryInfo(t);
+      t.check(/^tausch:/.test(d0.aim || '') && /tauschen/.test(d0.prompt), `Mit Karton am Stapel: „${d0.prompt}“`);
+      await t.press('KeyE'); await t.advance(400);
+      const d = await carryInfo(t);
+      t.check(d.carry && d.carry !== first && d.lying === 1 && d.parcels.length === 2, `E tauscht: anderer Karton in der Hand, der erste liegt wieder auf dem Stapel (${d.carry}, Stapel ${d.lying})`);
+      await t.press('KeyQ'); await t.advance(400);
+      const e = await carryInfo(t);
+      t.check(e.carry === null && e.lying === 2 && e.drops === 0, `Q am Stapel: Karton zurück auf den Stapel (Stapel ${e.lying}, abgestellt ${e.drops})`);
+      await t.shot('stapel-wieder-voll');
+    },
+  },
+  {
+    name: 'welt-paket-laden', title: 'Paket tragen: Speichern mit Karton in der Hand und abgestelltem Karton – nach dem Laden liegt alles vor der Tür, nichts doppelt, nichts weg',
+    async run(t) {
+      await t.newGame('normal'); await playMode(t);
+      t.note('Abkürzungen: drei Pakete per window.__hw; Aufheben/Abstellen über world.takeParcel/dropCarry im Zimmer (Spieler per setPose); Speichern per game.save, dann echtes Neuladen und „Weiterspielen“.');
+      await putParcels(t, [['pl1', 'Grafikkarte', 'rhd5770'], ['pl2', 'Grafikkarte', 'rhd5770'], ['pl3', 'Netzteil', 'psu400']]);
+      const a = await t.hw(() => { const { game, world: w } = window.__hw; w.player.setPose(2.7, 2.2, Math.PI / 2, -0.3); w.takeParcel('pl1'); const dropped = w.dropCarry(); w.takeParcel('pl2'); return { dropped, carry: w.carry?.id, drops: w.drops.size, lying: w.parcelsLying(), bag: { ...(game.s.bag || {}) }, n: game.s.parcels.length }; });
+      t.check(a.dropped && a.carry === 'pl2' && a.drops === 1 && a.lying === 1 && a.n === 3, `Vorher: einer abgestellt, einer in der Hand, einer vor der Tür (${JSON.stringify(a)})`);
+      // erst ohne Neuladen: neuer Spielstand im laufenden Spiel (wie Laden aus der Liste)
+      await t.hw(() => { const { game } = window.__hw; game.s = JSON.parse(JSON.stringify(game.s)); }); await t.advance(200);
+      const b = await carryInfo(t);
+      t.check(b.carry === null && b.drops === 0 && b.lying === 3 && b.parcels.length === 3, `Stand ausgetauscht: alles wieder vor der Tür (Hand ${b.carry}, abgestellt ${b.drops}, Stapel ${b.lying})`);
+      await t.hw(() => { const { world: w } = window.__hw; w.player.setPose(2.7, 2.2, Math.PI / 2, -0.3); w.takeParcel('pl1'); w.dropCarry(); w.takeParcel('pl2'); });
+      t.check(await t.hw(() => window.__hw.game.save('exit')) !== false, 'Speichern mit Karton in der Hand meldet Erfolg');
+      await t.reload();
+      await t.page.click('#btn-continue');
+      await t.page.waitForFunction(() => document.getElementById('splash').classList.contains('hidden'), null, { timeout: 20000 });
+      await t.advance(800); await playMode(t);
+      const c = await carryInfo(t);
+      const bag = await t.hw(() => ({ ...(window.__hw.game.s.bag || {}) }));
+      t.check(c.carry === null && !c.box && c.drops === 0 && c.lying === 3, `Nach dem Laden: nichts in der Hand, nichts abgestellt, 3 Pakete vor der Tür (Stapel ${c.lying})`);
+      t.check(c.parcels.join(',') === 'pl1,pl2,pl3' && JSON.stringify(bag) === JSON.stringify(a.bag), `Pakete und Lager unverändert (${c.parcels} · ${JSON.stringify(bag)})`);
+      t.note('Danach: einen Karton echt aufheben und am Schreibtisch auspacken – Inhalt genau einmal im Lager.');
+      await t.hw(() => window.__hw.world.player.setPose(4.55, 3.3, Math.PI, 0));
+      await pickAtDoor(t);
+      const picked = (await carryInfo(t)).carry, part = picked === 'pl3' ? 'psu400' : 'rhd5770';
+      await walkH(t, [[4.55, 3.0], [3.4, 3.0], [2.75, 1.1]]);
+      await lookH(t, 2.75, 0.95, 0.27); await t.advance(250); await t.press('KeyE'); await t.advance(1200);
+      const d = await carryInfo(t, part), want = (a.bag[part] || 0) + 1;
+      t.check(!!picked && d.carry === null && d.parcels.length === 2 && !d.parcels.includes(picked) && d.bag === want, `Ausgepackt (${picked}): 2 Pakete übrig, ${part} im Lager ${d.bag} (erwartet genau ${want})`);
+    },
+  },
+  {
+    name: 'welt-paket-treppe', title: 'Paket tragen: mit Karton die Treppen runter in den Kellergang und wieder hoch; auf Stufen kein Abstellen, im Gang schon',
+    async run(t) {
+      await t.newGame('normal'); await playMode(t);
+      t.note('Abkürzung: Paket per window.__hw vor die Tür, Spieler auf den Flur davor gesetzt. Treppen echt mit W gelaufen.');
+      await putParcels(t, [['ps1', 'Grafikkarte', 'rhd5770']]);
+      await t.hw(() => window.__hw.world.player.setPose(4.55, 3.3, Math.PI, 0));
+      const a0 = await pickAtDoor(t);
+      t.check(a0.after === 'ps1', `Karton in der Hand (${JSON.stringify({ aim: a0.aim, prompt: a0.prompt, after: a0.after, ...a0.dbg })})`);
+      let p = await walkH(t, [[4.85, 2.2], [4.85, 0.3], [5.4, -0.5], [6.25, -0.3], [6.25, 0.4], [6.25, 2.0]]);
+      await t.advance(100); await t.shot('karton-kellertreppe');
+      t.check(p.carry === 'ps1' && p.y < -1.0, `Auf der Kellertreppe mit Karton (${JSON.stringify(p)})`);
+      await t.press('KeyQ'); await t.advance(300);
+      let c = await carryInfo(t);
+      t.check(c.carry === 'ps1' && c.drops === 0, `Auf den Stufen: nicht abgestellt (Hand ${c.carry}, abgestellt ${c.drops})`);
+      p = await walkH(t, [[6.25, 3.3], [6.25, 4.3]]);
+      t.check(p.where === 'low' && p.fac === 'keller' && p.carry === 'ps1', `Unten im Kellergang, Szene Keller, Karton noch da (${JSON.stringify(p)})`);
+      c = await carryInfo(t);
+      t.check(c.box && c.boxVis, 'Karton nach dem Szenenwechsel weiter sichtbar in der Hand');
+      await t.hw(() => { const P = window.__hw.world.player; P.yaw = Math.PI; P.pitch = -0.4; P.apply(); }); await t.advance(100);
+      await t.press('KeyQ'); await t.advance(400);
+      c = await carryInfo(t);
+      t.check(c.carry === null && c.drops === 1, `Im Gang abgestellt (abgestellt ${c.drops})`);
+      const at = await t.hw(() => { const d = [...window.__hw.world.drops.values()][0]; return d ? [d.x, d.y, d.z] : null; });
+      if (!at) return;
+      await lookH(t, at[0], at[1] + 0.1, at[2]); await t.advance(200); await t.shot('karton-kellergang');
+      const vis = await t.hw(() => { const d = [...window.__hw.world.drops.values()][0]; let v = !!d?.g.visible, o = d?.g; while (v && o) { v = o.visible; o = o.parent; } return { v, inScene: !!d && d.g.parent?.parent === window.__hw.world.scene }; });
+      t.check(vis.v && vis.inScene, `Abgestellter Karton im Kellergang sichtbar (${JSON.stringify(vis)})`);
+      await t.press('KeyE'); await t.advance(400);
+      c = await carryInfo(t);
+      t.check(c.carry === 'ps1' && c.drops === 0, `Im Gang wieder aufgehoben (${c.carry})`);
+      t.check(!(await t.hw(() => window.__hw.world.unpackOk())), 'Im Treppenhaus wird nicht ausgepackt');
+      p = await walkH(t, [[6.25, 3.3], [6.25, 0.4], [5.4, -0.5], [4.85, 0.0], [4.85, 1.8], [4.55, 3.0], [3.4, 3.0]]);
+      t.check(p.where === 'apt' && p.fac === 'kinder' && p.carry === 'ps1', `Wieder oben in der Wohnung, Karton in der Hand (${JSON.stringify(p)})`);
+    },
+  },
+  {
+    name: 'welt-paket-anlernen', title: 'Anlernen: erste Grafikkarte – Paket vor der Tür, tragen, am PC auspacken, dann einbauen',
+    async run(t) {
+      await t.newGame('normal'); await playMode(t);
+      t.note('Abkürzungen per window.__hw: Brief, Teile, Einbau und PC an; Lektionen davor abgehakt; Grafikkarte bestellt, Tag weiter (Lieferung). Aufheben, Tragen und Auspacken echt; Einbau per game.installPart.');
+      const r0 = await t.hw(() => {
+        const { game: g, ui } = window.__hw, s = g.s, seen = [];
+        g.readLetter('deniz'); g.readLetter('papa'); for (const k of Object.keys(s.loose || {})) g.pickUp(k);
+        const o = g.facObjects('kinder').find((x) => x.type === 'tower'); for (const k of [...s.inv]) g.installLoose(o.uid, k); g.startMining(o.uid);
+        const skip = () => { for (let i = 0; i < 15 && g.lesson() && g.lesson() !== 'parcel'; i++) { seen.push(g.lesson()); g.learned(g.lesson()); } };
+        skip(); s.cash = Math.max(s.cash, 300); const k = g.orderPart('rhd5770', 1); skip();
+        g.advanceDay(); g.checkFeatures(); skip(); ui.goals();
+        return { k, seen, lesson: g.lesson(), parcels: s.parcels.map((p) => p.label), line: ui.goalLine, uid: o.uid, tutor: s.flags.tutor };
+      });
+      t.note(`Abgehakt: ${r0.seen.join(', ')}`);
+      t.check(r0.tutor && r0.k === 1 && r0.parcels.length === 1 && r0.lesson === 'parcel' && r0.line === 'Paket holen', `Paket ist da, Lektion „Paket holen“ (${JSON.stringify({ lesson: r0.lesson, line: r0.line, parcels: r0.parcels })})`);
+      await t.advance(300);
+      await walkH(t, [[3.4, 3.0], [4.55, 3.0], [4.55, 3.3]]);
+      await pickAtDoor(t);
+      await t.advance(300);
+      const a = await t.hw(() => { const { game: g, ui, world: w } = window.__hw; ui.goals(); ui.objMarker(); return { carry: w.carry?.id ?? null, lesson: g.lesson(), line: ui.goalLine, gpu: g.bagList('gpu').length, mark: document.querySelector('#objmark:not(.hidden) .om-t')?.textContent || '' }; });
+      t.check(a.carry && a.lesson === 'parcel' && a.gpu === 0, `Karton in der Hand, Lektion läuft weiter, noch keine Karte im Lager (${JSON.stringify(a)})`);
+      t.note(`Beim Tragen: Ziel-Zeile „${a.line}“, Marker „${a.mark}“ (Oberfläche kennt den Karton noch nicht – Vorschlag im Bericht)`);
+      await walkH(t, [[4.55, 3.0], [3.4, 3.0], [2.35, 1.35]]);
+      const tw = await t.hw((u) => { const o = window.__hw.game.findObj(u); return [o.x, o.z]; }, r0.uid);
+      await lookH(t, tw[0], 0.45, tw[1]); await t.advance(250);
+      const b = await carryInfo(t);
+      t.check(b.aim === 'auspacken' && /Auspacken/.test(b.prompt), `Fadenkreuz auf dem PC: „${b.prompt}“`);
+      await t.shot('anlernen-auspacken-am-pc');
+      await t.press('KeyE'); await t.advance(1200);
+      const c = await t.hw(() => { const { game: g, ui, world: w } = window.__hw; ui.goals(); return { carry: w.carry?.id ?? null, lesson: g.lesson(), line: ui.goalLine, gpu: g.bagList('gpu').map((x) => x.id), parcels: g.s.parcels.length }; });
+      t.check(!c.carry && c.parcels === 0 && c.gpu.includes('rhd5770'), `Ausgepackt: Karte im Lager (${JSON.stringify(c)})`);
+      t.check(c.lesson === 'install' && c.line === 'Grafikkarte einbauen', `Nächste Lektion: Einbau (${c.lesson} · „${c.line}“)`);
+      const d = await t.hw((u) => { const { game: g, ui } = window.__hw; g.installPart(u, 'rhd5770'); g.checkFeatures(); ui.goals(); return { gpu: g.s.flags.boughtGpu, lesson: g.lesson(), line: ui.goalLine }; }, r0.uid);
+      t.check(d.gpu && d.lesson !== 'install', `Eingebaut, Einbau-Lektion fertig (${JSON.stringify(d)})`);
+    },
+  },
+);

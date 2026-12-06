@@ -2,6 +2,16 @@
 
 Ein Block pro Runde, der neueste oben. Gepflegt vom Skill `/hashwerk-loop`.
 
+## Runde 6 – 2026-12-06 21:00 – v0.57.0 (Steam 1.0, Teil 1)
+Auftrag: „bau das spiel fertig, das es einen anfang ein endde immer interressant bleibt und genau so bei steam veröffentlicht werden kann …“. Fragen am Anfang beantwortet (Wunschprofil Paket 23), dann 5 Bauer parallel (Kursdaten, Sim/Story, UI/Erklären, Welt/Pakete, Steam/Sprachen).
+– **Kursdaten:** Coin Metrics (nicht kommerziell) raus. Mt.Gox-Archiv 2010-07-18 bis 2011-12-31, Bitstamp ab 2012-01-01, Difficulty aus der Blockchain; Bau-Skript mit Prüfsummen. Spitzen jetzt 1.132 $ (2013), 19.190 $ (2017), 67.560 $ (2021)
+– **Ertrag nach echter Difficulty** statt der geschätzten Hashrate: 2011/2013 rund 20–25 % weniger, Ende 2017 rund 16 % weniger, 2021/2024 etwas mehr; ASIC-Preise folgen demselben Hashpreis
+– ICO und Papierkram raus (alte Spielstände migriert), ASIC-Hinweis erst ab dem ersten ASIC im Handel, „Entspannt“ ohne Coin-Bonus (mehr Startgeld, Strom −25 %, Teile −10 %, weniger Pech)
+– Neu: 23 Aufträge von Leuten für ruhige Phasen, Tipps beim ersten Mal (abschaltbar), Hilfe und HUD-Tooltips, Pakete tragen (E aufheben, Q abstellen), Fjordhalle nach Fläche
+– Steam: EA-Hinweis raus, Store-Text 1.0 (9,99 €), Erfolge über Steamworks, Store-Bilder-Pipeline, Release-Checkliste, Trailer-Skript
+– Sprachen: Grundlage `src/i18n/` mit 8 Sprachen, Regeln `docs/i18n.md`, Werkzeug `scripts/i18n/extract.mjs`; Texte folgen
+Neue Prüfungen: 17 Szenarien (jetzt 151, alle grün). Offen für 1.0: 14 „Bald“-Fähigkeiten (Runde 6b), alle Texte übersetzen (Runde 7/8), Schriften für Kyrillisch und Chinesisch, Abschluss-Durchlauf.
+
 ## Runde 5 – 2026-12-06 10:16 – v0.56.1 (feste Abgleiche, zum ersten Mal)
 Geprüft: nur die neuen festen Abgleiche aus Schritt 1b – Wunsch-Abgleich (56 wörtliche Sätze, 23 im Spiel) und Ansichten-Abgleich (alle Paare aus `vergleiche.md`, Werte im selben Moment abgeschrieben).
 – Ertrag einer Grafikkarte: Shop, Inspektor und Sprung-Zahl zeigen jetzt dieselbe Zahl (eine Rechnung `Game.revenueNow`, wie die echte Gutschrift); die Gewinn-Zeile in HUD und Bude nimmt denselben Ertrag wie „+x BTC/Tag“
