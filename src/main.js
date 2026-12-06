@@ -147,7 +147,7 @@ function onKey(e) {
   const act = actionOf(e);
   if (ui.sleeping) { e.preventDefault(); return; } // Schlafszene
   if (ui.paused && e.key !== 'Escape') return; // Pause-Menü: nur Esc
-  if (act === 'speed') { e.preventDefault(); ui.speedNext(); return; } // Leertaste: nächste freigeschaltete Tempo-Stufe
+  if (act === 'speed') { e.preventDefault(); if (e.target?.tagName === 'BUTTON') e.target.blur(); ui.speedNext(); return; } // Leertaste: nächste freigeschaltete Tempo-Stufe (ein angeklickter Knopf verliert den Fokus, sonst löst ihn das Loslassen noch mal aus)
   if (act === 'halt') { ui.setSpeed(game.s.speed ? 0 : (ui.lastSpeed || 1)); return; }
   if (act && /^sp[1-6]$/.test(act)) { ui.setSpeed(+act[2]); return; }
   if (e.key === 'Escape') {

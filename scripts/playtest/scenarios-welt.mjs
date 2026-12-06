@@ -101,6 +101,8 @@ export const SCENARIOS_WELT = [
       let p = await pos(t); t.check(p.x > 8.2, `Seitliche Glaswand hält auf (x ${p.x})`);
       await pose(t, 11, 3.75, Math.PI / 2); await t.hold('KeyW', 1800);
       p = await pos(t); t.check(p.x < 7.5, `Durch die Tür in den NOC (x ${p.x})`);
+      await pose(t, 11, 3.45, Math.PI / 2); await t.hold('KeyW', 2200);
+      p = await pos(t); t.check(p.x < 7.5, `30 cm neben der Mitte: Türzug führt trotzdem hinein (x ${p.x}, z ${p.z})`);
       await pose(t, 5.5, 3.8, -Math.PI / 2); await t.hold('KeyW', 1800);
       p = await pos(t); t.check(p.x > 8.5, `Und wieder heraus (x ${p.x})`);
       await pose(t, 4, 7.5, 0, -0.2); await t.shot('noc');
@@ -119,6 +121,8 @@ export const SCENARIOS_WELT = [
       p = await pos(t); t.check(p.z < p0.z - 0.5, `Am Treppenpfosten nicht festgeklemmt (${p0.z} → ${p.z})`);
       await pose(t, 4.8, 4.0, Math.PI); await t.hold('KeyW', 1500);
       p = await pos(t); t.check(p.z < 4.33, `Flur-Rückwand hält auf (z ${p.z})`);
+      await pose(t, 3.84, 3.22, (197 * Math.PI) / 180); await t.hold('KeyW', 2500); // schräg auf die Zarge zu, wie ein Spieler, der um die Ecke will
+      p = await pos(t); t.check(p.x > 4.25, `Schräg an der Wohnungstür-Zarge nicht hängen geblieben (x ${p.x}, z ${p.z})`);
       t.check(await site(t, 'keller'), 'Wechsel in den Keller');
       await t.advance(500); await playMode(t);
       for (const z of [4.5, 3.6]) { await pose(t, 8.92, z, Math.PI / 2); await t.hold('KeyW', 1500); p = await pos(t); t.check(p.x < 6.8, `Kellerraumtür (0,84 m) von x 8,92 / z ${z} aus erreichbar (x ${p.x}, z ${p.z})`); }
@@ -154,6 +158,29 @@ export const SCENARIOS_WELT = [
       await t.hw(() => { const { game } = window.__hw; const s2 = JSON.parse(JSON.stringify(game.s)); s2.frac = (game.s.frac + 0.4) % 1; game.s = s2; });
       await t.advance(50); l = await lag(); t.check(l < 0.01, `Neu geladener Stand: Licht sofort auf Spielzeit (${l.toFixed(2)} h)`);
       await t.hw(() => { window.__hw.game.s.speed = 1; });
+    },
+  },
+  {
+    name: 'haus-zu-fuss', title: 'Karte und Tür-Dialog teleportieren nie im Haus, Keller von draußen über die Haustür',
+    async run(t) {
+      await t.newGame('normal');
+      t.note('Keller und Werkstatt per window.__hw freigeschaltet; Karte über ui.toggleMap, Klick auf einen Standort über ui.goSite.');
+      await playMode(t);
+      const r1 = await t.hw(() => {
+        const { game, ui, world } = window.__hw; for (const f of ['keller', 'werkstatt']) if (!game.s.unlocked.includes(f)) game.s.unlocked.push(f);
+        ui.toggleMap(); const map = !!world.empire, fac0 = world.facId; ui.goSite('keller');
+        return { map, fac0, fac: world.facId, empire: !!world.empire, walk: ui.walkGoal?.id };
+      });
+      t.check(r1.map, 'Karte offen');
+      t.check(r1.fac === r1.fac0 && !r1.empire && r1.walk === 'keller', `„Keller“ in der Karte: kein Szenenwechsel, Karte zu, Weg zeigen (${JSON.stringify(r1)})`);
+      await t.advance(300); await playMode(t);
+      t.check(await site(t, 'werkstatt'), 'Wechsel in die Werkstatt');
+      await t.advance(500); await playMode(t);
+      await t.hw(() => window.__hw.ui.goSite('keller'));
+      await t.advance(800);
+      const r2 = await t.hw(() => { const { world, ui } = window.__hw; const y = world.houseXYZ()[1]; return { fac: world.facId, where: world.houseWhere(), y: +y.toFixed(2), walk: ui.walkGoal?.id }; });
+      t.check(r2.where === 'up' && r2.walk === 'keller', `Keller von der Werkstatt aus: Ankunft an der Haustür, Weg zum Keller (${JSON.stringify(r2)})`);
+      await t.shot('ankunft-haustuer');
     },
   },
 ];

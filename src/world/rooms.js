@@ -420,6 +420,7 @@ export function buildRoom(def, opt = {}) { // opt.home: Werkstatt nach dem Umzug
       merged(g, legs, M.darkMetal()); merged(g, stands, M.darkMetal()); }
     B.blocked.push({ ...blk(0, 0, 8.5, 5.0), walk: true }); // NOC: begehbar, aber kein Stellplatz (World.collides)
     B.blocked.push(blk(0, 4.44, 8.06, 4.56), blk(7.94, 0, 8.06, 3.35), blk(7.94, 4.15, 8.06, 4.56)); // Glaswände
+    B.funnels = [{ x: 8, z: 3.75 }]; // Türzug an der NOC-Glastür (World.doorAssist)
     // Großer Status-Bildschirm
     const scr = document.createElement('canvas'); scr.width = 1024; scr.height = 512; const sTex = new THREE.CanvasTexture(scr); sTex.colorSpace = THREE.SRGBColorSpace;
     const sm = new THREE.Mesh(new THREE.PlaneGeometry(7, 3.5), new THREE.MeshStandardMaterial({ map: sTex, emissive: 0xffffff, emissiveMap: sTex, emissiveIntensity: 1, roughness: 0.3 })); sm.position.set(18, 3.0, 0.2); S.back.add(sm);

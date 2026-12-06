@@ -82,8 +82,9 @@ export class Player {
       }
       if (ground) { const gy = ground(this.pos.x, this.pos.z, this.pos.y); if (gy != null) this.pos.y = gy; }
       const moved = Math.hypot(this.pos.x - x0, this.pos.z - z0); this.stepDist += moved; this.bob += moved * 5.2;
+      this.blocked = step > 1e-5 && moved < step * 0.3; // hängt fest (Türassistent zieht dann auch bei schrägem Anlauf)
       if (this.stepDist > 0.75) { this.stepDist = 0; this.onStep?.(sprint > 1); }
-    } else this.bob *= 0.9;
+    } else { this.bob *= 0.9; this.blocked = false; }
     this.apply();
   }
   apply() {

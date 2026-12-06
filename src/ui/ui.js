@@ -382,13 +382,15 @@ export class UI {
   }
   // Standort wählen (Leiste oben, Firma, Haustür): Wohnung ↔ Keller geht man zu Fuß, alles andere per Überblendung
   goSite(id) {
-    const w = this.w;
-    if ((id === 'kinder' || id === 'keller') && w.hoff && !w.empire) {
+    const w = this.w, home = id === 'kinder' || id === 'keller';
+    if (home && w.hoff) { // schon im Haus: zu Fuß, auch aus der Karte heraus (kein Teleport im Haus)
+      if (w.empire) { w.hideEmpire(); this.pause(false); w.setMode('play'); }
       this.resume(); this.walkGoal = { id, until: performance.now() + 90000 };
       this.toast(id === 'keller' ? 'Zu Fuß: raus in den Flur, die Kellertreppe runter.' : 'Zu Fuß: die Kellertreppe hoch.', 'info', 3800);
       return;
     }
-    this.switchSite(id, { arrive: true });
+    this.switchSite(id, { arrive: true, quiet: id === 'keller' });
+    if (id === 'keller') { this.walkGoal = { id, until: performance.now() + 90000 }; this.toast('Zu Hause an der Haustür. Zum Keller geht es die Treppe runter.', 'info', 3800); } // Ankunft an der Haustür wie bei der Wohnung
   }
   // opt.arrive: Ankunft von einem anderen Standort – zu Hause beginnt man im Hausflur an der Haustür
   switchSite(id, opt = {}) {
@@ -396,7 +398,7 @@ export class UI {
     const fromMap = !!this.w.empire; if (fromMap) this.w.hideEmpire(false); // Raum wird gleich ohnehin neu geladen
     const wasHouse = !!this.w.hoff && !fromMap;
     this.g.s.current = id; this.visiting = null; document.body.classList.remove('visiting'); this.walkGoal = null;
-    this.w.loadFacility(id, { at: opt.bed ? 'bed' : opt.arrive && id === 'kinder' && !wasHouse ? 'haustuer' : null }); // bed: am Feldbett aufwachen (nach dem Umzug)
+    this.w.loadFacility(id, { at: opt.bed ? 'bed' : opt.arrive && (id === 'kinder' || id === 'keller') && !wasHouse ? 'haustuer' : null }); // bed: am Feldbett aufwachen (nach dem Umzug)
     if (fromMap) { this.pause(false); this.w.setMode('play'); }
     if (this.inspUid) { this.inspUid = null; $('#inspector').classList.add('hidden'); }
     this.refresh(); if (!opt.quiet) this.toast(`${esc(FACILITY[id].name)} – ${esc(FACILITY[id].place)}`, 'info', 3000);
@@ -732,7 +734,7 @@ export class UI {
       const sm = g.summary[f.id];
       const c = h(`<div class="card"><h3>${here ? '' : ''}${esc(f.name)}</h3><div class="sub">${esc(f.place)}</div>${un && sm ? `<div style="font-size:12px;color:var(--dim)">${fmtWatt(sm.watt)} · ${fmtNum(sm.temp, 1)} °C · Platz ${g.slotsUsed(f.id)}/${g.slotsMax(f.id)}</div>` : `<div style="font-size:12px;color:var(--dim)">${f.slots} Stellplätze · ${fmtNum(f.power[0].kw, 1)} kW</div>`}</div>`);
       const b = h(`<button class="btn small ${here ? '' : 'primary'}" style="margin-top:6px">${here ? 'Hierbleiben' : un ? 'Hingehen' : f.cost ? `Übernehmen (${fmtUSD(f.cost)})` : 'Einziehen'}</button>`);
-      b.onclick = () => { this.closeModal(); if (here) return; if (!un) { this.unlock(f.id); return; } this.switchSite(f.id, { arrive: true }); };
+      b.onclick = () => { this.closeModal(); if (here) return; if (!un) { this.unlock(f.id); return; } this.goSite(f.id); }; // goSite: im Haus zu Fuß, Keller von draußen über die Haustür
       c.append(b); cards.append(c);
     }
     this.openModal(body, 'narrow', 'travel');
@@ -1128,7 +1130,8 @@ export class UI {
   unlock(id) {
     const f = FACILITY[id];
     if (!this.g.unlockFacility(id)) { this.toast(`Du brauchst ${fmtUSD(f.cost)}.`, 'bad'); return; }
-    if ((id === 'keller' || id === 'kinder') && this.w.hoff && !this.w.empire) { // im Haus: kein Teleport, die Kellertür ist jetzt offen
+    if ((id === 'keller' || id === 'kinder') && this.w.hoff) { // im Haus: kein Teleport, die Kellertür ist jetzt offen (auch nicht aus der Karte)
+      if (this.w.empire) { this.w.hideEmpire(); this.pause(false); this.w.setMode('play'); }
       if (this.w.facId === 'keller') this.w.reloadHere(); else this.w.prewarmHouse?.(); // verstaubten Keller gegen den freien tauschen (unter der Story-Karte)
       this.houseMove(this.w.facId); if (this.w.facId !== id) this.walkGoal = { id, until: performance.now() + 90000 };
     } else this.switchSite(id);

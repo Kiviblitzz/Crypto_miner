@@ -75,6 +75,8 @@ function iconTexture(kind, ring) {
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; t.userData.shared = true; return t;
 }
 
+// Sichtbar samt aller Eltern? (unsichtbare Trefferflächen haben visible = true und nur ein unsichtbares Material – die zählen)
+const shownTree = (o) => { for (let p = o; p; p = p.parent) if (!p.visible) return false; return true; };
 export class World {
   constructor(canvas, game) {
     this.game = game; this.canvas = canvas;
@@ -470,13 +472,19 @@ export class World {
   }
   // Türtrichter: wer auf eine offene Tür zuläuft, wird sanft zur Mitte gelenkt (Durchgang 0,78 m)
   doorAssist(dt) {
-    const h = this.house; if (!h || !this.hoff) return;
     const w = this.player.wish; if (!w || Math.hypot(w.x, w.z) < 0.3) return;
+    // Durchgänge ohne Türblatt im Raum (NOC-Glastür im RZ): gleicher Zug zur Mitte, quer zur Wand x
+    for (const f of this.room?.funnels || []) {
+      const P = this.player.pos, dx = P.x - f.x, dz = f.z - P.z; if (Math.abs(dx) > 0.95 || Math.abs(dz) > 0.75) continue;
+      if (Math.abs(w.x) < Math.abs(w.z) * (this.player.blocked ? 0.12 : 0.5) || Math.sign(w.x) === Math.sign(dx)) continue;
+      const nz = P.z + dz * Math.min(1, dt * 7); if (!this.collides(P.x, nz, this.player.radius)) P.z = nz;
+    }
+    const h = this.house; if (!h || !this.hoff) return;
     const [hx, hy, hz] = this.houseXYZ(), P = this.player.pos;
     for (const d of Object.values(h.doors)) {
       if (d.t < 0.6 || Math.abs(hy + 1.0 - d.c[1]) > 0.6) continue;
       const dx = hx - d.c[0], dz = d.c[2] - hz; if (Math.abs(dx) > 0.95 || Math.abs(dz) > 0.75) continue;
-      if (Math.abs(w.x) < Math.abs(w.z) * 0.5 || Math.sign(w.x) === Math.sign(dx)) continue; // nur beim Durchgehen (eher quer zur Wand, auf die Tür zu)
+      if (Math.abs(w.x) < Math.abs(w.z) * (this.player.blocked ? 0.12 : 0.5) || Math.sign(w.x) === Math.sign(dx)) continue; // nur beim Durchgehen (eher quer zur Wand, auf die Tür zu; hängt man an der Zarge, auch schräg)
       const nz = P.z + dz * Math.min(1, dt * 7); if (!this.collides(P.x, nz, this.player.radius)) P.z = nz;
     }
   }
@@ -1031,7 +1039,7 @@ export class World {
     let aim = null; const looseHit = hits.some((x) => x.object.userData.loose);
     const keepHit = hits.some((x) => x.object.userData.keep), papaHit = hits.some((x) => x.object.userData.prop?.papa);
     for (const h of hits) {
-      const o = h.object; if (o.isSprite) continue;
+      const o = h.object; if (o.isSprite || !shownTree(o)) continue; // ausgeblendete Gruppen (Kellerteile, solange man in der Wohnung ist) nicht greifbar – der Raycaster prüft „visible“ nicht
       if (o.userData.keep) { aim = { keep: o.userData.keep, dist: h.distance }; break; }
       if (o.userData.letter) { aim = { letter: o.userData.letter, dist: h.distance }; break; }
       if (o.userData.parcel != null) { aim = { parcel: o.userData.parcel, label: o.userData.parcelLabel, dist: h.distance }; break; }
@@ -1466,7 +1474,7 @@ export class World {
       if (this.mode === 'play' && !this.paused && !(this.fc?.seat && this.focusK > 0)) { // vom Monitor-Stuhl erst aufstehen, dann laufen
         const scale = this.def.tier >= 3 ? 1.6 : 1;
         this.player.update(dt, (x, z, r) => this.collides(x, z, r), scale, this.hoff ? (x, z, y) => this.groundAt(x, z, y) : null);
-        if (this.hoff) { this.doorAssist(dt); this.player.apply(); this.checkHouseSwitch(); }
+        if (this.hoff || this.room?.funnels) { this.doorAssist(dt); this.player.apply(); if (this.hoff) this.checkHouseSwitch(); }
         if (this.placing) this.updatePlacement(); else this.updateAim();
       } else this.player.apply();
       // Weiche Fahrt zur Nahansicht und zurück
