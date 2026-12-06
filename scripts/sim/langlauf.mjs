@@ -1,14 +1,31 @@
 // HASHWERK – Langlauf-Simulation ohne Browser (Geld & Alltag, Balance)
 //
-// Lässt das Spiel über viele Spieljahre laufen, mit drei Spieler-Strategien, und sucht dabei nach Sackgassen,
+// Lässt das Spiel über viele Spieljahre laufen, mit Spieler-Strategien, und sucht dabei nach Sackgassen,
 // falschen Zahlen, doppelten Abbuchungen, Mahnungen trotz Bezahlung, hängenden Kapiteln, NaN und Ausnahmen.
 //
-// Aufruf:
-//   node langlauf.mjs                                   alle Strategien × normal, hard, easy bis 2024-12-31
-//   node langlauf.mjs --strat=vorsicht --diff=hard --bis=2018-12-31 --seed=3
-//   node langlauf.mjs --seeds=1,2,3 --out=./out          mehrere Zufalls-Seeds
-//   node langlauf.mjs --repo=/pfad/zum/Crypto_miner      anderes Repo (Standard: ../../ vom Skript aus oder das aktuelle Verzeichnis)
-// Ausgabe: je Lauf <out>/<strat>-<diff>-s<seed>.csv (monatlich) und .json (Funde, Kapitel, Kassenbuch); Tabelle auf der Konsole.
+// Aufruf (im Projektordner; npm run sim -- <optionen> geht genauso):
+//   node scripts/sim/langlauf.mjs                                  nichts, vorsicht, zocker × normal, hard, easy bis 2024-12-31
+//   node scripts/sim/langlauf.mjs --strat=vorsicht --diff=hard --bis=2018-12-31 --seed=3
+//   node scripts/sim/langlauf.mjs --seeds=1,2,3 --out=./out --par=2    mehrere Zufalls-Seeds, 2 Läufe gleichzeitig
+//   node scripts/sim/auswertung.mjs ./out                          Tabellen, Median/Spanne über Seeds, Funde
+// Optionen:
+//   --strat=a,b     nichts, nichtsohne, anfaenger, vorsicht, halter, zocker, hodler (siehe STRATS unten)
+//   --diff=a,b      easy, normal, hard; easy0 = easy ohne Coin-Bonus; Variante als Laufzeit-Patch: hard:elec=1.3:cash=600
+//                   (setzt Felder von DIFFICULTY.<stufe> nur im Worker, das Repo bleibt unberührt)
+//   --par=N         Läufe gleichzeitig (Standard: halbe Kernzahl – der Rechner wird geteilt)
+//   --bis=JJJJ-MM-TT  Enddatum · --dump=2013-05-01,2017-08-01  Spielstand an diesen Tagen als .save.json ablegen
+//   --quick         weniger Protokoll · --streng  auch P2-Funde setzen den Exit-Code · --trotzdem  trotz fehlgeschlagenem Rauchtest
+//   --repo=/pfad    anderes Repo (Standard: ../../ vom Skript aus oder das aktuelle Verzeichnis)
+// Ausgabe: je Lauf <out>/<strat>-<diff>-s<seed>.csv (monatlich) und .json (Funde, Kapitel, Kassenbuch, Kennzahlen); Tabelle auf der Konsole.
+// Kennzahlen (JSON): cutDays/maxCutRun (Strom aus), cutCoinDays (Strom aus, obwohl Coins reichen), deadDays (ohne Ausweg), overDays (über dem
+//   Dispo-Rahmen), maxBankRun (Bankgespräche in Serie), zeroDev (längste Phase ohne Gerät), stalls (Phasen > 3 Jahre ohne neues Ziel),
+//   snap.fork (BTC am 2017-07-31), firsts (GPU bestellt/drin, erster Verkauf, zweiter PC, Keller), gaps (längste Lücken zwischen Hauptzielen).
+// Detektoren (Funde mit P0–P3): Ausnahmen, NaN, doppelte Rechnungen, Rechnungsbilanz, Mahnung trotz Geld, Sackgasse (Strom aus ohne Ausweg),
+//   „über 180 Tage ohne ein einziges Gerät“ (P1), „Kapitel über 3 Jahre ohne neues Ziel“ (P1 bei Netto ≤ 0, sonst P2), Kapitel-Wartezeit > 1 Jahr (P2),
+//   Speichern/Laden ändert Werte, Ereignis doppelt/über Frist.
+// Exit-Code: 0 = keine Funde P0/P1 (mit --streng: auch keine P2), 1 = Funde, 2 = Werkzeug kaputt (Rauchtest, Worker-Absturz).
+// Rauchtest vor dem Start: Gibt es alle Spiel-Methoden und Daten-Exporte, die das Skript benutzt, und läuft ein Start mit 3 Tagen?
+//   src/sim/game.js ändert sich oft – fehlt etwas, steht hier sofort, was (statt hunderter Ausnahmen in den Läufen).
 // Jeder Lauf läuft in einem eigenen Worker (frischer Modulzustand: PLACEABLES, EVENTS …), parallel.
 // Das Skript ändert nichts im Repo. Math.random ist pro Lauf mit dem Seed fest (Wiederholbarkeit).
 
@@ -30,16 +47,58 @@ function findRepo() {
 // =====================================================================================================
 // Hauptprozess: Läufe verteilen, Ergebnisse einsammeln, Tabelle drucken
 // =====================================================================================================
+const STRAT_NAMES = ['nichts', 'nichtsohne', 'anfaenger', 'vorsicht', 'halter', 'zocker', 'hodler'];
+const safeName = (d) => String(d).replace(/[^\w.-]+/g, '_');
+// Benutzte Spiel-Methoden aus dem eigenen Quelltext (Aufrufe auf g bzw. g2 und die Namen in wrap) – für den Rauchtest; Kommentare zählen nicht
+function usedMethods() {
+  const src = fs.readFileSync(SELF, 'utf8').replace(/^\s*\/\/.*$/gm, '').replace(/ \/\/ .*$/gm, ''), out = new Set();
+  for (const m of src.matchAll(/\bg2?\.([A-Za-z_]\w*)\s*\(/g)) out.add(m[1]);
+  for (const m of src.matchAll(/\bwrap\('(\w+)'/g)) out.add(m[1]);
+  return [...out].sort();
+}
+async function smokeTest(repo) {
+  const R = (p) => pathToFileURL(path.join(repo, p)).href, miss = [];
+  globalThis.localStorage ||= { _d: {}, getItem(k) { return this._d[k] ?? null; }, setItem(k, v) { this._d[k] = String(v); }, removeItem(k) { delete this._d[k]; } };
+  const need = { 'src/sim/game.js': ['Game'], 'src/data/world.js': ['CHAPTERS', 'FACILITY', 'FACILITIES', 'DIFFICULTY'], 'src/data/events.js': ['EVENTS', 'EVENT'],
+    'src/data/hardware.js': ['PLACEABLE', 'PART'], 'src/data/history.js': ['toDay'], 'src/data/coins.js': ['COINS'] };
+  const mods = {};
+  for (const [f, names] of Object.entries(need)) {
+    try { mods[f] = await import(R(f)); } catch (e) { return [`${f} lädt nicht: ${String(e.message || e).split('\n')[0]}`]; }
+    for (const n of names) if (mods[f][n] === undefined) miss.push(`Export ${n} in ${f}`);
+  }
+  if (miss.length) return miss;
+  const g = new mods['src/sim/game.js'].Game();
+  for (const m of usedMethods()) if (typeof g[m] !== 'function') miss.push(`Game.${m}()`);
+  if (miss.length) return miss;
+  try { // Start wie im Worker, dann 3 Tage
+    g.newGame('normal'); g.startTutor(); g.readLetter('deniz'); g.readLetter('papa');
+    for (const k of Object.keys(g.s.loose || {})) g.pickUp(k);
+    for (const k of ['mobo', 'cpu', 'psu']) g.installLoose(1, k);
+    if (!g.startMining(1)) miss.push('Start-PC lässt sich nicht einschalten');
+    for (let i = 0; i < 3; i++) g.advanceDay();
+    if (!Number.isFinite(g.netWorthFast()) || !(g.deviceCount() >= 1)) miss.push(`nach 3 Tagen: Vermögen ${g.netWorthFast()}, Geräte ${g.deviceCount()}`);
+  } catch (e) { miss.push(`Start + 3 Tage: ${String(e.message || e).split('\n')[0]}`); }
+  return miss;
+}
+
 if (isMainThread) {
   const repo = findRepo();
-  const strats = (args.strat || 'nichts,vorsicht,zocker').split(',');
-  const diffs = (args.diff || 'normal,hard,easy').split(',');
-  const seeds = (args.seeds || args.seed || '1').split(',').map(Number);
+  const strats = (args.strat || 'nichts,vorsicht,zocker').split(',').filter(Boolean);
+  const diffs = (args.diff || 'normal,hard,easy').split(',').filter(Boolean);
+  const seeds = (args.seeds || args.seed || '1').split(',').map(Number).filter(Number.isFinite);
   const bis = args.bis || '2024-12-31';
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(bis)) { console.error(`--bis=${bis}: Datum als JJJJ-MM-TT`); process.exit(2); }
+  for (const st of strats) if (!STRAT_NAMES.includes(st)) { console.error(`Strategie unbekannt: ${st} (${STRAT_NAMES.join(', ')})`); process.exit(2); }
+  for (const d of diffs) if (!/^(easy0|(easy|normal|hard)(:[A-Za-z]\w*=-?[\d.]+)*)$/.test(d)) { console.error(`--diff ${d}: easy, normal, hard, easy0 oder z. B. hard:elec=1.3:cash=600`); process.exit(2); }
+  const smoke = await smokeTest(repo);
+  if (smoke.length) {
+    console.error(`Rauchtest: Das Spiel passt nicht mehr zum Skript (${repo}):\n  - ${smoke.join('\n  - ')}`);
+    if (!args.trotzdem) { console.error('Skript anpassen (scripts/sim/langlauf.mjs) oder mit --trotzdem laufen lassen.'); process.exit(2); }
+  } else console.error(`Rauchtest ok (${usedMethods().length} Spiel-Methoden, Start + 3 Tage).`);
   const out = path.resolve(args.out || path.join(path.dirname(SELF), 'out'));
   fs.mkdirSync(out, { recursive: true });
   const jobs = []; for (const st of strats) for (const d of diffs) for (const sd of seeds) jobs.push({ strat: st, diff: d, seed: sd, bis, out, repo, quick: !!args.quick, dump: args.dump || '' });
-  const par = Math.max(1, Math.min(+args.par || os.cpus().length, jobs.length));
+  const par = Math.max(1, Math.min(+args.par || Math.floor(os.cpus().length / 2) || 1, jobs.length));
   const results = []; let next = 0;
   const t0 = Date.now();
   await new Promise((resolve) => {
@@ -50,26 +109,33 @@ if (isMainThread) {
       const w = new Worker(SELF, { workerData: job });
       w.on('message', (m) => { if (m.type === 'log') process.stderr.write(`[${job.strat}/${job.diff}/s${job.seed}] ${m.text}\n`); else if (m.type === 'done') results.push(m.res); });
       w.on('error', (e) => { results.push({ job, crash: String(e?.stack || e) }); });
-      w.on('exit', () => { running--; launch(); });
+      w.on('exit', (code) => { if (code !== 0 && !results.some((r) => r.job === job || (r.job?.strat === job.strat && r.job?.diff === job.diff && r.job?.seed === job.seed))) results.push({ job, crash: `Worker endete mit Code ${code}` }); running--; launch(); });
     };
     for (let i = 0; i < par; i++) launch();
   });
   results.sort((a, b) => (a.job.strat + a.job.diff + a.job.seed).localeCompare(b.job.strat + b.job.diff + b.job.seed));
   // ---- Konsole: Kapitel-Tabelle und Funde ----
   const pad = (s, n) => String(s ?? '').padEnd(n).slice(0, n);
-  console.log(`\nLanglauf bis ${bis} · ${results.length} Läufe · ${((Date.now() - t0) / 1000).toFixed(1)} s\n`);
-  console.log(pad('Lauf', 22) + ['Keller K2', 'Werkst. K3', 'Halle K4', 'RZ K5', 'Fjord K6', 'Sieg'].map((x) => pad(x, 11)).join('') + pad('Ende: Kap/Bar/BTC/Vermögen', 44) + 'Strom aus (Tage)');
+  console.log(`\nLanglauf bis ${bis} · ${results.length} Läufe · ${par} gleichzeitig · ${((Date.now() - t0) / 1000).toFixed(1)} s\n`);
+  console.log(pad('Lauf', 22) + ['Keller K2', 'Werkst. K3', 'Halle K4', 'RZ K5', 'Fjord K6', 'Sieg'].map((x) => pad(x, 11)).join('') + pad('Ende: Kap/Bar/BTC/Vermögen', 44) + pad('Strom aus', 10) + pad('0 Geräte', 9) + 'Stillstand (T)');
   for (const r of results) {
     if (r.crash) { console.log(pad(`${r.job.strat}/${r.job.diff}/s${r.job.seed}`, 22) + 'ABSTURZ: ' + r.crash.split('\n')[0]); continue; }
     const ch = { ...r.chapters, 6: r.wonDay }; const cell = (i) => pad(ch[i] || '–', 11);
-    console.log(pad(`${r.job.strat}/${r.job.diff}/s${r.job.seed}`, 22) + [1, 2, 3, 4, 5, 6].map(cell).join('') + pad(`${r.end.chapter} / ${r.end.cash} / ${r.end.btc} / ${r.end.nw}`, 44) + r.cutDays);
+    console.log(pad(`${r.job.strat}/${r.job.diff}/s${r.job.seed}`, 22) + [1, 2, 3, 4, 5, 6].map(cell).join('') + pad(`${r.end.chapter} / ${r.end.cash} / ${r.end.btc} / ${r.end.nw}`, 44) + pad(r.cutDays, 10) + pad(r.zeroDev?.max ?? '?', 9) + (r.stallMax ?? '?'));
   }
   console.log('\nFunde (zusammengefasst über alle Läufe):');
   const agg = new Map();
   for (const r of results) for (const f of r.findings || []) { const k = f.typ + '|' + f.msg; const a = agg.get(k) || { ...f, runs: [], n: 0 }; a.runs.push(`${r.job.strat}/${r.job.diff}`); a.n += f.n; agg.set(k, a); }
   for (const a of [...agg.values()].sort((x, y) => x.prio.localeCompare(y.prio) || y.n - x.n)) console.log(`  [${a.prio}] ${a.typ}: ${a.msg} · ${a.n}× · erstes ${a.first} (${[...new Set(a.runs)].join(', ')})`);
   fs.writeFileSync(path.join(out, 'alle.json'), JSON.stringify(results, null, 1));
-  console.log(`\nDetails: ${out}`);
+  const relOut = path.relative(process.cwd(), out);
+  console.log(`\nDetails: ${out} · Auswertung: node scripts/sim/auswertung.mjs ${!relOut ? '.' : relOut.startsWith('..') ? out : relOut}`);
+  // Exit-Code: Werkzeug kaputt (2) vor Funden (1)
+  const hard = new Set(args.streng ? ['P0', 'P1', 'P2'] : ['P0', 'P1']);
+  const crashes = results.filter((r) => r.crash).length, hits = [...agg.values()].filter((a) => hard.has(a.prio));
+  if (crashes) { console.log(`\n✗ ${crashes} Lauf/Läufe abgestürzt (Exit 2)`); process.exit(2); }
+  if (hits.length) { console.log(`\n✗ ${hits.length} Fund(e) ${[...hard].join('/')} (Exit 1)`); process.exit(1); }
+  console.log(`\n✓ keine Funde ${[...hard].join('/')}`);
   process.exit(0);
 }
 
@@ -86,12 +152,11 @@ Math.random = () => { seedState = (seedState + 0x6D2B79F5) >>> 0; let t = seedSt
 globalThis.localStorage = { _d: {}, getItem(k) { return this._d[k] ?? null; }, setItem(k, v) { this._d[k] = String(v); }, removeItem(k) { delete this._d[k]; } };
 
 const R = (p) => pathToFileURL(path.join(job.repo, p)).href;
-const { Game, fmtUSD } = await import(R('src/sim/game.js'));
+const { Game } = await import(R('src/sim/game.js'));
 const { CHAPTERS, FACILITY, FACILITIES, DIFFICULTY } = await import(R('src/data/world.js'));
 const { EVENTS, EVENT } = await import(R('src/data/events.js'));
 const { PLACEABLE, PART } = await import(R('src/data/hardware.js'));
 const { toDay } = await import(R('src/data/history.js'));
-const { OS } = await import(R('src/data/skills.js'));
 const { COINS } = await import(R('src/data/coins.js'));
 
 const iso = (d) => new Date(d * 864e5).toISOString().slice(0, 10);
@@ -100,18 +165,21 @@ const BIS = toDay(job.bis);
 
 // ---------------------------------------------------------------- Funde
 const findings = new Map();
-function find(prio, typ, msg, extra = {}) {
-  const k = typ + '|' + msg; const f = findings.get(k);
-  if (f) { f.n++; f.last = iso(g?.s?.day || 0); return; }
-  findings.set(k, { prio, typ, msg, n: 1, first: iso(g?.s?.day || 0), last: iso(g?.s?.day || 0), ...extra });
+function find(prio, typ, msg, extra = {}) { // extra.at: Datum des Funds, wenn er erst später gemeldet wird (Stillstände)
+  const k = typ + '|' + msg; const f = findings.get(k), d = extra.at || iso(g?.s?.day || 0);
+  if (f) { f.n++; f.last = d; return; }
+  findings.set(k, { prio, typ, msg, n: 1, first: d, last: d, ...extra });
 }
 
 // ---------------------------------------------------------------- Spiel aufsetzen
 const g = new Game();
 const toasts = []; g.on('toast', (t, kind) => { toasts.push({ d: g.s.day, t: String(t).replace(/<[^>]+>/g, ''), kind }); });
-// easy0: „Entspannt“ ohne den 10-%-Coin-Bonus (nur zur Messung, Laufzeit-Patch im Worker, Repo bleibt unberührt)
-if (job.diff === 'easy0') DIFFICULTY.easy.rev = 1;
-g.newGame(job.diff === 'easy0' ? 'easy' : job.diff); g.startTutor();
+// Varianten (nur zur Messung, Laufzeit-Patch im Worker, Repo bleibt unberührt):
+// easy0 = „Entspannt“ ohne den 10-%-Coin-Bonus; stufe:feld=wert:… setzt Felder von DIFFICULTY.<stufe>, z. B. hard:elec=1.3:cash=600
+const [baseDiff, ...patch] = job.diff === 'easy0' ? ['easy', 'rev=1'] : String(job.diff).split(':');
+if (!DIFFICULTY[baseDiff]) throw new Error('Schwierigkeit unbekannt: ' + baseDiff);
+for (const kv of patch) { const [k, v] = kv.split('='); if (!(k in DIFFICULTY[baseDiff])) log(`Hinweis: DIFFICULTY.${baseDiff}.${k} gibt es nicht (wird neu gesetzt)`); DIFFICULTY[baseDiff][k] = Number(v); }
+g.newGame(baseDiff); g.startTutor();
 
 // ---- Kassenbuch: jede Änderung von s.cash mit aufrufender Funktion ----
 let ctx = 'start';
@@ -502,7 +570,10 @@ function roundTrip() {
 
 // ---------------------------------------------------------------- Hauptschleife
 const rows = []; const chapters = {}; const goalDays = {}; let lastGoalDay = S().day, lastChapterDay = S().day;
-let cutDays = 0, cutRun = 0, maxCutRun = 0, deadDays = 0, deadSince = 0; const deadRescue = [];
+let cutDays = 0, cutRun = 0, maxCutRun = 0, deadDays = 0, deadSince = 0; const deadRescue = []; let cutCoinDays = 0, overDays = 0, maxBankRun = 0, bankRun = 0, lastBankN = 0; const snap = {}; const firsts = {};
+const zeroDev = { days: 0, max: 0, from: null, maxFrom: null }; // Tage ohne ein einziges Gerät (nach einer Insolvenz: Spiel praktisch vorbei)
+const stalls = []; let stall = null; // Phasen ohne neues Ziel und ohne Kapitelwechsel, länger als STALL_DAYS
+const STALL_DAYS = 3 * 365, ZERO_DAYS = 180;
 const idle = []; let idleRun = 0; // Monate ohne neue Ziele/Kapitel
 let evMonth = 0, msMax = 0, saveSize = 0; const perfYear = {};
 const t0 = Date.now(); let crashed = null;
@@ -517,14 +588,30 @@ while (S().day < BIS) {
   try { strat.day(); } catch (e) { find('P0', 'Ausnahme', `Strategie/Spiel-Aufruf: ${String(e.message || e).slice(0, 160)}`, { stack: String(e.stack).split('\n').slice(0, 6).join(' | ') }); }
   const ms = Date.now() - day0; msMax = Math.max(msMax, ms); const y = iso(S().day).slice(0, 4); (perfYear[y] ||= { ms: 0, n: 0 }); perfYear[y].ms += ms; perfYear[y].n++;
   const s = S();
-  if (job.dump && job.dump.split(',').includes(iso(s.day))) fs.writeFileSync(path.join(job.out, `${job.strat}-${job.diff}-s${job.seed}-${iso(s.day)}.save.json`), JSON.stringify(s));
+  if (job.dump && job.dump.split(',').includes(iso(s.day))) fs.writeFileSync(path.join(job.out, `${job.strat}-${safeName(job.diff)}-s${job.seed}-${iso(s.day)}.save.json`), JSON.stringify(s));
   quickChecks();
   // Kapitel und Ziele
   if (s.chapter > (chapters.max ?? 0)) { for (let c = (chapters.max ?? 0) + 1; c <= s.chapter; c++) chapters[c] = iso(s.day); chapters.max = s.chapter; lastChapterDay = s.day; }
   for (const [k, v] of Object.entries(s.goals)) if (v && !goalDays[k]) { goalDays[k] = `${iso(s.day)}${v === 'date' ? ' (Datum)' : ''}`; lastGoalDay = s.day; }
   // Strom gesperrt
   const cut = s.unlocked.filter((id) => s.fac[id].cut && !g.siteGone(id));
-  if (cut.length) { cutDays++; cutRun++; maxCutRun = Math.max(maxCutRun, cutRun); } else cutRun = 0;
+  if (cut.length) { cutDays++; cutRun++; maxCutRun = Math.max(maxCutRun, cutRun); if (g.billCoinOk()) cutCoinDays++; } else cutRun = 0;
+  if (s.cash < -g.dispoLimit()) overDays++;
+  { const bn = evLog.filter((e) => e.id === 'bank').length; if (bn > lastBankN) { bankRun = (s.day - (snap._lastBank || -99) <= 20) ? bankRun + 1 : 1; maxBankRun = Math.max(maxBankRun, bankRun); snap._lastBank = s.day; lastBankN = bn; } }
+  // 0 Geräte länger als ZERO_DAYS
+  if (g.deviceCount() === 0) {
+    zeroDev.days++; if (zeroDev.from == null) zeroDev.from = s.day;
+    const run = s.day - zeroDev.from + 1; if (run > zeroDev.max) { zeroDev.max = run; zeroDev.maxFrom = iso(zeroDev.from); }
+    if (run === ZERO_DAYS + 1) find('P1', 'Sackgasse', `über ${ZERO_DAYS} Tage ohne ein einziges Gerät`, { seit: iso(zeroDev.from), kap: s.chapter + 1 });
+  } else zeroDev.from = null;
+  // Kapitel länger als STALL_DAYS ohne Fortschritt (kein neues Ziel, kein Kapitelwechsel; nach dem Sieg zählt es nicht)
+  { const since = Math.max(lastGoalDay, lastChapterDay);
+    if (CHAPTERS[s.chapter] && !s.flags.won && s.day - since > STALL_DAYS) {
+      if (!stall || stall.since !== since) { stall = { since, kap: s.chapter + 1, von: iso(since) }; stalls.push(stall); }
+      stall.bis = iso(s.day); stall.tage = s.day - since;
+    } else stall = null; }
+  if (iso(s.day) === '2017-07-31') snap.fork = { ex: +s.wallet.BTC.ex.toFixed(2), cold: +s.wallet.BTC.cold.toFixed(2), price: r0(g.price('BTC')) };
+  if (!firsts.gpuOrder && (s.flags.gpuOrdered || s.flags.boughtGpu)) firsts.gpuOrder = iso(s.day); if (!firsts.gpu && s.flags.boughtGpu) firsts.gpu = iso(s.day); if (!firsts.sold && s.stats.sold > 0) firsts.sold = iso(s.day); if (!firsts.keller && s.unlocked.includes('keller')) firsts.keller = iso(s.day); if (!firsts.rig2 && g.rigsAt('kinder') >= 2) firsts.rig2 = iso(s.day);
   // Sackgasse
   const live = liveSites(), allCut = live.length && live.every((id) => s.fac[id].cut || !g.facInUse(id) && id !== 'kinder');
   if (s.bills.open && cut.length && allCut && !g.billCoinOk() && !g.papaHelpOk() && !(g.has('loan') && s.chapter >= 2)) {
@@ -547,6 +634,14 @@ while (S().day < BIS) {
   }
 }
 if (idleRun >= 6) idle.push({ bis: iso(S().day), monate: idleRun });
+// Stillstände bewerten: Netto im Schnitt der letzten bis zu 36 Monatswerte vor dem Ende des Stillstands (≤ 0 → echte Sackgasse)
+for (const st of stalls) {
+  const months = Math.min(36, Math.round(st.tage / 30)); const ref = rows.filter((r) => r.slice(0, 10) <= st.bis && r.slice(0, 10) >= st.von).slice(-months);
+  const nets = ref.map((r) => Number(r.split(';')[12])).filter(Number.isFinite); st.netto = nets.length ? Math.round(nets.reduce((a, b) => a + b, 0) / nets.length) : null;
+  const bad = st.netto != null && st.netto <= 0;
+  find(bad ? 'P1' : 'P2', bad ? 'Sackgasse' : 'Balance', `Kapitel ${st.kap}: über 3 Jahre ohne neues Ziel${bad ? ' bei Netto ≤ 0' : ''}`, { at: st.von, bis: st.bis, tage: st.tage, netto: st.netto });
+}
+const stallMax = stalls.reduce((a, st) => Math.max(a, st.tage), 0);
 
 // ---------------------------------------------------------------- Auswertung
 const s = S();
@@ -577,13 +672,13 @@ function goalGaps() {
 // Kassenbuch zusammenfassen
 const led = Object.entries(ledger).map(([k, v]) => ({ k, plus: r0(v.plus), minus: r0(v.minus), n: v.n })).sort((a, b) => Math.abs(b.plus) + Math.abs(b.minus) - Math.abs(a.plus) - Math.abs(a.minus));
 const csv = [header, ...rows].join('\n');
-const base = path.join(job.out, `${job.strat}-${job.diff}-s${job.seed}`);
+const base = path.join(job.out, `${job.strat}-${safeName(job.diff)}-s${job.seed}`);
 fs.writeFileSync(base + '.csv', csv);
 const res = {
   job: { strat: job.strat, diff: job.diff, seed: job.seed, bis: job.bis },
   chapters: Object.fromEntries(Object.entries(chapters).filter(([k]) => k !== 'max')), goals: goalDays, chWait,
   end: { day: iso(s.day), chapter: s.chapter, cash: r0(s.cash), btc: btcAll().toFixed(2), nw: r0(g.netWorthFast()), owed: r0(g.owed()), stage: s.bills.open?.stage ?? null, papa: { ...s.papaLoan }, loan: r0(s.loan || 0), sites: s.unlocked, devices: g.deviceCount(), msgs: s.messages.length, saveKB: Math.round(saveSize / 1024) },
-  cutDays, maxCutRun, deadDays, deadRescue, idle, buys, buyLog: buyLog.slice(0, 120),
+  cutDays, maxCutRun, deadDays, deadRescue, cutCoinDays, overDays, maxBankRun, snap, firsts, zeroDev: { days: zeroDev.days, max: zeroDev.max, from: zeroDev.maxFrom }, stalls: stalls.map(({ since, ...x }) => x), stallMax, idle, buys, buyLog: buyLog.slice(0, 120),
   stages: stageLog.slice(0, 80), bills: billLog.slice(0, 200).map((b) => `${b.m}:${r0(b.total)}:${b.st}`),
   events: evCount, skipped, skippedInMahnung: skipped.filter((id) => { const d = toDay(EVENT[id].when.date); for (let k = d; k <= d + (EVENT[id].when.window ?? 14); k++) if (mahnDays.has(k)) return true; return false; }), never,
   ledger: led.slice(0, 60), ledgerMonth: Object.fromEntries(Object.entries(ledgerMonth).slice(0, 30)),

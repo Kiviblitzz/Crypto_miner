@@ -10,7 +10,9 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "build:single": "vite build && node scripts/build-single.mjs",
+    "build:single": "vite build --mode single && node scripts/build-single.mjs",
+    "sim": "node scripts/sim/langlauf.mjs",
+    "sim:auswertung": "node scripts/sim/auswertung.mjs",
     "desktop:dev": "node scripts/desktop.mjs dev",
     "desktop:build:win": "node scripts/desktop.mjs win",
     "desktop:build:linux": "node scripts/desktop.mjs linux"

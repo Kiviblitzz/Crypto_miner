@@ -1,10 +1,13 @@
 // Baut eine einzelne, eigenständige HTML-Datei aus dist/ (zum Doppelklicken oder Teilen).
 // Aufruf: npm run build:single  → play/HASHWERK.html
-import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, readdirSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 
 const dist = 'dist';
 let html = readFileSync(join(dist, 'index.html'), 'utf8');
+// Nur nach `vite build --mode single` (ein Modul) sinnvoll: nach einem normalen Build mit mehreren Chunks entstünde still eine kaputte Datei
+const jsFiles = existsSync(join(dist, 'assets')) ? readdirSync(join(dist, 'assets')).filter((f) => f.endsWith('.js')) : [];
+if (/modulepreload/.test(html) || jsFiles.length > 1) { console.error(`dist/ stammt aus einem Build mit mehreren Chunks (${jsFiles.length} JS-Dateien). Bitte \`npm run build:single\` benutzen.`); process.exit(1); }
 const esc = (s) => s.replace(/<\/script/gi, '<\\/script');
 
 html = html.replace(/<script type="module" crossorigin src="\.?\/?([^"]+)"><\/script>/g, (_, src) => `<script type="module">${esc(readFileSync(join(dist, src), 'utf8'))}</script>`);

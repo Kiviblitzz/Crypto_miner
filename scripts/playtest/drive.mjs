@@ -14,7 +14,7 @@ import { createServer } from 'node:http';
 import { openSync, readFileSync, writeFileSync, mkdirSync, existsSync, rmSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ROOT, version, loadPlaywright, build, serve, launch, newContext, advance, readState, boot, newGame, continueGame, measureFps } from './lib.mjs';
+import { ROOT, version, loadPlaywright, build, serve, launch, newContext, advance, readState, boot, newGame, continueGame, measureFps, watchErrors } from './lib.mjs';
 
 const SELF = fileURLToPath(import.meta.url);
 const IDLE_MIN = 45;
@@ -31,25 +31,26 @@ const HELP = `HASHWERK frei spielen – Befehle (mehrere hintereinander als eige
             ziehen <dx> <dy>                    echtes Maus-Ziehen auf dem Bild (Umsehen ohne Mausfang)
   Handeln   taste <taste> [taste …]             drücken: e, esc, leer, 1–6, b, m, h, KeyE, F5 …
             benutze                             E auf das, was im Fadenkreuz ist
-            klick <text oder #selektor>         sichtbares Element anklicken (Text reicht: klick Neues Spiel)
+            klick <text oder #selektor>         anklicken; Text reicht (klick Neues Spiel): genauer Knopf-Text vor Teiltreffer,
+                                                freie vor verdeckten; bei mehreren Treffern steht da, welcher es war
             klickxy <x> <y> · hover <ziel>      Mausklick an Stelle · Maus drüberhalten (Tooltips)
             tippe <text>                        Text eintippen
   Zeit      zeit <ms>                           Spielzeit laufen lassen (feste Schritte)
             warte <ms>                          echte Zeit warten (für Timer in Menüs)
             tempo <0-6>                         Spieltempo wie mit den Zifferntasten
-  Ansehen   bild [name]                         Screenshot → Pfad; mit Read ansehen!
+  Ansehen   bild [name]                         Screenshot → Pfad; mit Read ansehen! (wartet auf ein frisches Bild)
             rundum [name]                       ein Bild mit 6 Blicken: vorne, rechts, hinten, links, Boden, Decke
-            knöpfe                              alles Klickbare mit Text, Selektor, Lage; markiert verdeckte/aus
+            knöpfe                              alles Klickbare mit Text, [Taste], Selektor, Lage; markiert VERDECKT/aus
             text [selektor]                     sichtbarer Text (ganze Seite oder ein Element)
             zustand                             kompletter Spielzustand als JSON
-            fehler                              alle Browser-Fehler seit dem Start
+            fehler                              alle Browser-Fehler seit dem Start (mit Datei; auch HTTP ≥ 400)
             fps                                 Bildrate kurz messen (headless nur zum Vergleichen)
   Technik   größe <breite> <höhe>               Fenstergröße ändern (kleine/breite Bildschirme testen)
             qualität <low|medium|high>          Grafikstufe
   Abkürzungen (im Befund immer erwähnen!)
             tage <n> · uhr <hh[:mm]> · geld <betrag> · standort <${SITES.join('|')}>
             js <code>                           JavaScript im Spiel; hw, game, world, ui sind da (z. B. js game.s.cash)
-Nach jedem Aufruf: Zustand (Ort, Zeit, Geld, Ziel, Fadenkreuz-Hinweis, Meldungen) und neue Browser-Fehler.`;
+Nach jedem Aufruf: Zustand (Ort, Zeit, Geld, Ziel, Marker, Fadenkreuz, Meldungen) und neue Browser-Fehler.`;
 
 // ---------- Kommandozeile ----------
 function parseCli(argv) {
@@ -113,7 +114,10 @@ async function start(o) {
 }
 
 const num = (v) => (Number.isFinite(v) ? Math.round(v).toLocaleString('de-DE') : '?');
-function stateText(st) {
+// Marker = Zielhinweis der Ziel-Zeile (#objmark, am Objekt oder als Pfeil am Rand) – nicht unbedingt das, worauf man schaut.
+// Fadenkreuz = Hinweis unter dem Fadenkreuz (#prompt, z. B. „E Brief lesen“), sonst world.aim (was E gerade benutzen würde).
+const aimText = (hud) => (hud?.prompt ? `„${hud.prompt}“` : hud?.aim ? `(ohne Hinweis: ${hud.aim})` : '(nichts)');
+function stateText(st, hud) {
   if (!st) return 'Zustand: unbekannt (Spiel nicht bereit?)';
   const hh = Math.floor(st.hour || 0), mm = Math.min(59, Math.round(((st.hour || 0) - hh) * 60));
   const scr = { title: 'Titelbild', play: 'im Raum', ui: 'Fenster offen', map: 'Karte' }[st.screen] || st.screen;
@@ -123,7 +127,7 @@ function stateText(st) {
   const L = [
     `Zustand: ${scr}${flags.length ? ` (${flags.join(', ')})` : ''} · ${st.date} ${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')} Uhr · Tempo ${st.speed} · Kapitel ${st.chapter}`,
     `  ${num(st.cash)} $ bar · ${st.btc} BTC · Vermögen ${num(st.netWorth)} $ · Ort ${st.site} · Strom ${num(pw.watt)} W, ${pw.temp ?? '?'} °C${pw.tripped ? ' · SICHERUNG RAUS' : ''}`,
-    `  Ziel: ${st.goal ? `„${st.goal}“` : '(leer)'} · Fadenkreuz: ${st.prompt ? `„${st.prompt}“` : '(nichts)'}${p ? ` · Spieler x${p.x} z${p.z} Blick ${p.yaw}°/${p.pitch}°` : ''}`,
+    `  Ziel: ${st.goal ? `„${st.goal}“` : '(leer)'} · Marker: ${st.prompt ? `„${st.prompt}“` : '(keiner)'} · Fadenkreuz: ${aimText(hud)}${p ? ` · Spieler x${p.x} z${p.z} Blick ${p.yaw}°/${p.pitch}°` : ''}`,
   ];
   if (st.toasts?.length) L.push(`  Meldungen: ${st.toasts.join(' | ')}`);
   if (st.unread) L.push(`  ${st.unread} ungelesene Nachricht(en)`);
@@ -133,7 +137,7 @@ function stateText(st) {
 function print(res) {
   for (const l of res.lines) console.log(l);
   if (res.shots?.length) console.log(`Bilder (mit Read ansehen): ${res.shots.join('  ')}`);
-  console.log(stateText(res.state));
+  console.log(stateText(res.state, res.hud));
   console.log(res.errors?.length ? `⚠ Neue Fehler im Browser (${res.errors.length}):\n  ${res.errors.slice(0, 10).join('\n  ')}` : 'Neue Fehler im Browser: keine');
 }
 
@@ -184,12 +188,36 @@ const unquote = (s) => s.replace(/^["„“'](.*)["“”']$/s, '$1');
 const ms = (v, def) => { const n = Number(v); if (!Number.isFinite(n) || n < 0) { if (def !== undefined) return def; throw new Error(`Zahl erwartet statt „${v}“`); } return Math.min(n, 600000); };
 const fname = (s) => String(s || 'bild').toLowerCase().replace(/[^a-z0-9äöüß_-]+/g, '-').slice(0, 40) || 'bild';
 
+// Frisches Bild vor jedem Screenshot: ein Spielschritt rendert (Schritt-Modus), dann laufende CSS-Übergänge abwarten (Fenster blenden
+// in Echtzeit ein, höchstens 700 ms) und zwei requestAnimationFrame – erst dann ist das neue Bild beim Compositor angekommen.
+// Ohne das zeigte „bild“ direkt nach schau/benutze/klick oft noch das vorige Bild (SwiftShader rendert langsam).
+const settleDom = (frames) => new Promise((ok) => {
+  const short = (a) => { try { const t = a.effect?.getComputedTiming?.(); return a.playState === 'running' && Number.isFinite(t?.endTime) && t.endTime <= 2000; } catch (e) { return false; } };
+  const anims = document.getAnimations ? document.getAnimations().filter(short) : [];
+  const done = () => (frames ? requestAnimationFrame(() => requestAnimationFrame(() => ok())) : ok());
+  if (!anims.length) { done(); return; }
+  Promise.race([Promise.all(anims.map((a) => a.finished.catch(() => {}))), new Promise((r) => setTimeout(r, 700))]).then(done);
+});
+async function freshFrame(page, steps = 16) {
+  await advance(page, steps);
+  await page.evaluate(settleDom, true);
+}
+// Vor knöpfe/klick: Fenster, die gerade einblenden (Deckkraft 0 → 1), erst fertig werden lassen – sonst gelten ihre Knöpfe als unsichtbar
+const settle = (page) => page.evaluate(settleDom, false);
 async function shot(S, name) {
-  await advance(S.page, 16); // frisches Bild (gerendert wird nur, wenn Zeit läuft)
+  await freshFrame(S.page);
   const f = join(S.dir, `${String(++S.shotN).padStart(3, '0')}-${fname(name)}.png`);
   await S.page.screenshot({ path: f });
   return rel(f);
 }
+// Fadenkreuz-Hinweis (#prompt) und Ziel unter dem Fadenkreuz (world.aim) – fehlen im Spielzustand (render_game_to_text)
+const readHud = (page) => page.evaluate(() => {
+  const el = document.getElementById('prompt');
+  const vis = !!el && !el.classList.contains('hidden') && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden' && getComputedStyle(el).display !== 'none';
+  const a = window.__hw?.world?.aim; let aim = null;
+  if (a) aim = a.prop ? (a.prop.label || a.prop.action || 'Gegenstand') : a.letter ? `Brief (${a.letter})` : a.loose ? `Teil (${a.loose})` : a.uid != null ? `Gerät ${a.uid}` : Object.keys(a).filter((k) => k !== 'dist').join('/') || 'etwas';
+  return { prompt: vis ? el.innerText.replace(/\s+/g, ' ').trim().slice(0, 100) : '', aim };
+}).catch(() => null);
 const setPose = (page, yaw, pitch) => page.evaluate(([y, p]) => { const pl = window.__hw.world.player; if (y !== null) pl.yaw = y; if (p !== null) pl.pitch = Math.max(-1.45, Math.min(1.45, p)); }, [yaw, pitch]);
 const getPose = (page) => page.evaluate(() => { const pl = window.__hw.world.player; return [pl.yaw, pl.pitch]; });
 const RAD = Math.PI / 180;
@@ -199,10 +227,10 @@ async function rundum(S, name) {
   const views = [['vorne', 0, -8], ['rechts', -90, -8], ['hinten', 180, -8], ['links', 90, -8], ['Boden', 0, -68], ['Decke', 0, 62]];
   const tiles = [];
   for (const [label, dy, pitch] of views) {
-    await setPose(page, yaw0 + dy * RAD, pitch * RAD); await advance(page, 50);
+    await setPose(page, yaw0 + dy * RAD, pitch * RAD); await freshFrame(page, 50);
     tiles.push([label, (await page.screenshot({ type: 'jpeg', quality: 80 })).toString('base64')]);
   }
-  await setPose(page, yaw0, pitch0); await advance(page, 16);
+  await setPose(page, yaw0, pitch0); await freshFrame(page);
   const vp = page.viewportSize(), tw = 640, th = Math.round((tw * vp.height) / vp.width);
   const sheet = await S.browser.newContext({ viewport: { width: tw * 3, height: th * 2 }, deviceScaleFactor: 1 });
   try {
@@ -214,32 +242,95 @@ async function rundum(S, name) {
   } finally { await sheet.close(); }
 }
 
-async function clickables(page) {
-  return page.evaluate(() => {
-    const els = [...document.querySelectorAll('button, [role=button], a[href], input, select, textarea, [data-act], [data-diff], [data-tab], [onclick], .btn')];
-    const seen = new Set(), out = [];
-    for (const el of els) {
-      if ([...seen].some((s) => s.contains(el))) continue; // Knopf im Knopf nur einmal
-      if (el.checkVisibility && !el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) continue;
-      const r = el.getBoundingClientRect();
-      if (r.width < 3 || r.height < 3 || r.bottom < 0 || r.right < 0 || r.top > innerHeight || r.left > innerWidth) continue;
-      seen.add(el);
-      const cx = Math.round(r.left + r.width / 2), cy = Math.round(r.top + r.height / 2), top = document.elementFromPoint(cx, cy);
-      const covered = !!top && !el.contains(top) && !top.contains(el);
-      const txt = (el.innerText || el.value || el.getAttribute('aria-label') || el.title || el.placeholder || '').replace(/\s+/g, ' ').trim().slice(0, 48);
-      const d = el.dataset, sel = el.id ? `#${el.id}` : d.diff ? `[data-diff="${d.diff}"]` : d.act ? `[data-act="${d.act}"]` : d.tab ? `[data-tab="${d.tab}"]` : '';
-      out.push({ txt, sel, cx, cy, covered, off: !!el.disabled, tag: el.tagName.toLowerCase() });
-      if (out.length >= 90) break;
+// Alles Klickbare auf der Seite (läuft im Browser). Klickbar = Knopf, Link, Eingabe, Element mit data-act/-diff/… oder mit
+// Hand-Cursor (Zeilen, Kacheln mit addEventListener). Container, die selbst klickbare Dinge enthalten (z. B. der PC-Browser mit
+// data-tab), zählen nicht – sonst verschwinden ihre Knöpfe (so fehlte der große Verkaufen-Knopf der Börse in „knöpfe“).
+// want: Text gesucht → Treffer nach Güte sortiert (genau > Anfang > Wort > Teil; frei vor verdeckt), der beste bekommt data-hwziel.
+function scanClickables(want) {
+  const CTRL = 'button, [role=button], [role=tab], [role=menuitem], [role=checkbox], [role=switch], a[href], input:not([type=hidden]), select, textarea, summary, label';
+  const MARK = `${CTRL}, [data-act], [data-diff], [data-tab], [data-a], [onclick], .btn`;
+  const norm = (s) => String(s || '').replace(/\s+/g, ' ').trim();
+  const vis = (el) => {
+    if (el.checkVisibility && !el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) return false;
+    const r = el.getBoundingClientRect();
+    return r.width >= 3 && r.height >= 3 && r.bottom > 0 && r.right > 0 && r.top < innerHeight && r.left < innerWidth;
+  };
+  const pointer = (el) => { try { return getComputedStyle(el).cursor === 'pointer'; } catch (e) { return false; } };
+  document.querySelectorAll('[data-hwziel]').forEach((e) => e.removeAttribute('data-hwziel'));
+  const set = new Set(document.querySelectorAll(MARK));
+  for (const el of document.body.querySelectorAll('*')) if (!set.has(el) && pointer(el) && !(el.parentElement && pointer(el.parentElement))) set.add(el); // äußerstes Element mit Hand-Cursor
+  let cand = [...set].filter(vis);
+  const real = (el) => el.matches(CTRL);
+  const drop = new Set();
+  for (const a of cand) for (const b of cand) {
+    if (a === b || !a.contains(b)) continue;
+    if (real(a)) drop.add(b); // Knopf im Knopf nur einmal (der äußere echte Knopf zählt)
+    else drop.add(a); // Container mit Knöpfen drin: die Knöpfe zählen
+  }
+  cand = cand.filter((el) => !drop.has(el)).sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1)); // Dokument-Reihenfolge
+  const SKIP = '.key, kbd, .bdg, .badge';
+  const label = (el) => { // sichtbarer Text ohne Tasten-Kästchen und Zähler („Fähigkeiten“ statt „FähigkeitenT 2“)
+    if (/^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName)) return norm(el.value || el.placeholder || el.getAttribute('aria-label') || el.title);
+    const out = [], tw = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    for (let n = tw.nextNode(); n; n = tw.nextNode()) {
+      const p = n.parentElement; if (!p || !n.nodeValue.trim()) continue;
+      const k = p.closest(SKIP); if (k && el.contains(k) && k !== el) continue;
+      if (p.checkVisibility && !p.checkVisibility({ checkVisibilityCSS: true })) continue;
+      out.push(n.nodeValue);
     }
-    return out;
-  });
+    return norm(out.join(' ')) || norm(el.getAttribute('aria-label') || el.title);
+  };
+  const keyOf = (el) => norm([...el.querySelectorAll('.key, kbd')].filter((x) => !x.checkVisibility || x.checkVisibility({ checkVisibilityCSS: true })).map((x) => x.textContent).join(' ')); // nur sichtbare Tasten-Kästchen
+  const selOf = (el) => {
+    const d = el.dataset;
+    if (el.id) return `#${el.id}`;
+    if (d.diff) return `[data-diff="${d.diff}"]`; if (d.act) return `[data-act="${d.act}"]`; if (d.tab && real(el)) return `[data-tab="${d.tab}"]`; if (d.a) return `[data-a="${d.a}"]`;
+    const clsOf = (e) => [...e.classList].filter((c) => /^[a-z][\w-]*$/i.test(c) && !/^(on|hover|active|learn|hidden|sel|dis)$/.test(c)).slice(0, 2);
+    const cls = clsOf(el), tag = el.tagName.toLowerCase();
+    if (cls.length) return tag + cls.map((c) => '.' + c).join('');
+    const par = el.parentElement; if (!par) return tag; // ohne Klasse: über den Eltern-Knoten, damit gleichnamige Knöpfe unterscheidbar sind
+    const pc = clsOf(par), ps = par.id ? `#${par.id}` : par.tagName.toLowerCase() + (pc[0] ? '.' + pc[0] : '');
+    return `${ps} > ${tag}:nth-child(${[...par.children].indexOf(el) + 1})`;
+  };
+  const info = (el) => {
+    const r = el.getBoundingClientRect(), cx = Math.round(r.left + r.width / 2), cy = Math.round(r.top + r.height / 2), top = document.elementFromPoint(cx, cy);
+    const covered = !!top && !el.contains(top) && !top.contains(el);
+    const by = covered ? (top.id ? `#${top.id}` : top.tagName.toLowerCase() + (top.classList[0] ? '.' + top.classList[0] : '')) : '';
+    const t = label(el);
+    return { el, txt: t.slice(0, 60), full: t, key: keyOf(el), sel: selOf(el), cx, cy, covered, by, off: !!el.disabled || el.getAttribute('aria-disabled') === 'true', tag: el.tagName.toLowerCase() };
+  };
+  if (!want) return { list: cand.slice(0, 160).map(info).map(({ el, full, ...x }) => x), more: Math.max(0, cand.length - 160) };
+  const w = norm(want).toLowerCase(), esc = w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const grade = (t) => { const s = t.toLowerCase(); if (!s) return 9; if (s === w) return 0; if (s.startsWith(w)) return 1; if (new RegExp(`(^|[^\\p{L}\\p{N}])${esc}($|[^\\p{L}\\p{N}])`, 'u').test(s)) return 2; if (s.includes(w)) return 3; return 9; };
+  let hits = cand.map(info).map((x) => ({ ...x, g: Math.min(grade(x.full), grade(norm(x.el.getAttribute('aria-label') || x.el.title)) + 0.5) })).filter((x) => x.g < 9);
+  let textOnly = false;
+  if (!hits.length) { // kein Knopf mit dem Text: tiefstes sichtbares Element mit dem Text (wie früher getByText)
+    textOnly = true;
+    const all = [...document.body.querySelectorAll('*')].filter((el) => !/^(SCRIPT|STYLE|svg|path)$/i.test(el.tagName) && el.textContent.toLowerCase().includes(w) && vis(el) && norm(el.innerText).toLowerCase().includes(w));
+    hits = all.filter((el) => ![...el.children].some((c) => all.includes(c))).map(info).map((x) => ({ ...x, g: grade(x.full) }));
+  }
+  hits.forEach((x, i) => { x.i = i; });
+  hits.sort((a, b) => a.g - b.g || a.covered - b.covered || a.off - b.off || a.full.length - b.full.length || b.i - a.i); // Gleichstand: das spätere im Dokument (Fenster und Auswahlen hängen hinten)
+  if (hits[0]) hits[0].el.setAttribute('data-hwziel', '1');
+  return { textOnly, hits: hits.slice(0, 6).map(({ el, full, ...x }) => x), n: hits.length };
 }
+const clickables = async (page) => { await settle(page); return page.evaluate(scanClickables, null); };
+const descr = (b) => `${b.txt ? `„${b.txt}“` : `(${b.tag} ohne Text)`}${b.key ? ` [${b.key}]` : ''} ${b.sel}`;
 
-function target(page, arg) {
+// Ziel für klick/hover: Selektor (#id, .klasse, button.x, text=…, css=…) direkt; sonst Text → bester klickbarer Treffer (scanClickables).
+// Gibt Locator und eine Zeile fürs Protokoll zurück (bei mehreren Treffern: welcher genommen wurde und welche es noch gab).
+async function target(page, arg) {
   const s = unquote(arg.trim());
   if (!s) throw new Error('Ziel fehlt (Text oder #selektor)');
   const isSel = /^[#.[]|^(text|role|css|xpath|internal:[a-z]+)=|>>|^[a-z]+[#.[]/.test(s);
-  return (isSel ? page.locator(s) : page.getByText(s, { exact: false })).filter({ visible: true }).first();
+  await settle(page);
+  if (isSel) return { loc: page.locator(s).filter({ visible: true }).first(), note: '' };
+  const r = await page.evaluate(scanClickables, s);
+  if (!r.n) throw new Error(`nichts Sichtbares mit „${s}“ – „knöpfe“ zeigt, was da ist`);
+  const b = r.hits[0], others = r.hits.slice(1).filter((x) => x.g <= Math.max(1, b.g));
+  let note = `  → ${descr(b)} @${b.cx},${b.cy}${b.covered ? ` VERDECKT von ${b.by}` : ''}${b.off ? ' (aus)' : ''}${r.textOnly ? ' · kein Knopf, nur Text' : ''}`;
+  if (others.length) note += `\n  (${r.n} Treffer; auch: ${others.slice(0, 3).map((x) => `${descr(x)}${x.covered ? ' verdeckt' : ''}`).join(' · ')} – genauer: klick <selektor>)`;
+  return { loc: page.locator('[data-hwziel="1"]').first(), note };
 }
 
 const COMMANDS = {
@@ -280,12 +371,14 @@ const COMMANDS = {
   async taste(S, a) { if (!a.length) throw new Error('Taste fehlt'); for (const k of a) { await S.page.keyboard.press(keyCode(k)); await advance(S.page, 60); } },
   async benutze(S) { await S.page.keyboard.press('KeyE'); await advance(S.page, 60); },
   async klick(S, a, rest) {
-    try { await target(S.page, rest).click({ timeout: 5000 }); }
-    catch (e) { throw new Error(`„${unquote(rest)}“ nicht klickbar oder nicht gefunden – „knöpfe“ zeigt, was da ist (${String(e.message).split('\n')[0].slice(0, 120)})`); }
+    const t = await target(S.page, rest);
+    try { await t.loc.click({ timeout: 5000 }); }
+    catch (e) { throw new Error(`„${unquote(rest)}“ nicht klickbar oder nicht gefunden – „knöpfe“ zeigt, was da ist (${String(e.message).split('\n')[0].slice(0, 120)})${t.note ? `\n${t.note}` : ''}`); }
     await advance(S.page, 100);
+    return t.note;
   },
   async klickxy(S, a) { await S.page.mouse.click(Number(a[0]), Number(a[1])); await advance(S.page, 100); },
-  async hover(S, a, rest) { await target(S.page, rest).hover({ timeout: 5000 }); await S.page.waitForTimeout(400); await advance(S.page, 50); },
+  async hover(S, a, rest) { const t = await target(S.page, rest); await t.loc.hover({ timeout: 5000 }); await S.page.waitForTimeout(400); await advance(S.page, 50); return t.note; },
   async tippe(S, a, rest) { await S.page.keyboard.type(unquote(rest), { delay: 15 }); await advance(S.page, 50); },
   async zeit(S, a) { await advance(S.page, ms(a[0], 1000)); },
   async warte(S, a) { await S.page.waitForTimeout(ms(a[0], 1000)); await advance(S.page, 16); },
@@ -297,9 +390,9 @@ const COMMANDS = {
     if (st?.screen !== 'play' || st?.paused) return `  Hinweis: ${st?.paused ? 'Pause offen – das Bild steht still, erst „taste esc“' : `Bildschirm „${st?.screen}“ – ein Fenster/Menü verdeckt den Raum`}.`;
   },
   async knoepfe(S) {
-    const list = await clickables(S.page);
+    const { list, more } = await clickables(S.page);
     if (!list.length) return '  (nichts Klickbares sichtbar)';
-    return list.map((b) => `  - ${b.txt ? `„${b.txt}“` : `(${b.tag} ohne Text)`}${b.sel ? ` ${b.sel}` : ''} @${b.cx},${b.cy}${b.covered ? ' VERDECKT' : ''}${b.off ? ' (aus)' : ''}`).join('\n');
+    return list.map((b) => `  - ${descr(b)} @${b.cx},${b.cy}${b.covered ? ` VERDECKT von ${b.by}` : ''}${b.off ? ' (aus)' : ''}`).join('\n') + (more ? `\n  … und ${more} weitere` : '');
   },
   async text(S, a, rest) {
     const t = await S.page.evaluate((sel) => { const el = sel ? document.querySelector(sel) : document.body; return el ? el.innerText : null; }, unquote(rest) || null);
@@ -357,6 +450,7 @@ async function runBatch(S, cmds) {
     }
   }
   out.state = await readState(S.page).catch(() => null);
+  out.hud = await readHud(S.page);
   out.errors = S.errors.slice(S.errSeen); S.errSeen = S.errors.length;
   return out;
 }
@@ -385,9 +479,7 @@ async function daemon(o) {
     const page = await ctx.newPage();
     page.setDefaultTimeout(15000);
     const S = { page, ctx, browser, dir, shotN: 0, quality: o.quality, errors: [], errSeen: 0 };
-    page.on('pageerror', (e) => S.errors.push(`pageerror: ${e.message}`.slice(0, 400)));
-    page.on('console', (m) => { if (m.type() === 'error') S.errors.push(`console.error: ${m.text()}`.slice(0, 400)); });
-    page.on('crash', () => S.errors.push('Seite abgestürzt (crash)'));
+    watchErrors(page, (t) => S.errors.push(t));
     log('lade', url);
     await page.goto(url, { waitUntil: 'domcontentloaded' });
     await boot(page, o.quality);

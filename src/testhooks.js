@@ -38,7 +38,7 @@ function snapshot(game, world, ui, crash) {
     cash: round(s.cash), btc: round(btc, 6), netWorth: round(tryGet(() => game.netWorthFast())),
     site: s.current, sites: s.unlocked,
     power: { watt: round(sm.watt), temp: round(sm.temp, 1), tripped: !!sm.tripped },
-    goal: rawText('#goals'), goalHidden: !shown('#goals'), prompt: visible('#objmark') ? textOf('#objmark .om-t', 80) : '',
+    goal: rawText('#goals'), goalHidden: !shown('#goals'), prompt: visible('#objmark') ? textOf('#objmark .om-t', 80) : '', crosshair: visible('#prompt') ? textOf('#prompt', 80) : '', // prompt = Ziel-Marker/Randpfeil, crosshair = Hinweis am Fadenkreuz
     toasts: [...document.querySelectorAll('#toasts .toast')].map((e) => e.innerText.replace(/\s+/g, ' ').trim().slice(0, 120)).slice(-5),
     player: p ? { x: round(p.pos.x, 2), y: round(p.pos.y, 2), z: round(p.pos.z, 2), yaw: (((round((p.yaw * 180) / Math.PI)) % 360) + 360) % 360, pitch: round((p.pitch * 180) / Math.PI), moving: !!p.moving } : null,
     aim: tryGet(() => (world.aim ? world.aim.uid ?? world.aim.type ?? world.aim.kind ?? true : null)) ?? null,

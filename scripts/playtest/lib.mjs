@@ -65,6 +65,22 @@ export async function newContext(browser, viewport) {
   return ctx;
 }
 
+// ---------- Fehler mitschreiben ----------
+// Seitenfehler, console.error (mit Datei und Zeile), Antworten mit Status ≥ 400 und fehlgeschlagene Anfragen – jeweils mit URL.
+// Bei „Failed to load resource: 404“ steht der Dateiname nur in location().url, nicht im Text. Adressen des eigenen Servers kurz (ohne http://127.0.0.1:port/).
+export function watchErrors(page, push) {
+  const short = (u) => { const s = String(u || ''); return s.startsWith('data:') ? `${s.slice(0, 40)}…` : s.replace(/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?\//, '/').slice(0, 200); };
+  page.on('pageerror', (e) => push(`pageerror: ${e.message}`.slice(0, 500)));
+  page.on('console', (m) => {
+    if (m.type() !== 'error') return;
+    const l = m.location?.() || {};
+    push(`console.error: ${m.text()}`.slice(0, 400) + (l.url ? ` (${short(l.url)}${l.lineNumber ? `:${l.lineNumber}` : ''})` : ''));
+  });
+  page.on('response', (r) => { if (r.status() >= 400) push(`HTTP ${r.status()} ${r.request().method()} ${short(r.url())}`); });
+  page.on('requestfailed', (r) => { const why = r.failure()?.errorText || ''; if (!/ERR_ABORTED/.test(why)) push(`Anfrage fehlgeschlagen: ${short(r.url())} (${why})`); }); // abgebrochene Anfragen (Neuladen) sind kein Fehler
+  page.on('crash', () => push('Seite abgestürzt (crash)'));
+}
+
 // ---------- Spiel steuern ----------
 export const advance = (page, ms) => page.evaluate((m) => window.advanceTime(m), ms);
 export async function readState(page) {

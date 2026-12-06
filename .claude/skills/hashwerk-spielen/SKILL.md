@@ -19,7 +19,10 @@ node scripts/playtest/drive.mjs knöpfe                    # was ist klickbar (V
 node scripts/playtest/drive.mjs "klick Shop" "text #modal"
 node scripts/playtest/drive.mjs stop                      # am Ende immer
 ```
-`node scripts/playtest/drive.mjs hilfe` zeigt alle Befehle. Nach jedem Aufruf kommen Zustand (Ort, Datum, Uhrzeit, Geld, Ziel-Zeile, Fadenkreuz-Hinweis, Meldungen) und neue Browser-Fehler.
+`node scripts/playtest/drive.mjs hilfe` zeigt alle Befehle. Nach jedem Aufruf kommen Zustand (Ort, Datum, Uhrzeit, Geld, Ziel-Zeile, Marker = Zielhinweis am Objekt oder Randpfeil, Fadenkreuz = was E gerade benutzen würde, Meldungen) und neue Browser-Fehler (mit Datei und Zeile; auch jede Antwort mit HTTP-Status ≥ 400 samt Adresse).
+- `klick <Text>` nimmt den besten **klickbaren** Treffer: genauer Knopf-Text vor Anfang vor Teiltreffer, freie vor verdeckten, bei Gleichstand das spätere Element (Fenster liegen hinten). Die Zeile `→ „…“ <selektor> @x,y` sagt, was getroffen wurde; bei mehreren Treffern stehen die anderen dabei. Für einen bestimmten: `klick <selektor>` (z. B. `klick .mkp-chips > button:nth-child(3)`).
+- `knöpfe` listet alles Klickbare (auch Zeilen und Kacheln mit Hand-Cursor) mit sichtbarem Text, `[Taste]`, Selektor und Lage; `VERDECKT von …` heißt: ein anderes Element liegt darüber.
+- `bild` und `rundum` warten auf ein frisches Bild (CSS-Übergänge fertig, zwei Frames). Ein `zeit 100` davor ist nicht mehr nötig.
 - Parallel spielen: jeder Spieler mit eigener `--sitzung <name>` (höchstens 3 gleichzeitig, die Grafik läuft auf der CPU).
 - Nach Code-Änderungen erst `stop`, dann neu `start`: Gebaut wird nur beim Start.
 - Startet Chromium nicht: `npm install`, dann `npx playwright install chromium`.
@@ -27,7 +30,7 @@ node scripts/playtest/drive.mjs stop                      # am Ende immer
 ## So spielst du
 1. **Schauen, denken, handeln, prüfen:** 2–6 Befehle, dann ein `bild` oder `rundum`, und das Bild **mit Read ansehen**. Ein Bild, das du nicht ansiehst, ist verschwendet.
 2. **Wie ein Mensch:** Tasten, Klicks und Laufen gehen vor Abkürzungen. `tage`, `uhr`, `geld`, `standort` und `js` sparen Zeit, ein Befund damit gilt aber erst, wenn er auch ohne Abkürzung auftritt, oder du schreibst die Abkürzung dazu.
-3. **Ohne Vorwissen:** Versteht ein neuer Spieler ohne Anleitung, was er tun soll? Sagt ihm die Ziel-Zeile das? Passt der Fadenkreuz-Hinweis zu dem, worauf er schaut?
+3. **Ohne Vorwissen:** Versteht ein neuer Spieler ohne Anleitung, was er tun soll? Sagt ihm die Ziel-Zeile das? Passt der Marker bzw. Fadenkreuz-Hinweis zu dem, worauf er schaut?
 4. **Kaputt machen:** Esc mitten in Aktionen, zwei Fenster schnell nacheinander, Doppelklick, kein Geld, volle Räume, sehr kleines Fenster (`größe 1280 720`) und sehr breites (`größe 2560 1080`), Speichern und `weiter` mitten im Geschehen.
 
 ## Worauf du achtest
