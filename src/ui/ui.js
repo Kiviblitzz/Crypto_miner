@@ -28,7 +28,7 @@ const SPEEDS = [{ l: 'II', v: 0, t: 'Pause' }, { l: '1×', v: 1, t: 'Echtzeit �
 const FAC_IN = { kinder: 'in der Wohnung', keller: 'im Keller', werkstatt: 'in der Werkstatt', halle: 'in der Lagerhalle', rz: 'im Rechenzentrum', fjord: 'in der Fjordhalle' };
 const FAC_ACC = { kinder: 'die Wohnung', keller: 'den Keller', werkstatt: 'die Werkstatt', halle: 'die Halle', rz: 'das RZ', fjord: 'die Fjordhalle' };
 // Ziel-Zeile ohne sichtbares Ziel: die laufende Lektion als kurzer Satz (ohne Taste – die steht auf der Karte bzw. am Fadenkreuz)
-const LESSON_LINE = { letter: 'Brief lesen', walk: 'Runter in den Keller', take: 'Teile nehmen', pcbuild: 'Teile einbauen', phone: 'Handy ansehen', bills: 'Kontoauszug ansehen', market: 'Börse ansehen', build: 'Shop ansehen', sleep: 'Abends ins Bett', parcel: 'Paket holen', install: 'Grafikkarte einbauen', skills: 'Fähigkeiten ansehen', speed2: 'Zeit vorspulen', speed3: 'Zeit vorspulen', heat: 'Wärmebild ansehen', rigs: 'Zweiten PC bauen', autosell: 'Auto-Verkauf ansehen', company: 'Meine Bude ansehen', coins: 'Coin am Rechner einstellen', cold: 'Cold-Wallet ansehen', map: 'Karte ansehen', ranking: 'Logbuch ansehen', loan: 'Bankkredit ansehen', buycoins: 'Börse ansehen' };
+const LESSON_LINE = { letter: 'Brief lesen', walk: 'Runter in den Keller', take: 'Teile nehmen', pcbuild: 'Teile einbauen', phone: 'Handy ansehen', bills: 'Kontoauszug ansehen', market: 'Börse ansehen', build: 'Shop ansehen', sleep: 'Abends ins Bett', parcel: 'Paket holen', install: 'Grafikkarte einbauen', skills: 'Fähigkeiten ansehen', speed2: 'Zeit vorspulen', speed3: 'Zeit vorspulen', heat: 'Wärmebild ansehen', rigs: 'Rigs im Shop ansehen', autosell: 'Auto-Verkauf ansehen', company: 'Meine Bude ansehen', coins: 'Coin am Rechner einstellen', cold: 'Cold-Wallet ansehen', map: 'Karte ansehen', ranking: 'Logbuch ansehen', loan: 'Bankkredit ansehen', buycoins: 'Börse ansehen' };
 const SELL_MIN = 5; // erster Verkauf lohnt sich ab etwa 5 $ (Ziel-Zeile und Börse reden gleich: UI.sellWorth)
 // Meine Bude: Beträge ohne Cent (unter 1 $ und ab 1 Mio. wie fmtUSD)
 const usd0 = (v) => (Math.abs(v) < 1 || Math.abs(v) >= 0.995e6 ? fmtUSD(v) : `${v < 0 ? '−' : ''}${Math.round(Math.abs(v)).toLocaleString('de-DE')} $`);
@@ -219,7 +219,8 @@ export class UI {
   // Tempo-Stufen kommen nach und nach: erst nur Echtzeit, mit dem laufenden PC 60× und 1 h/s, mit der ersten Grafikkarte 6 h/s, später Tage pro Sekunde
   speedMax() { const g = this.g, s = g.s; if (!s.feat || g.has('speed3')) return 6; if (!g.has('speed2')) return 1; return s.flags.boughtGpu ? 4 : 3; }
   speedOk(v) { return v === 0 ? this.speedMax() > 1 || !this.g.s.speed : v <= this.speedMax(); } // 0 (Pause) erst mit dem Zeitraffer – vorher hielte sie die Zeit unsichtbar an
-  speedNext() { const s = this.g.s, max = this.speedMax(); if (max <= 1) return; this.setSpeed(!s.speed || s.speed >= max ? (s.speed >= max ? 1 : 2) : s.speed + 1); this.toast(`Tempo: ${SPEEDS.find((x) => x.v === this.g.s.speed)?.l}`, 'info', 1200); }
+  tooEarly() { const hr = (this.g.s.frac ?? 0.5) * 24; return hr >= 5 && hr < 20; } // Bett: erst ab 20 Uhr Spielzeit (bis 5 Uhr morgens geht es auch)
+  speedNext() { const s = this.g.s, max = this.speedMax(); if (max <= 1) return; this.setSpeed(!s.speed ? Math.min(max, this.lastSpeed || 1) : s.speed >= max ? 1 : s.speed + 1); this.toast(`Tempo: ${SPEEDS.find((x) => x.v === this.g.s.speed)?.l}`, 'info', 1200); } // aus der Pause: zurück aufs Tempo davor
   setSpeed(v) { if (!this.speedOk(v)) return; this.g.s.speed = v; if (v) this.lastSpeed = v; this.g.s.paused = v === 0; if (v >= 2) this.g.learned?.('speed2'); if (v >= 5) this.g.learned?.('speed3'); [...$('#speed').children].forEach((b, i) => b.classList.toggle('on', SPEEDS[i].v === v)); }
   top() {
     const g = this.g, s = g.s;
@@ -631,7 +632,7 @@ export class UI {
     if (aim.keep || aim.prop?.action === 'talk') { el.innerHTML = this.promptLife(aim); el.classList.remove('hidden'); return; }
     let html = '';
     if (aim.letter) {
-      html = aim.letter === 'papa' ? `${kbd('use')}Umschlag öffnen<span> · von Papa</span>` : `${kbd('use')}Brief lesen<span> · von Deniz</span>`;
+      html = aim.letter === 'papa' ? `${kbd('use')}Umschlag einstecken<span> · von Papa</span>` : `${kbd('use')}Brief lesen<span> · von Deniz</span>`;
     } else if (aim.loose) {
       html = `${kbd('use')}${PNAME[aim.loose]} nehmen`; // wie die Lektion „Teile nehmen“
     } else if (aim.parcel != null) {
@@ -643,7 +644,7 @@ export class UI {
       html = papaPrompt(this, aim.prop);
     } else if (aim.prop) {
       const mon = this.monitorUse(aim.prop), un = mon && aim.prop.label === 'PC-Monitor' ? unreadChats(this.g.s) : 0; // PC-Monitor: Shop, Börse, Nachrichten
-      html = un ? `${kbd('use')}An den PC<span> · ${un === 1 ? 'eine neue Nachricht' : `${un} neue Nachrichten`}</span>` : mon === 'msgs' ? `${kbd('use')}Nachrichten` : mon ? `${kbd('use')}${mon === 'both' ? 'Shop · Börse' : mon === 'shop' ? 'Online-Shop' : esc(aim.prop.hint)}` : aim.prop.action === 'market' ? `Monitor · ${this.g.s.flags.miningStarted ? 'Miner läuft' : 'aus'}` : `${kbd('use')}${esc(aim.prop.hint)}`;
+      html = un ? `${kbd('use')}An den PC<span> · ${un === 1 ? 'eine neue Nachricht' : `${un} neue Nachrichten`}</span>` : mon === 'msgs' ? `${kbd('use')}Nachrichten` : mon ? `${kbd('use')}${mon === 'both' ? 'Shop · Börse' : mon === 'shop' ? 'Online-Shop' : esc(aim.prop.hint)}` : aim.prop.action === 'market' ? `Monitor · ${this.g.s.flags.miningStarted ? 'Miner läuft' : 'aus'}` : aim.prop.action === 'sleep' && this.tooEarly() ? `${kbd('use')}${esc(aim.prop.hint)}<span> · ab 20 Uhr</span>` : `${kbd('use')}${esc(aim.prop.hint)}`;
     } else {
       const o = this.g.findObj(aim.uid); if (!o) { el.classList.add('hidden'); return; }
       const def = PLACEABLE[o.type], sm = this.g.summary[this.g.facOf(aim.uid)], a = sm?.per.get(aim.uid);
@@ -672,7 +673,7 @@ export class UI {
       const s = this.g.s;
       if (s.feat && !s.flags.miningStarted) { this.toast('Erst den PC bauen.', 'info', 2500); return; }
       const hr = (s.frac ?? 0) * 24; // Spielzeit, nicht das geglättete Licht (sonst „nicht müde“ um 20:30)
-      if (hr >= 5 && hr < 20) { this.toast(this.speedMax() > 1 ? `Noch nicht müde – ab 20 Uhr. ${kbd('speed')} spult vor.` : 'Noch nicht müde – ab 20 Uhr.', 'info', 2600); return; }
+      if (this.tooEarly()) { this.toast(this.speedMax() > 1 ? `Noch nicht müde – ab 20 Uhr. ${kbd('speed')} spult vor.` : 'Noch nicht müde – ab 20 Uhr.', 'info', 2600); return; }
       this.sleepScene(hr >= 20); // nach Mitternacht: bis 7 Uhr am selben Tag
     }
   }
@@ -1217,12 +1218,13 @@ export class UI {
     n.querySelector('button').onclick = () => this.closeModal();
     this.audio?.click?.(); this.letterAt = performance.now();
     this.openModal(n, 'narrow', 'letter');
-    g.readLetter(who); // gelesen: das Modell verschwindet vom Tisch, Deniz' Brief schaltet „Runter in den Keller“ frei; Papas Geld meldet 'cashIn'
+    if (who === 'papa') this.onModalClose = () => g.readLetter('papa'); // Papas Geld erst beim Einstecken (Knopf, E, Esc, ✕) – dann blinkt die Kasse und es kommt „+1.000 $ von Papa“
+    else g.readLetter(who); // gelesen: das Modell verschwindet vom Tisch, Deniz' Brief schaltet „Runter in den Keller“ frei
   }
   // Ohne Handy: Nachrichten warten im Messenger am PC – kurzer Hinweis (höchstens alle paar Sekunden), „Uh-oh“, der Monitor blinkt (monitor.js)
   pcMsg() {
     this.w.screensDirty = true; this.dock(); this.keysHint();
-    if (this.mk?.where && this.mk.tab === 'msgs') { this.audio?.message?.(); return; } // Chat ist offen: die Nachricht erscheint gleich dort
+    if (this.mk?.where) { this.audio?.message?.(); return; } // Browser am PC offen: Chat zeigt sie gleich, sonst steht die Zahl am Reiter „Nachrichten“ – kein „am PC“-Toast, man sitzt ja davor
     const now = performance.now(); if (now - (this.pcMsgAt || 0) < 8000) return; this.pcMsgAt = now;
     setTimeout(() => { this.audio?.uhoh?.(); this.toast('Neue Nachricht am PC', 'info', 4200); }, 300);
   }
@@ -1271,7 +1273,7 @@ export class UI {
     if (s.ev?.open?.id === 'mahnung' && g.has('loan') && s.chapter >= 2) { const b = h('<button class="btn small">Mit der Bank reden</button>'); b.onclick = () => { this.evSnooze = null; this.closeModal(); this.eventCard(); }; row.append(b); }
     if (this.kontoOk()) { const b = h('<button class="btn small">Details</button>'); b.onclick = () => this.phone('konto'); row.append(b); }
     const gs = g.papaHelpOk() ? null : this.gpuSale();
-    if (!g.billPayable(amt) && !g.billCoinOk()) row.before(h(`<div class="bl-next">Auf dem Konto: ${fmtUSD(s.cash)}. ${gs ? `Notfalls die Grafikkarte aus dem PC verkaufen: +${this.money(gs.v)}.` : `Verkauf Teile oder Geräte, die du nicht brauchst${g.papaHelpOk() ? ' – oder frag Papa' : ''}.`}</div>`));
+    if (!g.billPayable(amt) && !g.billCoinOk()) row.before(h(`<div class="bl-next">Auf dem Konto: ${fmtUSD(s.cash)}. ${gs ? `Notfalls die Grafikkarte aus dem PC verkaufen: +${this.money(gs.v)}.` : g.papaHelpOk() ? 'Verkauf Teile oder Geräte, die du nicht brauchst – oder frag Papa.' : 'Verkauf Geräte, die du nicht brauchst, oder lass weiter schürfen.'}</div>`));
     return card;
   }
   // Reiter Kontakte: ab Papas Nachricht (Umzugsdarlehen zurückzahlen), dann mit jedem Kennenlernen bzw. ersten Gespräch
@@ -1488,7 +1490,7 @@ export class UI {
     if (stHide) { st.innerHTML = ''; if (g.has('loan')) st.append(lb); }
     st.prepend(this.costsSec()); // Monatskosten und nächste Abrechnung ganz oben
     const nwc = h('<div class="sec"><h4 title="Logarithmische Skala">Vermögen</h4><canvas class="nwchart" width="1100" height="260"></canvas></div>'); if (g.has('ranking') && (s.stats.history || []).length >= 3) st.append(nwc); requestAnimationFrame(() => this.nwChart(nwc.querySelector('canvas')));
-    st.append(h(`<div class="sec"><h4>Bilanz pro Tag</h4><div class="kv"><div class="k">Mining-Ertrag</div><div class="v pos">${usd0(p.rev)}</div><div class="k">${s.staff?.list?.length ? 'Strom, Miete, Löhne' : 'Strom und Miete'}</div><div class="v neg">−${usd0(p.cost)}</div><div class="k">Abgebucht wird monatlich</div><div class="v">am ${fmtDate(g.nextBillDay())} · etwa ${usd0(g.billEstimate())}</div><div class="k">Gesamt geschürft</div><div class="v">${usd0(s.stats.minedUSD)}</div><div class="k">Stromkosten bisher</div><div class="v">${usd0(s.stats.elec)}</div><div class="k">In Hardware investiert</div><div class="v">${usd0(s.stats.spentHW)}</div></div></div>`));
+    st.append(h(`<div class="sec"><h4>Bilanz pro Tag</h4><div class="kv"><div class="k">Mining-Ertrag</div><div class="v pos">${usd0(p.rev)}</div><div class="k">${s.staff?.list?.length ? 'Strom, Miete, Löhne' : 'Strom und Miete'}</div><div class="v neg">−${usd0(p.cost)}</div><div class="k">Gesamt geschürft</div><div class="v">${usd0(s.stats.minedUSD)}</div><div class="k">Stromkosten bisher</div><div class="v">${usd0(s.stats.elec)}</div><div class="k">In Hardware investiert</div><div class="v">${usd0(s.stats.spentHW)}</div></div></div>`));
     this.openModal(body, '', 'company');
   }
 
@@ -2047,7 +2049,7 @@ export class UI {
     const kb = this.kitsBar(fac); if (kb) list.append(kb);
     const val = (it) => { const c = g.bestCoin(it.hash, it.vram); const r = c ? g.revenueFor(it.hash, c, it.vram) : 0; return { c, r, net: r - (it.watt / 1000) * 24 * el }; };
     let parts = g.partList(T); if (T === 'gpu') parts = [...parts].sort((a, b) => val(b).net / g.itemPrice(b) - val(a).net / g.itemPrice(a)); if (T === 'psu') parts = [...parts].sort((a, b) => a.cap - b.cap);
-    const bestId = T === 'gpu' ? parts[0]?.id : null;
+    const bestId = T === 'gpu' && parts.length > 1 ? parts[0]?.id : null; // „Bester Wert“ nur, wenn es mehr als eine Karte gibt
     for (const it of parts) {
       const price = g.itemPrice(it), n = g.bagN(it.id), isNew = g.s.day - it.releaseDay < 120;
       let spec = '';
@@ -2154,7 +2156,7 @@ export class UI {
     else if (p.gpus.length < cap && !gpWait) { const bg = this.bestGpu(); if (bg) { const k = cap - p.gpus.length, pr = g.itemPrice(bg) * k; const b = h(`<button class="btn small">${k}× ${esc(bg.name)} kaufen · ${this.money(pr)}</button>`); b.onclick = () => { const n = g.fillGpus(uid, bg.id); if (!n) this.toast('Nicht genug Geld.', 'bad'); else { this.w.animateInstall?.(uid, 'gpu'); this.audio?.install?.(); } this.inspect(uid); }; qr.append(b); } }
     if (qr.childElementCount) sec.append(qr);
     const blk = g.blocker?.(), gi = p.gpus.length - 1; // Rechnung offen, kein Geld, Papa hilft nicht mehr: der Verkauf der Karte steht gleich sichtbar da
-    if ((blk?.kind === 'bill' || blk?.kind === 'cut') && gi >= 0 && !g.papaHelpOk?.() && !g.billCoinOk?.() && g.canSellPart?.(o, 'gpu', gi)) { const sb = h(`<button class="btn small danger rb-sos">Grafikkarte verkaufen · +${this.money(g.partResale(p.gpus[gi]))}</button>`); this.armSell(sb, () => this.sellGpu(o, gi), `${uid}:${gi}`); const sr = h('<div class="row rb-quick"></div>'); sr.append(sb); sec.append(sr); }
+    if ((blk?.kind === 'bill' || blk?.kind === 'cut') && gi >= 0 && !g.papaHelpOk?.() && !g.billCoinOk?.() && g.canSellPart?.(o, 'gpu', gi) && this.saleCovers(g.partResale(p.gpus[gi]))) { const sb = h(`<button class="btn small danger rb-sos">Grafikkarte verkaufen · +${this.money(g.partResale(p.gpus[gi]))}</button>`); this.armSell(sb, () => this.sellGpu(o, gi), `${uid}:${gi}`); const sr = h('<div class="row rb-quick"></div>'); sr.append(sb); sec.append(sr); }
     return sec;
   }
   // Zwei Klicks zum Verkaufen: der erste fragt nach („Wirklich?“), nach 3 s ist die Frage wieder weg – übersteht das Neuzeichnen des Inspektors (key)
@@ -2170,12 +2172,13 @@ export class UI {
     if (v > 0) { this.audio?.cash?.(); this.flashCash(v); this.toast(`${esc(PART[id].name)} verkauft · +${this.money(v)}`, 'good', 3000); this.w.syncObjects?.(); }
     if (this.inspUid) this.inspect(this.inspUid); this.goals();
   }
-  // Wertvollste Grafikkarte, die man direkt aus einem PC verkaufen kann (Mahnung ohne Papa)
+  // Wertvollste Grafikkarte, die man direkt aus einem PC verkaufen kann (Mahnung ohne Papa) – nur, wenn der Verkauf mit Konto und Coins die Rechnung deckt
   gpuSale() {
     const g = this.g; let best = null; if (!g.canSellPart) return null;
     for (const fid of g.s.unlocked || []) for (const o of g.s.fac[fid]?.objects || []) for (let i = 0; i < (o.parts?.gpus?.length || 0); i++) if (g.canSellPart(o, 'gpu', i)) { const v = g.partResale(o.parts.gpus[i]); if (!best || v > best.v) best = { o, i, v }; }
-    return best;
+    return best && this.saleCovers(best.v) ? best : null;
   }
+  saleCovers(v) { const g = this.g; return Math.max(0, g.s.cash) + g.coinFunds() + v >= g.owed() - 1e-6; }
   // Standort erstmals voll: kleiner Story-Moment und der Weg zum nächsten Standort
   facFull(id, c) {
     const g = this.g, f = FACILITY[id], t = FULL_TALK[id];

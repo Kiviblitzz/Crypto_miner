@@ -372,7 +372,7 @@ export const LETTERS = {
 export const UPGRADES = {
   kinder: [ // die erste Bude aufmöbeln: billig, kleine Wirkung (ID skylight aus alten Ständen)
     { id: 'seal', name: 'Fenster abdichten', cost: 30, fx: { coolAdd: 200 }, eff: '+200 W Kühlung', desc: 'Schaumstoffband in die Ritzen der alten Holzfenster: Im Sommer bleibt die Hitze draußen, im Winter der Wind. Und die Tapete hört endlich auf zu flattern.' },
-    { id: 'strip', name: 'Steckdosenleiste mit Überspannungsschutz', cost: 35, fx: { hash: 1.02 }, eff: '+2\u00a0% Hashrate', desc: 'Schluss mit Abstürzen, sobald im Vorderhaus jemand den Föhn anmacht. Die Leiste hat sogar einen Schalter, der leuchtet.' },
+    { id: 'strip', name: 'Leiste mit Überspannungsschutz', cost: 35, fx: { hash: 1.02 }, eff: 'Keine Abstürze mehr · +2\u00a0% Hashrate', desc: 'Ersetzt die wacklige alte Leiste. Schluss mit Abstürzen, sobald im Vorderhaus jemand den Föhn anmacht.' }, // weniger Abstürze = mehr Laufzeit, daher die 2 %
     { id: 'skylight', name: 'Lüfter im Kippfenster', cost: 80, fx: { coolAdd: 400 }, eff: '+400 W Kühlung', desc: 'Ein Baumarkt-Ventilator, mit Pappe ins Kippfenster geklemmt, bläst die warme Luft in den Hinterhof. Die Katze von gegenüber sitzt jetzt immer davor.' },
   ],
   keller: [

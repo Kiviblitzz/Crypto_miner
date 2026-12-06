@@ -77,8 +77,8 @@ const FEEDBACK_URL = 'https://github.com/Kiviblitzz/Crypto_miner/issues/new';
 document.getElementById('ver').textContent = `v${VERSION}`;
 document.getElementById('btn-feedback').onclick = () => platform.openExternal(`${FEEDBACK_URL}?labels=feedback&body=${encodeURIComponent(`\n\n---\nHASHWERK ${VERSION} · ${platform.desktop ? 'Desktop' : 'Browser'}`)}`);
 // Neues Spiel: erst den Schwierigkeitsgrad wählen
-const DIFF_ICON = { // Entspannt: Hügel · Normal: Waage · Schwer: Pokal
-  easy: '<path d="M4 15c3-6 13-6 16 0"/><path d="M7 19h10"/>', normal: '<path d="M12 4v15M8 19.5h8M4.5 7.5h15"/><path d="M4.5 7.5L2 13a2.5 2.5 0 0 0 5 0z"/><path d="M19.5 7.5L17 13a2.5 2.5 0 0 0 5 0z"/>', hard: '<path d="M6 4h12v4a6 6 0 0 1-12 0z"/><path d="M12 14v4M8 20h8"/>' };
+const DIFF_ICON = { // Entspannt: Kaffeetasse · Normal: Waage · Schwer: Flamme
+  easy: '<path d="M5 10h11v4.5a4.5 4.5 0 0 1-4.5 4.5h-2A4.5 4.5 0 0 1 5 14.5z"/><path d="M16 11.5h1.5a2.5 2.5 0 0 1 0 5H16"/><path d="M8.5 3.5c-.8 1.2.8 2 0 3.5M12.5 3.5c-.8 1.2.8 2 0 3.5"/>', normal: '<path d="M12 4v15M8 19.5h8M4.5 7.5h15"/><path d="M4.5 7.5L2 13a2.5 2.5 0 0 0 5 0z"/><path d="M19.5 7.5L17 13a2.5 2.5 0 0 0 5 0z"/>', hard: '<path d="M12 3c.6 3.2 5.5 5.6 5.5 10.5a5.5 5.5 0 0 1-11 0c0-2.6 1.4-4.1 2.4-5.6.3 1.6 1.2 2.6 2.3 3.1C11.5 8.6 11 5.6 12 3z"/>' };
 // again: zurück zur Platzwahl (nur wenn es eine gab); sonst führen Esc und „Zurück“ zum Titelbild
 function pickDifficulty(start, again) {
   const btns = splash.querySelector('.splash-btns'); btns.classList.add('hidden');

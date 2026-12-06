@@ -148,4 +148,33 @@ export const UI_SCENARIOS = [
       t.check(!open, 'Esc schließt die Liste zuerst');
     },
   },
+  {
+    name: 'umschlag-einstecken', title: 'Papas Geld kommt erst beim Einstecken (Fenster zu), nicht schon beim Öffnen',
+    async run(t) {
+      await t.newGame('normal');
+      t.note('Umschlag-Fenster per window.__hw.ui.letterCard geöffnet und mit closeModal geschlossen (wie Knopf/E/Esc).');
+      const r = await t.hw(() => {
+        const { game: g, ui } = window.__hw, s = g.s, c0 = s.cash, e0 = s.envelope;
+        ui.letterCard('papa'); const open = { cash: s.cash, env: s.envelope, modal: ui.modalKind };
+        ui.closeModal(); return { c0, e0, open, cash: s.cash, env: s.envelope };
+      });
+      t.check(r.e0 > 0 && r.open.modal === 'letter', `Umschlag offen, Geld noch drin (${r.e0} $)`);
+      t.check(r.open.cash === r.c0 && r.open.env === r.e0, `Beim Öffnen kein Geld (${r.c0} → ${r.open.cash})`);
+      t.check(r.cash >= r.c0 + r.e0 - 0.01 && !r.env, `Beim Einstecken: Geld auf dem Konto (${r.c0} → ${r.cash})`);
+    },
+  },
+  {
+    name: 'tempo-aus-pause', title: 'Leertaste aus der Pause: zurück aufs Tempo davor (nicht auf 60×)',
+    async run(t) {
+      await t.newGame('normal');
+      t.note('Zeitraffer per window.__hw freigeschaltet.');
+      const r = await t.hw(() => {
+        const { game: g, ui } = window.__hw, s = g.s; s.feat ||= {}; for (const f of ['speed2', 'speed3']) s.feat[f] ||= 1;
+        const max = ui.speedMax(); if (max < 3) return { max };
+        ui.setSpeed(3); ui.setSpeed(0); ui.speedNext(); return { max, speed: s.speed };
+      });
+      if (r.max >= 3) t.check(r.speed === 3, `Pause → Leertaste → Tempo 3 (ist ${r.speed})`);
+      else t.note(`Zeitraffer nicht frei (max ${r.max}) – übersprungen`);
+    },
+  },
 ];
