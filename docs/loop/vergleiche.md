@@ -5,8 +5,8 @@ Hier stehen Fehler, die der Loop hätte finden müssen und nicht gefunden hat. Z
 ## Feste Abgleiche (jede Runde)
 | Abgleich | Was verglichen wird | Prüfung im Code | Was ein Mensch noch tun muss |
 |---|---|---|---|
-| Wunsch-Abgleich | Wörtliche Sätze des Auftraggebers ↔ das Gebaute | – (Liste unten) | Jeden wörtlichen Satz aus `docs/wunschprofil.md` gegen das Spiel halten |
-| Ansichten-Abgleich | Dasselbe Ding an zwei Stellen | `monitor-echter-bildschirm` (3D-Monitor ↔ Browser im Sitzen) | Bilder in voller Auflösung nebeneinander ansehen |
+| Wunsch-Abgleich | Wörtliche Sätze des Auftraggebers ↔ das Gebaute | Liste `docs/loop/wunsch-liste.md` (56 Sätze, Urteil je Satz) | Jeden Satz der Liste gegen das Spiel halten, Urteil nachtragen |
+| Ansichten-Abgleich | Dasselbe Ding an zwei Stellen | `monitor-echter-bildschirm` (3D-Monitor ↔ Browser im Sitzen), `ansicht-ertrag-gleich` (Shop ↔ Inspektor ↔ Sprung) | Bilder in voller Auflösung nebeneinander ansehen |
 | Echter Browser | Verhalten mit echtem Mausfang, Esc, Fokus | `echt-esc-matrix` (alle Fenster-Tasten, Inspektor auf jedem Ding, alles im Raum mit Fenster, Pause) | Am echten Rechner: Vollbild, Tab-Wechsel, Desktop-Build |
 
 ### Paare für den Ansichten-Abgleich
@@ -18,7 +18,12 @@ Hier stehen Fehler, die der Loop hätte finden müssen und nicht gefunden hat. Z
 - Ziel-Text im HUD ↔ Ziel im Logbuch
 
 ## Funde aus den Abgleichen
-- 06.12.2026, Ertrag einer Grafikkarte: Shop 9,55 $, PC-Fenster 9,95 $, Sprung beim Einbau 10,02 $ → Backlog „Offen“ (P2)
+- 06.12.2026, Echter Browser: Morgenkarte nach dem Schlafen – Esc öffnete bei gefangener Maus die Pause hinter der Karte → behoben (`ui.escSoft`), Teil von `echt-esc-matrix`
+- 06.12.2026, Ertrag einer Grafikkarte: Shop 9,55 $, PC-Fenster 9,95 $, Sprung beim Einbau 10,02 $ → behoben (eine Rechnung `Game.revenueNow`), Prüfung `ansicht-ertrag-gleich`
+
+- 06.12.2026, Runde 5 (Prüfer Ansichten-Abgleich): 12 Unterschiede – Gewinn-Zeile und Dock-Zähler behoben, Dollar-Formatierer und Kleinkram im Backlog
+
+- 06.12.2026, Runde 5 (Prüfer Wunsch-Abgleich): 37 erfüllt, 3 teilweise, 1 nicht, 1 Deutung weicht ab – Shop-Angebote im Baum und „Autotuning −10 % Strom“ als Fragen geparkt, Englisch in den Backlog, ausgegrautes „English (bald)“ ausgeblendet
 
 ## Lücken
 

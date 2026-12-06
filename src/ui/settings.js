@@ -162,8 +162,8 @@ export function initSettings({ world, ui, audio }) {
   }
   function paneLang(body) {
     const s = P.get(), list = h('<div class="set-langs" role="radiogroup" aria-label="Sprache"></div>');
-    for (const [id, l, ok] of P.LANGS) { const b = h(`<button class="set-lang ${s.lang === id ? 'on' : ''}" role="radio" aria-checked="${s.lang === id}" ${ok ? '' : 'disabled'}><i></i>${esc(l)}</button>`); if (ok) b.onclick = () => { P.set({ lang: id }); render(); }; list.append(b); }
-    body.append(row('Sprache', '', list));
+    for (const [id, l, ok] of P.LANGS) { if (!ok) continue; const b = h(`<button class="set-lang ${s.lang === id ? 'on' : ''}" role="radio" aria-checked="${s.lang === id}" ${ok ? '' : 'disabled'}><i></i>${esc(l)}</button>`); if (ok) b.onclick = () => { P.set({ lang: id }); render(); }; list.append(b); }
+    body.append(row('Sprache', P.LANGS.some((x) => !x[2]) ? 'Englisch kommt später.' : '', list)); // Noch nicht Verfügbares ausgeblendet statt ausgegraut (Wunschprofil „Menüs zu voll“)
   }
   function render() {
     if (!root || !S.open) return;

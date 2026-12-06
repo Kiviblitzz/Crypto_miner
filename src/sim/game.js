@@ -229,6 +229,14 @@ export class Game {
     if (coinId === 'LTC' && day >= COIN.DOGE.mergedFrom) r += h * this.revPerHash('DOGE', day);
     return r;
   }
+  // Ertrag für Anzeigen (Shop, Inspektor, Sprung): genau wie die echte Gutschrift (dayRates: Netz und Ausschüttung von morgen, Kurs von heute) – so steht überall dieselbe Zahl
+  revenueNow(hash, coinId, vram = 99) {
+    const s = this.s, d = s.day, d1 = d + 1, algo = this.coinAlgo(coinId, d), h = hash[algo] || 0; if (!h || !this.coinActive(coinId, d) || !this.dagOk(vram, coinId, d)) return 0;
+    const ln = s.lastNet || {}, per = (c) => COIN[c].emission(d1) * this.fx('rev') / (this.netHash(c, d1) + (ln[c] || 0));
+    let r = h * per(coinId) * this.price(coinId, d);
+    if (coinId === 'LTC' && d1 >= COIN.DOGE.mergedFrom) r += h / (this.netHash('DOGE', d1) + (ln.DOGE || 0)) * COIN.DOGE.emission(d1) * this.price('DOGE', d);
+    return r;
+  }
   bestCoin(hash, vram = 99, day = this.s.day) {
     let best = null, br = 0;
     for (const c of COINS) {
@@ -1380,7 +1388,8 @@ export class Game {
   netWorth() { return this.s.cash + (this.s.envelope || 0) + this.walletValue() + this.hardwareValue() - (this.s.loan || 0) - this.privateDebt(); }
   privateDebt() { return this.papaLeft() + this.owed() + this.billAccrued(); } // Papas Darlehen, offene und aufgelaufene Rechnungen zählen als Schuld
   monolithHash(day = this.s.day) { return day < toDay('2014-03-01') ? 0 : BTC_HASH(Math.min(day, LAST_DATA_DAY)) * MONOLITH_SHARE(day) * (this.s.endless ? this.s.endless.BTC.h : 1) * this.fx('monolith'); }
-  dailyProfit() { let rev = 0, cost = 0; for (const id of this.s.unlocked) { const sm = this.summary[id]; if (!sm) continue; if (!sm.tripped) { rev += sm.rev * sm.throttle; cost += Math.max(0, sm.watt / 1000 * 24 - this.solarKwh(id)) * sm.elec; } cost += FACILITY[id].rent / 30.4 * this.fx('rent', id); } cost += this.staffMonthly() / 30.4 + this.extraDaily(this.s.day, true); for (const md of this.s.mods || []) if (md.key === 'monthly' && this.s.day < md.until) cost += md.mult / 30.4; if (this.s.loan > 0) cost += this.s.loan * this.loanRate() / 365; return { rev, cost, net: rev - cost }; }
+  // Ertrag wie die echte Gutschrift (dayRates: Coins × Kurs von heute) – dieselbe Zahl wie „+x BTC/Tag“ im HUD, im Inspektor und im Shop (revenueNow)
+  dailyProfit() { let rev = 0, cost = 0; for (const [c, n] of Object.entries(this.dayRates().r)) rev += n * (this.price(c) || 0); for (const id of this.s.unlocked) { const sm = this.summary[id]; if (!sm) continue; if (!sm.tripped) { cost += Math.max(0, sm.watt / 1000 * 24 - this.solarKwh(id)) * sm.elec; } cost += FACILITY[id].rent / 30.4 * this.fx('rent', id); } cost += this.staffMonthly() / 30.4 + this.extraDaily(this.s.day, true); for (const md of this.s.mods || []) if (md.key === 'monthly' && this.s.day < md.until) cost += md.mult / 30.4; if (this.s.loan > 0) cost += this.s.loan * this.loanRate() / 365; return { rev, cost, net: rev - cost }; }
   techSalary(day = this.s.day) { return Math.round(2600 * Math.pow(1.03, (day - toDay('2014-01-01')) / 365)); }
 
   // Zusammenfassungen für alle Standorte neu berechnen

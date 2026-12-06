@@ -419,7 +419,7 @@ export class UI {
     for (const c of Object.keys(cls)) if (b.cls[c] > 0 && !seen[c]) seen[c] = s.day || 1; // alte Stände: was es schon gab, ist nicht neu
     this.jumpBase();
     if (!mine) return;
-    const up = Object.entries(coins).filter(([k, v]) => v - (b.coins[k] || 0) > 1e-12 * Math.max(1, v)), dr = rev - b.rev;
+    const up = Object.entries(coins).filter(([k, v]) => v - (b.coins[k] || 0) > 1e-12 * Math.max(1, v)), dc = Object.keys({ ...coins, ...b.coins }).reduce((x, k) => x + ((coins[k] || 0) - (b.coins[k] || 0)) * (g.price(k) || 0), 0), dr = up.length ? dc : rev - b.rev; // Coins × Kurs wie im Inspektor und Shop (revenueNow) – dieselbe Zahl überall
     if (up.length || dr > 0.005) {
       const fly = up.length === 1 ? `+${fmtCoin(up[0][1] - (b.coins[up[0][0]] || 0))} ${up[0][0]}/Tag` : `+${fmtUSD(dr)}/Tag`;
       this.jumpFly(fly); for (const id of ['#st-wallet', '#st-profit']) { const e = $(id); if (e) { e.classList.remove('rise'); void e.offsetWidth; e.classList.add('rise'); clearTimeout(e._rt); e._rt = setTimeout(() => e.classList.remove('rise'), 1600); } }
@@ -902,7 +902,7 @@ export class UI {
       const sel = h('<select></select>');
       const hashProf = this.hashProfile(o);
       sel.append(h(`<option value="auto">Auto (profitabelster Coin)</option>`));
-      for (const cn of COINS) { if (!g.coinActive(cn.id)) continue; const r = hashProf ? g.revenueFor(hashProf.hash, cn.id, hashProf.vram) : 0; if (!r && cn.id !== o.coin) continue; sel.append(h(`<option value="${cn.id}">${cn.name} (${cn.id}) – ${fmtUSD(r)}/Tag</option>`)); }
+      for (const cn of COINS) { if (!g.coinActive(cn.id)) continue; const r = hashProf ? g.revenueNow(hashProf.hash, cn.id, hashProf.vram) : 0; if (!r && cn.id !== o.coin) continue; sel.append(h(`<option value="${cn.id}">${cn.name} (${cn.id}) – ${fmtUSD(r)}/Tag</option>`)); }
       sel.value = o.coin; sel.onchange = () => { o.coin = sel.value; g.dayUpdate(true); };
       sec.append(sel);
       const ms = h(`<select style="margin-top:6px"><option value="auto">Betrieb: Auto (nur wenn profitabel)</option><option value="on">Betrieb: Immer an</option><option value="off">Betrieb: Aus</option></select>`);
@@ -1077,7 +1077,7 @@ export class UI {
     if (!running) {
       // Live-Vorschau: was der PC mit den eingebauten Teilen schafft
       const hs = [p.cpu, ...p.gpus].filter(Boolean).reduce((a, id) => a + (PART[id].hash.sha256 || 0), 0), watt = g.rigWatt(o);
-      const rev = hs ? g.revenueFor({ sha256: hs }, 'BTC', 99) : 0, px = g.price('BTC') || 1, d1 = s.day + 1, per = COIN.BTC.emission?.(d1) * (g.fx?.('rev') ?? 1) / (g.netHash('BTC', d1) + (s.lastNet?.BTC || 0)); // wie Game.dayRates – dieselbe Zahl wie oben, sobald er läuft
+      const rev = hs ? g.revenueNow({ sha256: hs }, 'BTC', 99) : 0, px = g.price('BTC') || 1, d1 = s.day + 1, per = COIN.BTC.emission?.(d1) * (g.fx?.('rev') ?? 1) / (g.netHash('BTC', d1) + (s.lastNet?.BTC || 0)); // wie Game.dayRates – dieselbe Zahl wie oben, sobald er läuft
       const cn = per > 0 ? hs * per : rev / px, rows = [['Rechenleistung', hs ? fmtHash(hs, 'sha256') : '–'], ['Verbrauch', !g.partIds(o).length ? '–' : p.psu ? `${watt} W von ${PART[p.psu].cap} W` : `${watt} W`], ['Ertrag / Tag', rev ? `<span class="pos">≈ ${cn >= 10 ? Math.round(cn).toLocaleString('de-DE') : fmtCoin(cn)} BTC</span> <span style="color:var(--dim)">(${fmtUSD(cn * px)})</span>` : '–']]; // wie Monitor und HUD (nicht auf ganze Coins gerundet)
       if (g.firstReady(o) || s.flags.pcBuilt) sec.append(h(`<div class="kv pcb-sum">${rows.map(([k, v]) => `<div class="k">${k}</div><div class="v">${v}</div>`).join('')}</div>`));
       const ready = g.firstReady(o), miss = g.firstMissing(o).length;
@@ -1098,7 +1098,7 @@ export class UI {
   }
   bestGpu() {
     const g = this.g; let best = null, bv = -Infinity; const elec = g.elecPrice(g.s.current);
-    for (const it of g.partList('gpu')) { const c = g.bestCoin(it.hash, it.vram); const r = c ? g.revenueFor(it.hash, c, it.vram) : 0; const v = (r - it.watt / 1000 * 24 * elec) / Math.max(50, g.itemPrice(it)); if (v > bv) { bv = v; best = it; } }
+    for (const it of g.partList('gpu')) { const c = g.bestCoin(it.hash, it.vram); const r = c ? g.revenueNow(it.hash, c, it.vram) : 0; const v = (r - it.watt / 1000 * 24 * elec) / Math.max(50, g.itemPrice(it)); if (v > bv) { bv = v; best = it; } }
     return best;
   }
   // Alle Teile eines Typs: kaufen und gleich einbauen (wie im Einbau-Fenster) – das alte Teil kommt ins Lager, nicht in den Verkauf
@@ -1110,11 +1110,11 @@ export class UI {
     const list = body.querySelector('.list');
     if (cur) { const rm = h(`<div class="picker-row cur"><div><b>${esc(PART[cur].name)}</b><div class="s">eingebaut</div></div><div></div><button class="btn small">Ausbauen · ins Lager</button></div>`); rm.querySelector('button').onclick = () => { g.removePart(o.uid, type, idx); this.closeModal(); this.inspect(o.uid); this.toast(`${esc(PART[cur].name)} liegt im Lager${type === 'mobo' ? ' (mit CPU und Karten)' : ''}`, 'info', 3000); }; list.append(rm); }
     const parts = g.partList(type);
-    const bestId = type === 'gpu' ? ((b) => { if (!b) return null; const c = g.bestCoin(b.hash, b.vram), el = g.elecPrice(g.s.current); return (c ? g.revenueFor(b.hash, c, b.vram) : 0) - (b.watt / 1000) * 24 * el > 0 ? b.id : null; })(this.bestGpu()) : null; // „Bester Wert“ nur mit Gewinn
+    const bestId = type === 'gpu' ? ((b) => { if (!b) return null; const c = g.bestCoin(b.hash, b.vram), el = g.elecPrice(g.s.current); return (c ? g.revenueNow(b.hash, c, b.vram) : 0) - (b.watt / 1000) * 24 * el > 0 ? b.id : null; })(this.bestGpu()) : null; // „Bester Wert“ nur mit Gewinn
     for (const it of parts) {
       let s = `ab ${it.release.slice(0, 4)}`;
       if (type === 'gpu' || type === 'cpu') {
-        const c = g.bestCoin(it.hash, it.vram || 99); const r = c ? g.revenueFor(it.hash, c, it.vram || 99) : 0; const cost = it.watt / 1000 * 24 * elec;
+        const c = g.bestCoin(it.hash, it.vram || 99); const r = c ? g.revenueNow(it.hash, c, it.vram || 99) : 0; const cost = it.watt / 1000 * 24 * elec;
         const algos = Object.entries(it.hash).map(([a, v]) => `${ALGO_LABEL[a]} ${fmtHash(v, a)}`).slice(0, 3).join(' · ');
         const multi = g.has('coins'); s = `${it.watt} W${it.vram && multi ? ` · ${fmtNum(it.vram, it.vram < 1 ? 1 : 0)} GB` : ''} · ${algos}<br/>Schürft allein: ${c ? `<b class="${r - cost >= 0 ? 'pos' : 'neg'}">${fmtUSD(r - cost)}/Tag</b>${multi ? ` mit ${COIN[c].name}` : ''}` : 'kein lohnender Coin'}`;
       }
@@ -1151,7 +1151,7 @@ export class UI {
       const devs = g.shopList('asic', g.facOf(o.uid)).filter((d) => def.id !== 'shelf' || !d.hydro).sort((a, b) => b.releaseDay - a.releaseDay);
       if (!devs.length) { sec.append(h('<div class="empty">Keine passenden Geräte im Handel.</div>')); return sec; } // ohne Auswahl keine Kauf-Knöpfe
       const sel = h('<select style="margin-top:6px"></select>');
-      for (const d of devs) { const p = g.itemPrice(d); const r = g.revenueFor({ [d.algo]: d.hash }, g.bestCoin({ [d.algo]: d.hash }, d.vram || 99) || 'BTC', d.vram || 99) - d.watt / 1000 * 24 * g.elecPrice(g.facOf(o.uid)); const left = g.stockLeft(d); sel.append(h(`<option value="${d.id}" ${left === 0 ? 'disabled' : ''}>${esc(d.name)} – ${fmtUSD(p)} (${r >= 0 ? '+' : ''}${fmtUSD(r)}/Tag)${left === 0 ? ' · ' + g.stockText(d) : left !== Infinity ? ` · noch ${left} diesen Monat` : ''}</option>`)); }
+      for (const d of devs) { const p = g.itemPrice(d); const r = g.revenueNow({ [d.algo]: d.hash }, g.bestCoin({ [d.algo]: d.hash }, d.vram || 99) || 'BTC', d.vram || 99) - d.watt / 1000 * 24 * g.elecPrice(g.facOf(o.uid)); const left = g.stockLeft(d); sel.append(h(`<option value="${d.id}" ${left === 0 ? 'disabled' : ''}>${esc(d.name)} – ${fmtUSD(p)} (${r >= 0 ? '+' : ''}${fmtUSD(r)}/Tag)${left === 0 ? ' · ' + g.stockText(d) : left !== Infinity ? ` · noch ${left} diesen Monat` : ''}</option>`)); }
       if (sel.selectedOptions[0]?.disabled) { const ok = [...sel.options].find((x) => !x.disabled); if (ok) sel.value = ok.value; }
       sec.append(sel);
       const row = h('<div class="row"></div>');
@@ -1308,7 +1308,7 @@ export class UI {
   // ---------- Dock ----------
   dock() {
     const el = $('#dock'), g = this.g;
-    const unread = unreadChats(g.s) + (g.s.ev?.open ? 1 : 0);
+    const unread = unreadChats(g.s); // wie Handy-Reiter und PC-Reiter (market.js); eine offene Entscheidung zeigt die Pille unter dem Ziel
     const skN = g.has('skills') && g.s.sk && g.skillsOpenN() ? g.fpFree() : 0; // Zahl = freie Punkte (wie oben im Baum), nur wenn man davon gerade etwas lernen kann
     el.innerHTML = '';
     const btns = [
@@ -2213,7 +2213,7 @@ export class UI {
     const cfg = { type: base.type || type, mobo: base.mobo, cpu: base.cpu, psu: base.psu, gpu: base.gpu, n: Math.max(1, base.n ?? 1), psuWant: base.psuWant ?? base.psu }; // psuWant: das gewählte Netzteil – automatisch hochgestuft wird nur, solange es nicht reicht
     const body = h(`<div class="cfgr"><h2>PC zusammenstellen</h2><p class="cf-x"></p><div class="cf-grid"></div><div class="cf-sum"></div><div class="cf-go"></div></div>`);
     const grid = body.querySelector('.cf-grid'), sum = body.querySelector('.cf-sum'), goEl = body.querySelector('.cf-go'), el = g.elecPrice(fac), cfx = body.querySelector('.cf-x');
-    const val = (it) => { const c = g.bestCoin(it.hash, it.vram); const r = c ? g.revenueFor(it.hash, c, it.vram) : 0; return r - (it.watt / 1000) * 24 * el; }; // Strom wie im Inspektor (Pauschale = 0)
+    const val = (it) => { const c = g.bestCoin(it.hash, it.vram); const r = c ? g.revenueNow(it.hash, c, it.vram) : 0; return r - (it.watt / 1000) * 24 * el; }; // Strom wie im Inspektor (Pauschale = 0)
     const render = () => {
       grid.innerHTML = ''; goEl.innerHTML = '';
       const cid = g.readyBy(cfg.type), lock = !g.readyOk(cfg.type), met = cid && g.contactMet(cid), fee = Math.round(g.buildFee(cfg.type) * 100);
@@ -2277,7 +2277,7 @@ export class UI {
       list.append(bx);
     }
     const kb = this.kitsBar(fac); if (kb) list.append(kb);
-    const val = (it) => { const c = g.bestCoin(it.hash, it.vram); const r = c ? g.revenueFor(it.hash, c, it.vram) : 0; return { c, r, net: r - (it.watt / 1000) * 24 * el }; };
+    const val = (it) => { const c = g.bestCoin(it.hash, it.vram); const r = c ? g.revenueNow(it.hash, c, it.vram) : 0; return { c, r, net: r - (it.watt / 1000) * 24 * el }; };
     let parts = g.partList(T); if (T === 'gpu') parts = [...parts].sort((a, b) => val(b).net / g.itemPrice(b) - val(a).net / g.itemPrice(a)); if (T === 'psu') parts = [...parts].sort((a, b) => a.cap - b.cap);
     const bestId = T === 'gpu' && parts.length > 1 && val(parts[0]).net > 0 ? parts[0]?.id : null; // „Bester Wert“ nur, wenn es mehr als eine Karte gibt – und nur mit Gewinn
     for (const it of parts) {
@@ -2323,7 +2323,7 @@ export class UI {
       this.toast(`${esc(PART[id].name)} eingebaut${r.psu ? ` – mit ${esc(PART[r.psu].name)}, das alte Netzteil liegt im Lager` : ''}${after > before + 0.005 ? ` · ${fmtUSD(before)} → <b>${fmtUSD(after)}</b> pro Tag` : ''}`, 'good', 4500);
     };
     const shopFor = (t) => {
-      const el = g.elecPrice(g.facOf(uid)), val = (it) => { const c = g.bestCoin(it.hash, it.vram); return (c ? g.revenueFor(it.hash, c, it.vram) : 0) - (it.watt / 1000) * 24 * el; };
+      const el = g.elecPrice(g.facOf(uid)), val = (it) => { const c = g.bestCoin(it.hash, it.vram); return (c ? g.revenueNow(it.hash, c, it.vram) : 0) - (it.watt / 1000) * 24 * el; };
       let l = g.partList(t);
       if (t === 'gpu') l = [...l].sort((a, b) => val(b) / g.itemPrice(b) - val(a) / g.itemPrice(a));
       else if (t === 'psu') { const need = g.rigWatt(o) - (p.psu ? 0 : 0); l = [...l].filter((x) => x.cap * np >= need).sort((a, b) => a.cap - b.cap); }

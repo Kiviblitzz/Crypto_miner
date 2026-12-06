@@ -2,7 +2,15 @@
 
 Ein Block pro Runde, der neueste oben. Gepflegt vom Skill `/hashwerk-loop`.
 
-## Runde 4 – 2026-12-06 10:15 – v0.56.0
+## Runde 5 – 2026-12-06 10:16 – v0.56.1 (feste Abgleiche, zum ersten Mal)
+Geprüft: nur die neuen festen Abgleiche aus Schritt 1b – Wunsch-Abgleich (56 wörtliche Sätze, 23 im Spiel) und Ansichten-Abgleich (alle Paare aus `vergleiche.md`, Werte im selben Moment abgeschrieben).
+– Ertrag einer Grafikkarte: Shop, Inspektor und Sprung-Zahl zeigen jetzt dieselbe Zahl (eine Rechnung `Game.revenueNow`, wie die echte Gutschrift); die Gewinn-Zeile in HUD und Bude nimmt denselben Ertrag wie „+x BTC/Tag“
+– Dock zählte „Handy 5“, Handy und PC „4“ – jetzt überall gleich; „Klicken zum Spielen“ steht nicht mehr über einem frisch geöffneten Fenster; ausgegrautes „English (bald)“ ausgeblendet
+– Feste Wunsch-Liste `docs/loop/wunsch-liste.md` (der Skill verwies auf einen Abschnitt, den es nicht gab)
+– Geparkt als Fragen: Shop-Angebote im Fähigkeiten-Baum, „Autotuning −10 % Strom“. Backlog: Englisch, vier Dollar-Formatierer, Kleinkram aus dem Abgleich
+Neue Prüfungen: `ansicht-ertrag-gleich`, Hinweis-Fall in `echt-esc-matrix` (jetzt 134 Szenarien, alle grün).
+
+## Runde 4 – 2026-12-06 09:38 – v0.56.0
 Geprüft: Erste Stunde, Story & Ziele, Welt-Logik, Texte & Namen, Menüs & Bedienung (5 Tester mit eigenem Spiel über `drive.mjs`) · dazu zwei Meldungen des Auftraggebers mit Bildern (3D-Monitor, Esc).
 – **Auftraggeber 1, Monitor:** Der 3D-Monitor zeigt jetzt dasselbe wie der Browser im Sitzen (gleiche Reiter, Seite, Zahlen, Farben) statt einer Bastel-Ansicht mit Konsole
 – **Auftraggeber 2, Esc:** Esc im PC-Fenster pausierte, statt zu schließen. Ursache: Fenster bei gefangener Maus, echtes Chrome schluckt dann das Esc. Jetzt fest: Fenster offen ⇒ Maus frei; Karten ohne Fenster (Morgenkarte) schließen beim Freigeben der Maus zuerst

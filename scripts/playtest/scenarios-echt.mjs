@@ -66,6 +66,11 @@ export const SCENARIOS_ECHT = [
       // 3) Alles im Raum, was per Benutzen ein Fenster öffnet (Monitor, Werkbank, Pinnwand …) – Taste E ersetzt durch useProp
       const props = await t.hw(() => (window.__hw.world.room?.props || []).map((p, i) => ({ i, a: p.action, l: p.label })).filter((p) => ['market', 'shop', 'company', 'techs', 'ranking'].includes(p.a)));
       for (const p of props) await escCase(t, `Benutzen: ${p.l || p.a}`, () => t.hw((i) => { const w = window.__hw.world; window.__hw.ui.useProp(w.room.props[i]); }, p.i), res);
+      // 2b) Nach dem Schließen ist die Maus frei („Klicken zum Spielen“). Öffnet man jetzt ohne Klick ein Fenster, darf der Hinweis nicht mitten über dem Fenster stehen
+      await clickIn(t); await t.page.keyboard.press('KeyB'); await t.wait(200); await t.advance(100); await t.wait(5400); await esc(t);
+      const h0 = await look(t); await t.page.keyboard.press('KeyM'); await t.wait(200); await t.advance(100); const h1 = await look(t);
+      if (h0.hint && h1.open) t.check(!h1.hint, `Fenster ohne Klick davor geöffnet: kein „Klicken zum Spielen“ über dem Fenster (Hinweis ${h1.hint})`); else t.note(`Hinweis-Fall nicht erreicht (Hinweis vorher ${h0.hint}, Fenster ${h1.open})`);
+      await esc(t); if ((await look(t)).paused) { await t.hw(() => window.__hw.ui.resume()); await t.advance(100); }
       // 3b) Karten ohne Fenster-Modus (Maus bleibt gefangen), z. B. Morgenkarte: Esc schließt nur die Karte
       await clickIn(t);
       const mc = await t.hw(() => { const ui = window.__hw.ui; return !!ui.morningCard?.('Test', 0.01); });
@@ -85,6 +90,45 @@ export const SCENARIOS_ECHT = [
       const bad = (await look(t)).bad;
       t.check(!bad.length, `Nie Pause hinter einem offenen Fenster (Wächter: ${bad.join(', ') || 'nichts'})`);
       t.note(res.join(' · '));
+    },
+  },
+  {
+    name: 'ansicht-ertrag-gleich',
+    title: 'Ansichten-Abgleich: Ertrag einer Grafikkarte im Shop = Zuwachs im Inspektor/HUD nach dem Einbau = Sprung-Zahl (eine Rechnung)',
+    async run(t) {
+      await t.newGame('normal');
+      t.note('Abkürzung: PC per window.__hw fertig gebaut (h55, cel33, psu650), Karte direkt eingebaut');
+      const r = await t.hw(() => {
+        const { game: g, ui } = window.__hw, s = g.s; s.flags.miningStarted = true; s.flags.tutor = 0; s.feat = null;
+        const pc = g.facObjects('kinder').find((o) => o.type === 'tower'); pc.parts = { mobo: 'h55', cpu: 'cel33', psu: 'psu650', gpus: [] }; pc.mode = 'on'; pc.os = 'xp'; g.dayUpdate(true);
+        const out = [];
+        for (const id of ['rhd4850', 'rhd5870']) {
+          const c0 = { ...g.coinRates() };
+          const it = g.partList('gpu').find((x) => x.id === id); if (!it) { out.push({ id, miss: true }); continue; }
+          const coin = g.bestCoin(it.hash, it.vram), shop = coin ? g.revenueNow(it.hash, coin, it.vram) : 0; // so rechnen Shop („Schürft allein“) und Teile-Auswahl im Inspektor
+          ui.jumpBase(); pc.parts.gpus = [id]; g.dayUpdate(true);
+          const c1 = g.coinRates(), insp = Object.keys({ ...c0, ...c1 }).reduce((x, k) => x + ((c1[k] || 0) - (c0[k] || 0)) * (g.price(k) || 0), 0); // Zuwachs, wie ihn Inspektor und HUD (Coins × Kurs) zeigen
+          let fly = ''; const orig = ui.jumpFly; ui.jumpFly = (txt) => { fly = txt; }; ui.inputAt = performance.now(); ui.jumpCheck(); ui.jumpFly = orig;
+          out.push({ id, coin, shop, insp, fly, px: g.price(coin || 'BTC') });
+          pc.parts.gpus = []; g.dayUpdate(true);
+        }
+        return out;
+      });
+      // Gewinn/Tag (HUD, Bude) und „+x BTC/Tag“ × Kurs: dieselbe Quelle
+      const e = await t.hw(() => { const { game: g, ui } = window.__hw, pc = g.facObjects('kinder').find((o) => o.type === 'tower'); pc.parts.gpus = ['rhd5870']; g.dayUpdate(true); const cr = Object.entries(g.coinRates()).reduce((x, [k, n]) => x + n * (g.price(k) || 0), 0), rev = g.dailyProfit().rev;
+        // Ungelesen: Dock ↔ Handy/PC (unreadChats) – auch mit offener Entscheidung
+        g.s.messages.forEach((m) => { m.read = false; }); g.s.ev.open ||= { id: 'test', day: g.s.day, until: g.s.day + 14 }; ui.dock(); const db = [...document.querySelectorAll('#dock *')].find((b) => /Handy/.test(b.textContent) && b.children.length); const dn = +(db?.textContent.match(/\d+(?!.*\d)/)?.[0] || 0); g.s.ev.open = null;
+        const w = window.__hw.world; return { cr, rev, dock: dn, unread: w.pcUnread ? w.pcUnread() : null, dockFound: !!db }; });
+      t.check(Math.abs(e.cr - e.rev) <= 0.001 * Math.max(1, e.cr), `Gewinn-Zeile nimmt denselben Ertrag wie „BTC/Tag“ × Kurs (${e.rev.toFixed(4)} = ${e.cr.toFixed(4)} $)`);
+      if (e.dockFound && e.unread != null) t.check(e.dock === e.unread, `Ungelesen: Dock „Handy ${e.dock}“ = Handy/PC ${e.unread} (auch mit offener Entscheidung)`); else t.warn(false, `Ungelesen nicht verglichen (Dock gefunden: ${e.dockFound}, PC-Zähler: ${e.unread})`);
+      for (const x of r) {
+        if (x.miss) { t.note(`${x.id} gibt es heute nicht im Shop – übersprungen`); continue; }
+        const rel = Math.abs(x.shop - x.insp) / Math.max(1e-9, x.insp);
+        t.check(x.shop > 0 && rel < 0.01, `${x.id}: Shop ${x.shop.toFixed(4)} $/Tag = Zuwachs nach Einbau ${x.insp.toFixed(4)} $/Tag (Abweichung ${(rel * 100).toFixed(2)} %)`);
+        const m = /\+([\d.,]+)\s*(\S+)\/Tag/.exec(x.fly || ''); // Sprung zeigt Coins oder $
+        if (m) { const v = parseFloat(m[1].replace(/\./g, '').replace(',', '.')), usd = m[2] === '$' ? v : v * x.px; t.check(Math.abs(usd - x.insp) / x.insp < 0.02, `${x.id}: Sprung „${x.fly}“ passt zum Zuwachs (${usd.toFixed(4)} ≈ ${x.insp.toFixed(4)} $)`); }
+        else t.warn(false, `${x.id}: keine Sprung-Zahl gesehen („${x.fly}“)`);
+      }
     },
   },
 ];

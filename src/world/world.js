@@ -1075,6 +1075,7 @@ export class World {
     if (this.looseGroup) { this.looseGroup.visible = m !== 'title' && !!this.room?.looseSpots; this.glow.enabled = m !== 'title' && this.glow.selectedObjects.length > 0; }
     if (m !== 'play') { this.aim = null; this.onAim?.(null); if (!this.selected) this.selBox.visible = false; this.popups?.forEach((p) => (p.visible = false)); }
     this.onModeChange?.(m);
+    if (m !== 'play') this.onLockChange?.(!!document.pointerLockElement); // Hinweis „Klicken zum Spielen“ hängt auch am Modus: Fenster auf, ohne dass sich der Mausfang ändert (Maus war schon frei) → Hinweis weg
   }
   requestLock() {
     if (this.touchMode || this.mode !== 'play' || document.pointerLockElement === this.canvas) return;
