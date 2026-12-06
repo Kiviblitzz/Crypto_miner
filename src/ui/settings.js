@@ -43,6 +43,7 @@ export function initSettings({ world, ui, audio }) {
 
   // ---------- Öffnen / Schließen ----------
   function build() {
+    // feste Kartenhöhe: die Karte springt beim Reiterwechsel nicht, der Inhalt scrollt (.set-body)
     root = h(`<div id="settings" class="hidden" role="dialog" aria-modal="true" aria-labelledby="set-title"><div class="set-card">
       <div class="set-head"><h2 id="set-title">Einstellungen</h2><button class="set-x" title="Zurück (Esc)" aria-label="Zurück">✕</button></div>
       <div class="set-tabs" role="tablist">${TABS.map(([id, l]) => `<button class="set-tab" role="tab" data-t="${id}">${l}</button>`).join('')}</div>
@@ -97,7 +98,7 @@ export function initSettings({ world, ui, audio }) {
     body.append(row('Bildrate begrenzen', 'Höchstens so viele Bilder pro Sekunde', seg(P.FPS_STEPS.map((n) => [n, n ? String(n) : 'Aus']), s.fps, (n) => { P.set({ fps: n }); world.setFpsLimit?.(n); render(); }, 'Bildrate')));
     const fs = platform.isFullscreen();
     body.append(row('Vollbild', '', toggle(fs, (on) => { platform.setFullscreen(on); P.set({ fullscreen: on }); setTimeout(render, 250); })));
-    body.append(row('Auflösung', 'Weniger Bildpunkte – läuft flüssiger', seg(P.SCALE_STEPS.map((v) => [v, pct(v)]), s.scale, (v) => { P.set({ scale: v }); world.setRenderScale?.(v); render(); }, 'Auflösung')));
+    body.append(row('Bildschärfe', 'Weniger = flüssiger', seg(P.SCALE_STEPS.map((v) => [v, pct(v)]), s.scale, (v) => { P.set({ scale: v }); world.setRenderScale?.(v); render(); }, 'Bildschärfe')));
     if (platform.canResize()) {
       const sizes = (platform.displaySizes() || []).filter((x) => Array.isArray(x) && x.length === 2), cur = fs && s.win ? s.win : [window.innerWidth, window.innerHeight];
       if (sizes.length) {

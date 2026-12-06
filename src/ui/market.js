@@ -66,7 +66,7 @@ export class Market {
   get atMonitor() { return this.where === 'pc'; }
   get open() { return !!this.where && this.tab === 'market'; } // Börsen-Reiter ist zu sehen
   // Reiter nur mit Freischaltung (sonst ausgeblendet); der Shop am Monitor nur am PC in der Wohnung (UI.monitorUse)
-  // Nachrichten und Bank (ab der ersten Abrechnung) nur am PC in der Wohnung – auch, wenn er als Fenster aufgeht (kleiner Bildschirm)
+  // Nachrichten und Konto (ab der ersten Abrechnung) nur am PC in der Wohnung – auch, wenn er als Fenster aufgeht (kleiner Bildschirm)
   tabs() { const g = this.g, pc = this.where === 'pc' || this.pcWin; return [['shop', g.has('build') && (this.where !== 'pc' || ['both', 'shop'].includes(this.ui.monitorUse(this.prop)))], ['market', g.has('market')], ['msgs', pc], ['bank', pc && this.bankOk()]].filter(([, ok]) => ok).map(([t]) => t); }
   bankOk() { const s = this.g.s; return (s.stats?.bills || 0) > 0 || !!s.bills?.open || !!s.bills?.hist?.length; }
 
@@ -102,7 +102,7 @@ export class Market {
     const s = this.g.s, les = this.g.lesson?.(); // erster Reiter: Ungelesenes, sonst was gerade dran ist (Anlernen), sonst der zuletzt benutzte
     const first = mon === 'msgs' || unreadChats(s) ? 'msgs' : les === 'market' ? 'market' : les === 'build' || (s.flags.cpuStart && !s.flags.gpuOrdered && !s.flags.boughtGpu) ? 'shop' : this.pcTab || 'market';
     const P = this.canZoom() && prop?.label === 'PC-Monitor' ? this.w.focusMonitor?.({ page: true, top: this.topEdge() }) : null; // nur der PC-Monitor hat einen Bildschirm zum Heranfahren (der alte Fernseher nicht)
-    if (!P) { if (this.where) return; this.pcWin = true; this.openWindow(first); return; } // kleiner Bildschirm: als Fenster, aber mit Nachrichten und Bank
+    if (!P) { if (this.where) return; this.pcWin = true; this.openWindow(first); return; } // kleiner Bildschirm: als Fenster, aber mit Nachrichten und Konto
     this.ui.openUI();
     this.where = 'pc'; this.openedAt = performance.now();
     this.browser('pc'); this.size(P);
@@ -125,7 +125,7 @@ export class Market {
     this.renderTabs();
     if (tab === 'shop') {
       this.closePicker(true); this.hostShop();
-      if (was !== 'shop') { const s = g.s; if (s.flags.cpuStart && !s.goals.gpuorder) { ui.cat = 'parts'; ui.partTab = 'gpu'; } } // erste Grafikkarte: gleich bei den Grafikkarten
+      if (was !== 'shop') { const s = g.s; if (s.flags.cpuStart && !s.goals.gpuorder) { ui.cat = 'parts'; ui.partTab = 'gpu'; } else if (g.has('rigs') && (g.lesson?.() === 'rigs' || ui.shownGoal?.id === 'rig2')) ui.cat = 'rigs'; } // erste Grafikkarte: gleich bei den Grafikkarten; „Mehr PCs“ und „Zweiten PC bauen“: bei den Rigs
       document.body.classList.add('show-build'); ui.build(true); g.learned?.('build');
     } else if (tab === 'msgs') { document.body.classList.remove('show-build'); if (was !== 'msgs') this.chat.who = null; this.renderChat(); }
     else if (tab === 'bank') { document.body.classList.remove('show-build'); g.learned?.('konto'); this.renderBank(); }
@@ -134,7 +134,7 @@ export class Market {
   }
   renderTabs() {
     const bar = this.el?.querySelector('.mkb-tabs'); if (!bar) return; const tabs = this.tabs(); this.tabKey = this.tabSig(); bar.innerHTML = '';
-    const L = { shop: 'Shop', market: 'Börse', msgs: 'Nachrichten', bank: 'Bank' }, K = { shop: KH('build'), market: KH('market') }, un = unreadChats(this.g.s), owe = !!this.g.s.bills?.open;
+    const L = { shop: 'Shop', market: 'Börse', msgs: 'Nachrichten', bank: 'Konto' }, K = { shop: KH('build'), market: KH('market') }, un = unreadChats(this.g.s), owe = !!this.g.s.bills?.open;
     for (const t of tabs) { const n = t === 'msgs' && un ? `<i class="mkb-n">${un}</i>` : t === 'bank' && owe ? '<i class="mkb-n warn">!</i>' : ''; const b = h(`<button class="mkb-tab ${t === this.tab ? 'on' : ''}">${ICON[t === 'market' ? 'chart' : t]}<span>${L[t]}</span>${K[t] ? `<kbd>${K[t]}</kbd>` : ''}${n}</button>`); b.onclick = () => this.setTab(t); bar.append(b); }
   }
   // Der Katalog (#build) wandert in den Shop-Reiter und beim Schließen zurück an seinen Platz im HUD
@@ -161,11 +161,11 @@ export class Market {
     if (this.tabSig() !== this.tabKey) this.renderTabs(); // neu freigeschaltet: Reiter erscheint; neue Nachricht: Zähler
   }
   tabSig() { return this.tabs().join() + this.tab + unreadChats(this.g.s) + (this.g.s.bills?.open ? '!' : ''); }
-  // ---------- Nachrichten und Bank (nur am PC) ----------
+  // ---------- Nachrichten und Konto (nur am PC) ----------
   renderChat() { const pane = this.el?.querySelector('.mkb-msgs'); if (!pane) return; if (this.chat.el.parentNode !== pane) pane.replaceChildren(this.chat.el); this.chat.render(); }
   renderBank() {
     const pane = this.el?.querySelector('.mkb-bank'); if (!pane) return; const top = pane.scrollTop;
-    const box = h('<div class="mkb-bankin"><h2>Online-Banking</h2><div class="phone"></div></div>');
+    const box = h('<div class="mkb-bankin"><h2>Konto</h2><div class="phone"></div></div>');
     this.ui.phoneKonto(box.querySelector('.phone'), { re: () => this.renderBank(), toMarket: () => this.setTab('market'), inline: true });
     pane.replaceChildren(box); pane.scrollTop = top;
   }
@@ -241,7 +241,7 @@ export class Market {
     che.className = `mkp-ch ${ch == null ? '' : ch >= 0 ? 'up' : 'down'}`; che.innerHTML = ch == null ? '' : `${pct(ch)}<span>in 7 Tagen</span>`;
     // Bestand und Ertrag (immer als Coins gekennzeichnet)
     const hd = this.hold(c.id), r = coinRate(g, c.id), who = r.devices > 1 ? 'Deine Rechner schürfen' : 'Dein PC schürft';
-    const coldTxt = hd.cold > 0 && g.has('cold') ? ` · ${fmtCoin(hd.cold)} in der Cold-Wallet` : '';
+    const coldTxt = hd.cold > 0 ? ` · ${fmtCoin(hd.cold)} in der Cold-Wallet` : ''; // auch ohne freigeschaltete Cold-Wallet (alte Stände): sonst fehlen die Coins scheinbar
     el.querySelector('.mkp-facts').innerHTML = `<div class="mkp-fact"><span>Du hast</span><b>${fmtCoin(hd.total)} ${c.id}</b><small>${approx(hd.total * p)}${coldTxt}</small></div>`
       + `<div class="mkp-fact"><span>${who}</span><b>${r.perDay > 0 ? `≈ ${fmtCoin(r.perDay)} ${c.id}/Tag` : 'gerade nichts'}</b><small>${r.perDay > 0 ? `(${approx(r.perDay * p)})` : c.id === 'BTC' ? 'Läuft er? Schau mal nach.' : `Kein Gerät rechnet an ${esc(c.id)}`}</small></div>`;
     this.renderAct(); this.renderMore();
@@ -255,7 +255,7 @@ export class Market {
   renderAct() {
     const el = this.pg; if (!el) return;
     const g = this.g, s = g.s, ui = this.ui, c = this.coin(), p = g.price(c.id), box = el.querySelector('.mkp-act');
-    const hd = this.hold(c.id), sellV = hd.ex * p * (1 - this.fee()), canSell = sellV >= 0.01, canBuy = g.has('buycoins') && s.cash >= 0.01 && p > 0, canLim = canSell && this.limitOk();
+    const hd = this.hold(c.id), sellV = hd.ex * p * (1 - this.fee()), canSell = sellV >= 0.01 && (c.id !== 'BTC' || ui.sellWorth?.() !== false), canBuy = g.has('buycoins') && s.cash >= 0.01 && p > 0, canLim = canSell && this.limitOk();
     const ok = { sell: canSell, buy: canBuy, limit: canLim }, T = ui.trade && ui.trade.open && ok[ui.trade.mode] ? ui.trade : null;
     box.innerHTML = ''; box.className = 'mkp-act';
     if (T) { // Betragsauswahl: 25 % · 50 % · Alles (bei Limit-Orders dazu der Kurs), Vorschau nach Gebühr, Bestätigen
@@ -272,7 +272,13 @@ export class Market {
       box.querySelector('.mkp-no').onclick = () => this.closePicker();
       return;
     }
-    if (!canSell && !canBuy) { // nichts zu verkaufen: Hinweis statt grauer Knöpfe
+    if (!canSell && hd.ex * p < 0.01 && hd.cold * p >= 0.01) { // Coins nur in der Cold-Wallet: Hinweis mit dem einen Knopf, der weiterhilft (Kaufen bleibt daneben)
+      box.classList.add('mkp-msg'); box.innerHTML = `${ICON.wait}<p>Deine Coins liegen in der Cold-Wallet.</p>`;
+      const b = h('<button class="mkp-big sell mkp-fetch">Auf die Börse holen</button>'); b.onclick = () => { g.transfer(c.id, false); this.render(); }; box.append(b);
+      if (canBuy) { const bb = h(`<button class="mkp-big buy">${ICON.buy}<span>Kaufen</span></button>`); bb.onclick = () => this.openPicker('buy'); box.append(bb); }
+      return;
+    }
+    if (!canSell && !canBuy) { // nichts zu verkaufen: Hinweis statt grauer Knöpfe (vor dem ersten Verkauf auch, solange es sich nicht lohnt)
       const r = coinRate(g, c.id).perDay, cold = hd.cold * p >= 0.01;
       const t = cold ? 'Deine Coins liegen in der Cold-Wallet. Hol sie auf die Börse, dann kannst du verkaufen.'
         : r > 0 ? (s.stats.sold > 0 ? 'Alles verkauft. Dein PC schürft schon weiter – komm in ein paar Tagen wieder.' : 'Dein PC schürft gerade. Komm in ein paar Tagen wieder, dann lohnt sich das Verkaufen.')
@@ -286,11 +292,12 @@ export class Market {
   // Freigeschaltete Extras: Cold-Wallet und Auto-Verkauf, klein unten
   renderMore() {
     const el = this.pg, g = this.g, s = g.s, ui = this.ui, c = this.coin(), box = el.querySelector('.mkp-more'); box.innerHTML = '';
-    if (g.has('cold')) {
-      const w = s.wallet[c.id], toEx = w.cold > 0 && w.ex <= 0;
-      const row = h(`<div class="mkp-opt"><span>Cold-Wallet <b>${fmtCoin(w.cold)} ${c.id}</b></span><button>${toEx ? 'Auf die Börse holen' : 'Einlagern'}</button><label><input type="checkbox" ${s.payoutCold ? 'checked' : ''}/>Neue Coins gleich dorthin</label></div>`);
-      row.querySelector('button').onclick = () => { if (c.id === 'BTC' && !toEx) { const pd = this.hold('BTC').pend; if (pd > 0 && !s.payoutCold) g.creditPending('BTC', pd); } g.transfer(c.id, !toEx); this.render(); };
-      row.querySelector('input').onchange = (e) => { s.payoutCold = e.target.checked; this.render(); };
+    const cw = s.wallet[c.id] || { ex: 0, cold: 0 }, coldOn = g.has('cold'), onlyCold = cw.cold > 0 && this.hold(c.id).ex * (g.price(c.id) || 0) < 0.01; // nur in der Cold-Wallet: den Knopf zeigt schon der Hinweis oben (renderAct)
+    if (coldOn || (cw.cold > 0 && !onlyCold)) { // vor dem Freischalten nur, wenn dort schon Coins liegen – dann nur zum Zurückholen
+      const w = cw, toEx = !coldOn || (w.cold > 0 && w.ex <= 0);
+      const row = h(`<div class="mkp-opt"><span>Cold-Wallet <b>${fmtCoin(w.cold)} ${c.id}</b></span>${onlyCold ? '' : `<button>${toEx ? 'Auf die Börse holen' : 'Einlagern'}</button>`}${coldOn ? `<label><input type="checkbox" ${s.payoutCold ? 'checked' : ''}/>Neue Coins gleich dorthin</label>` : ''}</div>`);
+      const tb = row.querySelector('button'); if (tb) tb.onclick = () => { if (c.id === 'BTC' && !toEx) { const pd = this.hold('BTC').pend; if (pd > 0 && !s.payoutCold) g.creditPending('BTC', pd); } g.transfer(c.id, !toEx); this.render(); };
+      const cb = row.querySelector('input'); if (cb) cb.onchange = (e) => { s.payoutCold = e.target.checked; this.render(); };
       box.append(row);
     }
     if (g.has('autosell')) {

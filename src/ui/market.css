@@ -44,7 +44,7 @@
 .mkb-pc .mkp-in .mkp-chart { min-height: 0; }
 body.at-monitor #sites, body.at-monitor #goals, body.at-monitor #dock, body.at-monitor #ticker, body.at-monitor #keys, body.at-monitor #tut,
 body.at-monitor #crosshair, body.at-monitor #prompt, body.at-monitor #objmark, body.at-monitor #clickhint, body.at-monitor #hint, body.at-monitor #featcards, body.at-monitor #heat { display: none !important; }
-body.at-monitor #toasts { top: 16px !important; bottom: auto !important; } /* Meldungen oben zwischen Kontostand und Datum, nicht über den Knöpfen */
+body.at-monitor #toasts { left: 50% !important; right: auto !important; transform: translateX(-50%) !important; align-items: center !important; top: auto !important; bottom: 14px !important; } /* Meldungen unten in der Mitte: oben verdeckten sie Datum und Tempo */
 
 /* Als Fenster: unter Kontostand und Datum, darunter abgedunkelt; der PC-Konfigurator (#modal) darf darüber */
 #mkwin { position: fixed; inset: 0; z-index: 29; background: rgba(4, 5, 8, .5); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); animation: fadeIn .18s ease-out; }

@@ -4,7 +4,17 @@
 // Regel: so spielen wie ein Mensch (Tasten, Klicks). Wo das nicht geht, Zustand über window.__hw setzen und mit t.note() sagen.
 // Zeit läuft nur über t.advance(ms) / t.hold(taste, ms) (Schritt-Modus); Wartezeiten mit t.wait(ms) nur für Echtzeit-Timer im Spiel.
 
+import { toDay } from '../../src/data/history.js';
+import { DIFFICULTY, CHAPTERS } from '../../src/data/world.js';
+import { ACHIEVEMENTS } from '../../src/data/achievements.js';
+import { EVENT } from '../../src/data/events.js';
+import { fmtCoin } from '../../src/sim/game.js';
+import { SCENARIOS_WELT } from './scenarios-welt.mjs';
+import { UI_SCENARIOS } from './scenarios-ui.mjs';
+
 const words = (s) => (s || '').split(/\s+/).filter(Boolean).length;
+// sichtbar: nicht .hidden, hat eine Fläche, nicht unsichtbar gestellt (offsetParent taugt nicht: bei position: fixed immer null)
+const visible = (page, sel) => page.evaluate((q) => { const e = document.querySelector(q); if (!e || e.classList.contains('hidden') || !e.getClientRects().length) return false; const cs = getComputedStyle(e); return cs.visibility !== 'hidden' && cs.display !== 'none'; }, sel);
 const daysBetween = (a, b) => Math.round((new Date(b) - new Date(a)) / 86400000);
 
 export const SCENARIOS = [
@@ -151,4 +161,215 @@ export const SCENARIOS = [
       t.check(st.player.y > -0.5 && st.player.y < 3, `Spieler steht auf dem Boden (y=${st.player.y})`);
     },
   },
+  // ---------- Runde 1 (Loop): Spiel-Logik ----------
+  {
+    name: 'papa-sackgasse', title: 'Pleite in der Wohnung: Papa hilft bis 5.000 $ (Abkürzung)',
+    async run(t) {
+      await t.newGame('normal');
+      t.note('Anlernen und 700 Tage per window.__hw (nur CPU, keine Karte); jede Mahnung mit Papa beantwortet.');
+      const r = await t.hw(() => {
+        const { game: g } = window.__hw; const s = g.s;
+        g.readLetter('deniz'); g.readLetter('papa'); for (const k of Object.keys(s.loose || {})) g.pickUp(k); for (const k of ['mobo', 'cpu', 'psu']) g.installLoose(1, k); g.startMining(1);
+        let refused = '';
+        for (let i = 0; i < 700; i++) { g.advanceDay(); const o = s.ev.open; if (!o) continue; if (o.id === 'mahnung') { const why = g.papaHelpWhy(); if (!why) g.papaHelp(); else if (!refused && why !== 'Es ist nichts offen') refused = `${why} (Darlehen ${Math.round(g.papaLeft())} $)`; } s.ev.open = null; }
+        return { cut: !!s.fac.kinder?.cut, loan: Math.round(g.papaLeft()), refused, blocker: g.blocker?.()?.text || '' };
+      });
+      t.check(!r.refused || r.loan >= 4500, `Papa hilft bis 5.000 $ (verweigert: „${r.refused || '-'}“)`);
+      t.check(!r.cut || !!r.blocker, `Strom aus: Hindernis gemeldet („${r.blocker}“)`);
+    },
+  },
+  {
+    name: 'kein-angebot-nach-sieg', title: 'Nach der Milliarde kein Kaufangebot von Kral (Abkürzung)',
+    async run(t) {
+      await t.newGame('normal');
+      const made = await t.hw((d) => { const { game: g } = window.__hw; const s = g.s; s.flags.miningStarted = true; s.flags.gmbh = true; s.fin.wonDay = d - 30; s.day = d; g.advanceDay(); return !!s.flags.offerMade; }, toDay('2021-05-26'));
+      t.check(!made, 'Kein Kral-Angebot nach dem Sieg');
+    },
+  },
+  {
+    name: 'umschlag-geld', title: 'Papas Umschlag bringt das Startgeld (Abkürzung)',
+    async run(t) {
+      await t.newGame('normal');
+      const r = await t.hw(() => {
+        const { game: g } = window.__hw; const s = g.s; let ev = 0; g.on('cashIn', (a) => { ev += a; });
+        const before = s.cash, env = s.envelope; g.readLetter('papa');
+        return { before, env, after: s.cash, ev, total: s.papaLoan?.total };
+      });
+      t.check(r.before === 0 && r.env > 0, `Start ohne Geld, Umschlag mit ${r.env} $ (Konto ${r.before} $)`);
+      t.check(r.after === r.total && r.ev === r.total, `Einstecken bucht ${r.total} $ (Konto ${r.after} $, Ereignis ${r.ev} $)`);
+    },
+  },
+  {
+    name: 'ziel-nach-rig2', title: 'Nach „Zwei PCs schürfen!“ ist der Grund fürs nächste Ziel sofort da (Abkürzung)',
+    async run(t) {
+      await t.newGame('normal');
+      t.note('Anlernen, Karte und zweiter PC per window.__hw.');
+      const r = await t.hw(() => {
+        const { game: g } = window.__hw; const s = g.s;
+        g.readLetter('deniz'); g.readLetter('papa'); for (const k of Object.keys(s.loose || {})) g.pickUp(k); for (const k of ['mobo', 'cpu', 'psu']) g.installLoose(1, k); g.startMining(1);
+        g.buyPart('rhd5770', 1); g.installPart(1, 'rhd5770'); s.stats.sold = 1;
+        const o = g.addObject('kinder', 'tower', 0.75, 0.75, 0, { mobo: 'h55', cpu: 'cel33', psu: 'psu400', gpus: ['rhd5770'] }, true); o.mode = 'auto'; o.os = 'xp'; g.dayUpdate(true);
+        return { rig2: !!s.goals.rig2, krause: s.messages.some((m) => m.id === 'mKrause'), day: s.day };
+      });
+      t.check(r.rig2 && r.krause, `Herr Krause meldet sich gleich nach dem zweiten PC (rig2=${r.rig2}, mKrause=${r.krause})`);
+    },
+  },
+  {
+    name: 'endlos-halving', title: 'Freies Spiel: nur das Halving offen → Warteziel statt „Alle geschafft“ (Abkürzung)',
+    async run(t) {
+      await t.newGame('normal');
+      const r = await t.hw((d) => {
+        const { game: g } = window.__hw; const s = g.s; s.flags.miningStarted = true; s.flags.won = true; s.chapter = 6; s.day = d; // Kapitel 6 = nach dem letzten (CHAPTERS.length)
+        for (const id of ['eh10', 'allplus', 'mw120', 'kraftwerk', 'stiftung', 'campus', 'cold1000', 'service', 'eigentum', 'bn10', 'kral']) s.egoals.done[id] = d;
+        const go = g.endlessGoal(); return { id: go?.id, waiting: !!go?.waiting, text: go?.text || '' };
+      }, toDay('2026-11-20'));
+      t.check(r.id === 'halving' && r.waiting, `Warteziel Halving (id=${r.id}, waiting=${r.waiting}, „${r.text}“)`);
+    },
+  },
+  // ---------- Runde 1 (Loop): Daten, Texte, Menüs ----------
+  {
+    name: 'schwierigkeit-namen', title: 'Schwierigkeit: Entspannt / Normal / Schwer, Esc und „Zurück“ führen zum Titel',
+    async run(t) {
+      t.check(['easy', 'normal', 'hard'].every((k) => DIFFICULTY[k]), 'IDs easy/normal/hard bleiben');
+      t.check(DIFFICULTY.easy.name === 'Entspannt' && DIFFICULTY.normal.name === 'Normal' && DIFFICULTY.hard.name === 'Schwer', 'Namen Entspannt/Normal/Schwer');
+      t.check(Object.values(DIFFICULTY).every((d) => !('tips' in d)), 'kein totes Feld „tips“ mehr');
+      for (const d of Object.values(DIFFICULTY)) t.warn(words(d.desc) <= 7, `Beschreibung kurz: „${d.desc}“ (${words(d.desc)} Wörter)`);
+      await t.state('Titelbild');
+      await t.page.click('#btn-new'); await t.wait(300);
+      const names = await t.page.evaluate(() => [...document.querySelectorAll('.diff-pick [data-diff]')].map((b) => b.dataset.diff + ':' + b.querySelector('.bt').firstChild.textContent.trim()));
+      t.check(names.join(',') === 'easy:Entspannt,normal:Normal,hard:Schwer', `Knöpfe: ${names.join(', ')}`);
+      await t.shot('wahl');
+      await t.press('Escape'); await t.wait(300);
+      t.check(!(await t.page.$('.diff-pick')) && (await visible(t.page, '#btn-new')), 'Esc: zurück zum Titelbild');
+      await t.page.click('#btn-new'); await t.wait(300);
+      await t.page.click('.dp-back'); await t.wait(300);
+      t.check(!(await t.page.$('.diff-pick')) && (await visible(t.page, '#btn-new')), '„Zurück“: zurück zum Titelbild');
+    },
+  },
+  {
+    name: 'schwierigkeit-platzwahl', title: 'Mit Spielstand: Esc bei der Schwierigkeit führt zurück zur Platzwahl',
+    async run(t) {
+      await t.newGame('normal');
+      await t.hw(() => window.__hw.game.save());
+      await t.reload();
+      await t.page.click('#btn-new'); await t.wait(300);
+      t.check(await visible(t.page, '#svwin'), 'Platzwahl offen');
+      await t.page.evaluate(() => [...document.querySelectorAll('#svwin .pick')].find((r) => /Frei/.test(r.textContent))?.click()); await t.wait(300);
+      t.check(!!(await t.page.$('.diff-pick')), 'freier Platz → Schwierigkeitswahl');
+      await t.press('Escape'); await t.wait(300);
+      t.check(!(await t.page.$('.diff-pick')) && (await visible(t.page, '#svwin')), 'Esc: zurück zur Platzwahl');
+      await t.press('Escape'); await t.wait(300);
+      t.check(!(await visible(t.page, '#svwin')) && (await visible(t.page, '#btn-new')), 'noch mal Esc: Titelbild');
+    },
+  },
+  {
+    name: 'pause-ohne-hotkeys', title: 'Pause-Menü: nur Esc wirkt, Fenster-Tasten und Tempo nicht',
+    async run(t) {
+      await t.newGame('normal');
+      let st = await t.state('Start');
+      if (st.screen !== 'play') { await t.press('Escape'); await t.wait(400); }
+      await t.hw(() => { const g = window.__hw.game; for (const f of ['build', 'market', 'skills', 'speed2']) g.s.feat[f] ||= 1; });
+      t.note('Shop, Börse, Fähigkeiten und Tempo über window.__hw freigeschaltet');
+      await t.press('Escape'); await t.wait(450);
+      st = await t.state('Pause');
+      t.check(st.paused, 'Esc öffnet die Pause');
+      const sp0 = await t.hw(() => window.__hw.game.s.speed);
+      for (const k of ['KeyB', 'KeyM', 'KeyT', 'Space', 'Digit2']) await t.press(k);
+      const r = await t.hw(() => ({ paused: window.__hw.ui.paused, modal: window.__hw.ui.modalKind, build: document.body.classList.contains('show-build'), speed: window.__hw.game.s.speed }));
+      t.check(r.paused && !r.modal && !r.build, `Pause bleibt, kein Fenster offen (${JSON.stringify(r)})`);
+      t.check(r.speed === sp0, `Tempo unverändert (${sp0} → ${r.speed})`);
+      t.check(await t.page.evaluate(() => document.querySelector('#pause-menu .bt')?.textContent === 'Hauptmenü'), 'Knopf heißt „Hauptmenü“');
+      t.check(!(await visible(t.page, '#pause-quit')), '„Beenden“ im Browser versteckt');
+      await t.press('Escape'); await t.wait(450);
+      t.check(!(await t.hw(() => window.__hw.ui.paused)), 'Esc schließt die Pause wieder');
+    },
+  },
+  {
+    name: 'esc-mit-fokus', title: 'Esc wirkt auch, wenn ein Regler den Fokus hat',
+    async run(t) {
+      await t.newGame('normal');
+      await t.hw(() => { const g = window.__hw.game; g.s.feat.skills ||= 1; window.__hw.ui.skills(); });
+      t.note('Fähigkeiten über window.__hw geöffnet; Test-Regler eingefügt (im Spiel: Leistungsziel im Inspektor)');
+      await t.wait(300);
+      await t.page.evaluate(() => { const r = Object.assign(document.createElement('input'), { type: 'range' }); document.querySelector('.skt-head').append(r); r.focus(); });
+      await t.press('Escape'); await t.wait(300);
+      const r = await t.hw(() => ({ modal: window.__hw.ui.modalKind, mode: window.__hw.world.mode, focus: document.activeElement?.type || document.activeElement?.tagName }));
+      t.check(!r.modal, `Fenster zu (${JSON.stringify(r)})`);
+    },
+  },
+  {
+    name: 'skills-1366', title: 'Fähigkeiten-Baum bei 1366×768: Äste und Namen ganz im Bild, Hilfezeile verdeckt nichts',
+    async run(t) {
+      await t.page.setViewportSize({ width: 1366, height: 768 });
+      await t.newGame('normal');
+      await t.hw(() => { window.__hw.game.s.feat.skills ||= 1; window.__hw.ui.skills(); });
+      t.note('Fähigkeiten über window.__hw geöffnet');
+      await t.wait(1800);
+      const r = await t.page.evaluate(() => {
+        const v = document.querySelector('.skt-view').getBoundingClientRect(), f = document.querySelector('.skt-foot');
+        const fr = f.getBoundingClientRect(), hit = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+        const lanes = [...document.querySelectorAll('.skt-lane')].map((e) => ({ t: e.textContent, r: e.getBoundingClientRect() }));
+        return { out: lanes.filter((l) => l.r.top < v.top || l.r.bottom > v.bottom || l.r.left < v.left || l.r.right > v.right).map((l) => l.t), under: lanes.filter((l) => hit(l.r, fr)).map((l) => l.t), foot: f.textContent };
+      });
+      t.check(!r.out.length, `alle Ast-Namen im Bild (draußen: ${r.out.join(', ') || '–'})`);
+      t.check(!r.under.length, `Hilfezeile verdeckt keinen Ast-Namen (${r.under.join(', ') || '–'})`);
+      t.check(/anklicken/.test(r.foot), `Hilfezeile sagt „anklicken“ (${r.foot})`);
+      await t.shot('baum');
+    },
+  },
+  {
+    name: 'einstellungen-hoehe', title: 'Einstellungen: Karte bleibt beim Reiterwechsel gleich hoch',
+    async run(t) {
+      await t.page.click('#btn-settings'); await t.wait(300);
+      const hs = [];
+      for (const tab of ['gfx', 'snd', 'ctl', 'keys', 'lang']) { await t.page.click(`.set-tab[data-t="${tab}"]`); await t.wait(150); hs.push(await t.page.evaluate(() => Math.round(document.querySelector('#settings .set-card').getBoundingClientRect().height))); }
+      t.check(new Set(hs).size === 1, `gleiche Höhe (${hs.join(' / ')} px)`);
+      await t.page.click('.set-tab[data-t="gfx"]'); await t.wait(150);
+      t.check(await t.page.evaluate(() => /Bildschärfe/.test(document.querySelector('#settings .set-body').textContent) && !/Auflösung/.test(document.querySelector('#settings .set-body').textContent)), '„Bildschärfe“ statt „Auflösung“');
+      t.check(!(await visible(t.page, '#btn-quit')), '„Beenden“ im Titel nur im Desktop-Build');
+    },
+  },
+  {
+    name: 'daten-kapitel6-tueftler-opa', title: 'Daten: Kapitel 6 endet mit bn1, Tüftler zählt Gelerntes, Opas Zähler kommt mit dem Nachtstrom-Ziel',
+    async run(t) {
+      const last = CHAPTERS[CHAPTERS.length - 1];
+      t.check(last.goals.map((g) => g.id).join(',') === 'bn1', `Kapitel 6: nur Pflichtziel bn1 (${last.goals.map((g) => g.id).join(',')})`);
+      const eh1 = last.bonus.find((b) => b.id === 'eh1');
+      t.check(!!eh1 && eh1.from({ goals: {} }) && !eh1.from({ goals: { eh1: 1 } }), 'eh1 ist Bonus – nur für Stände, die es nicht schon als Ziel haben');
+      for (const ch of CHAPTERS) for (const b of ch.bonus || []) t.warn(words(b.text) <= 6, `Bonus kurz: „${b.text}“`);
+      const tk = ACHIEVEMENTS.find((a) => a.id === 'tinker');
+      t.check(!tk.check({ sk: { src: { a: 'pts', b: 'pts', c: 'msg', d: 'migr', e: 'pts' } } }), 'Tüftler: Geschenktes/Übernommenes zählt nicht');
+      t.check(tk.check({ sk: { src: { a: 'pts', b: 'book', c: 'forum', d: 'pts', e: 'pts' } } }), 'Tüftler: fünf selbst gelernte reichen');
+      const oz = EVENT.opazaehler, base = { unlocked: ['kinder', 'keller'], fac: { keller: { up: {} } }, stats: {}, goals: {}, chapter: 0 };
+      t.check(!oz.when, 'Opas Zähler hängt an keinem Datum mehr');
+      t.check(!oz.cond({ ...base }), 'Kapitel 0: noch nicht');
+      t.check(oz.cond({ ...base, chapter: 1, goals: { openrig: 1 } }), 'Kapitel 1 nach dem offenen Rig: kommt');
+      t.check(!oz.cond({ ...base, chapter: 1, goals: { openrig: 1, night: 1 }, stats: { idle: 0 } }) && oz.cond({ ...base, chapter: 1, goals: { night: 1 }, stats: { idle: 3 } }), 'nach dem Nachtstrom-Ziel nur, wenn Geräte stillstehen');
+      t.check(!oz.cond({ ...base, chapter: 2, goals: { openrig: 1 }, fac: { keller: { up: { nightmeter: 5 } } } }), 'mit Zähler: nie wieder');
+    },
+  },
+  {
+    name: 'goxhack-cold', title: 'GoxBank-Hack: „Ab in die Cold-Wallet“ schaltet die Cold-Wallet frei',
+    async run(t) {
+      await t.newGame('normal');
+      const d = toDay('2011-06-19');
+      await t.hw((day) => { const g = window.__hw.game; g.s.flags.tutor = 0; g.s.flags.miningStarted = true; g.s.wallet.BTC.ex = 1; g.s.day = day; g.s.ev.later = []; for (let i = 0; i < 14 && g.s.ev.open?.id !== 'goxhack'; i++) { if (g.s.ev.open) g.s.ev.open = null; g.advanceDay(); } }, d);
+      t.note('Datum auf Juni 2011, 1 BTC an der Börse und Anlernen aus, andere Ereignisse weggeklickt – über window.__hw');
+      const id = await t.hw(() => window.__hw.game.s.ev.open?.id || null);
+      if (!t.check(id === 'goxhack', `Ereignis offen: ${id}`)) return;
+      const hadCold = await t.hw(() => window.__hw.game.has('cold'));
+      await t.hw(() => window.__hw.game.chooseEvent(0));
+      const r = await t.hw(() => ({ cold: window.__hw.game.has('cold'), btc: window.__hw.game.s.wallet.BTC }));
+      t.check(r.cold, `Cold-Wallet freigeschaltet (vorher: ${hadCold})`);
+      t.check(r.btc.cold > 0.9 && r.btc.ex < 0.01, `Coins liegen in der Cold-Wallet (${JSON.stringify(r.btc)})`);
+    },
+  },
+  {
+    name: 'zahlen-format', title: 'Coin-Beträge ohne Exponent („7,68e-7“) und mit Komma',
+    async run(t) {
+      for (const [v, want] of [[7.68e-7, '0,000000768'], [0.062, '0,0620'], [3.854, '3,854'], [0, '0']]) t.check(fmtCoin(v) === want, `fmtCoin(${v}) = „${fmtCoin(v)}“ (soll „${want}“)`);
+    },
+  },
+  ...SCENARIOS_WELT,
+  ...UI_SCENARIOS,
 ];

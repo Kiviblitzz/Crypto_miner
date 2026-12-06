@@ -2115,3 +2115,40 @@ body[data-modal="skills"] :is(#st-cash, #st-profit, #st-wallet) { visibility: hi
 #splash .disclaimer b { color: #ffc65a; }
 #splash .disclaimer button { background: none; border: 0; padding: 0; font: inherit; color: #ffc65a; text-decoration: underline; cursor: pointer; }
 #splash .disclaimer button:hover, #splash .disclaimer button:focus-visible { color: #fff; }
+
+/* Runde UI-Fixer: Uhr im Datum, „Pausiert“-Schild, Hindernis in der Ziel-Zeile */
+#date .clk { margin-left: 8px; font-variant-numeric: tabular-nums; opacity: .8; }
+#pausetag { position: fixed; top: 12px; left: 50%; transform: translateX(-50%); z-index: 22; display: flex; align-items: center; gap: 6px; padding: 6px 14px; border-radius: 999px; background: rgba(38,28,22,.86); color: #ffd25c; font: 700 14px var(--font-fun, var(--font)); pointer-events: none; box-shadow: 0 2px 10px rgba(0,0,0,.35); }
+#pausetag.hidden { display: none; }
+#goals .goal.block .ck, .goal.block .ck { background: #ff6b5b !important; border-color: #ff6b5b !important; box-shadow: 0 0 0 4px rgba(255,107,91,.22) !important; }
+.goal.egoal.wait { opacity: .8; }
+/* Logbuch: das ✕ verdeckt die Reiter nicht */
+.modal-card.logbook-card .logbook .lb-head { padding-right: 44px; }
+/* Brief: das Papier verdeckt das ✕ nicht */
+body[data-modal="letter"] .modal-card > .modal-x { z-index: 3; }
+body[data-modal="letter"] .story.letter .lt-paper { margin-top: 30px; }
+/* Fähigkeiten: Fußzeile links */
+.skt-foot { left: 14px; right: auto; text-align: left; }
+/* Meine Bude: Standorte links, Kosten/Kredit/Bilanz rechts – das Fenster ist gefüllt statt einer schmalen Karte und viel Leere */
+@media (min-width: 900px) {
+  body[data-modal="company"] #modal .modal-body > div { display: grid; grid-template-columns: minmax(300px, 360px) minmax(0, 1fr); column-gap: 22px; align-items: start; }
+  body[data-modal="company"] #modal .modal-body > div > h2 { grid-column: 1 / -1; }
+  body[data-modal="company"] #modal .modal-body > div > .cards { grid-template-columns: 1fr; }
+  body[data-modal="company"] #modal .modal-body > div > .staff { margin-top: 0; padding-top: 0; }
+  body[data-modal="company"] #modal .modal-body > div > .staff::before { display: none; }
+  body[data-modal="company"] #modal .modal-body > div > .staff > .sec:first-child { margin-top: 0; padding-top: 0; }
+  body[data-modal="company"] #modal .modal-body > div > .staff > .sec:first-child::before { display: none; }
+}
+/* Fähigkeiten: #modal hat links und rechts 28 px Rand – 98vw ragte rechts hinaus (bei 1366 px: links 28, rechts 0) */
+@media (min-width: 721px) { .modal-card.skt-card { width: min(1500px, calc(100vw - 56px)); } }
+/* PC-Fenster (Einbau): bei 1366×768 kompakter – weniger Luft je Zeile, damit Teile und Knöpfe ohne viel Scrollen passen */
+@media (max-height: 820px) and (min-width: 721px) {
+  #inspector .pcb.rb { gap: 5px; }
+  #inspector .pcb.rb .pcb-step { padding: 6px 10px; gap: 10px; border-radius: 13px; }
+  #inspector .pcb.rb .pcb-step .ic { width: 32px; height: 32px; border-radius: 10px; }
+  #inspector .pcb.rb .pcb-step .tx b { font-size: 14px; }
+  #inspector .pcb.rb .pcb-step .tx span { font-size: 12px; }
+}
+/* Börse: Coins nur in der Cold-Wallet – der Knopf im Hinweis bleibt klein */
+.mkp-act.mkp-msg .mkp-big { flex: none !important; width: auto !important; height: auto !important; min-height: 0 !important; padding: 10px 18px !important; font-size: 15px !important; }
+.mkp-act.mkp-msg .mkp-fetch { margin-left: auto; }

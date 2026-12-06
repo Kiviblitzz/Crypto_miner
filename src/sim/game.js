@@ -26,6 +26,7 @@ const DEFAULT_AUTOSELL = 0.8;
 const LESSON_DAYS = 5; // Anlernen: so viele Spieltage hat eine Lektion, ehe die nächste kommt
 const monthDays = (day) => { const d = new Date(day * 864e5); return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate(); }; // Tage im Monat des Tages
 const round2 = (v) => Math.round(v * 100) / 100;
+const PAPA_MAX = 5000; // Papas Darlehen höchstens (Startgeld + ausgelegte Rechnungen), dann hilft er nicht mehr
 export const BUILD_FEE = 0.1; // Montageaufschlag für fertig montierte PCs/Rigs (Neukunde; Stammkunden zahlen weniger: FEE_TIERS in contacts.js)
 
 const RELEASES = [...PLACEABLES, ...PARTS].filter((it) => it.releaseDay > START_DAY && (it.kind === 'device' || it.kind === 'rig' || it.type));
@@ -133,6 +134,11 @@ export class Game {
       this.initProgress(s);
       this.migrateEcon(s);
       if (s.goals.rigs8 && s.goals.night === undefined) s.goals.night = 'date'; // alte Stände: früheres Kapitel-2-Ziel „8 Rigs“ zählt für den Nachtstromzähler
+      { // Story-Nachrichten, die der alte Stand nicht kennt, deren Moment aber vorbei ist: still als bekannt merken (old: nicht im Chat), statt sie nachträglich zu schicken
+        const known = (id) => s.messages.some((m) => m.id === id), quiet = (id) => { const m = MESSAGES.find((x) => x.id === id); if (m && !known(id)) s.messages.push({ id, day: s.day, from: m.from, text: m.text, read: true, old: true }); };
+        if (s.chapter === 1) quiet('mDeko'); // Mamas Deko-Nachricht kam erst später dazu: im Keller nicht mehr nachreichen (schaltet die Deko trotzdem frei, UI.decorOk)
+        if (known('m5')) quiet('m5w'); // Herr Krause hat die Nachzahlung schon bestätigt (m5) – die neue Fassung vor Januar 2011 (m5w) nicht doppelt
+      }
       const oldFull = !s.full; s.full ||= {};
       s.bag ||= {}; for (const id of Object.keys(s.bag)) if (!PART[id] || !(s.bag[id] > 0)) delete s.bag[id]; if (s.lastBuild && !PLACEABLE[s.lastBuild.type]) s.lastBuild = null;
       this.migrateParcels(s); // Bestellungen, Pakete, Bestand „zum Aufstellen“ (alte Stände: leer, Paket-Modus aus)
@@ -300,6 +306,7 @@ export class Game {
     s.frac = 0.3; // Aufwachen am Morgen
     s.messages = s.messages.filter((m) => m.id !== 'm0' && m.id !== 'm0b' && m.id !== 'm0p'); s.flags.idea = 0; delete s.goals.settle; // kein Handy am Anfang: Papas Geld und Deniz' Plan liegen als Briefe auf dem Tisch
     s.letters = { deniz: 0, papa: 0 }; // 0 = liegt noch da, sonst der Tag, an dem man ihn gelesen hat
+    s.envelope = s.cash; s.cash = 0; // Papas Startgeld (je nach Schwierigkeit) liegt im Umschlag – aufs Konto erst mit „Einstecken“ (takeEnvelope). Alte Stände: kein Feld, Geld schon da
     this.dayUpdate(true);
   }
   // Brief auf dem Schreibtisch lesen (World: letters.js, Oberfläche: Briefkarte). Deniz' Brief ist der Plan: runter in den Keller
@@ -307,7 +314,16 @@ export class Game {
     const s = this.s; if (!s.letters || !(who in s.letters) || s.letters[who]) return false;
     s.letters[who] = s.day || 1;
     if (who === 'deniz') { this.denizIdea(); this.learned('letter'); }
+    if (who === 'papa') this.takeEnvelope();
     this.emit('letters'); this.checkFeatures(); this.emit('refresh'); return true;
+  }
+  // Papas Umschlag einstecken: Startgeld aufs Konto, Ereignis 'cashIn' (Betrag, 'papa') für die Geld-Animation.
+  // auto: nie geöffnet, aber das Geld wird gebraucht (erste Monatsabrechnung) – dann verschwindet er vom Tisch, mit kurzer Meldung
+  takeEnvelope(auto = false) {
+    const s = this.s, amt = s.envelope || 0; if (!(amt > 0)) return 0;
+    s.envelope = 0; s.cash += amt;
+    if (auto && s.letters && !s.letters.papa) { s.letters.papa = s.day || 1; this.emit('letters'); this.toast(`Papas Umschlag eingesteckt: +${fmtUSD(amt)}`, 'good', 5000); }
+    this.emit('cashIn', amt, 'papa'); this.dayUpdate(true); return amt;
   }
   // Anlernen: Deniz' Plan – mit Brief (readLetter) oder spätestens beim ersten aufgehobenen Teil. Alte Stände ohne Briefe (Handy): seine Nachrichten wie früher.
   // Mit Briefen kommt die Bitcoin-Idee (m0, m0b) erst am PC, sobald er läuft (startMining → pcIdea). Ohne Anlernen liegen die Nachrichten schon beim Start da.
@@ -467,6 +483,44 @@ export class Game {
   // Alte Schlüssel (hw, mining, trade) → Erfahrungstöpfe Werkstatt, Rechner, Geschäft (Ereignisse, Bonusziele, Fundstücke rufen weiter addXp)
   addXp(k, n, quiet = false) { return this.addEp(XP_POT[k] || k, n, quiet); }
   creditPending(coin, n) { const s = this.s; if (!(n > 0)) return; s.wallet[coin].ex += n; const n0 = s.accr?.day === s.day && s.accr.coin === coin ? s.accr.n || 0 : 0; s.accr = { day: s.day, f: s.frac, coin, n: n0 + n }; } // n: heute schon gutgeschrieben
+  // ---------- Ertrag und Strom des laufenden Tages (abschnittsweise, s.mineAcc = { day, f, n: {Coin: Menge}, e: {Standort: [Kosten, kWh, Preis]} }) ----------
+  // Coins pro Tag je Coin bei der aktuellen Leistung – wie die Gutschrift in advanceDay (Netzwerte des Folgetags, eigener Anteil von gestern); dazu je Standort kWh pro Tag und Preis
+  coinRates() { return this.dayRates().r; }
+  dayRates() {
+    const s = this.s, c0 = this.rateCache; if (c0 && c0.sum === this.summary && c0.day === s.day && c0.s === s) return c0;
+    const day = s.day + 1, r = {}, e = {}, perH = {}, ln = s.lastNet || {}, coinPerH = (c) => (perH[c] ??= COIN[c].emission(day) * this.fx('rev') / (this.netHash(c, day) + (ln[c] || 0)));
+    for (const id of s.unlocked) {
+      const sm = this.summary?.[id]; if (!sm || sm.tripped) continue;
+      e[id] = [Math.max(0, (sm.watt / 1000) * 24 - this.solarKwh(id, day)), sm.elec];
+      for (const a of sm.per.values()) for (const u of a.units || []) {
+        if (!u.coin || !u.rev) continue; const h = u.h * sm.throttle; r[u.coin] = (r[u.coin] || 0) + h * coinPerH(u.coin);
+        if (u.coin === 'LTC' && day >= COIN.DOGE.mergedFrom) r.DOGE = (r.DOGE || 0) + h / (this.netHash('DOGE', day) + (ln.DOGE || 0)) * COIN.DOGE.emission(day);
+      }
+    }
+    return (this.rateCache = { sum: this.summary, day: s.day, s, r, e });
+  }
+  // Leistung hat sich mitten am Tag geändert (Karte eingebaut, Gerät an/aus, gekauft …): Ertrag und Strom bis jetzt mit der alten Rate merken – sonst zählt der ganze Tag mit der neuen
+  mineMark(old) {
+    const s = this.s; if (!s.flags?.miningStarted || this.advancing) return;
+    const nw = this.dayRates(), diff = (x, y) => { for (const k of new Set([...Object.keys(x), ...Object.keys(y)])) { const a = x[k] || 0, b = y[k] || 0; if (Math.abs(a - b) > 1e-9 * Math.max(a, b)) return true; } return false; };
+    if (!diff(old.r, nw.r) && !diff(Object.fromEntries(Object.entries(old.e).map(([k, v]) => [k, v[0] * v[1]])), Object.fromEntries(Object.entries(nw.e).map(([k, v]) => [k, v[0] * v[1]])))) return;
+    const f = Math.min(1, Math.max(0, s.frac || 0)), acc = s.mineAcc?.day === s.day ? s.mineAcc : (s.mineAcc = { day: s.day, f: 0, n: {}, e: {} });
+    const from = Math.max(s.mineDay0 === s.day ? s.mineFrac0 || 0 : 0, acc.f), k = f - from; acc.e ||= {};
+    if (k > 0) {
+      for (const [c, v] of Object.entries(old.r)) if (v > 0) acc.n[c] = (acc.n[c] || 0) + v * k;
+      for (const [id, [kwh, el]] of Object.entries(old.e)) if (kwh > 0) { const b = (acc.e[id] ||= [0, 0, el]); b[0] += kwh * k * el; b[1] += kwh * k; }
+    }
+    acc.f = Math.max(acc.f, f);
+  }
+  // Heute schon geschürft, aber noch nicht gutgeschrieben: behaltener Anteil (nach Auto-Verkauf), ohne vorab Gutgeschriebenes (creditPending) – für die Anzeige am Bestand
+  pendingToday(coin = 'BTC') {
+    const s = this.s; if (!s.flags?.miningStarted) return 0;
+    const acc = s.mineAcc?.day === s.day ? s.mineAcc : null, f0 = s.mineDay0 === s.day ? s.mineFrac0 || 0 : 0, f = Math.min(1, Math.max(0, s.frac || 0)), pre = s.accr?.day === s.day && (s.accr.coin || 'BTC') === coin ? s.accr : null;
+    const rate = this.coinRates()[coin] || 0, keep = 1 - (s.autoSell?.[coin] || 0);
+    if (pre && pre.n == null) return rate * keep * Math.max(0, f - Math.max(f0, acc?.f || 0, pre.f || 0)); // vorab gutgeschrieben in alten Ständen: nur ab dann
+    const mined = (acc?.n[coin] || 0) + rate * Math.max(0, f - Math.max(f0, acc?.f || 0));
+    return Math.max(0, mined * keep - (pre?.n || 0));
+  }
   // ---------- Herumliegende Teile ----------
   pickUp(type) { const s = this.s; if (!s.loose?.[type]) return false; if (this.ideaPending()) this.denizIdea(); s.inv.push(type); s.invIds = { ...(s.invIds || {}), [type]: s.loose[type] }; delete s.loose[type]; this.learned('cellar'); this.learned('take'); this.learned('walk'); this.checkGoals(); this.checkFeatures(); this.emit('loose'); return true; }
   installLoose(uid, type) {
@@ -533,7 +587,7 @@ export class Game {
     const cap = this.rigGpuCap(o); let n = 0;
     const maxCap = Math.max(0, o.parts.psu ? PART[o.parts.psu].cap : 0, ...this.partList('psu').map((x) => x.cap)) * this.psuCount(o); // ohne Netzteil im Handel kein -Infinity
     while (o.parts.gpus.length < cap && this.canAfford(this.itemPrice(PART[gpuId]))) {
-      if (this.rigWatt(o) + PART[gpuId].watt > maxCap) { this.toast(`Mehr GPUs schafft kein verfügbares Netzteil (max. ${maxCap} W).`, 'info'); break; }
+      if (this.rigWatt(o) + PART[gpuId].watt > maxCap) { this.toast(`Kein Netzteil schafft mehr GPUs (max. ${maxCap} W)`, 'info'); break; }
       if (!this.setPart(uid, 'gpu', gpuId, o.parts.gpus.length)) break; n++;
     }
     if (o.parts.psu && this.rigWatt(o) > this.psuCap(o)) { const ps = this.fitPsu(o); if (ps && ps.id !== o.parts.psu) this.setPart(uid, 'psu', ps.id); }
@@ -837,6 +891,15 @@ export class Game {
       if (slot === 'mobo') { if (p.cpu) { this.bagAdd(p.cpu, 1); p.cpu = null; } while (p.gpus.length) this.bagAdd(p.gpus.pop(), 1); }
     }
     this.dayUpdate(true); this.emit('objects', this.facOf(uid)); this.emit('bag'); return true;
+  }
+  // Eingebautes Teil direkt verkaufen (Gebrauchtpreis wie im Lager) – auch aus dem ersten PC, der selbst bleibt: Notausgang, wenn Papa nicht mehr hilft.
+  // Mainboard, CPU und Netzteil erst mit „Mehr PCs“ (wie das Ausbauen im Fenster), die Grafikkarte immer
+  canSellPart(o, slot, idx = 0) { const p = o?.parts; if (!p || !this.has('build')) return false; if (slot === 'gpu') return !!p.gpus[idx]; return !!p[slot] && this.has('rigs'); }
+  sellPartOf(uid, slot, idx = 0) {
+    const o = this.findObj(uid), p = o?.parts; if (!this.canSellPart(o, slot, idx)) return 0;
+    const id = slot === 'gpu' ? p.gpus[idx] : p[slot], n = slot === 'psu' ? this.psuCount(o) : 1, had = this.bagN(id);
+    if (!this.removePart(uid, slot, idx)) return 0;
+    return this.sellPart(id, Math.min(n, this.bagN(id) - had)); // nur das eben ausgebaute Teil (ohne Mainboard kommen CPU und Karten ins Lager)
   }
   // Kosten/Ertrag eines Geräts am Standort (Katalog): Netto pro Tag und Amortisation in Tagen
   devOffer(def, facId = this.s.current, day = this.s.day) {
@@ -1174,7 +1237,7 @@ export class Game {
       }
       r.heat = def.selfCooled ? r.watt * 0.03 : r.watt;
       if (def.selfCooled) r.watt *= 1.06; // Pumpen/Lüfter
-      if (broken) { r.status = broken === o.items.length ? 'broken' : 'partial'; r.note = `${broken} Gerät(e) defekt`; }
+      if (broken) { r.status = broken === o.items.length ? 'broken' : 'partial'; r.note = `${broken} ${broken === 1 ? 'Gerät' : 'Geräte'} defekt`; }
       if (!o.items.length) { r.status = 'empty'; r.note = 'Leer – Geräte einsetzen'; }
     } else if (def.kind === 'cooling') {
       r.watt = def.watt; r.cool = def.cool * this.fx('cool'); r.heat = def.watt;
@@ -1290,7 +1353,7 @@ export class Game {
   algoHash(algo) { let h = 0; for (const id of this.s.unlocked) { const sm = this.summary[id]; if (sm && !sm.tripped) h += (sm.hashByAlgo[algo] || 0) * sm.throttle; } return h; }
   walletValue() { let v = 0; for (const c of COINS) { const w = this.s.wallet[c.id]; v += (w.ex + w.cold) * this.price(c.id); } return v; }
   hardwareValue() { let v = this.bagValue() + this.pendingValue(); for (const f of Object.values(this.s.fac)) for (const o of f.objects) v += this.objectValue(o); return v; }
-  netWorth() { return this.s.cash + this.walletValue() + this.hardwareValue() - (this.s.loan || 0) - this.privateDebt(); }
+  netWorth() { return this.s.cash + (this.s.envelope || 0) + this.walletValue() + this.hardwareValue() - (this.s.loan || 0) - this.privateDebt(); }
   privateDebt() { return this.papaLeft() + this.owed() + this.billAccrued(); } // Papas Darlehen, offene und aufgelaufene Rechnungen zählen als Schuld
   monolithHash(day = this.s.day) { return day < toDay('2014-03-01') ? 0 : BTC_HASH(Math.min(day, LAST_DATA_DAY)) * MONOLITH_SHARE(day) * (this.s.endless ? this.s.endless.BTC.h : 1) * this.fx('monolith'); }
   dailyProfit() { let rev = 0, cost = 0; for (const id of this.s.unlocked) { const sm = this.summary[id]; if (!sm) continue; if (!sm.tripped) { rev += sm.rev * sm.throttle; cost += Math.max(0, sm.watt / 1000 * 24 - this.solarKwh(id)) * sm.elec; } cost += FACILITY[id].rent / 30.4 * this.fx('rent', id); } cost += this.staffMonthly() / 30.4 + this.extraDaily(this.s.day, true); for (const md of this.s.mods || []) if (md.key === 'monthly' && this.s.day < md.until) cost += md.mult / 30.4; if (this.s.loan > 0) cost += this.s.loan * this.loanRate() / 365; return { rev, cost, net: rev - cost }; }
@@ -1299,8 +1362,11 @@ export class Game {
   // Zusammenfassungen für alle Standorte neu berechnen
   dayUpdate(silent = false) {
     if (this.s.bills?.open && !this.billBusy) { this.billBusy = true; try { this.billAutoPay(); } finally { this.billBusy = false; } } // offene Rechnung: zahlen, sobald das Konto reicht (nach Verkäufen, Krediten …)
+    const old = this.sumS === this.s && this.sumDay === this.s.day ? this.dayRates() : null; // Leistung vor der Änderung (gleicher Tag, gleiches Spiel)
     this.summary = {};
     for (const id of this.s.unlocked) this.summary[id] = this.facSummary(id);
+    this.sumS = this.s; this.sumDay = this.s.day;
+    if (old) this.mineMark(old);
     if (this.s.feat) { this.checkFull(); this.checkFeatures(); this.checkGoals(); }
     if (!silent) this.emit('update');
     else this.emit('refresh');
@@ -1308,13 +1374,14 @@ export class Game {
 
   // ---------- Zeit ----------
   advanceDay() {
-    const s = this.s;
+    const s = this.s; this.advancing = true; // Tageswechsel: keine Abschnitte merken (mineMark), frac gehört hier noch zum alten Tag
     s.day++;
     if (s.day > LAST_DATA_DAY) this.endlessStep();
     this.checkFeatures();
     const day = s.day;
     // Gutschrift nur für den Teil des Tages, der noch nicht gutgeschrieben ist (erster Tag ab dem Einschalten, vorab verkaufte Anteile)
     const D = day - 1, minedByCoin = {}, f0 = s.mineDay0 === D ? s.mineFrac0 || 0 : 0, startK = Math.max(0, 1 - f0);
+    const acc = s.mineAcc?.day === D ? s.mineAcc : null, segK = Math.max(0, 1 - Math.max(f0, acc?.f || 0)); // abschnittsweise (mineMark): mit der Leistung am Tagesende erst ab der letzten Änderung, davor gemerkt
     // Vorab gutgeschrieben wurde nur der behaltene Anteil eines Coins (s.accr.coin) – Auto-Verkauf und andere Coins laufen voll weiter
     const accrC = s.accr?.day === D ? s.accr.coin || 'BTC' : null, keepK = (c) => (c === accrC && startK > 0 ? Math.max(0, 1 - Math.max(f0, s.accr.f || 0)) / startK : 1);
     let elecCost = 0; const elecBy = {}; // Strom je Standort: läuft über den Monat auf, abgebucht wird am 1. (issueBill)
@@ -1326,21 +1393,24 @@ export class Game {
       if (sm.tripped && !wasTripped) { this.toast(`Sicherung raus! ${(sm.watt / 1000).toFixed(1)} von ${sm.capKw} kW`, 'bad', 9000); s.flags.everTripped = true; }
       if (!sm.tripped && wasTripped) this.toast(`Strom in „${FACILITY[id].name}“ wieder da`, 'good');
       if (sm.tripped) continue;
-      const kwh = Math.max(0, (sm.watt / 1000) * 24 - this.solarKwh(id, day)), ec = kwh * sm.elec; elecCost += ec; elecBy[id] = [ec, kwh, sm.elec];
+      const kwh = Math.max(0, (sm.watt / 1000) * 24 - this.solarKwh(id, day)) * segK, ec = kwh * sm.elec; elecCost += ec; elecBy[id] = [ec, kwh, sm.elec]; // segK: ab der letzten Änderung (mineMark)
       for (const o of f.objects) {
         const a = sm.per.get(o.uid);
         for (const u of a.units) {
           if (!u.coin || !u.rev) continue;
           const c = u.coin;
-          const coins = u.h * sm.throttle * coinPerH(c) * startK;
+          const coins = u.h * sm.throttle * coinPerH(c) * segK;
           minedByCoin[c] = (minedByCoin[c] || 0) + coins;
           netOwn[c] = (netOwn[c] || 0) + u.h * sm.throttle;
-          if (c === 'LTC' && day >= COIN.DOGE.mergedFrom) { const w = (u.h * sm.throttle) / (this.netHash('DOGE', day) + (s.lastNet.DOGE || 0)) * COIN.DOGE.emission(day); minedByCoin.DOGE = (minedByCoin.DOGE || 0) + w; netOwn.DOGE = (netOwn.DOGE || 0) + u.h * sm.throttle; }
+          if (c === 'LTC' && day >= COIN.DOGE.mergedFrom) { const w = (u.h * sm.throttle) / (this.netHash('DOGE', day) + (s.lastNet.DOGE || 0)) * COIN.DOGE.emission(day) * segK; minedByCoin.DOGE = (minedByCoin.DOGE || 0) + w; netOwn.DOGE = (netOwn.DOGE || 0) + u.h * sm.throttle; }
         }
         // Defekte (nur laufende Geräte verschleißen)
         if (a.watt > 0) this.wear(o, sm.temp, day, id);
       }
     }
+    if (acc) for (const [c, n] of Object.entries(acc.n)) if (n > 0) minedByCoin[c] = (minedByCoin[c] || 0) + n; // vor der Änderung mit der alten Leistung
+    if (acc?.e) for (const [id, [ec, kwh, el]] of Object.entries(acc.e)) { if (!s.fac[id]) continue; const b = (elecBy[id] ||= [0, 0, el]); b[0] += ec; b[1] += kwh; elecCost += ec; } // Strom ebenso (auch wenn die Sicherung inzwischen raus ist)
+    if (s.mineAcc && !(s.mineAcc.day > D)) delete s.mineAcc;
     s.lastNet = netOwn;
     // Defekte des Tages: höchstens eine Meldung
     if (this.broke?.length) { const br = this.broke; this.broke = null; for (const fid of new Set(br.map((o) => this.facOf(o.uid)))) this.emit('objects', fid); const robi = br.some((o) => this.robiIn(this.facOf(o.uid)).some((b) => b.mods?.steck || b.mods?.loet)); this.toast(br.length === 1 ? `${PLACEABLE[br[0].type].name} ist kaputt!${robi ? ' Robi fährt hin.' : ''}` : `${br.length} Geräte kaputt${robi ? ' – Robi fährt hin' : ''}`, 'bad'); }
@@ -1410,7 +1480,7 @@ export class Game {
     this.endlessDay();
     if (day % 7 === 0) this.checkAchievements();
     if (day % 30 === 0) s.mods = s.mods.filter((m) => m.until > day);
-    if (day >= toDay('2021-05-26') && day <= toDay('2021-12-31') && !s.flags.offerMade && s.flags.gmbh) { s.flags.offerMade = true; this.emit('offer', Math.max(40e6, Math.round(this.netWorthFast() * 1.4 / 1e6) * 1e6)); }
+    if (day >= toDay('2021-05-26') && day <= toDay('2021-12-31') && !s.flags.offerMade && s.flags.gmbh && !s.flags.won && !s.fin?.wonDay) { s.flags.offerMade = true; this.emit('offer', Math.max(40e6, Math.round(this.netWorthFast() * 1.4 / 1e6) * 1e6)); } // nach der Milliarde kauft Kral nicht mehr
     this.progressDay(day, minedUSD, elecCost, fixed); // Jahreswerte, Erfolge, Bonus-Serien
     // Statistik
     const d = new Date(day * 86400000);
@@ -1419,7 +1489,7 @@ export class Game {
       if (s.stats.history.length > 1200) s.stats.history.splice(0, s.stats.history.length - 1200);
     }
     if (d.getUTCDate() === 1) { this.save('month'); this.emit('autosave'); }
-    this.dayUpdate();
+    this.dayUpdate(); this.advancing = false;
     this.checkMilestones();
   }
   checkMilestones() {
@@ -1434,7 +1504,7 @@ export class Game {
     }
   }
   algoHashFrom(netOwn) { return netOwn.BTC || 0; }
-  netWorthFast() { return this.s.cash + this.walletValue() + this.hardwareValue() - (this.s.loan || 0) - this.privateDebt(); }
+  netWorthFast() { return this.s.cash + (this.s.envelope || 0) + this.walletValue() + this.hardwareValue() - (this.s.loan || 0) - this.privateDebt(); }
 
   wear(o, temp, day, facId = null) {
     if (this.s.chapter === 0 && this.s.feat) return; // in der ersten Wohnung geht nichts kaputt
@@ -1458,8 +1528,8 @@ export class Game {
     const exUSD = COINS.reduce((a, c) => a + this.s.wallet[c.id].ex * this.price(c.id), 0);
     if (coldUSD > 1000 && exUSD < coldUSD * 0.05) { const ms = (this.s.milestones ||= {}); if (!ms.cold) { ms.cold = this.s.day; this.emit('milestone', 'Cold-Wallet-Profi', `${fmtUSD(coldUSD)} sicher – während andere alles verlieren.`); } }
     for (const c of COINS) { const w = this.s.wallet[c.id]; lostUSD += w.ex * loss * this.price(c.id); if (c.id === 'BTC') { const st = (this.s.stats.lostBtc ||= {}); st[this.s.day < toDay('2018-01-01') ? 'gox' : 'fxt'] = (st[this.s.day < toDay('2018-01-01') ? 'gox' : 'fxt'] || 0) + w.ex * loss; } w.ex *= 1 - loss; }
-    if (lostUSD > 1) this.toast(`${text} – du verlierst Coins im Wert von ${fmtUSD(lostUSD)}!`, 'bad', 9000);
-    else this.toast(`${text} – deine Coins in der Cold-Wallet sind sicher.`, 'good', 7000);
+    if (lostUSD > 1) this.toast(`${text} – Coins für ${fmtUSD(lostUSD)} weg!`, 'bad', 9000);
+    else this.toast(`${text} – deine Cold-Wallet ist sicher.`, 'good', 7000);
   }
   endlessStep() {
     const s = this.s;
@@ -1572,10 +1642,18 @@ export class Game {
       if (ok) this.finishEndlessGoal(goal);
     }
     const cur = this.endlessGoal();
-    if (cur && eg.cur !== cur.id) { eg.cur = cur.id; const st = (eg.st[cur.id] ||= {}); if (cur.start && !st.started) { st.started = s.day; this.pushMsg(typeof cur.start === 'function' ? cur.start(s) : cur.start); } }
+    if (cur && !cur.waiting && eg.cur !== cur.id) { eg.cur = cur.id; const st = (eg.st[cur.id] ||= {}); if (cur.start && !st.started) { st.started = s.day; this.pushMsg(typeof cur.start === 'function' ? cur.start(s) : cur.start); } }
   }
-  // Aktuelles Endlosziel: das erste offene, das schon dran ist
-  endlessGoal() { const s = this.s, eg = s.egoals; if (!eg) return null; for (const goal of ENDLESS_GOALS) { if (eg.done[goal.id]) continue; const st = (eg.st[goal.id] ||= {}); if (!goal.ready || goal.ready(s, this, st)) return goal; } return null; }
+  // Aktuelles Endlosziel: das erste offene, das schon dran ist. Ist keins dran, aber noch eins offen (z. B. nur das Halving 2028):
+  // das erste offene als Warte-Ziel – eigenes Objekt mit dem Ziel als Prototyp: { waiting: true, text: Wartezeile, action: null }, id/sub/progress vom Ziel
+  endlessGoal() {
+    const s = this.s, eg = s.egoals; if (!eg) return null; let wait = null;
+    for (const goal of ENDLESS_GOALS) { if (eg.done[goal.id]) continue; const st = (eg.st[goal.id] ||= {}); if (!goal.ready || goal.ready(s, this, st)) return goal; wait ||= goal; }
+    if (!wait) return null;
+    const st = eg.st[wait.id], fj = 'Erst die Fjordhalle';
+    const text = { halving: () => `Halving ${new Date((st.h || s.day) * 864e5).getUTCFullYear()} abwarten`, mw120: () => fj, kraftwerk: () => fj, allplus: () => 'Zwei Standorte mit Miete', eigentum: () => 'Erst alle Standorte im Plus', kral: () => 'Erst die Stiftung' }[wait.id]?.() || 'Abwarten';
+    return Object.create(wait, { waiting: { value: true, enumerable: true }, text: { value: text, enumerable: true }, action: { value: null, enumerable: true } }); // kaufen erst, wenn es dran ist (endlessAction prüft ready)
+  }
   // Nächste Investition (Ziel mit Kaufknopf), auch wenn ein anderes Endlosziel gerade dran ist – Investitionen der Reihe nach
   endlessInvest() { const s = this.s, eg = s.egoals; if (!eg) return null; for (const goal of ENDLESS_GOALS) { if (!goal.action || eg.done[goal.id]) continue; const st = (eg.st[goal.id] ||= {}); return !goal.ready || goal.ready(s, this, st) ? goal : null; } return null; }
   finishEndlessGoal(goal) {
@@ -1623,9 +1701,9 @@ export class Game {
   }
   checkMessages() {
     const s = this.s, h = this.helpers();
-    const have = new Set(s.messages.map((m) => m.id));
+    const have = new Set(s.messages.map((m) => m.id)), hold = !!s.flags?.tutor && !s.flags.miningStarted; // Anlernen: Deniz' Bitcoin-Idee (m0, m0b) kommt erst über denizIdea/pcIdea
     for (const m of MESSAGES) {
-      if (have.has(m.id)) continue;
+      if (have.has(m.id) || (hold && (m.id === 'm0' || m.id === 'm0b'))) continue;
       const ok = m.date ? s.day >= toDay(m.date) && s.day - toDay(m.date) < 40 : m.cond(s, h);
       if (m.date && s.day - toDay(m.date) >= 40) { have.add(m.id); s.messages.push({ id: m.id, day: toDay(m.date), from: m.from, text: m.text, read: true, old: true }); continue; }
       if (ok) { s.messages.push({ id: m.id, day: s.day, from: m.from, text: m.text, read: false }); this.emit('message', m); }
@@ -1712,12 +1790,13 @@ export class Game {
   checkGoals(eod = false) {
     const s = this.s, h = this.helpers();
     const ch = CHAPTERS[s.chapter]; if (!ch) return;
+    let fresh = false; // neu erledigt: danach gleich die Nachrichten prüfen (der Grund fürs nächste Ziel soll nicht bis morgen warten)
     for (const g of ch.goals) {
       if (g.live && s.goals[g.id] && !g.check(s, h, this)) { delete s.goals[g.id]; continue; } // live: gilt nur, solange es erfüllt ist (z. B. vor MONOLITH liegen)
       if (s.goals[g.id] === 'date' && g.check(s, h, this)) s.goals[g.id] = true; // doch noch voll geworden
       if (s.goals[g.id] || (g.eod && !eod)) continue;
-      if (!g.check(s, h, this)) { if (g.orDate && s.day >= toDay(this.orDate(ch, g))) s.goals[g.id] = 'date'; continue; } // orDate: ab dem Datum auch so erledigt (still)
-      s.goals[g.id] = true; const again = g.live && s.flags['goal:' + g.id]; if (g.live) s.flags['goal:' + g.id] = s.day || 1; // erneut erreicht: keine zweite Meldung
+      if (!g.check(s, h, this)) { if (g.orDate && s.day >= toDay(this.orDate(ch, g))) { s.goals[g.id] = 'date'; fresh = true; } continue; } // orDate: ab dem Datum auch so erledigt (still)
+      fresh = true; s.goals[g.id] = true; const again = g.live && s.flags['goal:' + g.id]; if (g.live) s.flags['goal:' + g.id] = s.day || 1; // erneut erreicht: keine zweite Meldung
       if (g.doneText !== '' && !again) this.toast(g.doneText || `Geschafft: ${g.text}`, 'good'); if (!again) this.emit('goal', g);
     }
     this.checkBonus(ch);
@@ -1728,6 +1807,7 @@ export class Game {
         if (!s.unlocked.includes(ch.unlock)) this.emit('unlockable', ch.unlock);
       } else if (!s.flags.won) { s.flags.won = true; this.emit('won'); s.chapter++; }
     }
+    if (fresh) this.checkMessages();
   }
   // Standort voll (orDate-Ziel echt erfüllt): das Wartedatum des Kapitels entfällt
   chSkip(ch) { return !!ch && !ch.hard && ch.goals.some((g) => g.skip && this.s.goals[g.id] === true); } // skip: „Standort voll“-Ziele
@@ -1765,7 +1845,7 @@ export class Game {
     const f = FACILITY[facId];
     if (!this.canUnlock(facId) || !this.canAfford(f.cost)) return false;
     this.s.cash -= f.cost; this.s.unlocked.push(facId); (this.s.since ||= {})[facId] = this.s.day;
-    if (facId === 'werkstatt' && this.s.flags.parcels && !this.s.flags.parcelsEnd) { this.s.flags.parcelsEnd = this.s.day || 1; this.pushMsg({ from: 'Papa', text: 'Ich hab mit meinem alten Großhändler telefoniert: Ab jetzt liefert er dir direkt in die Werkstatt. Kein Paketeschleppen mehr – was du im Shop kaufst, steht sofort da.' }); }
+    if (facId === 'werkstatt' && this.s.flags.parcels && !this.s.flags.parcelsEnd) { this.s.flags.parcelsEnd = this.s.day || 1; this.pushMsg({ from: 'Papa', text: 'Hab mit meinem alten Großhändler telefoniert: Er liefert ab jetzt direkt in die Werkstatt. Was du im Shop kaufst, steht sofort da.' }); }
     this.dayUpdate(true); this.emit('unlocked', facId); return true;
   }
   upgradePower(facId) {
@@ -1880,7 +1960,7 @@ export class Game {
   bankFireSale() {
     let n = 0, v = 0;
     for (const o of this.bankSaleList()) { if (this.s.cash >= this.owed()) break; v += this.objectValue(o); this.removeObject(o.uid); n++; } // offene Rechnungen zahlt dayUpdate, sobald es reicht
-    if (n) this.toast(`Notverkauf: ${n} Gerät(e) für ${fmtUSD(v)} abgegeben.`, 'info', 7000);
+    if (n) this.toast(`Notverkauf: ${n} ${n === 1 ? 'Gerät' : 'Geräte'} für ${fmtUSD(v)}`, 'info', 7000);
     return v;
   }
   bankSaving() { // Sparprogramm: alles einmotten (außer der Wohnung), Personal entlassen
@@ -1889,7 +1969,7 @@ export class Game {
     const k = s.staff?.list?.length || 0; if (k) { s.staff.list = []; this.syncStaff(); }
     for (const id of s.unlocked) for (const u of UPGRADES[id] || []) if (u.cancel && u.monthly > 0 && s.fac[id].up?.[u.id]) delete s.fac[id].up[u.id];
     let m = 0; for (const md of s.mods) if (md.key === 'monthly' && md.mult > 0 && md.until > s.day) { md.until = s.day; m++; } // laufende Verträge aus Ereignissen ruhen
-    if (n || k || m) this.toast(`Sparprogramm: ${n} Standort(e) eingemottet, ${k} Leute entlassen${m ? ', laufende Zusagen gestrichen' : ''}.`, 'info', 7000);
+    if (n || k || m) this.toast(`Sparprogramm: ${[n && `${n} ${n === 1 ? 'Standort' : 'Standorte'} eingemottet`, k && `${k} ${k === 1 ? 'Person' : 'Leute'} entlassen`, m && 'Zusagen gestrichen'].filter(Boolean).join(', ')}`, 'info', 7000);
     this.dayUpdate(true); this.emit('objects', s.current); return n + k + m;
   }
   savingPossible() { const s = this.s; return (s.staff?.list?.length || 0) + s.unlocked.filter((id) => this.canMothball(id) && !s.fac[id].mothball && (s.fac[id].objects.length || FACILITY[id].rent)).length + s.mods.filter((md) => md.key === 'monthly' && md.mult > 0 && md.until > s.day).length > 0; }
@@ -1995,7 +2075,7 @@ export class Game {
   econDay(day) {
     const s = this.s;
     if (new Date(day * 86400000).getUTCDate() === 1 && s.loan > 0) { const r = this.loanPayment(); s.loan -= r; s.cash -= r; if (s.loanHi) s.loanHi = Math.min(s.loanHi, s.loan); }
-    if (day === FREE_POWER_END && !s.flags.papa1 && s.flags.miningStarted) this.applyFx({ msg: { from: 'Herr Krause', text: 'Ich hab die Nebenkostenabrechnung gesehen. Die Strompauschale in der Warmmiete war für einen Kühlschrank gedacht, nicht für ein Rechenzentrum. Ab März zahlen Sie Ihren Strom nach Zähler – steht dann auf Ihrer Monatsabrechnung.' } });
+    if (day === FREE_POWER_END && !s.flags.papa1 && s.flags.miningStarted) this.applyFx({ msg: { from: 'Herr Krause', text: 'Hab die Nebenkostenabrechnung gesehen. Die Pauschale war für einen Kühlschrank, nicht für ein Rechenzentrum. Ab März zahlen Sie Strom nach Zähler.' } });
     for (const id of s.unlocked) for (const u of UPGRADES[id] || []) { const d = s.fac[id].up?.[u.id]; if (d && u.days && day - d === u.days) this.toast(`${u.name} (${FACILITY[id].short}) ist ausgelaufen.`, 'info', 7000); }
     if (s.staff?.list && this.staffFx().elec) {
       for (const id of s.unlocked) {
@@ -2035,6 +2115,7 @@ export class Game {
   // Monatserster: Aufgelaufenes des Vormonats (D) als Abrechnung buchen und abbuchen – reicht es nicht, bleibt sie offen (Mahnung)
   issueBill(D = this.s.day - 1) {
     const s = this.s, b = s.bills, A = b?.acc; if (!A) return null; b.acc = null;
+    if (s.envelope > 0) this.takeEnvelope(true); // Umschlag nie geöffnet: Papas Geld zahlt die erste Abrechnung, statt dass gemahnt wird
     const items = [];
     for (const f of FACILITIES) { const x = A.fac[f.id]; if (!x) continue; const rent = round2(x.rent), elec = round2(x.elec); if (rent < 0.01 && elec < 0.01 && !x.pausch) continue; items.push({ fac: f.id, rent, elec, kwh: Math.round(x.kwh), pausch: x.pausch ? 1 : 0 }); }
     const other = {}; for (const [k, v] of Object.entries(A.other)) if (Math.abs(v) >= 0.01) other[k] = round2(v);
@@ -2044,7 +2125,7 @@ export class Game {
     b.hist.unshift(bill); if (b.hist.length > 24) b.hist.length = 24;
     if (total <= 0) { s.cash -= total; bill.st = 'gut'; } else this.chargeBill(bill); // Gutschrift (z. B. Lachszucht, KI-Mieter)
     s.stats.bills = (s.stats.bills || 0) + 1;
-    if (s.stats.bills === 1 && bill.st !== 'open') this.pushMsg({ from: 'Lindentaler Bank', text: `Ihre Monatsabrechnung für ${monthName(bill.m)}: ${fmtUSD(total)} abgebucht. Miete und Strom buchen wir ab jetzt jeden Monatsersten ab. Alle Posten: ${this.has('phone') ? 'im Handy unter „Konto“' : 'am PC im Online-Banking (Bank)'}.` });
+    if (s.stats.bills === 1 && bill.st !== 'open') this.pushMsg({ from: 'Lindentaler Bank', text: `Monatsabrechnung ${monthName(bill.m)}: ${fmtUSD(total)} abgebucht. Ab jetzt jeden Monatsersten. Details: ${this.has('phone') ? 'Handy → Konto' : 'PC → Bank'}.` });
     this.grant('bills'); this.emit('bill', bill); return bill;
   }
   chargeBill(bill) {
@@ -2090,6 +2171,19 @@ export class Game {
     this.dayUpdate(true); for (const id of cut) this.emit('objects', id); this.emit('bill', null); return amt;
   }
   bankTalk() { const s = this.s; s.flags.bankTalk = s.day; this.openEvent(EVENT.bank, 'bank:' + s.day); } // Mahnung → Bankgespräch (Herr Albers)
+  // Hindernis vor allen Zielen (Ziel-Zeile, höchstens 6 Wörter): { text, kind: 'cut' | 'bill' | 'envelope' } oder null. Billig, wird oft gefragt
+  blocker() {
+    const s = this.s, o = s.bills?.open;
+    if (o) {
+      for (const id of o.sites || []) if (s.fac[id]?.cut && s.unlocked.includes(id)) return { text: 'Strom gesperrt · Rechnung zahlen', kind: 'cut' };
+      if (!this.billPayable(o.amt + o.fee)) { // reicht das Konto, zahlt billsDay von selbst
+        let rent = false, elec = false; for (const b of s.bills.hist || []) if (b.st === 'open') for (const it of b.items || []) { if (it.rent > 0) rent = true; if (it.elec > 0) elec = true; }
+        return { text: rent && elec ? 'Miete und Strom bezahlen' : rent ? 'Miete bezahlen' : elec ? 'Stromrechnung bezahlen' : 'Rechnung bezahlen', kind: 'bill' };
+      }
+    }
+    if (s.envelope > 0 && s.flags.miningStarted && this.has('build')) return { text: 'Papas Umschlag einstecken', kind: 'envelope' }; // ohne Geld kein Shop: erst das Startgeld vom Tisch nehmen
+    return null;
+  }
 
   // ---------- Papas Umzugsdarlehen (s.papaLoan = { total, left, paid, since, last, n, help, done }): ohne Frist und Zinsen ----------
   papaLeft() { return Math.max(0, this.s.papaLoan?.left || 0); }
@@ -2101,7 +2195,8 @@ export class Game {
     else if (L.n === 1 || L.n % 3 === 0) this.pushMsg({ from: 'Papa', text: PAPA_THANKS[Math.floor(L.n / 3) % PAPA_THANKS.length] });
     this.dayUpdate(true); this.emit('papaLoan'); return amt;
   }
-  papaHelpWhy() { const s = this.s; if (!s.bills?.open) return 'Es ist nichts offen'; if (s.chapter > 2) return 'Dafür ist Hashwerk längst zu groß – Papa hat so viel nicht'; if (this.owed() > 5000) return 'So viel hat Papa nicht'; if ((s.rel?.papa || 0) <= -3) return 'Papa geht nicht ans Telefon'; return ''; }
+  // Papa hilft immer, solange das Darlehen samt dieser Hilfe höchstens PAPA_MAX beträgt. Die Beziehung macht nur den Ton (PAPA_HELP), sperrt aber nicht
+  papaHelpWhy() { const s = this.s; if (!s.bills?.open) return 'Es ist nichts offen'; if (s.chapter > 2) return 'Dafür ist Hashwerk längst zu groß – Papa hat so viel nicht'; if (this.papaLeft() + this.owed() > PAPA_MAX + 0.005) return this.papaLeft() >= 1 ? `Papa hat dir schon ${fmtUSD(this.papaLeft())} geliehen` : 'So viel hat Papa nicht'; return ''; }
   papaHelpOk() { return !this.papaHelpWhy(); }
   // Papa legt die offene Rechnung aus und schreibt sie zum Umzugsdarlehen (ab dem zweiten Mal: Papa −1)
   papaHelp() {
@@ -2232,7 +2327,8 @@ export function fmtUSD(v, compact = true) {
   return `${sign}${a.toPrecision(3).replace('.', ',')} $`;
 }
 export function fmtNum(v, d = 2) { return nf(d).format(v); }
-export function fmtCoin(v) { const a = Math.abs(v); if (a >= 1e6) return nf(2).format(v / 1e6) + ' Mio.'; if (a >= 1000) return nf(0).format(v); if (a >= 100) return nf(1).format(v); if (a >= 10) return nf(2).format(v); if (a >= 1) return nf(3).format(v); if (a === 0) return '0'; return v.toPrecision(3).replace('.', ','); }
+export function fmtCoin(v) { const a = Math.abs(v); if (a >= 1e6) return nf(2).format(v / 1e6) + ' Mio.'; if (a >= 1000) return nf(0).format(v); if (a >= 100) return nf(1).format(v); if (a >= 10) return nf(2).format(v); if (a >= 1) return nf(3).format(v); if (a === 0) return '0'; return SIG3.format(v); } // unter 1: drei gültige Stellen, nie „7,68e-7“
+const SIG3 = new Intl.NumberFormat('de-DE', { minimumSignificantDigits: 3, maximumSignificantDigits: 3 });
 export function fmtHash(h, algo) {
   const unit = algo === 'equihash' ? 'Sol/s' : 'H/s';
   const u = ['', 'k', 'M', 'G', 'T', 'P', 'E']; let i = 0;

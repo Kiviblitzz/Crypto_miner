@@ -36,7 +36,7 @@ export function syncLetters(world) {
   for (const who of want) {
     if (world.letterItems[who]) continue;
     const [x, y, z, ry] = spots[who], g = letterModel(who);
-    const hit = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.08, 0.2), new THREE.MeshBasicMaterial({ visible: false })); hit.position.y = 0.03; g.add(hit); // etwas größere Trefferfläche
+    const hit = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.14, 0.3), new THREE.MeshBasicMaterial({ visible: false })); hit.position.y = 0.05; g.add(hit); // deutlich größere, unsichtbare Trefferfläche (kleines Ding flach auf dem Tisch)
     g.position.set(x, y, z); g.rotation.y = ry; g.userData.fac = world.facId;
     g.traverse((m) => { m.userData.letter = who; });
     world.letterGroup.add(g); world.letterItems[who] = g;

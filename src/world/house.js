@@ -445,9 +445,12 @@ export function parcelModel(text, seed = 0) {
   const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
   const lab = new THREE.Mesh(new THREE.PlaneGeometry(Math.min(0.2, w * 0.5), Math.min(0.125, w * 0.31)), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.6 }));
   lab.rotation.x = -Math.PI / 2; lab.rotation.z = 0.1 - r(4) * 0.2; lab.position.set(w * 0.18, h + 0.004, -d * 0.12); g.add(lab);
+  const hit = new THREE.Mesh(new THREE.BoxGeometry(w + 0.16, h + 0.14, d + 0.16), parcelHit()); hit.position.y = (h + 0.14) / 2 - 0.02; g.add(hit); // größere, unsichtbare Trefferfläche fürs Fadenkreuz (Kollision: userData.size)
   g.userData.size = [w, h, d];
   return g;
 }
+let _hit = null;
+const parcelHit = () => { if (!_hit) { _hit = new THREE.MeshBasicMaterial({ visible: false }); _hit.userData.shared = true; } return _hit; };
 
 // ---------- Haus bauen ----------
 export function buildHouse() {

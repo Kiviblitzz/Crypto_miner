@@ -64,9 +64,22 @@ export class Player {
     this.moving = len > 0.05;
     this.wish = { x: dt > 0 ? dx / dt : 0, z: dt > 0 ? dz / dt : 0 }; // gewollte Laufrichtung (Türen, Türtrichter)
     if (this.moving) {
-      const x0 = this.pos.x, z0 = this.pos.z;
-      const nx = this.pos.x + dx; if (!collides(nx, this.pos.z, this.radius)) this.pos.x = nx;
-      const nz = this.pos.z + dz; if (!collides(this.pos.x, nz, this.radius)) this.pos.z = nz;
+      const x0 = this.pos.x, z0 = this.pos.z, step = Math.hypot(dx, dz);
+      // Steckt man schon fest (Höhenwechsel auf der Treppe, Teleport, Türzug): Spielraum messen, nur Schritte erlauben, die ihn vergrößern – heraus ja, in Wände nie
+      let r = this.radius;
+      if (collides(x0, z0, r)) { let lo = 0, hi = r; for (let i = 0; i < 6; i++) { const m = (lo + hi) / 2; if (collides(x0, z0, m)) hi = m; else lo = m; } r = Math.min(r, lo + step * 0.5); }
+      const nx = this.pos.x + dx; if (!collides(nx, this.pos.z, r)) this.pos.x = nx;
+      const nz = this.pos.z + dz; if (!collides(this.pos.x, nz, r)) this.pos.z = nz;
+      // Ecken-Gleiten: hängt man nur knapp an einer Kante (bis 20 cm), schiebt es einen seitlich daran vorbei – höchstens eine Schrittlänge pro Bild, jede Stelle geprüft
+      if (step > 1e-5 && (this.pos.x - x0) * dx + (this.pos.z - z0) * dz < step * step * 0.3) {
+        const ux = dx / step, uz = dz / step;
+        slide: for (const off of [0.02, 0.05, 0.1, 0.15, 0.2]) for (const s of [1, -1]) {
+          const px = -uz * s, pz = ux * s; // quer zur Laufrichtung
+          if (collides(this.pos.x + px * off + dx, this.pos.z + pz * off + dz, r)) continue;
+          const m = Math.min(step, off), sx2 = this.pos.x + px * m, sz2 = this.pos.z + pz * m;
+          if (!collides(sx2, sz2, r)) { this.pos.x = sx2; this.pos.z = sz2; break slide; }
+        }
+      }
       if (ground) { const gy = ground(this.pos.x, this.pos.z, this.pos.y); if (gy != null) this.pos.y = gy; }
       const moved = Math.hypot(this.pos.x - x0, this.pos.z - z0); this.stepDist += moved; this.bob += moved * 5.2;
       if (this.stepDist > 0.75) { this.stepDist = 0; this.onStep?.(sprint > 1); }

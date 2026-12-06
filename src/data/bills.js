@@ -42,7 +42,8 @@ export function billText(s, g) {
   else if (o.stage === 2) t = `Letzte Mahnung: <b>${sum}</b> offen. Kommt bis zum <b>${dd(o.due)}</b> nichts, wird ${where} der Strom abgestellt.`;
   else t = `${cap(where)} ist der Strom abgestellt, bis die <b>${sum}</b> bezahlt sind – dort steht alles still.`;
   const ex = g.coinFunds(), gap = o.amt + o.fee - Math.max(0, s.cash);
-  const tip = ex >= gap ? ` Deine Coins sind ${usd(ex)} wert – verkaufen hilft.` : ex >= 1 ? ` Deine Coins (${usd(ex)}) reichen allein nicht – verkauf dazu Teile oder Geräte, die du nicht brauchst, oder frag Papa.` : ' Verkauf Teile oder Geräte, die du nicht brauchst – oder frag Papa.';
+  const papa = g.papaHelpOk?.() ? ', oder frag Papa' : ''; // Papa hilft nur bis zu seiner Grenze (Game.papaHelpOk) – sonst nicht anbieten
+  const tip = ex >= gap ? ` Deine Coins sind ${usd(ex)} wert – verkaufen hilft.` : ex >= 1 ? ` Deine Coins (${usd(ex)}) reichen allein nicht – verkauf dazu Teile oder Geräte, die du nicht brauchst${papa}.` : ` Verkauf Teile oder Geräte, die du nicht brauchst${papa}.`;
   return `${t} Auf deinem Konto: <b>${usd(s.cash)}</b>.${tip}`;
 }
 

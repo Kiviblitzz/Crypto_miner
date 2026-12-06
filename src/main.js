@@ -33,7 +33,7 @@ const game = new Game(); game.store = store;
 const world = new World(document.getElementById('c'), game);
 world.loadFacility('kinder');
 const ui = new UI(game, world);
-world.onGfxAuto = (q) => ui.toast(`Grafik auf „${q === 'medium' ? 'Mittel' : 'Niedrig'}“ gestellt, damit es flüssig läuft. Ändern kannst du das unter Esc → Einstellungen → Grafik.`, 'info', 6000);
+world.onGfxAuto = (q) => ui.toast(`Grafik auf „${q === 'medium' ? 'Mittel' : 'Niedrig'}“ gestellt – läuft flüssiger.`, 'info', 5000);
 const audio = new Audio(); ui.audio = audio;
 window.addEventListener('pointerdown', () => audio.init(), { once: true });
 window.addEventListener('keydown', () => audio.init(), { once: true });
@@ -48,21 +48,21 @@ world.onPlace = (type, x, z, rot, template) => {
   const def = PLACEABLE[type];
   if (game.siteGone(fac)) { ui.toast('Hier wohnst du nicht mehr.', 'info'); world.cancelPlacement(); return null; } // gekündigte Wohnung (Treppenhaus)
   if (!game.placeableAllowed(def, fac)) { ui.toast('Das passt hier nicht hin.', 'bad'); return null; }
-  if (!game.slotOk(fac, def)) { ui.toast(template?.stock ? 'Hier ist kein Platz mehr – stell es an einem anderen Standort auf.' : 'Kein Platz mehr – Zeit für einen größeren Standort.', 'bad'); world.cancelPlacement(); return null; }
+  if (!game.slotOk(fac, def)) { ui.toast(template?.stock ? 'Hier ist kein Platz mehr.' : 'Kein Platz mehr – Zeit für einen größeren Standort.', 'bad'); world.cancelPlacement(); return null; }
   if (template?.stock) { // Ausgepacktes aus dem Bestand aufstellen: kostet nichts mehr
     const o = game.placeStock(template.stock, fac, x, z, rot);
     if (!o) { ui.toast('Davon ist nichts mehr ausgepackt.', 'info'); world.cancelPlacement(); return null; }
     audio.install?.(); return o;
   }
-  if (game.parcelMode()) { ui.toast('Im Shop wird bestellt – geliefert wird morgen früh vor deine Wohnungstür.', 'info'); world.cancelPlacement(); return null; } // Paket-Modus: Kaufen geht nur über Bestellungen
-  if (template?.build) { // Build aus Katalog/Konfigurator: fertig montiert oder als Bausatz
+  if (game.parcelMode()) { ui.toast('Erst bestellen – kommt morgen früh.', 'info'); world.cancelPlacement(); return null; } // Paket-Modus: Kaufen geht nur über Bestellungen
+  if (template?.build) { // Build aus Shop/Konfigurator: fertig montiert oder als Bausatz
     const o = game.placeBuild(template.build, fac, x, z, rot, !!template.ready);
-    if (!o) { const blk = game.buildBlocked(template.build), lock = template.ready && !game.readyOk(template.build.type); ui.toast(blk ? `${blk} gibt es nicht mehr zu kaufen.` : lock ? 'Fertig bestückt geht erst über einen Kontakt – als Bausatz geht’s sofort.' : 'Nicht genug Geld.', 'bad'); if (lock) world.cancelPlacement(); return null; }
+    if (!o) { const blk = game.buildBlocked(template.build), lock = template.ready && !game.readyOk(template.build.type); ui.toast(blk ? `${blk} gibt es nicht mehr zu kaufen.` : lock ? 'Fertig bestückt nur über Kontakte.' : 'Nicht genug Geld.', 'bad'); if (lock) world.cancelPlacement(); return null; }
     audio.buy(); return o;
   }
   const src = template?.kit ? template.src : template; // kit: Kopie als Bausatz (leeres Gehäuse, Teile ins Lager)
   const o = src ? game.cloneObject(src, fac, x, z, rot, !!template.kit) : game.addObject(fac, type, x, z, rot);
-  if (!o) { const blk = src && game.cloneWhy(src, !!template.kit), lock = !blk && src && !template.kit && game.cloneRig(src) && !game.readyOk(src.type); const sold = !blk && !lock && (src ? !game.cloneStockOk(src) : game.stockLeft(def) === 0); ui.toast(blk ? `${blk}.` : lock ? 'Fertig bestückt geht erst über einen Kontakt – als Bausatz geht’s sofort.' : sold ? `Kontingent erschöpft – ${game.stockText()}.` : 'Nicht genug Geld.', 'bad'); if (lock || blk) world.cancelPlacement(); return null; }
+  if (!o) { const blk = src && game.cloneWhy(src, !!template.kit), lock = !blk && src && !template.kit && game.cloneRig(src) && !game.readyOk(src.type); const sold = !blk && !lock && (src ? !game.cloneStockOk(src) : game.stockLeft(def) === 0); ui.toast(blk ? `${blk}.` : lock ? 'Fertig bestückt nur über Kontakte.' : sold ? `Kontingent erschöpft – ${game.stockText()}.` : 'Nicht genug Geld.', 'bad'); if (lock || blk) world.cancelPlacement(); return null; }
   audio.buy();
   return o;
 };
@@ -77,31 +77,38 @@ const FEEDBACK_URL = 'https://github.com/Kiviblitzz/Crypto_miner/issues/new';
 document.getElementById('ver').textContent = `v${VERSION}`;
 document.getElementById('btn-feedback').onclick = () => platform.openExternal(`${FEEDBACK_URL}?labels=feedback&body=${encodeURIComponent(`\n\n---\nHASHWERK ${VERSION} · ${platform.desktop ? 'Desktop' : 'Browser'}`)}`);
 // Neues Spiel: erst den Schwierigkeitsgrad wählen
-const DIFF_ICON = { easy: '<path d="M4 15c3-6 13-6 16 0"/><path d="M7 19h10"/>', normal: '<path d="M5 12h14"/><path d="M12 5v14"/>', hard: '<path d="M6 4h12v4a6 6 0 0 1-12 0z"/><path d="M12 14v4M8 20h8"/>' };
-function pickDifficulty(start) {
+const DIFF_ICON = { // Entspannt: Hügel · Normal: Waage · Schwer: Pokal
+  easy: '<path d="M4 15c3-6 13-6 16 0"/><path d="M7 19h10"/>', normal: '<path d="M12 4v15M8 19.5h8M4.5 7.5h15"/><path d="M4.5 7.5L2 13a2.5 2.5 0 0 0 5 0z"/><path d="M19.5 7.5L17 13a2.5 2.5 0 0 0 5 0z"/>', hard: '<path d="M6 4h12v4a6 6 0 0 1-12 0z"/><path d="M12 14v4M8 20h8"/>' };
+// again: zurück zur Platzwahl (nur wenn es eine gab); sonst führen Esc und „Zurück“ zum Titelbild
+function pickDifficulty(start, again) {
   const btns = splash.querySelector('.splash-btns'); btns.classList.add('hidden');
   const box = document.createElement('div'); box.className = 'splash-btns diff-pick';
+  const close = () => { box.remove(); btns.classList.remove('hidden'); window.removeEventListener('keydown', onEsc, true); };
+  const goBack = () => { close(); again?.(); };
+  const onEsc = (e) => { if (e.key !== 'Escape' || saves.open || crash.open) return; e.preventDefault(); e.stopImmediatePropagation(); goBack(); };
+  window.addEventListener('keydown', onEsc, true);
   box.innerHTML = '<div class="dp-h">Wie willst du spielen?</div>';
   for (const [id, d] of Object.entries(DIFFICULTY)) {
     const b = document.createElement('button'); b.className = 'btn big' + (id === 'normal' ? ' primary' : ''); b.dataset.diff = id;
     b.innerHTML = `<span class="bi"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">${DIFF_ICON[id]}</svg></span><span class="bt">${d.name}<small>${d.desc}</small></span>`;
-    b.onclick = () => { box.remove(); btns.classList.remove('hidden'); start(id); };
+    b.onclick = () => { close(); start(id); };
     box.append(b);
   }
   const back = document.createElement('button'); back.className = 'dp-back'; back.textContent = 'Zurück';
-  back.onclick = () => { box.remove(); btns.classList.remove('hidden'); };
+  back.onclick = goBack;
   box.append(back);
   btns.after(box);
 }
 // Neues Spiel: vorhandene Stände → erst den Platz wählen (belegt: Rückfrage), dann den Schwierigkeitsgrad
-document.getElementById('btn-new').onclick = () => saves.newGame((slot) => pickDifficulty((diff) => {
+const newGame = () => saves.newGame((slot) => pickDifficulty((diff) => {
   game.newGame(diff); ui.resetSession(); splash.classList.add('hidden'); splashOrbit = false;
   world.setMode('ui');
   game.startTutor(); // Anlernen: alles kommt nach und nach – zuerst das Handy
   ui.switchSite('kinder'); world.syncLoose(); world.syncParcels?.(); ui.speedBar(); ui.ticker(); ui.dock(); ui.keysHint();
   ui.wakeUp(); // aufwachen, dann vibriert das Handy
   store.startNew(game, slot, { overwrite: true }); // Platz ist gewählt (belegt nur nach Rückfrage)
-}));
+}, store.hasAny() ? newGame : null));
+document.getElementById('btn-new').onclick = newGame;
 // Geladen (Titelbild, Laden-Liste, Neustart mit Ladeauftrag): ins Spiel
 function enterGame(msg) {
   ui.resetSession(); splash.classList.add('hidden'); splashOrbit = false;
@@ -117,6 +124,8 @@ saves.initTitle();
 // Beim Verlassen speichern – auch wenn der Tab nur in den Hintergrund geht (mobil kommt beforeunload oft nicht)
 const saveNow = () => { if (inGame() && !crash.stop) game.save('exit'); };
 const quit0 = platform.quit.bind(platform); platform.quit = () => { saveNow(); return quit0(); }; // Beenden (Desktop): vorher sichern
+// „Beenden“ in Titelbild und Pause: nur im Desktop-Build (im Browser schließt man den Tab)
+for (const id of ['btn-quit', 'pause-quit']) { const b = document.getElementById(id); if (!b) continue; b.classList.toggle('hidden', !platform.canQuit()); b.onclick = () => platform.quit(); }
 window.addEventListener('beforeunload', saveNow);
 window.addEventListener('pagehide', saveNow);
 document.addEventListener('visibilitychange', () => {
@@ -126,13 +135,18 @@ document.addEventListener('visibilitychange', () => {
 
 // Tastatur (Hotkeys) – alle Tasten über die Belegung (keys.js, änderbar in den Einstellungen); Esc ist fest
 const HOT = { skills: () => ui.skills(), goal: () => ui.goalActionKey(), build: () => ui.toggleBuild(), market: () => ui.market(), phone: () => ui.phone(), heat: () => ui.toggleHeat(), company: () => ui.company(), ranking: () => ui.ranking(), map: () => ui.toggleMap() };
+// Nur echte Textfelder schlucken Tasten – Regler, Auswahl und Knöpfe nicht
+const typing = (el) => !!el && (el.isContentEditable || el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && ['text', 'search', 'number'].includes(el.type)));
 function onKey(e) {
-  if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT' || !splash.classList.contains('hidden')) return;
+  if (e.key === 'Escape') { if (e.target !== document.body) e.target?.blur?.(); } // Esc gilt immer: erst Fokus weg, dann die normale Esc-Regel
+  else if (typing(e.target)) return;
+  if (!splash.classList.contains('hidden')) return;
   if (saves.open || crash.open) return; // Spielstand-Liste, Rückfrage, Fehlerfenster: eigene Tasten
   if (world.cine) { e.preventDefault(); return; } // Aufwachen (World.wakeUp): keine Eingabe
   if (ui.mg) { e.preventDefault(); return; } // Mini-Spiel hat eigene Tasten (Esc bricht nur es ab)
   const act = actionOf(e);
   if (ui.sleeping) { e.preventDefault(); return; } // Schlafszene
+  if (ui.paused && e.key !== 'Escape') return; // Pause-Menü: nur Esc
   if (act === 'speed') { e.preventDefault(); ui.speedNext(); return; } // Leertaste: nächste freigeschaltete Tempo-Stufe
   if (act === 'halt') { ui.setSpeed(game.s.speed ? 0 : (ui.lastSpeed || 1)); return; }
   if (act && /^sp[1-6]$/.test(act)) { ui.setSpeed(+act[2]); return; }
@@ -163,12 +177,14 @@ function onKey(e) {
     const o = game.findObj(world.selected); if (!o) return;
     if (!game.canSell(o)) return; // den ersten PC kann man (noch) nicht verkaufen
     if (ui.delArmed === o.uid) { const v = game.objectValue(o); game.removeObject(o.uid); ui.resume(); ui.delArmed = null; ui.toast(`Verkauft für ${v.toLocaleString('de-DE')} $`, 'good', 2500); }
-    else { ui.delArmed = o.uid; ui.toast(`Nochmal ${keyLabel('sell')} drücken, um das Objekt zu verkaufen.`, 'info', 3000); setTimeout(() => { if (ui.delArmed === o.uid) ui.delArmed = null; }, 3000); }
+    else { ui.delArmed = o.uid; ui.toast(`Noch mal ${keyLabel('sell')}: verkaufen`, 'info', 3000); setTimeout(() => { if (ui.delArmed === o.uid) ui.delArmed = null; }, 3000); }
   }
 }
 window.addEventListener('keydown', onKey);
 // Handy-Taste vor der Welt abfangen (Mini-Spiele behalten ihre eigenen Tasten)
-window.addEventListener('keydown', (e) => { if (!keyIs('phone', e) || ui.mg) return; if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return; e.stopImmediatePropagation(); onKey(e); }, true);
+window.addEventListener('keydown', (e) => { if (!keyIs('phone', e) || ui.mg || typing(e.target)) return; e.stopImmediatePropagation(); onKey(e); }, true);
+// Regler, Auswahl, Häkchen: nach der Änderung Fokus abgeben, damit Leertaste & Co. wieder ins Spiel gehen (die Einstellungen bedient man auch per Tastatur)
+document.addEventListener('change', (e) => { const t = e.target; if (t?.matches?.('select, input[type=range], input[type=checkbox], input[type=radio]') && !t.closest('#settings')) t.blur(); }, true);
 
 // Spielschleife
 let last = performance.now();

@@ -55,7 +55,7 @@ export class Crash {
     let el = this.el;
     if (!el || !el.isConnected) {
       el = document.createElement('div'); el.id = 'crash'; el.setAttribute('role', 'alertdialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-label', 'Fehler');
-      el.innerHTML = '<div class="cr-card"><h3>Ups, Fehler.</h3><p class="cr-sub"></p><p class="cr-halt"></p><div class="cr-btns"><button class="btn big primary cr-go">Weiterspielen</button><button class="btn big cr-load">Letzten Stand laden</button><button class="btn big cr-title">Zum Titelbild</button></div><p class="cr-det"></p></div>';
+      el.innerHTML = '<div class="cr-card"><h3>Ups, Fehler.</h3><p class="cr-sub"></p><p class="cr-halt"></p><div class="cr-btns"><button class="btn big primary cr-go">Weiterspielen</button><button class="btn big cr-load">Letzten Stand laden</button><button class="btn big cr-title">Hauptmenü</button></div><p class="cr-det"></p></div>';
       el.querySelector('.cr-go').onclick = () => this.resume();
       el.querySelector('.cr-load').onclick = () => this.act('loadLast');
       el.querySelector('.cr-title').onclick = () => this.act('toTitle');

@@ -88,7 +88,7 @@ export function skillsMenu(ui, sel = undefined) {
   const L = (LAYOUT ||= layout());
   const v = (ui.skView ||= { k: 1, tx: null, ty: 0, tip: null, pin: false });
   v.tip = null; v.pin = false; v.reveal = sel ? GROUP_OF[sel] || sel : null; v.seen = null;
-  const body = h(`<div class="skt"><div class="skt-head"></div><div class="skt-view" tabindex="0"><div class="skt-tip hidden" role="dialog"></div><div class="skt-foot">Ziehen = verschieben · Rad oder zwei Finger = zoomen · Symbol antippen = Details</div></div></div>`);
+  const body = h(`<div class="skt"><div class="skt-head"></div><div class="skt-view" tabindex="0"><div class="skt-tip hidden" role="dialog"></div><div class="skt-foot">Ziehen = verschieben · Rad oder zwei Finger = zoomen · Symbol ${ui.w?.touchMode ? 'antippen' : 'anklicken'} = Details</div></div></div>`);
   ui.openModal(body, 'skt-card', 'skills');
   const view = body.querySelector('.skt-view');
   const svg = sv('svg', { class: 'skt-svg', width: '100%', height: '100%' }), root = sv('g'); svg.append(root); view.prepend(svg);
@@ -104,7 +104,9 @@ export function skillsMenu(ui, sel = undefined) {
   const open = Object.values(L.N).filter((n) => F.S[n.id].st === 'open' && F.vis.has(n.id)).sort((a, b) => Math.hypot(a.x - L.N[lastN].x, a.y - L.N[lastN].y) - Math.hypot(b.x - L.N[lastN].x, b.y - L.N[lastN].y))[0];
   const tgt = L.N[v.reveal] || (last && g.s.day - known[last] <= 3 ? L.N[lastN] : open || L.N[lastN]);
   const ext = Math.max(...[...F.vis].map((id) => L.N[id].r)) + 90; v.k = Math.max(vw() < 600 ? 0.62 : 0.74, Math.min(1.05, Math.min(vw(), vh()) / (2 * ext))); // aufgedeckten Teil zeigen, Symbole lesbar
-  v.tx = vw() / 2 - tgt.x * v.k; v.ty = vh() / 2 - tgt.y * v.k; apply();
+  let cx = tgt.x, cy = tgt.y; // passt der aufgedeckte Teil (Knoten, Äste, Namen) ganz hinein, kommt er in die Mitte – sonst der Zielknoten
+  try { const bb = root.getBBox(); if (bb.width * v.k <= vw() - 32) cx = bb.x + bb.width / 2; if (bb.height * v.k <= vh() - 48) cy = bb.y + bb.height / 2; } catch (e) { /* ohne Maße: Zielknoten */ }
+  v.tx = vw() / 2 - cx * v.k; v.ty = vh() / 2 - cy * v.k; apply();
   if (L.N[v.reveal]) showTip(ui, v.reveal, true);
   // Ziehen, Pinch, Rad, Tippen (Maus, Touch, Stift); Hover zeigt den Tooltip nur mit der Maus
   const pts = new Map(); let moved = 0, pinch = null;
@@ -130,7 +132,7 @@ export function skRefresh(ui) { if (ui.modalKind !== 'skills' || !ui.skTree) ret
 // Leiste oben (schmal): freie Punkte mit Balken bis zum nächsten, Geld
 function renderHead(ui) {
   const g = ui.g, s = g.s, el = ui.skTree.body.querySelector('.skt-head'), e = g.epProgress(), free = g.fpFree();
-  el.innerHTML = `<h2>Fähigkeiten</h2><div class="skh-pts ${free ? 'has' : ''}" title="${esc(`${e.cur.toLocaleString('de-DE')} / ${e.need.toLocaleString('de-DE')} Erfahrung bis zum nächsten Punkt – Erfahrung gibt es fürs Selbermachen: bauen, einrichten, reparieren, verkaufen`)}"><b>★ ${free} ${free === 1 ? 'Punkt' : 'Punkte'} frei</b><span class="skh-bar"><i style="width:${e.pc}%"></i></span><em>nächster Punkt</em></div><div class="skh-cash">${fmtUSD(s.cash)}</div><button class="modal-x skh-x" title="Schließen (T oder Esc)">✕</button>`;
+  el.innerHTML = `<h2>Fähigkeiten</h2><div class="skh-pts ${free ? 'has' : ''}" title="${esc(`${e.cur.toLocaleString('de-DE')} / ${e.need.toLocaleString('de-DE')} Erfahrung bis zum nächsten Punkt – Erfahrung gibt es fürs Selbermachen: bauen, einrichten, reparieren, verkaufen`)}"><b>★ ${free} ${free === 1 ? 'Punkt' : 'Punkte'} frei</b><span class="skh-bar"><i style="width:${e.pc}%"></i></span><em>nächster Punkt</em></div><div class="skh-cash">${fmtUSD(s.cash)}</div><button class="modal-x skh-x" title="Schließen (${esc(K('skills'))} oder Esc)">✕</button>`;
   el.querySelector('.skh-x').onclick = () => ui.resume();
 }
 
@@ -220,7 +222,7 @@ function showWhere(ui, k) {
   if (k.where?.startsWith('shop:')) { ui.cat = k.where.slice(5); ui.toggleBuild(); return; }
   const o = pick && (objs.find(pick) || (k.where === 'rigNoOs' ? objs.find((x) => PLACEABLE[x.type].kind === 'rig') : null));
   if (o) { ui.openInspector(o.uid); return; }
-  ui.toast(k.where === 'asic' ? `Hier steht noch kein ASIC-Miner – stell einen auf und schau ihn an (${esc(K('use'))}).` : k.where === 'gpuRig' ? 'Hier steht noch kein Rig mit Grafikkarte.' : k.where === 'broken' ? `Gerade ist nichts kaputt. Bei einem Defekt: Gerät anschauen (${esc(K('use'))}) → Selbst reparieren.` : k.where === 'robi' ? 'Hier steht noch kein Robi – Shop → Roboter.' : 'Hier gibt es dafür gerade kein Gerät.', 'info', 4500);
+  ui.toast(k.where === 'asic' ? 'Hier steht noch kein ASIC-Miner.' : k.where === 'gpuRig' ? 'Hier steht noch kein Rig mit Grafikkarte.' : k.where === 'broken' ? 'Gerade ist nichts kaputt.' : k.where === 'robi' ? 'Hier steht noch kein Robi – Shop → Roboter.' : 'Hier gibt es dafür gerade kein Gerät.', 'info', 4500);
 }
 
 // ---------- Handgriffe im Inspektor ----------
@@ -301,7 +303,7 @@ export function deviceSecs(ui, o) {
       sec.append(r, r2);
       const row2 = h('<div class="row"></div>'), same = g.facObjects(fac).filter((x) => x !== o && x.type === o.type && !g.plWhy(x) && (x.pl || 100) !== pl).length;
       if (same) { const b = h(`<button class="btn small">${pl} % auf alle ${same + 1} gleichen hier</button>`); b.onclick = () => { const n = g.plAll(fac, pl, o.type); ui.toast(`Leistungsziel ${pl} % auf ${n} weiteren Geräten`, 'good', 2500); re(); }; row2.append(b); }
-      const fit = h(`<button class="btn small" title="Ein Ziel für alle einstellbaren Geräte hier, sodass 95 % des Anschlusses genutzt werden">${esc(FACILITY[fac].short)} genau auf den Anschluss fahren</button>`); fit.onclick = () => { const pc = g.plFit(fac); ui.toast(`Leistungsziel ${pc} % für alle hier – ${esc(FACILITY[fac].short)} nutzt jetzt bis zu 95 % des Anschlusses.`, 'good', 4000); re(); }; row2.append(fit);
+      const fit = h(`<button class="btn small" title="Ein Ziel für alle einstellbaren Geräte hier, sodass 95 % des Anschlusses genutzt werden">${esc(FACILITY[fac].short)} genau auf den Anschluss fahren</button>`); fit.onclick = () => { const pc = g.plFit(fac); ui.toast(`${esc(FACILITY[fac].short)}: Leistungsziel ${pc} %`, 'good', 3000); re(); }; row2.append(fit);
       sec.append(row2);
     }
     if (pk === 'gpu' && g.knows('biosmod') && g.biosCards(o)) { // BIOS-Mod (Nr. 28): Polaris-Straps
@@ -362,7 +364,7 @@ async function repairGame(ui, o, k) {
   const R = REPAIR[k], G = RGAME[k], easy = g.knows(R.sk), uid = o.uid;
   const r = await playMinigame(ui, { kind: G.kind, easy, title: easy ? `${G.title} (mit Übung)` : G.title, n: o.parts?.gpus?.length || 0 });
   if (r.skipped) ui.toast('Abgebrochen – nichts passiert.', 'info', 2200);
-  else if (!r.ok) ui.toast(k === 'steck' ? 'Den Fehler nicht gefunden – noch mal suchen oder reparieren lassen.' : k === 'chip' ? 'Die Kette läuft noch nicht – noch mal messen oder reparieren lassen.' : 'Lötstellen nicht sauber – noch mal versuchen oder reparieren lassen.', 'bad', 4000);
+  else if (!r.ok) ui.toast(k === 'steck' ? 'Fehler nicht gefunden.' : k === 'chip' ? 'Die Kette läuft noch nicht.' : 'Lötstellen nicht sauber.', 'bad', 3000);
   else if (g.repairSelf(uid, r)) { ui.audio?.powerOn?.(); ui.toast(`<b>Repariert!</b>${r.clean ? ' Ohne einen Fehlgriff.' : ''} Nur das Material bezahlt.${!easy ? ` Mit der Fähigkeit „${esc(SKILL[R.sk].name)}“ (${esc(K('skills'))}) geht es leichter.` : ''}`, 'good', 4500); }
   if (ui.inspUid === uid) ui.inspect(uid);
 }
@@ -370,7 +372,7 @@ async function psuGame(ui, o) {
   const g = ui.g, uid = o.uid, why = g.psuModWhy(o); if (why) { ui.toast(esc(why), 'bad', 3000); return; }
   const r = await playMinigame(ui, { kind: 'psu', easy: g.knows('loeten'), title: 'Netzteil-Mod' });
   if (r.skipped) ui.toast('Abgebrochen – das Netzteil ist wie vorher.', 'info', 2200);
-  else if (!r.ok) ui.toast('Nicht geschafft – nichts kaputt, das Netzteil ist wie vorher. Noch mal versuchen?', 'bad', 4000);
+  else if (!r.ok) ui.toast('Nicht geschafft. Netzteil ist heil.', 'bad', 3000);
   else if (g.psuMod(uid, r)) { ui.audio?.powerOn?.(); ui.toast(`<b>Umgelötet!</b> Das Netzteil schafft jetzt ${fmtWatt(g.psuCap(g.findObj(uid)))}.`, 'good', 4000); }
   if (ui.inspUid === uid) ui.inspect(uid);
 }

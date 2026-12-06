@@ -21,6 +21,7 @@ import { PLACEABLE, PART } from './hardware.js';
 import { toDay, GPU_BOOM } from './history.js';
 import { CONTACT, FEE_TIERS } from './contacts.js';
 import { WHOLESALE } from './skills.js';
+import { keyLabel as K } from '../keys.js'; // Tasten in Texten nach der Belegung (Einstellungen)
 
 const nf = (d) => new Intl.NumberFormat('de-DE', { maximumFractionDigits: d, minimumFractionDigits: 0 });
 export const usd = (v) => { const a = Math.abs(v), s = v < 0 ? '−' : ''; if (a >= 1e9) return `${s}${nf(2).format(a / 1e9)} Mrd. $`; if (a >= 1e6) return `${s}${nf(2).format(a / 1e6)} Mio. $`; if (a >= 100) return `${s}${nf(0).format(a)} $`; return `${s}${nf(2).format(a)} $`; };
@@ -200,7 +201,7 @@ const XMAS = {
 // Kontakt kennenlernen: Nummer speichern (Standard, auch ohne Antwort) oder ablehnen – dann später anrufen (Shop: Knopf an den gesperrten Geräten, Chat der Person, Handy → Kontakte)
 const pct = (f) => `${Math.round(f * 100)}\u00a0%`;
 const contactChoices = (id, yes, no, noReply) => [
-  { label: yes, hint: `${CONTACT[id].offer} im Katalog (B) · ${pct(FEE_TIERS[0].fee)} Montage, Stammkunden zahlen weniger`, fx: { do: (g) => g.meetContact(id, true), log: `${CONTACT[id].name} (${CONTACT[id].biz}) kennengelernt – liefert fertig montiert` }, reply: `<b>${CONTACT[id].name}:</b> ${CONTACT[id].lines.hello}` },
+  { label: yes, hint: () => `${CONTACT[id].offer} im Shop (${K('build')}) · ${pct(FEE_TIERS[0].fee)} Montage, Stammkunden zahlen weniger`, fx: { do: (g) => g.meetContact(id, true), log: `${CONTACT[id].name} (${CONTACT[id].biz}) kennengelernt – liefert fertig montiert` }, reply: `<b>${CONTACT[id].name}:</b> ${CONTACT[id].lines.hello}` },
   { label: no, hint: `Selbst bauen geht immer – ${CONTACT[id].name} kannst du später noch anrufen`, fx: { do: (g) => g.meetContact(id, false), log: `${CONTACT[id].name}s Angebot abgelehnt – lieber selbst gebaut` }, reply: noReply },
 ];
 
@@ -212,7 +213,7 @@ export const EVENTS = [
     text: '„God dag, hier spricht Lindqvist von Nordic Mining Supply. Man hört von der Hashwerk GmbH! Ab und zu habe ich größere Posten Miner übrig – zum festen Preis, deutlich unter dem Einzelpreis, aber nur ein paar Tage lang. Darf ich mich dann bei Ihnen melden?“',
     choices: [
       { label: 'Nummer speichern', hint: 'Ab und zu ein Sammelangebot: fester Preis, eine Woche gültig, Lieferung per Spedition', fx: { do: (g) => g.meetContact('lindqvist', true), log: 'Herr Lindqvist (Nordic Mining Supply) kennengelernt – macht Sammelangebote' }, reply: `<b>Herr Lindqvist:</b> ${CONTACT.lindqvist.lines.hello}` },
-      { label: 'Kein Bedarf', hint: 'Später im Handy (H) unter Kontakte anrufen', fx: { do: (g) => g.meetContact('lindqvist', false), log: 'Herrn Lindqvists Angebot abgelehnt' }, reply: '<b>Herr Lindqvist:</b> Verstehe. Meine Nummer haben Sie ja, falls Sie es sich anders überlegen.' },
+      { label: 'Kein Bedarf', hint: 'Später unter Kontakte anrufen', fx: { do: (g) => g.meetContact('lindqvist', false), log: 'Herrn Lindqvists Angebot abgelehnt' }, reply: '<b>Herr Lindqvist:</b> Verstehe. Meine Nummer haben Sie ja, falls Sie es sich anders überlegen.' },
     ],
   },
   {
@@ -253,7 +254,7 @@ export const EVENTS = [
     text: (s) => `${XMAS[year(s)] || 'Wieder ein Jahr. Die Familie sitzt zusammen, draußen schneit es.'} „Und was legst du dieses Jahr unter den Baum?“`,
     choices: [
       { label: 'Ein großes Fest für alle', cost: memo('xmas', (g) => fam(g, 60, 3, 40000)), hint: 'Alle, die dir gerade grollen oder fremdeln (unter Stufe 2): +1', fx: (g, s) => ({ rel: Object.fromEntries(FAMILY.filter((k) => (s.rel[k] || 0) < 2).map((k) => [k, 1])) }), reply: '<b>Mama:</b> So voll war das Wohnzimmer noch nie. Opa singt. Opa singt nie.' },
-      { label: 'Selbstgebastelte Geschenke', hint: 'Mama +1 · Hardware-Erfahrung', fx: { rel: { mama: 1 }, xp: { hw: 15 } }, reply: '<b>Mama:</b> Ein Stern aus alten Lüftern, der leuchtet! Der kommt an die Spitze.' },
+      { label: 'Selbstgebastelte Geschenke', hint: 'Mama +1 · Erfahrung', fx: { rel: { mama: 1 }, xp: { hw: 15 } }, reply: '<b>Mama:</b> Ein Stern aus alten Lüftern, der leuchtet! Der kommt an die Spitze.' },
       { label: 'Heiligabend bei den Rigs', hint: 'Mama −1, Papa −1 · eine Woche +8 % Ertrag', fx: { rel: { mama: -1, papa: -1 }, mod: [{ key: 'rev', mult: 1.08, days: 7 }] }, reply: '<b>Mama:</b> Wir heben dir Kartoffelsalat auf. Wie jedes Jahr.' },
     ],
     fallback: 1,
@@ -288,9 +289,9 @@ export const EVENTS = [
     cond: (s, h, g) => { const id = opaFac(s), sm = id && g.summary?.[id]; return !!sm && sm.watt >= kw(s, id) * 600 && s.cash >= opaCost(s); }, // erst wenn die Leitung zu 60 % ausgelastet ist und das Material bezahlbar
     text: (s) => { const id = opaFac(s), nx = id && FACILITY[id].power[s.fac[id].power + 1]; if (!nx) return '„Na, Junge, deine Leitungen sind ja schon dick genug. Sag Bescheid, wenn du mehr brauchst.“'; return `„Junge, deine Sicherung fliegt bald. Ich leg dir ${inn(id)} <b>${nx.label}</b> (${nf(1).format(nx.kw)} kW). Du zahlst das Material, ich die Arbeit. Und du hilfst mit.“ Beim Elektriker kostet das ${usd(nx.cost)}.`; },
     choices: [
-      { label: 'Opa machen lassen', cost: (g) => opaCost(g.s), hint: '40 % günstiger · Opa +1 · viel Hardware-Erfahrung', fx: (g, s) => ({ do: () => { const id = opaFac(s); if (id) s.fac[id].power++; }, rel: { opa: 1 }, xp: { hw: 80 }, flag: 'opaStrom', log: 'Opa hat den Starkstrom gelegt' }), reply: '<b>Opa:</b> Rot ist Phase, Blau ist Null. Und Finger weg, wenn ich „weg“ sage.' },
-      { label: 'Opa machen lassen – mit einem Kasten Bier', cost: (g) => opaCost(g.s) + 20, hint: '40 % günstiger · Opa +2 · viel Hardware-Erfahrung', fx: (g, s) => ({ do: () => { const id = opaFac(s); if (id) s.fac[id].power++; }, rel: { opa: 2 }, xp: { hw: 80 }, flag: 'opaStrom', log: 'Opa hat den Starkstrom gelegt (mit Bier)' }), reply: '<b>Opa:</b> Ein Mann von Welt. Das Bier trinken wir, wenn die Sicherung hält.' },
-      { label: 'Noch nicht nötig', hint: 'Später selbst ausbauen (Firma, C)', fx: {}, reply: '<b>Opa:</b> Sag Bescheid, bevor’s brennt. Nicht danach.' },
+      { label: 'Opa machen lassen', cost: (g) => opaCost(g.s), hint: '40 % günstiger · Opa +1 · viel Erfahrung', fx: (g, s) => ({ do: () => { const id = opaFac(s); if (id) s.fac[id].power++; }, rel: { opa: 1 }, xp: { hw: 80 }, flag: 'opaStrom', log: 'Opa hat den Starkstrom gelegt' }), reply: '<b>Opa:</b> Rot ist Phase, Blau ist Null. Und Finger weg, wenn ich „weg“ sage.' },
+      { label: 'Opa machen lassen – mit einem Kasten Bier', cost: (g) => opaCost(g.s) + 20, hint: '40 % günstiger · Opa +2 · viel Erfahrung', fx: (g, s) => ({ do: () => { const id = opaFac(s); if (id) s.fac[id].power++; }, rel: { opa: 2 }, xp: { hw: 80 }, flag: 'opaStrom', log: 'Opa hat den Starkstrom gelegt (mit Bier)' }), reply: '<b>Opa:</b> Ein Mann von Welt. Das Bier trinken wir, wenn die Sicherung hält.' },
+      { label: 'Noch nicht nötig', hint: () => `Später selbst ausbauen (${K('company')})`, fx: {}, reply: '<b>Opa:</b> Sag Bescheid, bevor’s brennt. Nicht danach.' },
     ],
   },
   {
@@ -304,10 +305,11 @@ export const EVENTS = [
     fallback: 2,
   },
   {
+    // Grund für die Cold-Wallet: Wer sie hier wählt, hat sie ab sofort (sonst kommt sie ab Kapitel 2 von selbst, Game.checkFeatures)
     id: 'goxhack', from: 'Deniz', title: 'Hack bei GoxBank', when: { date: '2011-06-20', window: 10 }, cond: (s) => btc(s) > 0.2,
     text: 'Bei GoxBank sind Kundendaten aufgetaucht, der Kurs fiel kurz auf einen Cent. Sollen deine Coins runter von Börse und Festplatte – in eine Papier-Wallet, die keiner hacken kann?',
     choices: [
-      { label: 'Ab in die Cold-Wallet', hint: '1 % Gebühr · neue Coins landen künftig auch dort', fx: (g, s) => ({ do: () => { for (const c of Object.keys(s.wallet)) { const w = s.wallet[c]; w.cold += w.ex * 0.99; w.ex = 0; } s.payoutCold = true; }, flag: 'coldEarly', log: 'Juni 2011: Coins in die Cold-Wallet gerettet' }), reply: '<b>Deniz:</b> Papier-Wallet im Schuhkarton. Sehr Lindental.' },
+      { label: 'Ab in die Cold-Wallet', hint: (g) => `1 % Gebühr · neue Coins landen künftig auch dort${g.has('cold') ? '' : ` · zurückholen an der Börse (${K('market')})`}`, fx: (g, s) => ({ do: () => { if (!g.has('cold')) g.introduce('cold'); for (const c of Object.keys(s.wallet)) { const w = s.wallet[c]; w.cold += w.ex * 0.99; w.ex = 0; } s.payoutCold = true; }, flag: 'coldEarly', log: 'Juni 2011: Coins in die Cold-Wallet gerettet' }), reply: '<b>Deniz:</b> Papier-Wallet im Schuhkarton. Sehr Lindental.' }, // Cold-Wallet ab hier freigeschaltet (Grund: der Hack)
       { label: 'Liegen lassen', hint: 'Börsen gehen doch nicht pleite. Oder?', fx: { log: 'Juni 2011: Coins auf der Börse gelassen' }, reply: '<b>Deniz:</b> Wird schon gutgehen. Bestimmt.' },
     ],
   },
@@ -352,13 +354,15 @@ export const EVENTS = [
 
   // ---------- 2012 ----------
   {
-    // 2012 lohnen alte Karten mit Haushaltsstrom kaum noch: Opa weiß einen Ausweg (Ausbau „nightmeter“ in world.js, −20 % Strom im Keller)
-    id: 'opazaehler', from: 'Opa Heinz', title: 'Der alte Nachtstromzähler', when: { date: '2012-01-10', window: 420 },
-    cond: (s) => s.unlocked.includes('keller') && !s.fac.keller?.up?.nightmeter && (s.stats.idle || 0) > 0,
-    text: '„Deine Kisten im Keller stehen still, weil der Strom zu teuer ist? Im Heizungskeller von deinem Haus hängt noch der alte Zähler von der Nachtspeicherheizung – den hab ich 1979 selbst gesetzt. Den klemm ich dir um – Nachtstrom kostet fast ein Drittel weniger. Material 400 $, die Arbeit mach ich.“',
+    // Grund fürs Kapitel-2-Ziel „Nachtstromzähler anklemmen“ (world.js night, orDate Oktober 2011): Opa meldet sich, sobald das Ziel dran ist
+    // (erstes Rig im Keller). Ist das Ziel schon still erledigt (Keller erst nach dem orDate), kommt er, wenn Geräte wegen des Strompreises pausieren.
+    // Ausbau „nightmeter“ (world.js UPGRADES.keller): −30 % Strom im Keller. Ohne „when“: einmalig, sobald cond passt
+    id: 'opazaehler', from: 'Opa Heinz', title: 'Der alte Nachtstromzähler',
+    cond: (s) => s.unlocked.includes('keller') && !s.fac.keller?.up?.nightmeter && (s.goals.night ? (s.stats.idle || 0) > 0 : s.chapter >= 1 && !!s.goals.openrig),
+    text: (s) => `„${(s.stats.idle || 0) > 0 ? 'Deine Kisten im Keller stehen still, weil der Strom zu teuer ist?' : 'Strom ist teuer, Junge.'} Im Heizungskeller hängt noch der alte Zähler von der Nachtspeicherheizung – den hab ich 1979 selbst gesetzt. Ich klemm deine Rigs drauf: Nachtstrom kostet fast ein Drittel weniger. Material 400 $, die Arbeit mach ich.“`,
     choices: [
-      { label: 'Opa machen lassen', cost: 400, hint: 'Dauerhaft −30 % Strom im Keller · Opa +1', fx: (g, s) => ({ do: () => { (s.fac.keller.up ||= {}).nightmeter ||= s.day || 1; }, rel: { opa: 1 }, xp: { hw: 40 }, log: 'Januar 2012: Opa klemmt die Rigs auf den Nachtstrom' }), reply: '<b>Opa:</b> So. Jetzt laufen deine Kisten zum Heizungstarif. Und keiner muss frieren.' },
-      { label: 'Später', hint: 'Geht auch später unter C bei „Ausbauten“', fx: {}, reply: '<b>Opa:</b> Der Zähler läuft nicht weg. Der hängt da seit 1979.' },
+      { label: 'Opa machen lassen', cost: 400, hint: 'Dauerhaft −30 % Strom im Keller · Opa +1', fx: (g, s) => ({ do: () => { (s.fac.keller.up ||= {}).nightmeter ||= s.day || 1; }, rel: { opa: 1 }, xp: { hw: 40 }, log: 'Opa klemmt die Rigs auf den Nachtstrom' }), reply: '<b>Opa:</b> So. Jetzt laufen deine Kisten zum Heizungstarif. Und keiner muss frieren.' },
+      { label: 'Später', hint: () => `Später selbst unter „Ausbauten“ (${K('company')})`, fx: {}, reply: '<b>Opa:</b> Der Zähler läuft nicht weg. Der hängt da seit 1979.' },
     ],
     fallback: 1,
   },
@@ -675,7 +679,7 @@ export const EVENTS = [
     text: (s) => `„Opa wird 80! Er will ‚kein Theater‘. Also machen wir Theater. Die halbe Straße kommt, und er will unbedingt ${poss(top(s), 'akk')} sehen.“`,
     choices: [
       { label: (g) => `Ein Fest ${inn(top(g.s))}`, cost: memo('o80', (g) => fam(g, 2000, 2, 40000)), hint: 'Opa +2, Mama +1, Papa +1', fx: { rel: { opa: 2, mama: 1, papa: 1 }, log: 'März 2018: Opas 80. zwischen den Minern gefeiert' }, reply: '<b>Opa:</b> Achtzig Jahre, und das hier ist das Lauteste, was ich je gehört hab. Herrlich.' },
-      { label: 'Sein altes Röhrenradio restaurieren', hint: 'Opa +2 · Hardware-Erfahrung', fx: { rel: { opa: 2 }, xp: { hw: 40 }, flag: 'radio', log: 'März 2018: Opas Röhrenradio von 1962 restauriert' }, reply: '<b>Opa:</b> Das spielt ja wieder! Da lief 1962 die Nachricht, dass ich die Meisterprüfung hab.' },
+      { label: 'Sein altes Röhrenradio restaurieren', hint: 'Opa +2 · Erfahrung', fx: { rel: { opa: 2 }, xp: { hw: 40 }, flag: 'radio', log: 'März 2018: Opas Röhrenradio von 1962 restauriert' }, reply: '<b>Opa:</b> Das spielt ja wieder! Da lief 1962 die Nachricht, dass ich die Meisterprüfung hab.' },
       { label: 'Nur kurz vorbeischauen', hint: 'Opa −1', fx: { rel: { opa: -1 } }, reply: '<b>Mama:</b> Er hat zweimal gefragt, wo du bist.' },
     ],
     fallback: 1,
@@ -712,11 +716,11 @@ export const EVENTS = [
 
   // ---------- 2019 ----------
   {
-    id: 'silberhochzeit', from: 'Opa Heinz', title: 'Silberhochzeit', when: { date: '2019-03-08', window: 14 },
-    text: '„Deine Eltern sind 25 Jahre verheiratet. Sabine wollte immer nach Norwegen, Fjorde gucken. Frank sagt, das ist zu teuer. Frank sagt immer, das ist zu teuer.“',
+    id: 'silberhochzeit', from: 'Opa Heinz', title: 'Perlenhochzeit', // ID aus alten Ständen when: { date: '2019-03-08', window: 14 },
+    text: '„Deine Eltern sind 30 Jahre verheiratet. Sabine will seit der Hochzeitsreise zurück nach Norwegen. Frank sagt, das ist zu teuer. Frank sagt immer, das ist zu teuer.“',
     choices: [
-      { label: 'Eine Norwegen-Reise schenken', cost: memo('silber', (g) => fam(g, 4000, 2, 30000)), hint: 'Mama +2, Papa +2 · Mama bringt Ideen mit', fx: { rel: { mama: 2, papa: 2 }, flag: 'norwegen', log: 'März 2019: Eltern zur Silberhochzeit nach Norwegen geschickt' }, reply: '<b>Mama</b> (Postkarte): „Wasserfälle, Wasserkraft, kalte Luft. Wär das nicht was für deine Computer?“' },
-      { label: 'Ein Fest im Garten organisieren', cost: memo('garten', (g) => fam(g, 500, 0.5, 8000)), hint: 'Mama +1, Papa +1, Opa +1', fx: { rel: { mama: 1, papa: 1, opa: 1 }, log: 'März 2019: Silberhochzeit im Garten gefeiert' }, reply: '<b>Opa:</b> Ich hab die Lichterkette gelegt. Nur einmal ist die Sicherung geflogen.' },
+      { label: 'Eine Norwegen-Reise schenken', cost: memo('silber', (g) => fam(g, 4000, 2, 30000)), hint: 'Mama +2, Papa +2 · Mama bringt Ideen mit', fx: { rel: { mama: 2, papa: 2 }, flag: 'norwegen', log: 'März 2019: Eltern zur Perlenhochzeit nach Norwegen geschickt' }, reply: '<b>Mama</b> (Postkarte): „Wasserfälle, Wasserkraft, kalte Luft. Wär das nicht was für deine Computer?“' },
+      { label: 'Ein Fest im Garten organisieren', cost: memo('garten', (g) => fam(g, 500, 0.5, 8000)), hint: 'Mama +1, Papa +1, Opa +1', fx: { rel: { mama: 1, papa: 1, opa: 1 }, log: 'März 2019: Perlenhochzeit im Garten gefeiert' }, reply: '<b>Opa:</b> Ich hab die Lichterkette gelegt. Nur einmal ist die Sicherung geflogen.' },
       { label: 'Karte und Blumen', hint: 'Nichts Besonderes', fx: {}, reply: '<b>Mama:</b> Danke, Schatz. Die Tulpen sind schön.' },
     ],
     fallback: 2,
@@ -735,7 +739,7 @@ export const EVENTS = [
     id: 'quanten', from: 'Opa Heinz', title: 'Opa liest Zeitung', when: { date: '2019-10-15', window: 14 },
     text: '„Hier steht: Ein Quantencomputer hat in drei Minuten gerechnet, wofür andere zehntausend Jahre brauchen. Knackt der jetzt dein Bitcoin? Ist dein Geld weg?“',
     choices: [
-      { label: 'Opa alles in Ruhe erklären', hint: 'Opa +1 · Handels-Erfahrung', fx: { rel: { opa: 1 }, xp: { trade: 25 } }, reply: '<b>Opa:</b> Also … noch nicht. Aber irgendwann. Gut, dann schlaf ich heute noch ruhig.' },
+      { label: 'Opa alles in Ruhe erklären', hint: 'Opa +1 · Erfahrung', fx: { rel: { opa: 1 }, xp: { trade: 25 } }, reply: '<b>Opa:</b> Also … noch nicht. Aber irgendwann. Gut, dann schlaf ich heute noch ruhig.' },
       { label: 'Sicherheitshalber ein Zehntel verkaufen', need: (s) => btc(s) > 1e-4, hint: 'Für Opas Nerven', fx: (g) => sellDo('BTC', 0.1, 'Oktober 2019: aus Angst vor Quantencomputern verkauft')(g), reply: '<b>Opa:</b> Sehr vernünftig. Ich hab mein Erspartes auch unter der Matratze.' },
       { label: '„Ach, Opa.“', hint: 'Opa −1', fx: { rel: { opa: -1 } }, reply: '<b>Opa:</b> Lach du nur. Ich hab schon Röhren gelötet, da gab’s noch keine Transistoren.' },
     ],
@@ -880,7 +884,7 @@ export const EVENTS = [
     text: '„Der Staat deckelt die Strompreise – rückwirkend ab Januar. Aber nur mit Antrag: Formulare, Nachweise, Verbrauchsprognosen. Für große Verbraucher gibt’s extra Regeln.“',
     choices: [
       { label: 'Steuerberater macht den Antrag', cost: memo('spb', (g) => amt(g, 2, 800)), hint: '10 Monate: −20 % Strom in Lindental und Frankfurt', fx: { mod: facMods([...LINDENTAL, 'rz'], 'elec', 0.8, 300), log: 'März 2023: Strompreisbremse beantragt (Steuerberater)' }, reply: '<b>Steuerberater:</b> Formular 7b, Anlage C. Mein Lieblingsformular.' },
-      { label: 'Mit Papa selbst ausfüllen', hint: '10 Monate: −10 % Strom · Papa +1 · Handels-Erfahrung', fx: { mod: facMods([...LINDENTAL, 'rz'], 'elec', 0.9, 300), rel: { papa: 1 }, xp: { trade: 30 }, log: 'März 2023: Strompreisbremse mit Papa beantragt' }, reply: '<b>Papa:</b> Drei Abende, zwei Kannen Kaffee. Die Hälfte haben wir falsch, aber die Hälfte richtig.' },
+      { label: 'Mit Papa selbst ausfüllen', hint: '10 Monate: −10 % Strom · Papa +1 · Erfahrung', fx: { mod: facMods([...LINDENTAL, 'rz'], 'elec', 0.9, 300), rel: { papa: 1 }, xp: { trade: 30 }, log: 'März 2023: Strompreisbremse mit Papa beantragt' }, reply: '<b>Papa:</b> Drei Abende, zwei Kannen Kaffee. Die Hälfte haben wir falsch, aber die Hälfte richtig.' },
       { label: 'Kein Papierkram', hint: 'Voller Strompreis', fx: {}, reply: '<b>Papa:</b> Verschenktes Geld. Aber gut, ist deins.' },
     ],
     fallback: 2,
@@ -900,7 +904,7 @@ export const EVENTS = [
     text: '„Lieber ehemaliger Schüler, unsere Informatik-AG möchte verstehen, was Bitcoin-Mining ist. Hätten Sie Zeit für einen Vortrag? Ihr alter Mathelehrer, Herr Behrens, lässt grüßen.“',
     choices: [
       { label: 'Vortrag halten und Rechner spenden', cost: memo('schule', (g) => fam(g, 2000, 0.3, 40000)), hint: 'Mama +1, Opa +1 · Nachwuchs für später', fx: { rel: { mama: 1, opa: 1 }, xp: { trade: 30 }, flag: 'schule', log: 'Oktober 2023: Vortrag am Gymnasium, Rechner gespendet' }, reply: '<b>Herr Behrens:</b> Sie waren in Mathe eine Katastrophe. Ich bin sehr stolz.' },
-      { label: 'Nur den Vortrag halten', hint: 'Mama +1 · Handels-Erfahrung', fx: { rel: { mama: 1 }, xp: { trade: 30 }, log: 'Oktober 2023: Vortrag am Gymnasium' }, reply: '<b>Mama:</b> Die Lehrerin hat mich angerufen. Du warst ein Hit.' },
+      { label: 'Nur den Vortrag halten', hint: 'Mama +1 · Erfahrung', fx: { rel: { mama: 1 }, xp: { trade: 30 }, log: 'Oktober 2023: Vortrag am Gymnasium' }, reply: '<b>Mama:</b> Die Lehrerin hat mich angerufen. Du warst ein Hit.' },
       { label: 'Keine Zeit', hint: 'Absagen', fx: {}, reply: '<b>Herr Behrens:</b> Schade. Vielleicht nächstes Jahr.' },
     ],
     fallback: 2,

@@ -2,8 +2,8 @@
   "name": "hashwerk",
   "productName": "HASHWERK",
   "private": true,
-  "version": "0.52.1",
-  "description": "HASHWERK – Vom Kinderzimmer zum Rechenzentrum",
+  "version": "0.53.0",
+  "description": "HASHWERK – Von der Einzimmerbude zur Milliarde",
   "type": "module",
   "main": "electron/main.cjs",
   "scripts": {

@@ -61,7 +61,7 @@ function pageWhatIf(ui) {
 }
 function pageCredits(ui, mode) {
   const s = ui.g.s;
-  return h(`<div class="fin-credits"><div class="ch">Abspann</div><div class="cr-logo">HASH<span>WERK</span></div><div class="cr-sub">Von der Einzimmerbude zum Rechenzentrum · 01.10.2010 – ${fmtDate(s.day)}</div>
+  return h(`<div class="fin-credits"><div class="ch">Abspann</div><div class="cr-logo">HASH<span>WERK</span></div><div class="cr-sub">Von der Einzimmerbude zur Milliarde · 01.10.2010 – ${fmtDate(s.day)}</div>
     ${CREDITS.map(([k, v], i) => `<div class="cr-row" style="animation-delay:${0.2 + i * 0.35}s"><small>${esc(k)}</small><span>${esc(v)}</span></div>`).join('')}
     <div class="cr-thanks" style="animation-delay:${0.3 + CREDITS.length * 0.35}s">Danke fürs Spielen.</div><div class="fin-end"></div></div>`);
 }
@@ -97,7 +97,7 @@ function endButtons(ui, mode, usd, box) {
   const g = ui.g;
   const keep = h(`<button class="btn ${mode === 'won' ? 'primary' : ''} big">${mode === 'won' ? 'Frei weiterspielen' : 'Doch weiterspielen'}</button>`);
   const ngp = h(`<button class="btn ${mode === 'won' ? '' : 'primary'} big">Neues Spiel+</button>`);
-  const note = h(`<p class="fin-ngp">${mode === 'won' ? 'Freies Spiel: neue Miner, neue Ziele, neue Perks. Kein Ende.' : 'Weiterspielen: Du zerreißt den Vertrag, Hashwerk bleibt deins.'}<br/><b>Neues Spiel+</b>: zurück in den Oktober 2010 – mit Opas Werkzeugkiste (alle Hardware dauerhaft 10 % billiger).</p>`);
+  const note = h(`<p class="fin-ngp">${mode === 'won' ? 'Freies Spiel: neue Miner, neue Ziele. Kein Ende.' : 'Weiterspielen: Du zerreißt den Vertrag, Hashwerk bleibt deins.'}<br/><b>Neues Spiel+</b>: zurück in den Oktober 2010 – mit Opas Werkzeugkiste (alle Hardware dauerhaft 10 % billiger).</p>`);
   keep.onclick = () => { ui.onModalClose = null; if (mode === 'sold') { g.tearContract(); ui.toast('Du zerreißt den Vertrag. Deniz jubelt.', 'good', 6000); } ui.closeModal(); ui.goals?.(); };
   ngp.onclick = () => {
     if (!ngp.dataset.armed) { ngp.dataset.armed = '1'; ngp.textContent = 'Sicher? Spielstand wird überschrieben'; setTimeout(() => { if (ngp.isConnected) { delete ngp.dataset.armed; ngp.textContent = 'Neues Spiel+'; } }, 4500); return; }
@@ -128,8 +128,9 @@ function egoalRow(ui, go, kicker) {
   const txt = typeof go.text === 'function' ? go.text(s, g, st) : go.text;
   const sub = go.sub ? go.sub(s, g, st) : '';
   let prog = '';
+  if (go.waiting) return h(`<div class="goal egoal wait" title="${esc(sub)}"><div class="ck"></div><div><div class="eg-k">${esc(kicker)}</div>${esc(txt)}</div></div>`); // wartet (Game.endlessGoal: waiting): nur der Satz, kein Fortschritt des nächsten Ziels, kein Knopf
   if (go.progress) { const [a, pc] = fmtProg(...go.progress(s, g, st)); prog = `<div class="eg-prog">${esc(a)}</div>${pc != null ? `<div class="bar" style="width:180px"><div style="width:${pc}%;background:#ffb000"></div></div>` : ''}`; }
-  const row = h(`<div class="goal egoal${go.action ? ' invest' : ''}"><div class="ck"></div><div><div class="eg-k">${esc(kicker)}</div>${esc(txt)}${prog}${sub ? `<div class="eg-sub">${esc(sub)}</div>` : ''}</div></div>`);
+  const row = h(`<div class="goal egoal${go.action ? ' invest' : ''}" ${sub ? `title="${esc(sub)}"` : ''}><div class="ck"></div><div><div class="eg-k">${esc(kicker)}</div>${esc(txt)}${prog}</div></div>`); // die Erklärung nur als Tooltip – die Zeile bleibt kurz
   if (go.action) { const b = h(`<button class="btn small primary">${kbd('goal')}${esc(go.action.label)}</button>`); b.disabled = !g.canAfford(go.action.cost); b.onclick = () => egoalKey(ui, go); row.lastElementChild.append(b); }
   return row;
 }
@@ -137,7 +138,7 @@ export function endlessGoals(ui, el) {
   const g = ui.g, s = g.s; if (!s.egoals) { el.append(h('<div class="goal"><div class="ck"></div><div>Freies Spiel · wachs weiter</div></div>')); return; }
   const nDone = ENDLESS_GOALS.filter((x) => s.egoals.done[x.id]).length;
   const go = g.endlessGoal(), inv = g.endlessInvest();
-  if (!go) { el.append(h(`<div class="goal egoal done-all"><div class="ck">✓</div><div>Alle Endlosziele geschafft<div class="eg-sub">Hashwerk ist Legende. Spiel weiter, so lange du magst.</div></div></div>`)); return; }
+  if (!go) { el.append(h(`<div class="goal egoal done-all" title="Hashwerk ist Legende. Spiel weiter, so lange du magst."><div class="ck">✓</div><div>Alle Endlosziele geschafft</div></div>`)); return; } // ältere Spielstände: null, wenn nur noch Wartendes übrig ist
   el.append(egoalRow(ui, go, `Endlosziel ${nDone + 1} von ${ENDLESS_GOALS.length}`));
   if (inv && inv !== go) el.append(egoalRow(ui, inv, 'Investition'));
 }
@@ -170,11 +171,11 @@ function stiftungCard(ui) {
   ui.audio?.fanfare?.(); ui.openModal(n, 'narrow finale', 'story');
 }
 function kralCard(ui) {
-  const g = ui.g, s = g.s;
-  const n = h(`<div class="story finale"><div class="ch">Letztes Endlosziel · ${fmtDate(s.day)}</div><div class="fin-hero">KRAL Compute überholt</div>
+  const g = ui.g, s = g.s, nx = g.endlessGoal?.(), nxt = nx ? (typeof nx.text === 'function' ? nx.text(s, g, s.egoals?.st?.[nx.id] || {}) : nx.text) : ''; // wartet noch ein Ziel (z. B. das Halving): nicht „alle geschafft“ sagen
+  const n = h(`<div class="story finale"><div class="ch">${nx ? 'Endlosziel' : 'Letztes Endlosziel'} · ${fmtDate(s.day)}</div><div class="fin-hero">KRAL Compute überholt</div>
     <div class="fin-call"><div class="fc-head"><span class="fc-av">K</span><div><b>Viktor Kral</b><small>KRAL Compute · Anruf</small></div><span class="fc-dot"></span></div><div class="fc-lines">
     <p class="fc-l" style="animation-delay:.3s">„Brandt. Sie schon wieder.“</p><p class="fc-l" style="animation-delay:.9s">„Ich habe meine Firma umbenannt, die Branche gewechselt und drei Rechenzentren gebaut. Und Sie überholen mich mit einer Halle am Fjord.“</p><p class="fc-l" style="animation-delay:1.5s">„Ich gebe auf. Nein – ich gratuliere. Das ist neu für mich.“</p></div></div>
-    <p class="fin-lead">Alle Endlosziele geschafft. Du bist ${playerAge(s.day)}, und Hashwerk ist Legende. Spiel weiter, so lange du magst.</p>
+    <p class="fin-lead">${nx ? `Als Nächstes: ${esc(nxt)}.` : 'Alle Endlosziele geschafft.'} Du bist ${playerAge(s.day)}, und Hashwerk ist Legende. Spiel weiter, so lange du magst.</p>
     <div class="row fin-btns"><button class="btn primary big">Weiterspielen</button><button class="btn big">Abspann</button></div></div>`);
   const [a, b] = n.querySelectorAll('.fin-btns button');
   a.onclick = () => ui.closeModal();

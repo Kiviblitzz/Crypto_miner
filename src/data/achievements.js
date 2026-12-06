@@ -33,7 +33,7 @@ export const ACHIEVEMENTS = [
   { id: 'eth', name: 'Weltcomputer', desc: 'Dein erstes Ethereum geschürft.', check: (s) => (s.stats.coins?.ETH || 0) > 0 },
   { id: 'blackzero', name: 'Schwarze Null', desc: 'Bis Ende 2015 kein einziger Tag im Minus.', check: (s) => s.day >= toDay('2016-01-01') && !!s.stats.y?.[2011] && !s.stats.neg1 && s.stats.minedUSD > 0 },
   { id: 'winter15', name: 'Überwintert', desc: 'Das Jahr 2015 mit Gewinn abgeschlossen.', check: (s) => yearGain(s, 2015) > 0 },
-  { id: 'tinker', name: 'Tüftler', desc: 'Fünf Fähigkeiten aus Büchern oder dem Forum gelernt.', check: (s) => Object.values(s.sk?.src || {}).filter((v) => v === 'book' || v === 'forum').length + Object.keys(s.techs || {}).length >= 5 },
+  { id: 'tinker', name: 'Tüftler', desc: 'Fünf Fähigkeiten freigeschaltet.', check: (s) => Object.values(s.sk?.src || {}).filter((v) => v === 'pts' || v === 'book' || v === 'forum').length >= 5 }, // pts: mit Punkten freigeschaltet (src/sim/skills.js); book/forum: alte Stände
   { id: 'loetmeister', name: 'Lötmeister', desc: 'Zehn saubere Reparaturen selbst gelötet.', check: (s) => (s.sk?.clean || 0) >= 10 },
   { id: 'kraltorn', name: 'Kein Anschluss', desc: 'Krals Visitenkarte vor seinen Augen zerrissen.', hidden: true, check: (s) => !!s.flags.kralTorn },
   { id: 'ice18', name: 'Eiszeit', desc: 'Das Jahr 2018 mit Gewinn abgeschlossen.', check: (s) => yearGain(s, 2018) > 0 },
@@ -46,7 +46,7 @@ export const ACHIEVEMENTS = [
   { id: 'merge', name: 'Nach dem Merge', desc: 'Nach dem Ethereum-Merge mit Grafikkarten weitergeschürft.', check: (s, h, g) => s.day >= toDay('2022-09-16') && gpuEarning(s, g) },
   { id: 'twice', name: 'Zweimal Glück', desc: 'Auch die FXT-Pleite ohne Verlust überstanden.', hidden: true, check: (s) => !!s.ach?.coolhead && s.day >= toDay('2022-11-11') && s.day <= toDay('2023-01-31') && (s.stats.lostBtc?.fxt || 0) < 1e-6 && s.wallet.BTC.cold > 0.01 },
   { id: 'family', name: 'Familienbande', desc: 'Papa, Mama, Opa und Deniz – alle auf Stufe 3.', check: (s) => ['papa', 'mama', 'opa', 'deniz'].every((k) => (s.rel?.[k] || 0) >= 3) },
-  { id: 'allsites', name: 'Sechs Adressen', desc: 'Alle sechs Standorte gehören dir.', check: (s) => s.unlocked.length >= 6 },
+  { id: 'allsites', name: 'Sechs Standorte', desc: 'Alle sechs Standorte freigeschaltet.', check: (s) => s.unlocked.length >= 6 },
   { id: 'bn1', name: 'Neun Nullen', desc: 'Die erste Milliarde.', check: (s) => !!s.goals?.bn1 },
   { id: 'goliath', name: 'Goliath', desc: 'MONOLITH überholt.', check: (s) => !!s.bonus?.b6mono },
   { id: 'prodigy', name: 'Vorzeitig', desc: 'MONOLITH schon vor 2022 überholt.', check: (s) => !!s.bonus?.b6mono && s.bonus.b6mono < toDay('2022-01-01') },

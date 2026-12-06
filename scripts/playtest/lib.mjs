@@ -79,8 +79,15 @@ export async function boot(page, quality = 'low') {
 // Neues Spiel wie ein Spieler: Titelbild → Neues Spiel → (Platz) → Schwierigkeit → Aufwachen abwarten
 export async function newGame(page, diff = 'normal') {
   await page.click('#btn-new');
-  const slot = page.locator('.sv-list button, .slot-pick button').first(); // nur, wenn schon Stände da sind
-  if (await slot.isVisible().catch(() => false)) await slot.click().catch(() => {});
+  // Gibt es schon Stände, kommt erst die Platzwahl (Zeilen zum Anklicken; belegt → Rückfrage): ersten Platz nehmen und bestätigen
+  await page.waitForSelector(`#svwin .sv-row.pick, [data-diff="${diff}"]`, { state: 'visible', timeout: 10000 });
+  const slot = page.locator('#svwin .sv-row.pick').first();
+  if (await slot.isVisible().catch(() => false)) {
+    await slot.click();
+    const yes = page.locator('.sv-ask .sv-yes');
+    await page.waitForSelector(`.sv-ask .sv-yes, [data-diff="${diff}"]`, { state: 'visible', timeout: 5000 }).catch(() => {});
+    if (await yes.isVisible().catch(() => false)) await yes.click();
+  }
   await page.click(`[data-diff="${diff}"]`, { timeout: 10000 });
   for (let i = 0; i < 60; i++) { // Aufwachen (Kamerafahrt) durchlaufen lassen
     if (await page.evaluate(() => !window.__hw.world.cine && document.getElementById('splash').classList.contains('hidden'))) break;

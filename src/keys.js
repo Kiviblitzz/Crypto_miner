@@ -21,12 +21,13 @@ export const ACTIONS = [
   { id: 'build', name: 'Shop', group: 'win', def: ['KeyB'] },
   { id: 'market', name: 'Börse', group: 'win', def: ['KeyM'] },
   { id: 'skills', name: 'Fähigkeiten', group: 'win', def: ['KeyT', 'KeyJ'] },
-  { id: 'company', name: 'Meine Bude', group: 'win', def: ['KeyC'] },
+  { id: 'company', name: 'Bude / Firma', group: 'win', def: ['KeyC'] },
   { id: 'ranking', name: 'Logbuch', group: 'win', def: ['KeyL'] },
   { id: 'map', name: 'Karte', group: 'win', def: ['KeyK'] },
-  { id: 'speed', name: 'Schneller (der Reihe nach)', group: 'time', def: ['Space'] },
+  { id: 'speed', name: 'Schneller', group: 'time', def: ['Space'] },
   { id: 'halt', name: 'Zeit anhalten', group: 'time', def: ['Digit0', 'Numpad0'] },
-  ...[1, 2, 3, 4, 5, 6].map((n) => ({ id: 'sp' + n, name: `Tempo ${n}`, group: 'time', def: ['Digit' + n, 'Numpad' + n] })),
+  // Tempostufen wie in main.js (SEC_PER_DAY): Name sagt, wie schnell
+  ...['Echtzeit', '60×', '1 h/s', '6 h/s', '2 Tage/s', '8 Tage/s'].map((l, i) => ({ id: 'sp' + (i + 1), name: `Tempo: ${l}`, group: 'time', def: ['Digit' + (i + 1), 'Numpad' + (i + 1)] })),
 ];
 export const ACTION = Object.fromEntries(ACTIONS.map((a) => [a.id, a]));
 export const FIXED = ['Escape']; // nicht belegbar

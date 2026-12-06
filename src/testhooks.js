@@ -9,6 +9,9 @@ import { dayToDate } from './data/history.js';
 const tryGet = (f) => { try { return f(); } catch (e) { return undefined; } };
 const visible = (sel) => { const el = document.querySelector(sel); return !!el && !el.classList.contains('hidden') && el.getClientRects().length > 0; };
 const textOf = (sel, max = 160) => { const t = document.querySelector(sel)?.innerText?.replace(/\s+/g, ' ').trim(); return t ? t.slice(0, max) : ''; };
+// auch wenn verdeckt (visibility: hidden, z. B. hinter einem Fenster): innerText wäre dann leer
+const rawText = (sel, max = 160) => { const el = document.querySelector(sel); if (!el) return ''; const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), out = []; for (let n = w.nextNode(); n; n = w.nextNode()) { const t = n.nodeValue.trim(); if (t) out.push(t); } return out.join(' ').replace(/\s+/g, ' ').slice(0, max); }; // Textknoten mit Leerzeichen getrennt (textContent klebt „suchen0 / 3Board“ zusammen)
+const shown = (sel) => visible(sel) && getComputedStyle(document.querySelector(sel)).visibility !== 'hidden';
 const round = (v, d = 0) => (Number.isFinite(v) ? Math.round(v * 10 ** d) / 10 ** d : v);
 
 export function installTestHooks({ game, world, ui, crash, step, setManual }) {
@@ -24,7 +27,7 @@ export function installTestHooks({ game, world, ui, crash, step, setManual }) {
 function snapshot(game, world, ui, crash) {
   const s = game.s, title = visible('#splash');
   const sm = tryGet(() => game.summary?.[s.current]) || {};
-  const btc = tryGet(() => (s.wallet.btc?.ex || 0) + (s.wallet.btc?.cold || 0));
+  const btc = tryGet(() => (s.wallet.BTC?.ex || 0) + (s.wallet.BTC?.cold || 0));
   const p = world.player;
   return {
     screen: title ? 'title' : world.mode, // title | play | ui | map
@@ -35,7 +38,7 @@ function snapshot(game, world, ui, crash) {
     cash: round(s.cash), btc: round(btc, 6), netWorth: round(tryGet(() => game.netWorthFast())),
     site: s.current, sites: s.unlocked,
     power: { watt: round(sm.watt), temp: round(sm.temp, 1), tripped: !!sm.tripped },
-    goal: textOf('#goals'), prompt: visible('#objmark') ? textOf('#objmark .om-t', 80) : '',
+    goal: rawText('#goals'), goalHidden: !shown('#goals'), prompt: visible('#objmark') ? textOf('#objmark .om-t', 80) : '',
     toasts: [...document.querySelectorAll('#toasts .toast')].map((e) => e.innerText.replace(/\s+/g, ' ').trim().slice(0, 120)).slice(-5),
     player: p ? { x: round(p.pos.x, 2), y: round(p.pos.y, 2), z: round(p.pos.z, 2), yaw: (((round((p.yaw * 180) / Math.PI)) % 360) + 360) % 360, pitch: round((p.pitch * 180) / Math.PI), moving: !!p.moving } : null,
     aim: tryGet(() => (world.aim ? world.aim.uid ?? world.aim.type ?? world.aim.kind ?? true : null)) ?? null,
