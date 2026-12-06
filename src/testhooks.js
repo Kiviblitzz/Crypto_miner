@@ -27,7 +27,7 @@ export function installTestHooks({ game, world, ui, crash, step, setManual }) {
 function snapshot(game, world, ui, crash) {
   const s = game.s, title = visible('#splash');
   const sm = tryGet(() => game.summary?.[s.current]) || {};
-  const btc = tryGet(() => (s.wallet.BTC?.ex || 0) + (s.wallet.BTC?.cold || 0));
+  const btc = tryGet(() => (game.coinsHeld ? game.coinsHeld('BTC') : (s.wallet.BTC?.ex || 0) + (s.wallet.BTC?.cold || 0)) + (ui.pendingBtc?.() || 0)); // wie im HUD: Börse + Cold-Wallet + Limit-Orders + heute schon Geschürftes
   const p = world.player;
   return {
     screen: title ? 'title' : world.mode, // title | play | ui | map

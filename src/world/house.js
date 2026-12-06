@@ -410,8 +410,13 @@ function buildStatic(T, glass) {
   cageLamp(g, EX, -0.15, 1.55, T);
   { const bulb = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.07, 20), T.steel); bulb.position.set(6.25, -0.335, 4.7); g.add(bulb); const gl = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.02, 20), T.globeK); gl.position.set(6.25, -0.375, 4.7); g.add(gl); }
   // Kabel und Rohre im Kellergang
-  rod(g, [PX1 + 0.08, -0.38, KT_END], [PX1 + 0.08, -0.38, KZ2], 0.035, mat('hPipe', { color: 0x8d9298, roughness: 0.4, metalness: 0.6 }), 10);
-  rod(g, [EX - 0.1, -0.42, KT_END + 0.4], [EX - 0.1, -0.42, KZ2], 0.012, T.cable, 6);
+  { const pm = mat('hPipe', { color: 0x8d9298, roughness: 0.4, metalness: 0.6 }); // Rohr und Kabel enden nicht in der Luft: am Treppenende mit Bogen in die Wand
+    rod(g, [PX1 + 0.08, -0.38, KT_END], [PX1 + 0.08, -0.38, KZ2], 0.035, pm, 10);
+    rod(g, [PX1 + 0.08, -0.38, KT_END], [PX1 - 0.01, -0.38, KT_END], 0.035, pm, 10);
+    const el = new THREE.Mesh(new THREE.SphereGeometry(0.035, 12, 8), pm); el.position.set(PX1 + 0.08, -0.38, KT_END); g.add(el);
+    rod(g, [PX1 + 0.006, -0.38, KT_END], [PX1 + 0.02, -0.38, KT_END], 0.05, pm, 12); // Wandrosette
+    rod(g, [EX - 0.1, -0.42, KT_END + 0.4], [EX - 0.1, -0.42, KZ2], 0.012, T.cable, 6);
+    rod(g, [EX - 0.1, -0.42, KT_END + 0.4], [EX + 0.01, -0.42, KT_END + 0.4], 0.012, T.cable, 6); }
   // Zählertafel (Stromzähler der Mieter) an der Ostwand
   { const z0 = 5.0, y0 = LK + 1.15; B(g, EX - 0.03, EX, y0, y0 + 0.9, z0, z0 + 1.2, mat('hBoard', { color: 0x4b4f48, roughness: 0.7 }));
     for (let i = 0; i < 4; i++) { const cz = z0 + 0.17 + i * 0.29; B(g, EX - 0.16, EX - 0.03, y0 + 0.28, y0 + 0.62, cz - 0.1, cz + 0.1, mat('hMeter', { color: 0x2a2c2e, roughness: 0.4 }));
@@ -431,20 +436,30 @@ function buildStatic(T, glass) {
 
 // ---------- Paket (gelb-brauner Karton, Klebeband, Etikett) ----------
 const parcelBase = () => mat('hParcel', { map: ctex('hParcelTex', 256, 256, (g, W) => { g.fillStyle = '#c49a5e'; g.fillRect(0, 0, W, W); for (let k = 0; k < 2000; k++) { g.fillStyle = rnd() < 0.5 ? 'rgba(90,60,30,.08)' : 'rgba(255,230,180,.08)'; g.fillRect(rnd() * W, rnd() * W, 2, 1); } g.fillStyle = '#f2c230'; g.fillRect(0, W * 0.72, W, W * 0.14); g.fillStyle = '#b8201c'; g.font = 'bold 30px Arial'; g.fillText('SCHNELLPAKET', 14, W * 0.83); }), roughness: 0.92 });
-export function parcelModel(text, seed = 0) {
+// kind: Kartongröße nach Inhalt (World.parcelKind): 's' Kleinteil, 'm' Karte/Netzteil/Board, 'l' Miner oder viele Teile,
+// 'xl' PC-Gehäuse (hoher Karton), 'kit' Gehäuse plus Teile-Karton obendrauf; ohne kind entscheidet der Aufschrift-Text
+export function parcelModel(text, seed = 0, kind = null) {
   const g = new THREE.Group(), r = (n) => ((Math.sin(seed * 12.9898 + n * 78.233) * 43758.5453) % 1 + 1) % 1;
-  const big = /grafik|gpu|karte|netzteil|mainboard/i.test(text || ''), w = big ? 0.5 : 0.34 + r(1) * 0.12, h = big ? 0.2 : 0.16 + r(2) * 0.12, d = big ? 0.34 : 0.26 + r(3) * 0.1;
-  const body = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), parcelBase()); body.position.y = h / 2; body.castShadow = body.receiveShadow = true; g.add(body);
-  const tape = mat('hTape', { color: 0xd9c08a, roughness: 0.35 });
-  for (const [sx, sz] of [[w + 0.004, 0.05], [0.05, d + 0.004]]) { const t = new THREE.Mesh(new THREE.BoxGeometry(sx, 0.003, sz), tape); t.position.y = h + 0.0015; g.add(t); }
-  const t2 = new THREE.Mesh(new THREE.BoxGeometry(0.05, h * 0.6, 0.003), tape); t2.position.set(0, h * 0.7, d / 2 + 0.0015); g.add(t2);
+  kind ||= /grafik|gpu|karte|netzteil|mainboard/i.test(text || '') ? 'm' : 's';
+  const dims = { s: [0.34 + r(1) * 0.12, 0.16 + r(2) * 0.12, 0.26 + r(3) * 0.1], m: [0.5, 0.2, 0.34], l: [0.46, 0.3, 0.38], xl: [0.48, 0.5, 0.27], kit: [0.48, 0.5, 0.27] }[kind] || [0.4, 0.2, 0.3];
+  const [w, h0, d] = dims, tape = mat('hTape', { color: 0xd9c08a, roughness: 0.35 });
+  const carton = (bw, bh, bd, x, y, z, ry = 0) => {
+    const b = new THREE.Group(); b.position.set(x, y, z); b.rotation.y = ry; g.add(b);
+    const body = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, bd), parcelBase()); body.position.y = bh / 2; body.castShadow = body.receiveShadow = true; b.add(body);
+    for (const [sx, sz] of [[bw + 0.004, 0.05], [0.05, bd + 0.004]]) { const t = new THREE.Mesh(new THREE.BoxGeometry(sx, 0.003, sz), tape); t.position.y = bh + 0.0015; b.add(t); }
+    const t2 = new THREE.Mesh(new THREE.BoxGeometry(0.05, bh * 0.6, 0.003), tape); t2.position.set(0, bh * 0.7, bd / 2 + 0.0015); b.add(t2);
+    return b;
+  };
+  carton(w, h0, d, 0, 0, 0);
+  let h = h0, top = { w, d, x: 0, z: 0 };
+  if (kind === 'kit') { const tw = 0.3, td = 0.2, th = 0.13; carton(tw, th, td, -0.06, h0, 0.01, 0.12); h = h0 + th; top = { w: tw, d: td, x: -0.06, z: 0.01 }; } // Teile im zweiten Karton auf dem Gehäuse
   const c = document.createElement('canvas'); c.width = 256; c.height = 160; const x = c.getContext('2d');
   x.fillStyle = '#fbfaf5'; x.fillRect(0, 0, 256, 160); x.fillStyle = '#111'; x.font = 'bold 20px Arial'; x.fillText('An: Wohnung 2, HP links', 10, 28); x.font = '18px Arial'; x.fillText('Lindental · Hinterhaus', 10, 52);
   x.font = 'bold 26px Arial'; x.fillStyle = '#b8201c'; x.fillText(String(text || 'Paket').slice(0, 16), 10, 88);
   x.fillStyle = '#111'; let px = 10; while (px < 240) { const bw = 1 + Math.floor(r(px) * 3); if (r(px + 0.5) > 0.35) x.fillRect(px, 104, bw, 44); px += bw + 1; }
   const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
-  const lab = new THREE.Mesh(new THREE.PlaneGeometry(Math.min(0.2, w * 0.5), Math.min(0.125, w * 0.31)), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.6 }));
-  lab.rotation.x = -Math.PI / 2; lab.rotation.z = 0.1 - r(4) * 0.2; lab.position.set(w * 0.18, h + 0.004, -d * 0.12); g.add(lab);
+  const lab = new THREE.Mesh(new THREE.PlaneGeometry(Math.min(0.2, top.w * 0.5), Math.min(0.125, top.w * 0.31)), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.6 }));
+  lab.rotation.x = -Math.PI / 2; lab.rotation.z = 0.1 - r(4) * 0.2; lab.position.set(top.x + top.w * 0.18, h + 0.004, top.z - top.d * 0.12); g.add(lab);
   const hit = new THREE.Mesh(new THREE.BoxGeometry(w + 0.16, h + 0.14, d + 0.16), parcelHit()); hit.position.y = (h + 0.14) / 2 - 0.02; g.add(hit); // größere, unsichtbare Trefferfläche fürs Fadenkreuz (Kollision: userData.size)
   g.userData.size = [w, h, d];
   return g;

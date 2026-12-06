@@ -19,7 +19,7 @@ const axisDate = (d, long) => { const t = dDate(d); return long ? `${MON[t.getUT
 const pct = (x) => `${x >= 0 ? '▲' : '▼'} ${Math.abs(x).toLocaleString('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} %`;
 const SYM = { BTC: '₿' };
 const ICON = {
-  sell: '<svg viewBox="0 0 24 24" width="1.1em" height="1.1em" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v13M6.5 11.5 12 17l5.5-5.5"/><path d="M5 20.5h14"/></svg>',
+  sell: '<svg viewBox="0 0 24 24" width="1.15em" height="1.15em" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="6" width="19" height="12" rx="2"/><circle cx="12" cy="12" r="2.6"/><path d="M6 9.5v.01M18 14.5v.01"/></svg>', // Geldschein: Coins zu Geld machen
   buy: '<svg viewBox="0 0 24 24" width="1.1em" height="1.1em" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20V7M6.5 12.5 12 7l5.5 5.5"/><path d="M5 3.5h14"/></svg>',
   limit: '<svg viewBox="0 0 24 24" width="1.1em" height="1.1em" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 17.5 9 12l4 3.5 7.5-8"/><path d="M3.5 6.5h17" stroke-dasharray="2.2 2.6"/></svg>',
   shop: '<svg viewBox="0 0 24 24" width="1.15em" height="1.15em" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4h2.4l2.3 10.6a1.6 1.6 0 0 0 1.6 1.3h7.6a1.6 1.6 0 0 0 1.6-1.2L20.4 8H6.4"/><circle cx="10" cy="19.6" r="1.4" fill="currentColor"/><circle cx="17" cy="19.6" r="1.4" fill="currentColor"/></svg>',
@@ -39,13 +39,15 @@ export function money(v) {
 }
 export const approx = (v) => (v > 0 && v < 0.005 ? 'weniger als 1 Cent' : `≈ ${money(v)}`);
 // Was schürfen alle laufenden Geräte von diesem Coin am Tag (in Coins)? devices: wie viele Geräte daran rechnen
+// Coins pro Tag aus derselben Rechnung wie die Gutschrift (Game.coinRates/dayRates), damit Anzeige und Zuwachs zusammenpassen
 export function coinRate(g, id) {
-  const s = g.s, p = g.price(id) || 1; let perDay = 0, devices = 0;
+  const s = g.s, p = g.price(id) || 1, via = id === 'DOGE' && s.day >= (COIN.DOGE?.mergedFrom ?? Infinity) ? ['DOGE', 'LTC'] : [id]; let old = 0, devices = 0; // Dogecoin kommt beim Litecoin-Schürfen mit
   for (const fid of s.unlocked || []) {
     const sm = g.summary?.[fid]; if (!sm || sm.tripped) continue;
-    for (const a of sm.per.values()) { let hit = false; for (const u of a.units || []) if (u.coin === id && u.rev > 0) { perDay += (u.rev * sm.throttle) / p; hit = true; } if (hit) devices++; }
+    for (const a of sm.per.values()) { let hit = false; for (const u of a.units || []) if (via.includes(u.coin) && u.rev > 0) { if (u.coin === id) old += (u.rev * sm.throttle) / p; hit = true; } if (hit) devices++; }
   }
-  return { perDay, devices };
+  const r = g.coinRates ? g.coinRates()[id] : undefined;
+  return { perDay: r != null ? r : old, devices };
 }
 
 // Browser mit Reitern „Shop | Börse“: als Fenster (B → Shop, M → Börse) oder auf dem PC-Monitor in der Wohnung (E).
@@ -200,16 +202,19 @@ export class Market {
   // ---------- Daten ----------
   coins() {
     const g = this.g, s = g.s; if (!g.has('coins')) return [COIN.BTC];
-    const has = (c) => { const w = s.wallet[c.id]; return (w ? w.ex + w.cold : 0) > 0 || (s.stats.coins?.[c.id] || 0) > 0 || coinRate(g, c.id).perDay > 0; };
+    const has = (c) => { const w = s.wallet[c.id]; return (w ? w.ex + w.cold + this.limN(c.id) : 0) > 0 || (s.stats.coins?.[c.id] || 0) > 0 || coinRate(g, c.id).perDay > 0; };
     return COINS.filter((c) => c.id === 'BTC' || (s.day >= c.start && (g.has('buycoins') || has(c))));
   }
   coin() { return COIN[this.ui.marketCoin] || COIN.BTC; }
   fee(limit = false) { return this.g.tradeFee(limit); } // Sofortverkauf 1,5 %, Limit-Order 0,5 % (sim/skills.js)
-  // Bestand: Börse + Cold-Wallet + heute schon Geschürftes (wie im HUD)
+  feePct(limit = false) { return `${(this.fee(limit) * 100).toLocaleString('de-DE', { maximumFractionDigits: 2 })} %`; }
+  feeTxt(limit, gross) { const f = gross * this.fee(limit); return `Gebühr ${this.feePct(limit)} (${f > 0 && f < 0.005 ? 'unter 1 Cent' : `−${money(f)}`})`; } // gross: Wert vor Gebühr in $
+  // Bestand: Börse + Cold-Wallet + Limit-Orders + heute schon Geschürftes (wie im HUD). ex: sofort verkaufbar, lim: in Limit-Orders reserviert
   hold(id) {
-    const s = this.g.s, w = s.wallet[id] || { ex: 0, cold: 0 }, pend = id === 'BTC' ? this.ui.pendingBtc?.() || 0 : 0, cold = !!s.payoutCold;
-    return { ex: w.ex + (cold ? 0 : pend), cold: w.cold + (cold ? pend : 0), pend, total: w.ex + w.cold + pend };
+    const s = this.g.s, w = s.wallet[id] || { ex: 0, cold: 0 }, pend = id === 'BTC' ? this.ui.pendingBtc?.() || 0 : 0, cold = !!s.payoutCold, lim = this.limN(id);
+    return { ex: w.ex + (cold ? 0 : pend), cold: w.cold + (cold ? pend : 0), lim, pend, total: w.ex + w.cold + lim + pend };
   }
+  limN(id) { return this.g.limitCoins ? this.g.limitCoins(id) : (this.g.s.limits || []).reduce((a, l) => a + (l.coin === id ? l.n : 0), 0); }
 
   // ---------- Seite ----------
   page(where) {
@@ -221,7 +226,7 @@ export class Market {
       <div class="mkp-more"></div>
     </div>`);
     const cv = el.querySelector('canvas');
-    const hover = (e) => { const r = cv.getBoundingClientRect(), L = this.layout; if (!L || !r.width) return; const x = (e.clientX - r.left) * (L.W / r.width); this.hov = Math.max(0, Math.min(L.n, Math.round((x - L.padL) / (L.W - L.padL - L.padR) * L.n))); this.chart(); };
+    const hover = (e) => { const r = cv.getBoundingClientRect(), L = this.layout; if (!L || !r.width) return; const x = (e.clientX - r.left) * (L.W / r.width); this.hovY = (e.clientY - r.top) * (L.H / r.height); this.hov = Math.max(0, Math.min(L.n, Math.round((x - L.padL) / (L.W - L.padL - L.padR) * L.n))); this.chart(); };
     cv.addEventListener('pointermove', hover); cv.addEventListener('pointerdown', hover);
     cv.addEventListener('pointerleave', () => { this.hov = null; this.chart(); });
     cv.addEventListener('pointerup', (e) => { if (e.pointerType !== 'mouse') { clearTimeout(this.tipT); this.tipT = setTimeout(() => { this.hov = null; this.chart(); }, 2600); } }); // Touch: Datum und Kurs kurz stehen lassen
@@ -242,7 +247,8 @@ export class Market {
     // Bestand und Ertrag (immer als Coins gekennzeichnet)
     const hd = this.hold(c.id), r = coinRate(g, c.id), who = r.devices > 1 ? 'Deine Rechner schürfen' : 'Dein PC schürft';
     const coldTxt = hd.cold > 0 ? ` · ${fmtCoin(hd.cold)} in der Cold-Wallet` : ''; // auch ohne freigeschaltete Cold-Wallet (alte Stände): sonst fehlen die Coins scheinbar
-    el.querySelector('.mkp-facts').innerHTML = `<div class="mkp-fact"><span>Du hast</span><b>${fmtCoin(hd.total)} ${c.id}</b><small>${approx(hd.total * p)}${coldTxt}</small></div>`
+    const limTxt = hd.lim > 0 ? ` · davon ${fmtCoin(hd.lim)} in Limit-Order` : '', hasTxt = `${approx(hd.total * p)}${coldTxt}${limTxt}`;
+    el.querySelector('.mkp-facts').innerHTML = `<div class="mkp-fact" title="${esc(hasTxt)}"><span>Du hast</span><b>${fmtCoin(hd.total)} ${c.id}</b><small>${hasTxt}</small></div>`
       + `<div class="mkp-fact"><span>${who}</span><b>${r.perDay > 0 ? `≈ ${fmtCoin(r.perDay)} ${c.id}/Tag` : 'gerade nichts'}</b><small>${r.perDay > 0 ? `(${approx(r.perDay * p)})` : c.id === 'BTC' ? 'Läuft er? Schau mal nach.' : `Kein Gerät rechnet an ${esc(c.id)}`}</small></div>`;
     this.renderAct(); this.renderMore();
     // Zeiträume: 30 Tage, Alles – ab einem Jahr Spielzeit auch 1 Jahr
@@ -262,9 +268,9 @@ export class Market {
       const mode = T.mode, k = this.k[mode], chips = (key, list, cur) => `<div class="mkp-chips" data-g="${key}">${list.map(([v, l]) => `<button data-v="${v}" class="${v === cur ? 'on' : ''}">${l}</button>`).join('')}</div>`;
       const AM = [[0.25, '25 %'], [0.5, '50 %'], [1, 'Alles']];
       let q, prev, go;
-      if (mode === 'buy') { const usd = Math.max(0, s.cash) * k, got = (usd * (1 - this.fee())) / p; q = `<span>Wie viel kaufen?</span>${chips('k', AM, k)}`; prev = `<b>≈ ${fmtCoin(got)} ${c.id}</b><small>nach Gebühr · für ${money(usd)}</small>`; go = 'Kaufen'; }
-      else if (mode === 'limit') { const lp = this.limitPrice(p), n = hd.ex * k, usd = n * lp * (1 - this.fee(true)); q = `<span>Wie viel?</span>${chips('k', AM, k)}<span>ab Kurs</span>${chips('up', [[0.05, '+5 %'], [0.1, '+10 %'], [0.25, '+25 %']], this.up)}`; prev = `<b>${approx(usd)} <i>nach Gebühr</i></b><small>${fmtCoin(n)} ${c.id}, sobald ${c.id} ${fmtUSD(lp)} erreicht</small>`; go = 'Auftrag setzen'; }
-      else { const n = hd.ex * k, usd = n * p * (1 - this.fee()); q = `<span>Wie viel verkaufen?</span>${chips('k', AM, k)}`; prev = `<b>${approx(usd)} <i>nach Gebühr</i></b><small>für ${fmtCoin(n)} ${c.id}</small>`; go = 'Verkaufen'; }
+      if (mode === 'buy') { const usd = Math.max(0, s.cash) * k, got = (usd * (1 - this.fee())) / p; q = `<span>Wie viel kaufen?</span>${chips('k', AM, k)}`; prev = `<b>≈ ${fmtCoin(got)} ${c.id} <i>nach Gebühr</i></b><small>für ${money(usd)} · ${this.feeTxt(false, usd)}</small>`; go = 'Kaufen'; }
+      else if (mode === 'limit') { const lp = this.limitPrice(p), n = hd.ex * k, usd = n * lp * (1 - this.fee(true)); q = `<span>Wie viel?</span>${chips('k', AM, k)}<span>ab Kurs</span>${chips('up', [[0.05, '+5 %'], [0.1, '+10 %'], [0.25, '+25 %']], this.up)}`; prev = `<b>${approx(usd)} <i>nach Gebühr</i></b><small>${fmtCoin(n)} ${c.id}, sobald ${c.id} ${fmtUSD(lp)} erreicht · ${this.feeTxt(true, n * lp)}</small>`; go = 'Auftrag setzen'; }
+      else { const n = hd.ex * k, usd = n * p * (1 - this.fee()); q = `<span>Wie viel verkaufen?</span>${chips('k', AM, k)}`; prev = `<b>${approx(usd)} <i>nach Gebühr</i></b><small>für ${fmtCoin(n)} ${c.id} · ${this.feeTxt(false, n * p)}</small>`; go = 'Verkaufen'; }
       box.classList.add('mkp-pick'); if (mode === 'limit') box.classList.add('mkp-lim');
       box.innerHTML = `<div class="mkp-q">${q}</div><div class="mkp-prev">${prev}</div><div class="mkp-go"><button class="mkp-ok ${mode === 'buy' ? 'buy' : 'sell'}">${go}</button><button class="mkp-no">Zurück</button></div>`;
       box.querySelectorAll('.mkp-chips button').forEach((b) => (b.onclick = () => { if (b.parentNode.dataset.g === 'up') this.up = +b.dataset.v; else this.k[mode] = +b.dataset.v; this.renderAct(); }));
@@ -279,9 +285,10 @@ export class Market {
       return;
     }
     if (!canSell && !canBuy) { // nichts zu verkaufen: Hinweis statt grauer Knöpfe (vor dem ersten Verkauf auch, solange es sich nicht lohnt)
-      const r = coinRate(g, c.id).perDay, cold = hd.cold * p >= 0.01;
+      const cr = coinRate(g, c.id), r = cr.perDay, cold = hd.cold * p >= 0.01, who = cr.devices > 1 ? 'Deine Rechner schürfen' : 'Dein PC schürft';
       const t = cold ? 'Deine Coins liegen in der Cold-Wallet. Hol sie auf die Börse, dann kannst du verkaufen.'
-        : r > 0 ? (s.stats.sold > 0 ? 'Alles verkauft. Dein PC schürft schon weiter – komm in ein paar Tagen wieder.' : 'Dein PC schürft gerade. Komm in ein paar Tagen wieder, dann lohnt sich das Verkaufen.')
+        : hd.lim * p >= 0.01 ? 'Deine Coins stecken in der Limit-Order. Streichen kannst du sie unten.'
+        : r > 0 ? (s.stats.sold > 0 ? `Alles verkauft. ${who} weiter.` : 'Dein PC schürft gerade. Komm in ein paar Tagen wieder, dann lohnt sich das Verkaufen.')
           : c.id === 'BTC' ? 'Noch keine Bitcoin da. Sobald dein PC schürft, landen sie hier.' : `Noch kein ${esc(c.name)} da.`;
       box.classList.add('mkp-msg'); box.innerHTML = `${ICON.wait}<p>${t}</p>`; return;
     }
@@ -289,29 +296,33 @@ export class Market {
     if (canLim) { const b = h(`<button class="mkp-big lim">${ICON.limit}<span>Limit-Order</span></button>`); b.onclick = () => this.openPicker('limit'); box.append(b); } // nur mit der Fähigkeit „Limit-Orders“
     if (canBuy) { const b = h(`<button class="mkp-big buy">${ICON.buy}<span>Kaufen</span></button>`); b.onclick = () => this.openPicker('buy'); box.append(b); }
   }
-  // Freigeschaltete Extras: Cold-Wallet und Auto-Verkauf, klein unten
+  // Freigeschaltete Extras: Cold-Wallet, Auto-Verkauf, Limit-Orders – je eine kurze Zeile mit Tooltip, zwei nebeneinander (market.css)
   renderMore() {
     const el = this.pg, g = this.g, s = g.s, ui = this.ui, c = this.coin(), box = el.querySelector('.mkp-more'); box.innerHTML = '';
     const cw = s.wallet[c.id] || { ex: 0, cold: 0 }, coldOn = g.has('cold'), onlyCold = cw.cold > 0 && this.hold(c.id).ex * (g.price(c.id) || 0) < 0.01; // nur in der Cold-Wallet: den Knopf zeigt schon der Hinweis oben (renderAct)
+    const opt = (html, tip) => { const row = h(`<div class="mkp-opt" title="${esc(tip)}">${html}</div>`); box.append(row); return row; };
     if (coldOn || (cw.cold > 0 && !onlyCold)) { // vor dem Freischalten nur, wenn dort schon Coins liegen – dann nur zum Zurückholen
       const w = cw, toEx = !coldOn || (w.cold > 0 && w.ex <= 0);
-      const row = h(`<div class="mkp-opt"><span>Cold-Wallet <b>${fmtCoin(w.cold)} ${c.id}</b></span>${onlyCold ? '' : `<button>${toEx ? 'Auf die Börse holen' : 'Einlagern'}</button>`}${coldOn ? `<label><input type="checkbox" ${s.payoutCold ? 'checked' : ''}/>Neue Coins gleich dorthin</label>` : ''}</div>`);
+      const row = opt(`<span>Cold-Wallet: <b>${fmtCoin(w.cold)} ${c.id}</b></span>${onlyCold ? '' : `<button>${toEx ? 'Auf die Börse holen' : 'Einlagern'}</button>`}`, 'Offline gelagert: Da kommt keine Börsenpleite ran. Zum Verkaufen erst zurück auf die Börse holen.');
       const tb = row.querySelector('button'); if (tb) tb.onclick = () => { if (c.id === 'BTC' && !toEx) { const pd = this.hold('BTC').pend; if (pd > 0 && !s.payoutCold) g.creditPending('BTC', pd); } g.transfer(c.id, !toEx); this.render(); };
-      const cb = row.querySelector('input'); if (cb) cb.onchange = (e) => { s.payoutCold = e.target.checked; this.render(); };
-      box.append(row);
+      if (coldOn) { const r2 = opt(`<label><input type="checkbox" ${s.payoutCold ? 'checked' : ''}/>Neue Coins gleich in die Cold-Wallet</label>`, 'Frisch Geschürftes landet direkt in der Cold-Wallet statt auf der Börse.'); r2.querySelector('input').onchange = (e) => { s.payoutCold = e.target.checked; this.render(); }; }
     }
     if (g.has('autosell')) {
       const v = Math.round((s.autoSell[c.id] || 0) * 100);
-      const row = h(`<div class="mkp-opt"><span>Auto-Verkauf <b class="v">${v} %</b></span><input type="range" min="0" max="100" step="5" value="${v}"/>${this.coins().length > 1 ? '<button>Für alle Coins</button>' : ''}</div>`);
-      row.querySelector('input').oninput = (e) => { s.autoSell[c.id] = e.target.value / 100; row.querySelector('.v').textContent = `${e.target.value} %`; ui.rate = 0; };
-      const all = row.querySelector('button'); if (all) all.onclick = () => { for (const k of COINS) s.autoSell[k.id] = s.autoSell[c.id]; ui.toast('Für alle Coins übernommen', 'good', 1500); };
-      if (this.limitOk()) { const lc = h(`<label><input type="checkbox" ${s.autoLimit ? 'checked' : ''}/>nur über dem 7-Tage-Schnitt</label>`); lc.querySelector('input').onchange = (e) => { s.autoLimit = e.target.checked; ui.toast(s.autoLimit ? 'Auto-Verkauf wartet jetzt auf gute Kurse.' : 'Auto-Verkauf verkauft wieder sofort.', 'info', 2500); }; row.append(lc); }
-      box.append(row);
+      const row = opt(`<span>Vom Geschürften gleich verkaufen: <b class="v">${v} %</b></span><input type="range" min="0" max="100" step="5" value="${v}"/>${this.coins().length > 1 ? '<button>Für alle Coins</button>' : ''}`, `So viel von jedem frisch geschürften Coin wird sofort zu Geld (${this.feePct()} Gebühr). Der Rest bleibt liegen.`);
+      const rg = row.querySelector('input');
+      rg.oninput = (e) => { s.autoSell[c.id] = e.target.value / 100; row.querySelector('.v').textContent = `${e.target.value} %`; ui.rate = 0; };
+      rg.onchange = () => { if ((v > 0) !== (s.autoSell[c.id] > 0)) this.renderMore(); }; // Schalter „nur über dem 7-Tage-Schnitt“ erst, wenn auch verkauft wird
+      const all = row.querySelector('button'); if (all) { all.title = 'Diesen Anteil für alle Coins übernehmen'; all.onclick = () => { for (const k of COINS) s.autoSell[k.id] = s.autoSell[c.id]; ui.toast('Für alle Coins übernommen', 'good', 1500); }; }
+      if (this.limitOk() && !s.payoutCold && v > 0) { // mit „Neue Coins gleich in die Cold-Wallet“ wirkt der Schalter nicht (Game.limitMode) – dann gar nicht zeigen
+        const lc = opt(`<label><input type="checkbox" ${s.autoLimit ? 'checked' : ''}/>Nur über dem 7-Tage-Schnitt verkaufen</label>`, 'Der Auto-Verkauf wartet, bis der Kurs über dem Schnitt der letzten 7 Tage liegt.');
+        lc.querySelector('input').onchange = (e) => { s.autoLimit = e.target.checked; ui.toast(s.autoLimit ? 'Auto-Verkauf wartet jetzt auf gute Kurse.' : 'Auto-Verkauf verkauft wieder sofort.', 'info', 2500); };
+      }
     }
     // offene Limit-Orders (Fähigkeit „Limit-Orders“): reservierte Coins, jederzeit streichbar
     for (const l of this.limitOk() ? (s.limits || []).filter((x) => x.coin === c.id) : []) {
-      const row = h(`<div class="mkp-opt"><span>Limit-Order <b>${fmtCoin(l.n)} ${c.id} ab ${fmtUSD(l.p)}</b></span><button>Streichen</button></div>`);
-      row.querySelector('button').onclick = () => { g.limitCancel(l.id); this.render(); }; box.append(row);
+      const row = opt(`<span>Limit-Order: <b>${fmtCoin(l.n)} ${c.id} ab ${fmtUSD(l.p)}</b></span><button>Streichen</button>`, `Wird von selbst verkauft, sobald der Kurs ${fmtUSD(l.p)} erreicht (${this.feePct(true)} Gebühr). Bis dahin liegen die Coins reserviert auf der Börse.`);
+      row.querySelector('button').onclick = () => { g.limitCancel(l.id); this.render(); };
     }
     box.classList.toggle('hidden', !box.children.length);
   }
@@ -337,6 +348,7 @@ export class Market {
   }
 
   // ---------- Chart: echte Tageskurse bis heute ----------
+  // Pro Pixelspalte alle Tage: Eröffnung, Tief, Hoch, Schluss – so gehen echte Spitzen nicht verloren (Dez. 2017: 19.640 $), auch bei „Alles“
   chart() {
     const cv = this.pg?.querySelector('canvas'); if (!cv || !cv.isConnected) return;
     const W = cv.clientWidth, H = cv.clientHeight; if (!W || !H) return;
@@ -347,41 +359,82 @@ export class Market {
     const d1 = s.day, d0 = Math.max(c.start, DATA0, range >= ALL ? 0 : d1 - range);
     const tip = this.pg.querySelector('.mkp-tip');
     if (d1 - d0 < 2) { this.layout = null; tip.classList.add('hidden'); ctx.fillStyle = 'rgba(255,255,255,.45)'; ctx.font = `600 ${fs}px Nunito, sans-serif`; ctx.textAlign = 'center'; ctx.fillText('Noch keine Kursdaten', W / 2, H / 2); return; }
-    const n = Math.max(2, Math.min(d1 - d0, Math.round(W / 2))), pts = [];
-    for (let i = 0; i <= n; i++) { const d = Math.round(d0 + ((d1 - d0) * i) / n); pts.push([d, Math.max(0, g.price(c.id, d))]); }
-    const vals = pts.map((q) => q[1]).filter((v) => v > 0); if (!vals.length) return;
-    const vmin = Math.min(...vals), vmax = Math.max(...vals), log = vmax / vmin > 30;
+    const N = d1 - d0, n = Math.max(2, Math.min(N, Math.round(W / 2)));
+    const ck = `${c.id}|${d0}|${d1}|${n}`, same = this.colKey === ck && this.colS === s, cols = same ? this.cols : []; let a = d0; // Spalten nur neu, wenn sich Spielstand, Coin, Zeitraum oder Breite ändern (Hover zeichnet oft)
+    if (!same) for (let i = 0; i <= n; i++) {
+      const b = i === n ? d1 : Math.max(a, Math.floor(d0 + (N * (i + 0.5)) / n)); let o = null, lo = null, hi = null, cl = null;
+      for (let d = a; d <= b; d++) { const v = g.price(c.id, d); if (!(v > 0)) continue; const q = [d, v]; if (!o) o = q; if (!lo || v < lo[1]) lo = q; if (!hi || v > hi[1]) hi = q; cl = q; }
+      cols.push(o ? { o, lo, hi, c: cl } : null); a = b + 1;
+    }
+    this.colKey = ck; this.colS = s; this.cols = cols;
+    const vals = []; for (const k of cols) if (k) vals.push(k.lo[1], k.hi[1]); if (!vals.length) return;
+    const lims = (s.limits || []).filter((l) => l.coin === c.id && l.p > 0); // eigene Limit-Orders: gestrichelte Linie, also im Bild
+    const vmin = Math.min(...vals), vmax = Math.max(...vals, ...lims.map((l) => l.p)), log = vmax / vmin > 30;
     const tf = (v) => (log ? Math.log10(Math.max(v, vmin)) : v);
-    let lo = tf(vmin), hi = tf(vmax); const ticks = [];
-    if (log) { for (let e = Math.ceil(lo - 1e-9); e <= Math.floor(hi + 1e-9); e++) ticks.push(e); if (ticks.length < 3) for (let e = Math.floor(lo); e <= Math.ceil(hi); e++) for (const m of [2, 5]) { const t = e + Math.log10(m); if (t > lo && t < hi) ticks.push(t); } ticks.sort((a, b) => a - b); const pad = (hi - lo) * 0.08 || 0.1; lo -= pad; hi += pad; }
+    let lo = tf(vmin), hi = tf(vmax), ticks = [];
+    if (log) { for (let e = Math.ceil(lo - 1e-9); e <= Math.floor(hi + 1e-9); e++) ticks.push(e); if (ticks.length < 3) for (let e = Math.floor(lo); e <= Math.ceil(hi); e++) for (const m of [2, 5]) { const t = e + Math.log10(m); if (t > lo && t < hi) ticks.push(t); } ticks.sort((x, y) => x - y); const pad = (hi - lo) * 0.08 || 0.1; lo -= pad; hi += pad; }
     else { const span = hi - lo || hi * 0.1 || 1, raw = span / 4, mag = Math.pow(10, Math.floor(Math.log10(raw))), st = [1, 2, 2.5, 5, 10].map((q) => q * mag).find((q) => q >= raw); lo = Math.max(0, lo - span * 0.08); hi += span * 0.08; for (let i = Math.ceil(lo / st); i * st <= hi; i++) ticks.push(+(i * st).toPrecision(12)); this.step = st; }
     ctx.font = `600 ${small}px Nunito, sans-serif`;
+    const padT = Math.round(fs * 2.9), padB = Math.round(fs * 1.9), padL = 2;
+    const yT = (t) => padT + (1 - (t - lo) / (hi - lo || 1)) * (H - padT - padB);
+    { // Beschriftungen nie übereinander (log. Skala, z. B. DOGE: 0,1 $ und 0,05 $): Zehnerpotenzen zuerst, Zwischenwerte nur mit Abstand
+      const gap = small * 1.5, pri = (t) => (log && Math.abs(t - Math.round(t)) > 1e-9 ? 1 : 0), keep = [];
+      for (const t of [...ticks].sort((x, y) => pri(x) - pri(y) || x - y)) if (keep.every((q) => Math.abs(yT(q) - yT(t)) >= gap)) keep.push(t);
+      ticks = keep.sort((x, y) => x - y);
+    }
     // Achsenbeschriftung: so viele Nachkommastellen, wie der Abstand der Linien braucht (log: wie der Wert)
     const decOf = (x) => { const e = Math.floor(Math.log10(x) + 1e-9), m = x / Math.pow(10, e); return Math.max(0, -e + (Math.abs(m - 2.5) < 1e-6 ? 1 : 0)); };
     const lab = (t) => { const v = log ? Math.pow(10, t) : t; if (v >= 1e6) return fmtUSD(v); const dec = Math.min(6, log ? (v >= 1 ? 0 : decOf(v)) : decOf(this.step)); return `${v.toLocaleString('de-DE', { minimumFractionDigits: dec, maximumFractionDigits: dec })} $`; };
-    const padT = Math.round(fs * 2.9), padB = Math.round(fs * 1.9), padL = 2, padR = Math.round(Math.max(...ticks.map((t) => ctx.measureText(lab(t)).width), 30) + fs * 1.1);
-    const X = (i) => padL + (i / n) * (W - padL - padR), Y = (v) => padT + (1 - (tf(v) - lo) / (hi - lo || 1)) * (H - padT - padB);
-    this.layout = { n, W, padL, padR, pts };
+    const padR = Math.round(Math.max(...ticks.map((t) => ctx.measureText(lab(t)).width), 30) + fs * 1.1), PW = W - padL - padR;
+    const X = (i) => padL + (i / n) * PW, XD = (d) => padL + ((d - d0) / N) * PW, Y = (v) => yT(tf(v));
+    this.layout = { n, W, H, padL, padR, cols };
     // Raster und Achsen
     ctx.lineWidth = 1; ctx.strokeStyle = 'rgba(255,255,255,.055)'; ctx.fillStyle = 'rgba(232,224,214,.55)'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-    for (const t of ticks) { const y = Math.round(padT + (1 - (t - lo) / (hi - lo || 1)) * (H - padT - padB)) + 0.5; ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(W - padR + fs * 0.3, y); ctx.stroke(); ctx.fillText(lab(t), W - padR + fs * 0.6, y); }
-    ctx.textBaseline = 'alphabetic'; const longAx = d1 - d0 > 200;
-    ctx.fillText(axisDate(d0, longAx), padL, H - fs * 0.45); ctx.textAlign = 'right'; ctx.fillStyle = 'rgba(240,181,74,.85)'; ctx.fillText('heute', X(n), H - fs * 0.45);
+    for (const t of ticks) { const y = Math.round(yT(t)) + 0.5; ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(W - padR + fs * 0.3, y); ctx.stroke(); ctx.fillText(lab(t), W - padR + fs * 0.6, y); }
+    ctx.textBaseline = 'alphabetic'; const by = H - fs * 0.45, hw = ctx.measureText('heute').width, right = X(n) - hw - fs * 0.7;
+    // Zeitachse: über ein Jahr Jahresstriche („2011 · 2012 …“), bei 1 Jahr Monate, sonst Anfang und „heute“
+    const marks = [];
+    if (N > 400) {
+      const y0 = dDate(d0).getUTCFullYear(), y1 = dDate(d1).getUTCFullYear(), py = (365.25 / N) * PW, lw = ctx.measureText('2018').width + fs * 0.9, k = [1, 2, 5, 10].find((q) => q * py >= lw) || 20;
+      for (let y = y0 + 1; y <= y1; y++) marks.push([Date.UTC(y, 0, 1) / 86400000, y % k === 0 ? String(y) : '']);
+    } else if (N > 60) {
+      const t0 = dDate(d0), pm = (30.4 / N) * PW, lw = ctx.measureText('Sep.').width + fs * 0.8, k = [1, 2, 3, 6].find((q) => q * pm >= lw) || 12;
+      for (let y = t0.getUTCFullYear(), m = t0.getUTCMonth() + 1; ; m++) { if (m > 11) { m = 0; y++; } const d = Date.UTC(y, m, 1) / 86400000; if (d > d1) break; marks.push([d, m % k === 0 ? (m === 0 ? String(y) : MON[m]) : '']); }
+    }
+    if (marks.length) {
+      let lastR = -Infinity; ctx.textAlign = 'center';
+      for (const [d, l] of marks) {
+        const x = Math.round(XD(d)) + 0.5; if (x < padL || x > X(n)) continue;
+        ctx.strokeStyle = l ? 'rgba(255,255,255,.07)' : 'rgba(255,255,255,.035)'; ctx.beginPath(); ctx.moveTo(x, padT - fs * 0.2); ctx.lineTo(x, H - padB + (l ? fs * 0.3 : 0)); ctx.stroke();
+        if (!l) continue; const w = ctx.measureText(l).width; if (x - w / 2 < padL || x + w / 2 > right || x - w / 2 < lastR + fs * 0.4) continue;
+        ctx.fillStyle = 'rgba(232,224,214,.55)'; ctx.fillText(l, x, by); lastR = x + w / 2;
+      }
+    } else { ctx.textAlign = 'left'; ctx.fillStyle = 'rgba(232,224,214,.55)'; ctx.fillText(axisDate(d0, N > 200), padL, by); }
+    ctx.textAlign = 'right'; ctx.fillStyle = 'rgba(240,181,74,.85)'; ctx.fillText('heute', X(n), by);
     if (log) { ctx.fillStyle = 'rgba(232,224,214,.35)'; ctx.textAlign = 'right'; ctx.fillText('log. Skala', W - padR - fs * 0.4, padT - fs * 0.5); }
-    // Fläche und Linie
-    const path = () => { ctx.beginPath(); let st = false; pts.forEach(([, v], i) => { if (!(v > 0)) return; const x = X(i), y = Y(v); if (st) ctx.lineTo(x, y); else { ctx.moveTo(x, y); st = true; } }); };
-    const first = pts.findIndex(([, v]) => v > 0);
+    // Fläche und Linie: je Spalte Eröffnung → Tief/Hoch (in der Reihenfolge der Tage) → Schluss
+    const seq = (k) => { const q = [k.o, ...(k.lo[0] <= k.hi[0] ? [k.lo, k.hi] : [k.hi, k.lo]), k.c], out = []; for (const p of q) if (!out.length || out[out.length - 1][0] !== p[0]) out.push(p); return out; };
+    const path = () => { ctx.beginPath(); let st = false; cols.forEach((k, i) => { if (!k) return; const x = X(i); for (const [, v] of seq(k)) { const y = Y(v); if (st) ctx.lineTo(x, y); else { ctx.moveTo(x, y); st = true; } } }); };
+    const first = cols.findIndex((k) => k);
     const grad = ctx.createLinearGradient(0, padT, 0, H - padB); grad.addColorStop(0, 'rgba(240,181,74,.20)'); grad.addColorStop(1, 'rgba(240,181,74,0)');
     path(); ctx.lineTo(X(n), H - padB); ctx.lineTo(X(first), H - padB); ctx.closePath(); ctx.fillStyle = grad; ctx.fill();
     path(); ctx.lineJoin = 'round'; ctx.lineCap = 'round'; ctx.lineWidth = Math.max(1.5, fs * 0.11); ctx.strokeStyle = LINE; ctx.stroke();
+    // eigene Limit-Orders: gestrichelte Linie mit kleinem Etikett
+    for (const l of lims) {
+      const y = Math.round(Y(l.p)) + 0.5; if (y < padT - fs || y > H - padB) continue;
+      ctx.strokeStyle = 'rgba(132,206,235,.8)'; ctx.lineWidth = 1.3; ctx.setLineDash([6, 4]); ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(W - padR + fs * 0.3, y); ctx.stroke(); ctx.setLineDash([]);
+      ctx.fillStyle = 'rgba(132,206,235,.95)'; ctx.textAlign = 'right'; ctx.textBaseline = y - fs * 1.1 < padT ? 'top' : 'bottom'; ctx.fillText(`Limit ${fmtUSD(l.p)}`, W - padR - fs * 0.4, y + (ctx.textBaseline === 'top' ? 3 : -3)); ctx.textBaseline = 'alphabetic';
+    }
     // Marke „heute“
-    const [, lv] = pts[n]; ctx.beginPath(); ctx.arc(X(n), Y(lv), fs * 0.62, 0, 7); ctx.fillStyle = 'rgba(240,181,74,.18)'; ctx.fill();
+    const lv = cols[n]?.c[1] ?? g.price(c.id, d1); ctx.beginPath(); ctx.arc(X(n), Y(lv), fs * 0.62, 0, 7); ctx.fillStyle = 'rgba(240,181,74,.18)'; ctx.fill();
     ctx.beginPath(); ctx.arc(X(n), Y(lv), fs * 0.28, 0, 7); ctx.fillStyle = LINE; ctx.fill();
-    // Hover / Touch: Datum und Kurs
-    const i = this.hov;
-    if (i == null || !(pts[i]?.[1] > 0)) { tip.classList.add('hidden'); return; }
-    const [d, v] = pts[i], x = X(i), y = Y(v);
-    ctx.strokeStyle = 'rgba(255,255,255,.22)'; ctx.setLineDash([3, 4]); ctx.beginPath(); ctx.moveTo(Math.round(x) + 0.5, padT - fs * 0.4); ctx.lineTo(Math.round(x) + 0.5, H - padB); ctx.stroke(); ctx.setLineDash([]);
+    // Hover / Touch: echter Tageswert – in breiten Spalten der Tag, dessen Kurs dem Zeiger am nächsten ist (oben das Hoch, unten das Tief)
+    const i = this.hov, k = i == null ? null : cols[i];
+    if (!k) { tip.classList.add('hidden'); return; }
+    const hy = this.hovY, cand = seq(k);
+    const [d, v] = hy == null ? k.hi : cand.reduce((best, p) => (Math.abs(Y(p[1]) - hy) < Math.abs(Y(best[1]) - hy) ? p : best), cand[0]);
+    const x = X(i), y = Y(v);
+    ctx.strokeStyle = 'rgba(255,255,255,.22)'; ctx.lineWidth = 1; ctx.setLineDash([3, 4]); ctx.beginPath(); ctx.moveTo(Math.round(x) + 0.5, padT - fs * 0.4); ctx.lineTo(Math.round(x) + 0.5, H - padB); ctx.stroke(); ctx.setLineDash([]);
     ctx.beginPath(); ctx.arc(x, y, fs * 0.34, 0, 7); ctx.fillStyle = '#16130f'; ctx.fill(); ctx.lineWidth = Math.max(1.5, fs * 0.12); ctx.strokeStyle = LINE; ctx.stroke();
     tip.innerHTML = `<b>${fmtUSD(v)}</b><span>${d === s.day ? 'heute' : fmtDate(d)}</span>`; tip.classList.remove('hidden');
     const tw = tip.offsetWidth, th = tip.offsetHeight, sx = cv.offsetLeft + x * (cv.offsetWidth / W), sy = cv.offsetTop + y * (cv.offsetHeight / H);

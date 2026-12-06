@@ -30,6 +30,9 @@ const coins = (s, c) => (s.wallet[c]?.ex || 0) + (s.wallet[c]?.cold || 0);
 const kw = (s, id) => FACILITY[id].power[s.fac[id].power].kw;
 const kellerKw = (g) => (g.summary?.keller?.watt || 0) / 1000;
 const rev = (g) => Math.max(1, g.dailyProfit().rev);
+// Robi schon da (aufgestellt oder im Bestand)? Gebrauchter Robi: Einweisung von Deniz (zählt nicht als selbst gelernt) und Station in den Bestand
+const robiOwned = (s) => s.unlocked.some((id) => (s.fac[id]?.objects || []).some((o) => o.type === 'robi')) || (s.unpacked || []).some((e) => e.type === 'robi');
+const robiUsed = (g) => { g.learnSkill?.('robo_usb', 'msg'); g.stockAdd({ type: 'robi' }); };
 
 // ---------- Hilfen ----------
 const nice = (v) => { if (!(v > 0)) return 0; const p = Math.pow(10, Math.max(0, Math.floor(Math.log10(v)) - 1)); return Math.round(v / p) * p; };
@@ -295,7 +298,7 @@ export const EVENTS = [
     ],
   },
   {
-    id: 'juni11', from: 'Deniz', title: '30 Dollar!', when: { date: '2011-06-08', window: 6 }, cond: (s) => btc(s) > 0.5,
+    id: 'juni11', from: 'Deniz', title: 'Fast 30 Dollar!', when: { date: '2011-06-08', window: 6 }, cond: (s) => btc(s) > 0.5,
     text: (s, h, g) => `Bitcoin steht bei <b>${usd(g.price('BTC'))}</b>. Alle drehen durch. Du hast <b>${nf(1).format(btc(s))} BTC</b>. Verkaufen? Halten?`,
     choices: [
       { label: 'Die Hälfte verkaufen', hint: 'Geld für neue Grafikkarten', fx: (g) => ({ ...sellDo('BTC', 0.5, 'Juni 2011: bei 30 $ die Hälfte verkauft')(g), flag: 'sold11' }), reply: '<b>Deniz:</b> Vernünftig. Langweilig, aber vernünftig.' },
@@ -325,6 +328,7 @@ export const EVENTS = [
   },
   {
     id: 'ltcstart', from: 'Deniz', title: 'Litecoin – Silber zum Gold', when: { date: '2011-10-08', window: 14 },
+    cond: (s) => s.chapter >= 1 || !!s.flags.boughtGpu, // erst mit Grafikkarte: „läuft auf Grafikkarten richtig gut“ (nicht mitten im CPU-Anfang)
     text: (s, h, g) => `„Ein neuer Coin! Litecoin läuft auf Grafikkarten richtig gut. Ein Litecoin kostet <b>${usd(g.price('LTC'))}</b>. Ich kauf für 100 Dollar. Bist du dabei?“`,
     choices: [
       { label: 'Für 100 $ Litecoin kaufen', cost: 100, hint: (g) => `≈ ${nf(0).format(100 / Math.max(0.01, g.price('LTC')))} LTC`, fx: (g) => ({ ...buy(g, 'LTC', 100), log: 'Oktober 2011: Litecoin zum Start gekauft' }), reply: '<b>Deniz:</b> Silberjungs. Das wird was.' },
@@ -336,7 +340,7 @@ export const EVENTS = [
   },
   {
     id: 'noise', from: 'Mama', title: 'Frau Kowalczyk aus dem Vorderhaus', when: { from: '2011-03-01', to: '2013-12-31', chance: 0.15 }, cond: (s, h, g) => s.unlocked.includes('keller') && kellerKw(g) > 1.5,
-    text: '„Frau Kowalczyk aus deinem Vorderhaus hat mich beim Bäcker abgefangen. Aus deinem Keller brummt es Tag und Nacht, sagt sie, ihr Fernseher flimmert. Kannst du was machen? Ich hab mich ganz schön geschämt.“',
+    text: '„Frau Kowalczyk aus dem Vorderhaus hat mich beim Bäcker abgefangen. Aus deinem Keller brummt es Tag und Nacht, sagt sie, ihr Fernseher flimmert. Kannst du was machen? Ich hab mich ganz schön geschämt.“',
     choices: [
       { label: 'Dämmmatten kaufen', cost: 250, hint: 'Ruhe im Haus · Mama +1', fx: { rel: { mama: 1 }, log: 'Dämmmatten im Keller verlegt' }, reply: '<b>Mama:</b> Danke, Schatz. Beim Bäcker hat sie mir heute sogar zugewunken.' },
       { label: 'Ihren Fernseher reparieren', hint: 'Papa hilft – kostet nichts · Papa +1, Mama +1', fx: { rel: { papa: 1, mama: 1 }, xp: { hw: 15 }, log: 'Frau Kowalczyks Fernseher repariert' }, reply: '<b>Papa:</b> Kondensator. Wie früher. Hat Spaß gemacht.' },
@@ -433,7 +437,7 @@ export const EVENTS = [
   },
   {
     id: 'tausend', from: 'Deniz', title: 'Tausend Dollar – und ein Hund', when: { date: '2013-12-07', window: 8 },
-    text: (s, h, g) => `„Letzte Woche 1.150 $, Mama hat’s im Fernsehen gesehen. Jetzt verbietet China den Banken Bitcoin – <b>${usd(g.price('BTC'))}</b>. Und gestern ist ein Witz-Coin gestartet: Dogecoin, mit einem Hund drauf.“`,
+    text: (s, h, g) => `„Letzte Woche über 1.100 $, Mama hat’s im Fernsehen gesehen. Jetzt verbietet China den Banken Bitcoin – <b>${usd(g.price('BTC'))}</b>. Und gestern ist ein Witz-Coin gestartet: Dogecoin, mit einem Hund drauf.“`,
     choices: [
       { label: 'Ein Drittel der Bitcoin verkaufen', need: (s) => btc(s) > 1e-4, hint: 'Gewinne mitnehmen', fx: (g) => sellDo('BTC', 1 / 3, 'Dezember 2013: nach dem 1.000-$-Gipfel verkauft')(g), reply: '<b>Deniz:</b> Siebenhundert Dollar das Stück. Vor zwei Jahren waren es zwei.' },
       { label: 'Für 50 $ Dogecoin – aus Spaß', cost: 50, hint: (g) => `≈ ${nf(0).format(50 / Math.max(1e-6, g.price('DOGE')))} DOGE`, fx: (g) => ({ ...buy(g, 'DOGE', 50), flag: 'doge13', log: 'Dezember 2013: Dogecoin aus Spaß gekauft' }), reply: '<b>Deniz:</b> Such wow. Very Investment.' },
@@ -652,6 +656,17 @@ export const EVENTS = [
     fallback: 0,
   },
   {
+    // Ausweg fürs Hallen-Ziel „Robi in die Lagerhalle stellen“ (world.js tech): wer im Oktober 2017 noch keinen Robi hat, bekommt einen gebrauchten angeboten
+    id: 'robigebraucht', from: 'Deniz', title: 'Ein gebrauchter Robi',
+    cond: (s) => s.chapter === 3 && s.day >= toDay('2017-10-01') && !s.goals.tech && !s.flags.robiGift && !robiOwned(s),
+    text: '„Ein Kumpel stellt auf größere Robis um. Seinen alten kriegst du samt Ladestation für 1.500 $. Ich zeig dir, wie man ihn einrichtet.“',
+    choices: [
+      { label: 'Nehmen', cost: 1500, hint: 'Robi kommt in den Bestand · Deniz zeigt dir alles', fx: (g) => ({ do: () => robiUsed(g), log: 'Gebrauchten Robi von Deniz gekauft' }), reply: () => `<b>Deniz:</b> Steht im Bestand (${K('build')}). Ab in die Halle damit.` },
+      { label: 'Nein danke', hint: 'Robi lernst du dann selbst im Baum', fx: {}, reply: '<b>Deniz:</b> Okay. Dann lern’s selbst, steht im Baum.' },
+    ],
+    fallback: 1, // ohne Antwort kein Kauf: ignorieren kostet nichts (Ausweg bleibt das orDate des Ziels)
+  },
+  {
     id: 'papakauft', from: 'Papa', title: 'Papa will auch Bitcoin', when: { date: '2017-10-12', window: 14 },
     text: (s, h, g) => `„<b>${usd(g.price('BTC'))}</b> für einen Bitcoin! Der Weber vom Kegelclub hat sein Geld verdoppelt. Ich will 10.000 $ von meinem Ersparten reinstecken. Was meinst du?“`,
     choices: [
@@ -749,7 +764,7 @@ export const EVENTS = [
   // ---------- 2020 ----------
   {
     id: 'corona12', from: 'Deniz', title: 'Schwarzer Donnerstag', when: { date: '2020-03-12', window: 4 },
-    text: (s, h, g) => `„Bitcoin fällt an einem Tag um 40 % – <b>${usd(g.price('BTC'))}</b>! Alle verkaufen, die Börsen hängen. Entweder ist das das Ende – oder der Ausverkauf des Jahrzehnts.“`,
+    text: (s, h, g) => `„Bitcoin fällt an einem Tag um fast 40 % – <b>${usd(g.price('BTC'))}</b>! Alle verkaufen, die Börsen hängen. Entweder ist das das Ende – oder der Ausverkauf des Jahrzehnts.“`,
     choices: dip('c12', 15, 500, 0.25, 'März 2020'),
     fallback: 2,
   },

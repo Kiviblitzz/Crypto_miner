@@ -147,7 +147,7 @@ export const SKILL_METHODS = {
     o.os = kind; this.addEp('r', viaImage ? 5 : 20, viaImage); this.learnSkill('windows', 'msg');
     this.dayUpdate(true); this.emit('objects', this.facOf(uid)); return true;
   },
-  osImageAll(facId = this.s.current) { if (!this.knows('image')) return 0; let n = 0; for (const o of this.s.fac[facId]?.objects || []) if (this.osNeed(o) && this.osInstall(o.uid, 'linux', true)) n++; return n; },
+  osImageAll(facId = this.s.current) { if (!this.knows('image')) return 0; let n = 0; for (const o of this.s.fac[facId]?.objects || []) if (this.osNeed(o) && (!o.parts || (o.parts.mobo && o.parts.cpu && o.parts.psu)) && this.osInstall(o.uid, 'linux', true)) n++; return n; }, // leere Gehäuse nicht (wie im Inspektor: erst Board, CPU, Netzteil)
   osAutoOk(facId) { return this.knows('linux') && (this.knows('fernwartung') || (FACILITY[facId]?.tier ?? 0) >= 4); },
   // Neuer Rig (Kauf, Bausatz, Paket): fertig montiert vom Kontakt = Windows drauf; sonst ohne System, außer Automatik
   rigNew(o, ready, facId) { if (!this.skOn() || !isRig(o)) return; if (ready) { o.os = 'win'; return; } o.os = null; if (this.osAutoOk(facId)) { o.os = 'linux'; this.emit('robo', facId, null, o.uid, 'net'); } },

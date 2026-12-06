@@ -1,6 +1,7 @@
 // Standorte, Kapitel, Story-Nachrichten und Nachrichten-Ticker
 import { toDay } from './history.js';
 import { keyLabel as K } from '../keys.js'; // Tasten in Nachrichten nach der Belegung (Einstellungen)
+import { PLACEABLE } from './hardware.js';
 
 export const FACILITIES = [
   {
@@ -10,16 +11,16 @@ export const FACILITIES = [
     style: 'bedroom', desc: 'Deine erste eigene Bude: ein Zimmer, Kochnische, feuchte Ecke, die Tapete löst sich. Bett, Schreibtisch, ein altes Poster – und ein PC.',
   },
   {
-    id: 'keller', tier: 1, name: 'Hobbykeller', short: 'Keller', place: 'Lindental, Keller deines Hauses', w: 7, d: 5, h: 2.4,
+    id: 'keller', tier: 1, name: 'Hobbykeller', short: 'Keller', place: 'Lindental, Altbau-Hinterhaus, Keller', w: 7, d: 5, h: 2.4,
     power: [{ kw: 4.5, label: 'Hausanschluss' }, { kw: 11, cost: 1500, label: 'Starkstrom 16 A' }, { kw: 22, cost: 4000, label: 'Starkstrom 32 A' }],
     elec: 'household', elecMult: 0.6, rent: 50, cost: 0, baseCool: 1600, ambient: -3, grid: 0.5, slots: 16, move: 0, // eigener Zähler am alten Heizstrom-Tarif des Hauses; Wohnung ↔ Keller: selbst runtertragen; Miete: 50 $ an Herrn Krause (und zu Weihnachten ein Kasten Bier)
-    style: 'basement', desc: 'Der alte Hobbyraum im Keller deines Hauses: kühl, ein bisschen muffig, nebenan rumpelt die Waschküche. Perfekt für die ersten Open-Frame-Rigs.',
+    style: 'basement', desc: 'Der alte Hobbyraum im Keller von Herrn Krauses Altbau: kühl, ein bisschen muffig, nebenan rumpelt die Waschküche. Perfekt für die ersten Open-Frame-Rigs.',
   },
   {
     id: 'werkstatt', tier: 2, name: 'Werkstatt hinterm Laden', short: 'Werkstatt', place: 'Lindental, Hinterhof Elektro Brandt', w: 10, d: 8, h: 3.6,
     power: [{ kw: 25, label: 'Gewerbeanschluss' }, { kw: 60, cost: 12000, label: 'Verstärkter Anschluss' }, { kw: 120, cost: 30000, label: 'Eigener Trafo-Abgang' }],
     elec: 'household', elecMult: 0.72, rent: 450, cost: 0, baseCool: 5000, ambient: 0, grid: 0.5, slots: 40, move: 10, // Papas Lieferwagen
-    style: 'workshop', desc: 'Papas alte Lagerwerkstatt mit Rolltor. Hier beginnt die ASIC-Ära.',
+    style: 'workshop', desc: 'Papas alte Lagerwerkstatt mit Rolltor. Viel Platz, ein Gewerbeanschluss und Kaffee aus dem Laden.',
   },
   {
     id: 'halle', tier: 3, name: 'Lagerhalle', short: 'Halle', place: 'Gewerbegebiet Lindental-Nord', w: 24, d: 16, h: 7,
@@ -44,6 +45,10 @@ export const FACILITY = Object.fromEntries(FACILITIES.map((f) => [f.id, f]));
 // Hilfen für Bonusziele: Tagesergebnis eines Standorts, Zahl der Mining-Geräte
 const facNet = (g, id) => { const sm = g.summary?.[id]; if (!sm || sm.tripped || !(sm.rev > 0)) return -1; return sm.rev * sm.throttle - Math.max(0, (sm.watt / 1000) * 24 - g.solarKwh(id)) * sm.elec - (FACILITY[id].rent / 30.4) * g.fx('rent', id); };
 const devices = (s, g) => (g?.deviceCount ? g.deviceCount() : 0);
+// Werkstatt-Zwischenziel: Rigs mit Grafikkarte plus FPGA-Boards in der Werkstatt (einzeln oder im Regal)
+const wsRigs = (s, h) => { let n = h.rigsAt('werkstatt'); for (const o of s.fac.werkstatt?.objects || []) { if (PLACEABLE[o.type]?.look === 'fpga') n++; else for (const it of o.items || []) if (PLACEABLE[it.id]?.look === 'fpga') n++; } return n; };
+// Jahr mit Gewinn abgeschlossen (Jahresabschluss am 1. Januar, wie Bonus b4bear)
+const yearPlus = (s, y) => { const Y = s.stats.y?.[y]; return !!Y && Y.nw1 != null && Y.rev - Y.elec - Y.fix > 0; };
 
 // Kapitel & Ziele (check bekommt den Spielzustand + Hilfsfunktionen)
 export const CHAPTERS = [
@@ -58,14 +63,14 @@ export const CHAPTERS = [
       // CPU-Start: die erste Grafikkarte im Shop bestellen (Monitor oder B), Paket am nächsten Morgen vor der Wohnungstür, einbauen
       { id: 'gpuorder', text: 'Grafikkarte bestellen', doneText: '', check: (s) => !s.flags.cpuStart || !!s.flags.gpuOrdered || !!s.flags.boughtGpu },
       { id: 'gpu', text: 'Grafikkarte einbauen', doneText: 'Die Grafikkarte schürft mit!', check: (s) => s.flags.boughtGpu },
-      { id: 'sell', text: 'Bitcoin verkaufen', doneText: 'Erste Bitcoin verkauft!', check: (s) => s.stats.sold > 0 },
+      { id: 'sell', text: 'Bitcoin verkaufen', orDate: '2011-06-01', doneText: 'Erste Bitcoin verkauft!', check: (s) => s.stats.sold > 0 }, // orDate: wer nur hält, hängt nicht für immer in Kapitel 1
       { id: 'rig2', text: 'Zweiten PC bauen', doneText: 'Zwei PCs schürfen!', check: (s, h) => h.rigsAt('kinder') >= 2, progress: (s, h) => [h.rigsAt('kinder'), 2, 'n'] }, // Shop → Rigs → „Als Bausatz“ (selbst einbauen); danach stellt Deniz Kemal vor (fertig bestückt, contacts.js)
       { id: 'fill1', text: 'Wohnung mit PCs füllen', orDate: true, skip: true, doneText: 'Deine Wohnung ist voll!', check: (s) => !!s.full?.kinder, progress: (s, h) => [h.fill('kinder'), 1, 'fill', 'kinder'] }, // alle Plätze belegt oder Strom am Limit
       { id: 'papa1', text: 'Strom-Nachzahlung überweisen', action: { label: '2.000 $ überweisen', cost: 2000, flag: 'papa1' }, check: (s) => s.flags.papa1 }, // Flag-Name aus alten Ständen (früher: Papas Stromrechnung)
     ],
     waitText: 'Herr Krause räumt mit Papa über die Feiertage das Gerümpel aus dem Hobbyraum im Keller – ab Januar darfst du ihn nutzen.',
     bonus: [
-      { id: 'b1top', until: '2010-12-31', from: (s) => !!s.goals.sell, text: 'Über 0,35 $ verkauft', check: (s) => (s.stats.soldMaxP || 0) >= 0.35, reward: { rel: { deniz: 1 }, xp: { trade: 40 }, text: 'Deniz: „0,39 $! Gutes Timing!“' } },
+      { id: 'b1top', until: '2010-12-31', from: (s) => !!s.goals.sell, text: 'Über 0,35 $ verkauft', check: (s) => (s.stats.soldMaxP || 0) >= 0.35, reward: { rel: { deniz: 1 }, xp: { trade: 40 }, text: 'Deniz: „0,40 $! Gutes Timing!“' } },
       { id: 'b1hold', from: (s) => !!s.goals.gpu, text: '2.000 Bitcoin auf einmal', check: (s) => s.wallet.BTC.ex + s.wallet.BTC.cold >= 2000, progress: (s) => [s.wallet.BTC.ex + s.wallet.BTC.cold, 2000, 'coin'], reward: { rel: { opa: 1 }, text: 'Opa sammelt ja auch Briefmarken' } },
       { id: 'b1mine', from: (s) => !!s.goals.gpu, text: '10.000 Bitcoin geschürft', check: (s) => (s.stats.coins?.BTC || 0) >= 1e4, progress: (s) => [s.stats.coins?.BTC || 0, 1e4, 'coin'], reward: { rel: { mama: 1 }, text: 'Mama: „Zehntausend? Und deine Wäsche bringst du mir trotzdem noch?“' } },
     ],
@@ -93,9 +98,13 @@ export const CHAPTERS = [
     intro: 'Zweirad Öztürk ist ausgezogen. Papa drückt dir den Schlüssel zur Werkstatt hinterm Laden in die Hand: „450 $ im Monat, wie bei jedem anderen auch. Der Kaffee geht aufs Haus.“',
     introLost: 'Elektro Brandt gibt es nicht mehr. Herr Öztürk hat das Haus ersteigert und vermietet dir die Werkstatt hinterm alten Laden. Papa trägt die erste Kiste hinein.', // nur alte Spielstände (früheres Ereignis „ladenzu“)
     goals: [
+      // Bis zu den ersten ASICs (Februar 2013): die Werkstatt mit Rigs oder FPGA-Boards in Betrieb nehmen; danach auch so erledigt (alte Stände blockiert es nicht)
+      { id: 'wrigs', text: 'Drei Rigs in der Werkstatt', orDate: '2013-02-01', doneText: 'Die Werkstatt brummt!', check: (s, h) => wsRigs(s, h) >= 3, progress: (s, h) => [wsRigs(s, h), 3, 'n'] },
       { id: 'asic', text: 'Ersten ASIC-Miner kaufen', check: (s) => s.flags.boughtAsic },
       { id: 'miners20', text: '20 ASIC-Miner betreiben', check: (s, h) => h.asics() >= 20, progress: (s, h) => [h.asics(), 20, 'n'] }, // einzeln oder im Regal; FPGAs zählen nicht (2012 viel zu teuer für ihren Ertrag)
       { id: 'gmbh', text: 'Hashwerk GmbH gründen', action: { label: 'Gründen · 25.000 $', cost: 25000, flag: 'gmbh' }, check: (s) => s.flags.gmbh },
+      // 2014: GoxBank-Pleite und Hashpreis-Absturz – trägt bis zum Jahresabschluss; bei Verlust am 2. Januar 2015 still erledigt
+      { id: 'wy14', text: '2014 mit Gewinn abschließen', orDate: '2015-01-02', doneText: '2014 im Plus – trotz GoxBank!', check: (s) => yearPlus(s, 2014) },
     ],
     waitText: 'Die alte Halle in Lindental-Nord wird erst im Juni 2015 frei – der Vormieter zieht später aus.',
     bonus: [
@@ -111,7 +120,7 @@ export const CHAPTERS = [
     title: 'Kapitel 4 – Die Lagerhalle', unlock: 'rz', minDate: '2017-06-01', site: 'halle',
     intro: 'Die Hashwerk GmbH zieht ins Gewerbegebiet Lindental-Nord. Deniz hat sich im Büro-Container schon den Platz am Fenster gesichert.',
     goals: [
-      { id: 'tech', text: 'Robi in die Lagerhalle stellen', eod: true, check: (s) => (s.fac.halle?.objects || []).some((o) => o.type === 'robi') || !!s.flags.robiGift }, // id bleibt (Spielstände); früher: Techniker einstellen
+      { id: 'tech', text: 'Robi in die Lagerhalle stellen', orDate: '2018-07-01', check: (s) => (s.fac.halle?.objects || []).some((o) => o.type === 'robi') || !!s.flags.robiGift }, // id bleibt (Spielstände); früher: Techniker einstellen. Ohne Punkte: ab Oktober 2017 bietet Deniz einen gebrauchten Robi an (events.js robigebraucht), im Notfall ab Juli 2018 auch so
       { id: 'rack12', text: 'Ein Rack komplett bestücken', check: (s, h) => h.fullRack() }, // 12 Geräte in einem 42U-Rack
       { id: 'fill4', text: 'Lagerhalle zu 75 % auslasten', orDate: '2017-10-01', skip: true, check: (s, h) => h.use('halle') >= 0.75, progress: (s, h) => [h.use('halle'), 0.75, 'use', 'halle'] }, // volle Racks zählen ganz, halbe halb (Game.facUse); orDate: spätestens im Oktober 2017 ist das RZ trotzdem frei – mitten im Boom, nicht erst im Winter 2018
     ],
@@ -128,8 +137,13 @@ export const CHAPTERS = [
     title: 'Kapitel 5 – Das Rechenzentrum', unlock: 'fjord', minDate: '2020-06-01', site: 'rz', hard: true, // hart: eine Fjordhalle im Krypto-Winter 2018/19 (80.000 $ Miete) ruiniert fast jeden
     intro: 'Ein echtes Rechenzentrum in Frankfurt. In der Branche spricht sich herum, dass es Hashwerk gibt – sogar bei MONOLITH in Zug.',
     goals: [
-      { id: 'mw6', text: 'Rechenzentrum auf 6 MW ausbauen', orDate: true, check: (s) => s.fac.rz.power >= 1 }, // im Winter keine Pflicht
       { id: 'fill5', text: 'Rechenzentrum zu 75 % auslasten', orDate: true, skip: true, check: (s, h) => h.use('rz') >= 0.75, progress: (s, h) => [h.use('rz'), 0.75, 'use', 'rz'] }, // orDate: im Krypto-Winter 2018–2020 keine Pflicht; Norwegen trotzdem erst ab Juni 2020 (hard)
+      // skip + Füllstand: der Ausbau erscheint erst, wenn das RZ zu etwa 70 % voll ist (Plätze oder Strom) – nicht schon vor dem Füllen. hard: kein vorzeitiger Umzug
+      { id: 'mw6', text: 'Rechenzentrum auf 6 MW ausbauen', orDate: true, skip: true, check: (s) => s.fac.rz.power >= 1, progress: (s, h) => [h.fill('rz'), 1, 'fill', 'rz'] }, // im Winter keine Pflicht
+      // Zwischenziele bis Norwegen (Juni 2020), an echten Ereignissen: Halving Juli 2016, Boom Dezember 2017, Jahr 2019
+      { id: 'rzhalv', text: 'Halving 2016 im Plus überstehen', orDate: '2017-01-01', eod: true, doneText: 'Halving überstanden – du bist im Plus!', check: (s, h, g) => s.day >= toDay('2016-07-10') && s.day < toDay('2017-01-01') && g.dailyProfit().net > 0 }, // Tagesabschluss wie earn2; später angekommen: still erledigt
+      { id: 'rzboom', text: 'Bitcoin über 10.000 $ verkaufen', orDate: '2018-03-07', doneText: 'Über 10.000 $ verkauft!', check: (s) => (s.stats.soldMaxP || 0) >= 1e4 }, // echte Tageskurse über 10.000 $: 01.12.2017 bis 06.03.2018 (mit Lücken)
+      { id: 'rzy19', text: '2019 mit Gewinn abschließen', orDate: '2020-01-02', doneText: '2019 im Plus – der Winter ist vorbei!', check: (s) => yearPlus(s, 2019) },
     ],
     waitText: 'Das Wasserkraftwerk in Sogn liefert erst ab Juni 2020 Strom für die Fjordhalle.',
     bonus: [
@@ -173,7 +187,7 @@ export const FULL_TALK = {
 export const YEAR_TITLES = {
   2010: 'Eine Bude und ein leeres Gehäuse', 2011: 'Milchkisten und 30 Dollar', 2012: 'Das erste Halving', 2013: 'ASIC-Goldrausch', 2014: 'Die GoxBank-Pleite',
   2015: 'Der lange Winter', 2016: 'Effizienz oder Ende', 2017: 'Das Krypto-Fieber', 2018: 'Die Eiszeit', 2019: 'Tauwetter', 2020: 'Lockdown und Halving',
-  2021: 'China schaltet ab', 2022: 'Merge, Energiekrise, FXT', 2023: 'Durchatmen', 2024: 'Fonds und das vierte Halving', 2025: '126.000 Dollar', 2026: 'Im Heute angekommen',
+  2021: 'China schaltet ab', 2022: 'Merge, Energiekrise, FXT', 2023: 'Durchatmen', 2024: 'Fonds und das vierte Halving', 2025: '125.000 Dollar', 2026: 'Im Heute angekommen',
 };
 export function yearTitle(y) {
   if (YEAR_TITLES[y]) return YEAR_TITLES[y];
@@ -196,7 +210,7 @@ export const MESSAGES = [
   { id: 'm0b', date: '2010-10-01', from: 'Deniz', text: 'Den Miner hab ich dir schon draufgespielt. Deine Kiste schürft jetzt mit.' },
   { id: 'm2', date: '2010-10-09', from: 'Deniz', text: 'Tipp: Crimson-Karten minen viel schneller als Verdant. Die RHD 5770 reicht für den Anfang.' },
   { id: 'm3', cond: (s, h) => h.maxTemp() > 32, from: 'Mama', text: 'Ich hab dir vorhin die Wäsche vor die Tür gestellt. Warum ist es bei dir so warm? Und was brummt da?' },
-  { id: 'm4', date: '2010-11-06', from: 'Deniz', text: '0,39 $ pro Bitcoin!! Ich glaub, ich spinne.' },
+  { id: 'm4', date: '2010-11-06', from: 'Deniz', text: '0,40 $ pro Bitcoin!! Ich glaub, ich spinne.' },
   // Grund fürs Ziel „Strom-Nachzahlung“ (papa1): Herr Krause merkt, dass zwei Rechner rund um die Uhr laufen
   { id: 'mKrause', cond: (s) => s.chapter === 0 && !!s.goals.rig2 && !s.flags.papa1, from: 'Herr Krause', text: 'Bei Ihnen brummt’s Tag und Nacht. Die Pauschale war für einen Kühlschrank, nicht für zwei Rechner. Macht 2.000 $ Nachzahlung – dann reden wir über den Hobbyraum im Keller.' },
   // Grund für die Deko im Shop: Mama findet die Bude ungemütlich
@@ -228,7 +242,7 @@ export const MESSAGES = [
   { id: 'm30', date: '2023-08-20', from: 'Deniz', text: 'Kaspa-ASICs sind da. Auch da sind Grafikkarten jetzt raus.' },
   { id: 'm31', date: '2024-01-11', from: 'Papa', text: 'Im Radio sagen sie, es gibt jetzt Bitcoin-Fonds. Du warst echt früh dran, Kind.' },
   { id: 'm32', date: '2024-04-20', from: 'Deniz', text: 'Viertes Halving: 3,125 BTC. Jetzt zählt nur noch Effizienz.' },
-  { id: 'm33', date: '2025-10-06', from: 'Opa Heinz', text: '126.000 Dollar. Ich hab 2011 gesagt, verkauf. Gut, dass du nie auf mich hörst.' },
+  { id: 'm33', date: '2025-10-06', from: 'Opa Heinz', text: 'Fast 125.000 Dollar. Ich hab 2011 gesagt, verkauf. Gut, dass du nie auf mich hörst.' },
   { id: 'm34', cond: (s) => s.unlocked.includes('fjord'), from: 'Viktor Kral', text: 'Norwegen also. Mutig. Und teuer.' },
   { id: 'm35', cond: (s) => s.flags.won, from: 'Deniz', text: 'EINE MILLIARDE. Von deiner feuchten Bude bis hier. Wahnsinn.' },
   { id: 'm36', date: '2026-11-19', from: 'Deniz', text: 'Wir sind im Heute angekommen. Ab jetzt weiß keiner, was kommt.' },
@@ -253,22 +267,22 @@ export const MESSAGES = [
 // Nachrichten-Ticker. effect: optionale Spielwirkung
 export const NEWS = [
   ['2010-10-01', 'GPU-Mining-Software jetzt öffentlich – Netz-Hashrate explodiert'],
-  ['2010-11-06', 'Bitcoin erreicht 0,39 $ – Allzeithoch'],
+  ['2010-11-06', 'Bitcoin erreicht 0,40 $ – Allzeithoch'],
   ['2010-11-27', 'Erster Mining-Pool geht online'],
   ['2011-02-09', 'Bitcoin erreicht erstmals Parität mit dem US-Dollar'],
-  ['2011-06-08', 'Bitcoin bei 30 $! Medien berichten weltweit'],
+  ['2011-06-08', 'Bitcoin bei fast 30 $! Medien berichten weltweit'],
   ['2011-06-19', 'GoxBank gehackt – Kurs kurzzeitig auf 1 Cent'],
   ['2011-07-01', 'FPGA-Miner kommen auf den Markt'],
   ['2011-10-07', 'Litecoin (Scrypt) startet – „Silber zum Bitcoin-Gold“'],
   ['2012-11-28', 'Erstes Halving: Blockbelohnung sinkt auf 25 BTC'],
   ['2013-02-01', 'Erste ASIC-Miner ausgeliefert: Glacier A1 mit 66 GH/s'],
-  ['2013-04-10', 'Bitcoin-Blase platzt: von 230 $ auf 70 $'],
+  ['2013-04-10', 'Bitcoin-Blase platzt: an einem Tag von 230 $ auf 160 $'],
   ['2013-11-28', 'Bitcoin über 1.000 $!'],
   ['2013-12-06', 'Dogecoin startet – ein Hund erobert das Internet'],
   ['2014-02-24', 'GoxBank insolvent! Kunden verlieren ihre Coins', { exchangeLoss: 0.7 }],
   ['2014-04-18', 'Monero startet – Privatsphäre-Coin mit CryptoNight'],
   ['2014-09-11', 'Dogecoin führt Merged Mining mit Litecoin ein'],
-  ['2015-01-14', 'Bitcoin fällt auf 180 $ – Miner geben auf'],
+  ['2015-01-14', 'Bitcoin fällt unter 180 $ – Miner geben auf'],
   ['2015-07-01', 'Hitzewelle: bis 38 °C – Miner kämpfen mit der Kühlung'],
   ['2015-07-30', 'Ethereum geht live – Smart Contracts & Ethash'],
   ['2016-06-15', 'Swarm S9 vorgestellt: 13,5 TH/s – Effizienz-Sprung'],
@@ -277,24 +291,24 @@ export const NEWS = [
   ['2016-10-28', 'Zcash startet – erste Coins für tausende Dollar gehandelt'],
   ['2017-06-15', 'GPU-Knappheit: Miner kaufen Grafikkarten leer'],
   ['2017-07-15', 'ICO-Fieber: Start-ups sammeln Milliarden in Ethereum ein'],
-  ['2017-12-17', 'Bitcoin erreicht 19.500 $ – Krypto-Fieber weltweit'],
+  ['2017-12-17', 'Bitcoin über 19.000 $ – Krypto-Fieber weltweit'],
   ['2018-01-03', 'Ravencoin startet – ASIC-resistent'],
   ['2018-02-06', 'Crash: Bitcoin halbiert sich in sieben Wochen'],
   ['2018-07-24', 'Dürresommer: zwei Wochen Hitzewelle – Rechenzentren am Limit'],
   ['2018-12-15', 'Krypto-Winter: Bitcoin bei 3.200 $'],
-  ['2019-06-26', 'Bitcoin zurück bei 13.000 $'],
+  ['2019-06-26', 'Bitcoin zurück bei fast 13.000 $'],
   ['2019-07-23', 'Hitzerekord: über 40 °C in Deutschland'],
   ['2019-11-30', 'Monero wechselt auf RandomX – CPU-Mining ist zurück'],
-  ['2020-03-12', 'Corona-Crash: Bitcoin fällt an einem Tag um 40 %'],
+  ['2020-03-12', 'Corona-Crash: Bitcoin fällt an einem Tag um fast 40 %'],
   ['2020-05-11', 'Drittes Halving: 6,25 BTC pro Block'],
   ['2020-12-31', 'Bitcoin schließt das Jahr bei 29.000 $'],
   ['2021-02-18', 'Hersteller drosseln Mining-Leistung neuer Karten (LHR)'],
-  ['2021-04-14', 'Bitcoin bei 64.000 $ – Krypto-Börse geht an die Nasdaq'],
+  ['2021-04-14', 'Bitcoin bei fast 63.000 $ – Krypto-Börse geht an die Nasdaq'],
   ['2021-05-08', 'Dogecoin bei 0,70 $ – der Hund ist Milliarden wert'],
   ['2021-05-21', 'China verbietet Krypto-Mining – Hashrate bricht ein'],
   ['2021-08-15', 'GPU-Preise auf Rekordniveau: VTX 3080 für 1.600 $ gehandelt'],
   ['2021-11-07', 'Kaspa startet – ein Block pro Sekunde'],
-  ['2021-11-10', 'Bitcoin-Allzeithoch: 68.800 $'],
+  ['2021-11-10', 'Bitcoin-Allzeithoch am Montag: 67.540 $'],
   ['2022-05-12', 'Stablecoin-Kollaps reißt den Markt mit'],
   ['2022-07-17', 'Hitzewelle und Energiekrise: Strom so teuer wie nie'],
   ['2022-09-15', 'The Merge: Ethereum wechselt zu Proof-of-Stake – GPU-Mining endet'],
@@ -302,13 +316,13 @@ export const NEWS = [
   ['2022-12-21', 'Großer Miner „CoreHash“ insolvent – zu viele Kredite, zu wenig Hashprice'],
   ['2023-08-15', 'Kaspa-ASICs ausgeliefert – GPUs verlieren'],
   ['2024-01-11', 'US-Behörde genehmigt Spot-Bitcoin-ETFs'],
-  ['2024-03-14', 'Bitcoin erreicht 73.000 $'],
+  ['2024-03-14', 'Bitcoin knackte gestern die 73.000 $'],
   ['2024-04-20', 'Viertes Halving: 3,125 BTC pro Block'],
-  ['2024-12-17', 'Bitcoin knackt 100.000 $'],
-  ['2025-10-06', 'Neues Allzeithoch: Bitcoin bei 126.000 $'],
+  ['2024-12-17', 'Bitcoin über 100.000 $ – neues Rekordhoch'],
+  ['2025-10-06', 'Neues Allzeithoch: Bitcoin bei fast 125.000 $'],
   ['2025-11-10', 'Zcash verzehnfacht sich – Privacy-Coins im Fokus'],
   ['2026-01-24', 'Wintersturm in den USA: Miner schalten ab, Hashrate fällt stark'],
-  ['2026-02-28', 'Bitcoin rutscht unter 66.000 $'],
+  ['2026-02-28', 'Bitcoin schwankt um 67.000 $'],
   ['2026-11-19', 'Gegenwart erreicht – ab jetzt ist der Markt unvorhersehbar'],
 ].map(([d, t, effect]) => ({ day: toDay(d), text: t, effect }));
 
@@ -372,7 +386,7 @@ export const LETTERS = {
 export const UPGRADES = {
   kinder: [ // die erste Bude aufmöbeln: billig, kleine Wirkung (ID skylight aus alten Ständen)
     { id: 'seal', name: 'Fenster abdichten', cost: 30, fx: { coolAdd: 200 }, eff: '+200 W Kühlung', desc: 'Schaumstoffband in die Ritzen der alten Holzfenster: Im Sommer bleibt die Hitze draußen, im Winter der Wind. Und die Tapete hört endlich auf zu flattern.' },
-    { id: 'strip', name: 'Leiste mit Überspannungsschutz', cost: 35, fx: { hash: 1.02 }, eff: 'Keine Abstürze mehr · +2\u00a0% Hashrate', desc: 'Ersetzt die wacklige alte Leiste. Schluss mit Abstürzen, sobald im Vorderhaus jemand den Föhn anmacht.' }, // weniger Abstürze = mehr Laufzeit, daher die 2 %
+    { id: 'strip', name: 'Leiste mit Überspannungsschutz', cost: 25, fx: { fail: 0.8 }, eff: 'Ausfälle ×0,8', desc: 'Ersetzt die wacklige alte Leiste. Schluss mit Abstürzen, sobald im Vorderhaus jemand den Föhn anmacht.' }, // Überspannungsschutz: weniger kaputte Teile in der Wohnung (wie Staubfilter-Matten); früher +2 % Hashrate
     { id: 'skylight', name: 'Lüfter im Kippfenster', cost: 80, fx: { coolAdd: 400 }, eff: '+400 W Kühlung', desc: 'Ein Baumarkt-Ventilator, mit Pappe ins Kippfenster geklemmt, bläst die warme Luft in den Hinterhof. Die Katze von gegenüber sitzt jetzt immer davor.' },
   ],
   keller: [

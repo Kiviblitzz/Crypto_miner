@@ -184,3 +184,138 @@ export const SCENARIOS_WELT = [
     },
   },
 ];
+
+// ---------- Runde 2 (Fixer Welt) ----------
+const look = (t, ex, ez, tx, ty, tz) => t.hw(([a, b, c, d, e]) => { const P = window.__hw.world.player; P.setPose(a, b, 0, 0); const dx = c - a, dz = e - b, dy = d - (P.pos.y + P.eye); P.yaw = Math.atan2(-dx, -dz); P.pitch = Math.atan2(dy, Math.hypot(dx, dz)); P.apply(); }, [ex, ez, tx, ty, tz]);
+SCENARIOS_WELT.push(
+  {
+    name: 'welt-platzgrund', title: 'Roter Platzier-Geist sagt warum, Klick auf Rot meldet sich',
+    async run(t) {
+      await t.newGame('normal'); await playMode(t);
+      t.note('Gründe direkt über world.placeReason geprüft, dann Geist per startPlacement und Blick auf den Schreibtisch.');
+      const r = await t.hw(() => { const { world, game } = window.__hw, def = { size: [0.5, 0.5] }, fs = game.freeSpot('kinder', def);
+        return { desk: world.placeReason(def, 2.75, 0.25, 0), pc: world.placeReason(def, 1.75, 0.75, 0), bed: world.placeReason(def, 0.25, 2.25, 0), free: fs && world.placeReason(def, fs.x, fs.z, 0) }; });
+      t.check(r.desk === 'Zu nah am Schreibtisch', `Schreibtisch: „${r.desk}“`);
+      t.check(r.pc === 'Belegt', `Start-PC: „${r.pc}“`);
+      t.check(r.bed === 'Zu nah an der Matratze', `Matratze: „${r.bed}“`);
+      t.check(r.free === null, `Freier Platz ohne Grund (${r.free})`);
+      await look(t, 2.75, 1.6, 2.75, 0, 0.3);
+      const g = await t.hw(() => { const { world } = window.__hw, log = []; const prev = world.onPlaceWhy; world.onPlaceWhy = (w, click) => { log.push([w, !!click]); prev?.(w, click); };
+        world.startPlacement('tower'); world.updatePlacement(); const why = world.placeWhy, valid = world.placing.valid; world.confirmPlacement(); const still = !!world.placing;
+        return { why, valid, still, log }; });
+      t.check(!g.valid && g.why === 'Zu nah am Schreibtisch', `Geist am Schreibtisch rot mit Grund (${g.why})`);
+      t.check(g.log.some(([w, c]) => w === g.why && !c), 'onPlaceWhy beim Wechsel gemeldet');
+      t.check(g.still && g.log.some(([w, c]) => w === g.why && c), `Klick auf Rot: onPlaceWhy(text, true), Platzieren bleibt offen (${JSON.stringify(g.log)})`);
+      await t.shot('platz-rot-schreibtisch');
+      const c = await t.hw(() => { const { world } = window.__hw; world.cancelPlacement(); return world.placeWhy; });
+      t.check(c === null, 'Abbrechen setzt den Grund zurück');
+    },
+  },
+  {
+    name: 'welt-asic-kabel', title: 'Frei stehende Miner haben ein Kabel zur Wanddose',
+    async run(t) {
+      await t.newGame('normal');
+      t.note('Keller per window.__hw freigeschaltet, Miner per game.addObject (gratis) aufgestellt.');
+      t.check(await site(t, 'keller'), 'Wechsel in den Keller');
+      await t.advance(400); await playMode(t);
+      const r = await t.hw(() => { const { world, game } = window.__hw; const add = [['gla1', 3.25, 2.25, 0], ['s9', 4.75, 2.75, 1], ['m20', 5.75, 4.25, 2], ['gla1', 2.25, 4.25, 0]];
+        for (const [ty, x, z, rot] of add) game.addObject('keller', ty, x, z, rot, undefined, true);
+        world.syncObjects();
+        return game.facObjects('keller').filter((o) => ['gla1', 's9', 'm20'].includes(o.type)).map((o) => { const e = world.entries.get(o.uid); return { t: o.type, cable: !!e?.devCable, sock: !!e?.devCable?.children.length }; }); });
+      t.check(r.length >= 4, `Vier Miner stehen (${r.length})`);
+      t.check(r.every((x) => x.cable), `Jeder hat ein Kabel (${JSON.stringify(r)})`);
+      t.warn(r.filter((x) => x.sock).length >= 3, `Mindestens drei führen zur Wanddose (${r.filter((x) => x.sock).length})`);
+      await look(t, 4.2, 4.6, 3.9, 0.2, 1.4); await t.advance(100);
+      await t.shot('asic-kabel');
+      await look(t, 4.4, 1.0, 5.9, 0.2, 4.6); await t.advance(100);
+      await t.shot('asic-kabel-2');
+    },
+  },
+  {
+    name: 'welt-paketgroesse', title: 'Pakete nach Inhalt: Bausatz im großen Karton, Grafikkarte im kleinen',
+    async run(t) {
+      await t.newGame('normal');
+      t.note('Pakete per window.__hw angelegt.');
+      const r = await t.hw(() => { const { game, world } = window.__hw;
+        game.s.parcels = [
+          { id: 'pk1', label: 'Grafikkarte', items: [{ k: 'part', id: 'gpu_5770', n: 1 }], day: 1 },
+          { id: 'pk2', label: 'PC-Gehäuse', items: [{ k: 'place', type: 'tower', parts: { mobo: null, cpu: null, psu: null, gpus: [] }, kit: { mobo: 'h55', cpu: 'cel33', psu: 'psu400', gpus: [] } }], day: 1 },
+          { id: 'pk3', label: 'Mining-PC', items: [{ k: 'place', type: 'tower', ready: true, parts: { mobo: 'h55', cpu: 'cel33', psu: 'psu400', gpus: [] } }], day: 1 },
+          { id: 'pk4', label: 'Swarm S9', items: [{ k: 'place', type: 's9' }], day: 1 },
+          { id: 'pk5', label: 'Prozessor', items: [{ k: 'part', id: 'cel33', n: 1 }], day: 1 },
+        ];
+        world.parcelKey = null; world.syncParcels();
+        const sz = {}; for (const g of world.house.parcels.children) if (!g.userData.flying) sz[g.userData.pid] = g.userData.size.map((v) => +v.toFixed(2));
+        return { sz, kinds: game.s.parcels.map((p) => world.parcelKind(p.items)) }; });
+      t.check(r.kinds.join(',') === 's,kit,xl,l,s' || r.kinds.join(',') === 'm,kit,xl,l,s', `Größen nach Inhalt (${r.kinds.join(', ')})`);
+      t.check(r.sz.pk2[1] > r.sz.pk1[1] * 2, `Bausatz deutlich höher als die Grafikkarte (${r.sz.pk2} vs. ${r.sz.pk1})`);
+      await pose(t, 4.75, 2.6, Math.PI, -0.6);
+      await t.shot('paketgroessen');
+    },
+  },
+  {
+    name: 'welt-karte', title: 'Karte (K): keine Decken, deutsche Zahlen',
+    async run(t) {
+      await t.newGame('normal');
+      t.note('Keller und Werkstatt per window.__hw freigeschaltet, Karte per world.showEmpire.');
+      await playMode(t);
+      const r = await t.hw(() => { const { game, world } = window.__hw; for (const f of ['keller', 'werkstatt']) if (!game.s.unlocked.includes(f)) game.s.unlocked.push(f);
+        world.showEmpire(); const ceil = []; world.empire.traverse((m) => { if (m.isMesh && m.material?.name?.startsWith('ceil')) ceil.push(m.visible); });
+        return { n: ceil.length, vis: ceil.filter(Boolean).length }; });
+      t.check(r.n >= 2 && r.vis === 0, `Alle Decken in der Karte aus (${r.vis} von ${r.n} sichtbar)`);
+      await t.advance(5000);
+      await t.shot('karte');
+      await t.hw(() => window.__hw.world.hideEmpire());
+    },
+  },
+  {
+    name: 'welt-nacht', title: 'Papa und Deniz gehen nachts nach Hause',
+    async run(t) {
+      await t.newGame('normal');
+      t.note('Werkstatt per window.__hw, Uhrzeit per game.s.frac gesetzt.');
+      t.check(await site(t, 'werkstatt'), 'Wechsel in die Werkstatt');
+      await t.advance(400); await playMode(t);
+      const at = (h) => t.hw((hh) => { const { game, world } = window.__hw; game.s.frac = hh / 24; world.updatePeople(0.016); return world.people.children.filter((p) => ['papa', 'deniz'].includes(p.userData.hit?.userData.prop?.who)).map((p) => p.userData.hit.userData.prop.who + ':' + p.visible); }, h);
+      const day = await at(12), night = await at(22);
+      t.check(day.length === 2 && day.every((x) => x.endsWith('true')), `Mittags da (${day.join(', ')})`);
+      t.check(night.length === 2 && night.every((x) => x.endsWith('false')), `Um 22 Uhr weg (${night.join(', ')})`);
+      await at(12);
+      await pose(t, 6.5, 3.5, 0.35, 0.15); await t.advance(100);
+      await t.shot('werkstatt-ladenschild');
+    },
+  },
+  {
+    name: 'welt-ziel-kellerteile', title: 'Unsichtbare Kellerteile sind in der Wohnung nicht greifbar und verdecken nichts',
+    async run(t) {
+      await t.newGame('normal'); await playMode(t);
+      t.note('Blick per setPose/pitch auf die Weltpositionen der (ausgeblendeten) Kellerteile; updateAim direkt aufgerufen.');
+      const r = await t.hw(() => { const { world } = window.__hw, P = world.player, out = [];
+        const items = Object.entries(world.looseItems || {}).map(([k, g]) => [k, g.getWorldPosition(new window.__hw.world.camera.position.constructor())]);
+        for (const [k, v] of items) for (const [ex, ez] of [[0.8, 0.8], [2.0, 1.5], [3.3, 1.8], [2.6, 1.2], [1.5, 2.8]]) {
+          P.setPose(ex, ez, 0, 0); const dx = v.x - ex, dz = v.z - ez, dy = v.y - (P.pos.y + P.eye); P.yaw = Math.atan2(-dx, -dz); P.pitch = Math.max(-1.5, Math.min(1.5, Math.atan2(dy, Math.hypot(dx, dz)))); P.apply(); world.camera.updateMatrixWorld();
+          world.aimLockUntil = 0; world.updateAim(); out.push(world.aim?.loose ? k + '@' + ex + ',' + ez : null); }
+        P.setPose(2.6, 1.15, 0, 0); { const dy = 1.08 - (P.pos.y + P.eye); P.yaw = 0; P.pitch = Math.atan2(dy, 1.02); P.apply(); world.camera.updateMatrixWorld(); } world.aimLockUntil = 0; world.updateAim();
+        return { n: items.length, bad: out.filter(Boolean), mon: world.aim?.prop?.label || null, hidden: world.looseGroup ? !world.looseGroup.visible : null }; });
+      t.note(`Kellerteile: ${r.n}, Gruppe ausgeblendet: ${r.hidden}`);
+      t.check(!r.bad.length, `Nie ein Kellerteil im Ziel (${r.bad.join(', ') || 'keins'})`);
+      t.check(r.mon === 'PC-Monitor', `Monitor bleibt greifbar (${r.mon})`);
+    },
+  },
+  {
+    name: 'welt-details-r2', title: 'Bilder: Nachttisch-Kabel, Kellergang-Rohr, Rolltor-Wand, Papas Ecke, RZ-Trasse',
+    async run(t) {
+      await t.newGame('normal'); await playMode(t);
+      await look(t, 1.6, 2.4, 1.3, 0.25, 3.45); await t.advance(100); await t.shot('nachttisch-kabel');
+      t.check(await site(t, 'werkstatt'), 'Wechsel in die Werkstatt');
+      await t.advance(300); await playMode(t);
+      await look(t, 4.5, 4.0, 9.9, 3.1, 4.25); await t.advance(100); await t.shot('werkstatt-rolltor-wand');
+      t.note('Umzug per game.s.home.out gesetzt, Werkstatt neu geladen (Papas Ecke).');
+      await t.hw(() => { const { game, world } = window.__hw; game.s.home = { ...(game.s.home || {}), out: true }; world._layouts = {}; world.loadFacility('werkstatt'); });
+      await t.advance(300); await playMode(t);
+      await look(t, 2.4, 6.0, 1.75, 0.3, 7.75); await t.advance(100); await t.shot('papa-ecke-pc');
+      t.check(await site(t, 'rz'), 'Wechsel ins RZ');
+      await t.advance(400); await playMode(t);
+      await look(t, 9.5, 5.5, 13, 4.6, 7); await t.advance(100); await t.shot('rz-trasse');
+    },
+  },
+);

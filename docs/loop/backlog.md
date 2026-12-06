@@ -9,12 +9,12 @@ Format: `- [P1] Bereich: Problem (Quelle) → Datei`. P0 Absturz/Datenverlust/Sa
 | # | Bereich | zuletzt |
 |---|---|---|
 | 1 | Erste Stunde | Runde 1 |
-| 2 | Bauen & Inspektor | nie |
-| 3 | Shop, Pakete, Kontakte | nie |
-| 4 | Börse & Kurse | nie |
-| 5 | Fähigkeiten & Mini-Spiele | nie |
-| 6 | Geld & Alltag | nie |
-| 7 | Umzüge & Standorte | nie |
+| 2 | Bauen & Inspektor | Runde 2 |
+| 3 | Shop, Pakete, Kontakte | Runde 2 |
+| 4 | Börse & Kurse | Runde 2 |
+| 5 | Fähigkeiten & Mini-Spiele | Runde 2 |
+| 6 | Geld & Alltag | Runde 2 |
+| 7 | Umzüge & Standorte | Runde 2 |
 | 8 | Story & Ziele | Runde 1 |
 | 9 | Welt-Logik | Runde 1 |
 | 10 | Texte & Namen | Runde 1 |
@@ -25,20 +25,24 @@ Format: `- [P1] Bereich: Problem (Quelle) → Datei`. P0 Absturz/Datenverlust/Sa
 | 15 | Vergleich mit populären Spielen | nie |
 
 ## Offen
+- [P3] Menüs & Bedienung: Toasts liegen über offenen Fenstern (Börse unten rechts verdeckt die Optionen). Woanders hin oder warten, bis das Fenster zu ist? (Quelle: Runde 2, Börse/Bedienung) → `src/ui/ui.js` `toast`, `src/style.css`
+- [P3] Bauen & Inspektor: Bei „Kein Strom“ zeigen Coin-Auswahl, Teile-Auswahl und Rig-Bau noch den Ertrag; besser zentral in `g.summary` auf 0 (Quelle: Runde 2, Bedienung) → `src/sim/game.js`
+- [P3] Umzüge & Standorte: Karte (K): während der Kamerafahrt überlappt das Standort-Schild kurz den Geldbetrag oben links (Quelle: Runde 2, Standorte) → `src/world/world.js` `showEmpire`
+- [P2] Balance & Tempo: „Schwer“ ist beim Geld kaum schwerer als „Normal“ (Langlauf mit einem Seed: Zocker 715 zu 730 Mio. $; Vorsichtiger auf Schwer sogar besser). Mit mehreren Seeds nachmessen, dann entscheiden (Quelle: Runde 2, Langlauf) → `src/sim/game.js`
+- [P2] Story & Ziele: Ein reiner Halter hängt nach dem Ausweg für „Bitcoin verkaufen“ an „Zweiten PC bauen“ (kein Ausweg-Datum). Bewusst gelassen, weil PCs bauen der Kern ist (Quelle: Runde 2, Daten-Fixer) → `src/data/world.js`
+- [P3] Bauen & Inspektor: PC unter dem Schreibtisch aufstellen geht nicht; dafür müssten Leiste, Stecker und Kabel der Lichterkette neu verlegt werden (Quelle: Runde 2, Bauen/Welt-Fixer) → `src/world/rooms.js`, `world.js` `syncPcCable`
+- [P3] Bauen & Inspektor: Konfigurator öffnet als Fenster über dem Shop (Wunschprofil: kein Menü über einem Menü) → als eigene Shop-Seite (Quelle: Runde 2, Bauen) → `src/ui/ui.js`
+- [P3] Shop, Pakete, Kontakte: Eine große Lieferung (2013, „20 Teile“) kam um 00:00 statt morgens (Quelle: Runde 2, Bauen) → `src/sim/game.js`
+- [P3] Bauen & Inspektor: Mainboard-Trefferfläche im Spiel prüfen (zweiter Blick Runde 1, offen geblieben) → `src/world/world.js`
+- [P3] Fähigkeiten & Mini-Spiele: Löten: die Messphase hat kein Risiko und ist reine Klickarbeit. Idee: aufgeblähter Kondensator als sichtbarer Hinweis oder begrenzte Messungen (Quelle: Runde 2, Standorte) → `src/ui/minigame.js`
+- Idee: Teile-Lager mit „Aufstellen“ und „Ausbauen“ an einem Ort statt über den Shop (wie der Kaufmodus bei den Sims); Strom-Anzeige direkt im Aufstellen-Modus („+620 W → 4,96/4,5 kW · Sicherung fliegt!“) (Quelle: Runde 2, Bauen)
+- Idee: Langlauf-Simulation als Werkzeug `scripts/sim/langlauf.mjs` übernehmen (mehrere Seeds mit Median, Exit-Code, Detektoren „Strom > 365 Tage aus“ und „Bankgespräch > N Mal“, Rauchtest der benutzten Methoden). Entwurf: Runde 2 (Quelle: Runde 2, Langlauf)
 - [P2] Story & Ziele: Die Lektion „PC zusammenbauen“ zeigt sich nur in der Wohnung richtig. Im Keller bräuchte sie ein Standort-Signal, damit Ziel und Hinweis zusammenpassen (Quelle: Runde 1, Erste Stunde) → `src/ui/ui.js` `goals()`, `src/data/world.js`
-- [P2] Balance & Tempo: Wer ohne Grafikkarte über Papas Grenze (5.000 $) kommt, hat außer dem PC kaum etwas zu verkaufen. Prüfen, ob dann noch ein Ausweg bleibt (Quelle: Runde 1, Logik-Fixer) → `src/sim/game.js` `papaHelpWhy`
-- [P3] Story & Ziele: Endlosziel `allplus` zählt Wohnung und Keller mit, obwohl dort keine Miete im Sinn des Ziels anfällt (Quelle: Runde 1, Logik-Fixer) → `src/data/endless.js`
 - [P3] Story & Ziele: Kapitel-6-Boni werden nach dem Sieg nicht mehr geprüft (Quelle: Runde 1, Logik-Fixer) → `src/sim/game.js` `checkGoals`
-- [P3] Story & Ziele: Ereignis `ltcstart` kann schon in Kapitel 0 kommen, bevor man überhaupt schürft (Quelle: Runde 1, Story-Audit) → `src/data/events.js`
-- [P3] Menüs & Bedienung: Ein angeklickter Knopf behält den Fokus, die Leertaste löst ihn dann noch einmal aus statt das Tempo zu ändern (Quelle: Runde 1, Menüs) → `src/main.js` `onKey`
 - [P3] Menüs & Bedienung: Der Feedback-Knopf führt zu GitHub und braucht dort ein Konto (Quelle: Runde 1, Menüs) → `src/main.js` (Ersatz ohne Konto und ohne bezahlten Dienst nötig, daher geparkt)
 - [P3] Menüs & Bedienung: Auswahllisten sind native Browser-Dropdowns und passen nicht zum Stil (Quelle: Runde 1, Menüs) → `src/ui/settings.js`
 - [P3] Menüs & Bedienung: Tasten-Hinweise unten werden bei 1366×768 eng; die Tastenliste zeigt auch noch Gesperrtes (Quelle: Runde 1, Menüs) → `src/ui/ui.js` `keysHint`
-- [P3] Texte & Namen: „Steckdosenleiste +2 % Hashrate“: ein Prozent-Bonus für eine Leiste ist unlogisch und widerspricht „keine Prozent-Boni ohne Handlung“ (Quelle: Runde 1, Menüs) → `src/data/world.js` UPGRADES
 - [P3] Erste Stunde: Der Weg über die Kellertreppe ist umständlich (Quelle: Runde 1, Erste Stunde) → `src/world/rooms.js`
-- [P3] Welt-Logik: Die NOC-Glastür im RZ hat keinen Türzug: wer 25 cm daneben läuft, bleibt an der Scheibe stehen (Quelle: Runde 1, Welt-Fixer) → `src/world/world.js` `doorAssist`
-- [P3] Welt-Logik: Werkstatt: Das Mauerstück über der Tür zeigt die Ziegel in anderem Maßstab als die Wand (Quelle: Runde 1, Welt-Fixer) → `src/world/rooms.js` `shell`
-- [P3] Technik: Raycast trifft auch ausgeblendete Pakete und lose Teile (Gruppe unsichtbar), bisher ohne beobachtete Folge (Quelle: Runde 1, Welt-Fixer) → `src/world/world.js`
 - [P3] Technik: `creditPending`/`s.accr` merkt sich nur eine Coin pro Tag. Heute ruft es nur BTC auf, wer es für weitere Coins nutzt, muss das erst erweitern (Quelle: Runde 1, UI-Fixer) → `src/sim/game.js`
 
 ## Wartet auf Auftraggeber
@@ -60,11 +64,37 @@ Format: `- [P1] Bereich: Problem (Quelle) → Datei`. P0 Absturz/Datenverlust/Sa
   ```
 
 ## Für den Auftraggeber zum Testen
+- Börse: Der Chart zeigt jetzt die echten Spitzen, Jahres- und Monatsachse und die eigene Limit-Order als gestrichelte Linie. Liest er sich gut, ist er nicht zu voll? (v0.54.0)
+- Wohnungstür und NOC-Glastür mit echter Maus: Zieht der Türzug angenehm, oder fühlt er sich an, als würde man geschoben? (v0.54.0)
+- Werkstatt-Zeit 2012–2015: Die neuen Ziele „Drei Rigs in der Werkstatt“ und „2014 mit Gewinn abschließen“ – füllen sie die Wartezeit sinnvoll? (v0.54.0)
 - Desktop-Version: Knopf „Beenden“ im Hauptmenü und in der Pause (nur im Desktop-Build sichtbar, im Browser schließt man den Tab). Speichert vorher (v0.53.0).
 - Laufgefühl mit echter Maus: Gleitet man an Kanten (Treppengeländer, Brüstung, Kellertür) jetzt angenehm vorbei, ohne dass es „rutschig“ wirkt? (v0.53.0)
 - Licht bei hohem Tempo (5 und mehr): Tag und Nacht wechseln jetzt schneller mit. Flackert oder springt etwas? (v0.53.0)
 
 ## Erledigt
+- [P0] Geld & Alltag: Sackgasse in Kapitel 1/2: Strom in der Wohnung gesperrt, Papa half nicht mehr (über 5.000 $), nichts verkaufbar, Bank erst ab Kapitel 3 – die Schulden wuchsen jahrelang. Jetzt hilft Papa in so einem Fall auch über seine Grenze, die Ziel-Zeile sagt „Papa um Hilfe bitten“ (Quelle: Runde 2, Langlauf) (v0.54.0)
+- [P1] Geld & Alltag: Eine ignorierte Mahnung sperrte den Strom, obwohl genug Coins da waren – ohne Antwort wird jetzt mit Coins gezahlt (Quelle: Runde 2, Langlauf) (v0.54.0)
+- [P1] Geld & Alltag: Endlosschleife beim Bankgespräch („Um Aufschub bitten“ ohne Grenze, 228 Gespräche); jetzt höchstens dreimal, wenn eine Insolvenz möglich ist. Der Notverkauf verkauft nur noch, bis man wieder im Dispo-Rahmen ist, unrentable Geräte zuerst (Quelle: Runde 2, Langlauf) (v0.54.0)
+- [P1] Börse & Kurse: Eine Limit-Order ließ Vermögen und HUD fallen (reservierte Coins zählten nicht mit); Coins in Limit-Orders überstanden die Börsenpleiten (Quelle: Runde 2, Börse) (v0.54.0)
+- [P1] Börse & Kurse: Chart „Alles“ verschluckte die echten Hochs (19.640 $ im Dezember 2017) – jetzt Min/Max je Bildspalte, Jahres- und Monatsachse, eigene Limit-Order als Linie, Gebühr in Prozent sichtbar, Optionen verständlich benannt (Quelle: Runde 2, Börse) (v0.54.0)
+- [P1] Bauen & Inspektor: „Zwei PCs schürfen!“ kam schon ohne Betriebssystem; „Nicht genug Geld.“ statt „Kontingent ausverkauft“; Installer lief im leeren Gehäuse (Quelle: Runde 2, Bauen) (v0.54.0)
+- [P2] Bauen & Inspektor: Sicherung raus: Inspektor und Fadenkreuz zeigen „Kein Strom“ statt Ertrag, die Ziel-Zeile nennt den nächsten Schritt; Reparatur-Knöpfe stehen bei defekten Geräten oben (Quelle: Runde 2, Bauen/Standorte) (v0.54.0)
+- [P2] Bauen & Inspektor: Konfigurator zeigt die Windows-Lizenz und rechnet sie in die Amortisation; „Kein Netzteil schafft das“; Netzteil-Wahl bleibt gemerkt; Ziel „Gehäuse aufstellen“ mit eigenem Knopf; Steckplatz-Texte und Knöpfe („Kaufen…“, „Ändern…“) klarer (Quelle: Runde 2, Bauen) (v0.54.0)
+- [P2] Shop, Pakete, Kontakte: „Bester Wert“ nur noch bei Gewinn, Verlust-Vorschläge nicht mehr auf dem Hauptknopf; „Noch so einen“ gesperrt mit Grund (Quelle: Runde 2, Bauen) (v0.54.0)
+- [P2] Umzüge & Standorte: Tür-Dialog zeigt Miete und Platz in Geräten, Knopf „Mieten“; Story-Karte ohne irreführenden Stellplatz-Vergleich; Marker und Ziel-Zeile zeigen auf dieselbe Tür (Quelle: Runde 2, Standorte) (v0.54.0)
+- [P2] Fähigkeiten & Mini-Spiele: Robi-Knoten kaufte beim Doppelklick zwei Stufen; gesperrte Knöpfe nennen jetzt immer den Grund; Abzeichen nur, wenn etwas lernbar ist (Quelle: Runde 2, Standorte) (v0.54.0)
+- [P1] Umzüge & Standorte: Die Karte (K) teleportierte im Haus: Klick auf „Keller“ sprang von der Haustür direkt in den Keller. Jetzt geht man im Haus immer zu Fuß (auch aus Karte, Tür-Dialog und Freischalten), von woanders kommt man an der Haustür an (Quelle: Runde 2, Standorte) (v0.54.0)
+- [P1] Bauen & Inspektor: Kellerteile ließen sich in der Wohnung greifen (unsichtbar, aber vom Zielstrahl getroffen) und verdeckten dort Raum-Props (Quelle: Runde 2, Bauen) (v0.54.0)
+- [P2] Welt-Logik: Man blieb innen an der Wohnungstür hängen, wenn man schräg auf die Zarge zulief; die NOC-Glastür im RZ hat jetzt denselben Türzug (Quelle: zweiter Blick Runde 1, Backlog) (v0.54.0)
+- [P2] Bauen & Inspektor: Rotes Platzier-Geistgehäuse ohne Grund – jetzt „Belegt“, „Zu nah am Schreibtisch“ usw. (Quelle: Runde 2, Bauen) (v0.54.0)
+- [P2] Welt-Logik: Frei stehende Miner haben ein Kabel zur Wanddose statt einer losen Schlaufe; Pakete haben je nach Inhalt eine passende Größe (großer Karton für den Bausatz) (Quelle: Runde 2, Bauen) (v0.54.0)
+- [P2] Welt-Logik: Karte zeigt die Räume ohne Decke und deutsche Zahlen; Ladenschild nicht mehr innen in der Werkstatt; Papa, Opa und Deniz nachts nicht mehr in der Werkstatt; alter Büro-PC unter Papas Monitor; RZ-Trasse, Nachttisch-Kabel, Kellerrohr und Ziegelmaßstab über Türen korrigiert (Quelle: Runde 2, Standorte; zweiter Blick Runde 1) (v0.54.0)
+- [P2] Story & Ziele: Lange Phasen ohne Hauptziel gefüllt: Werkstatt „Drei Rigs in der Werkstatt“ und „2014 mit Gewinn abschließen“, RZ „Halving 2016 im Plus“, „Bitcoin über 10.000 $ verkaufen“, „2019 mit Gewinn“ (alle mit Ausweg-Datum); Robi-Ziel hakt sofort ab, ab Oktober 2017 bietet Deniz einen gebrauchten Robi an; Ziel „Bitcoin verkaufen“ hat einen Ausweg (Quelle: Runde 2, Langlauf und Standorte) (v0.54.0)
+- [P2] Texte & Namen: Schlagzeilen mit Bitcoin-Beträgen passen jetzt zu den Tageskursen im Spiel (nur Texte geändert, Daten unangetastet); neue Prüfung `daten-schlagzeilen` (Quelle: Runde 2, Börse) (v0.54.0)
+- [P2] Texte & Namen: Umzug „spart 260 $ Miete im Monat“ statt „−260 $ Miete“; Keller-Texte stimmen auch nach dem Umzug (Quelle: Runde 2, Standorte) (v0.54.0)
+- [P3] Story & Ziele: `ltcstart` erst mit Grafikkarte oder ab Kapitel 2; `allplus` zählt Wohnung und Keller nicht mehr (Quelle: Runde 1) (v0.54.0)
+- [P3] Texte & Namen: Steckdosenleiste ohne Prozent-Bonus: billiger, dafür weniger Ausfälle (Quelle: Runde 1) (v0.54.0)
+- [P3] Menüs & Bedienung: Leertaste löst einen angeklickten Knopf nicht noch einmal aus (Quelle: Runde 1) (v0.54.0)
 - [P0] Story & Ziele: Regression aus Runde 1: Opas „Perlenhochzeit“ (März 2019) kam schon am zweiten Spieltag, weil ihr Datum hinter einen Kommentar gerutscht war; Papas Lötkolben hatte so keinen Namen mehr. Neue Prüfung `quelltext-pruefung` findet verschluckten Code (Quelle: zweiter Blick Runde 1) (v0.53.1)
 - [P1] Texte & Namen: Kleine Coin-Beträge standen als „7,68e-7“ im HUD, jetzt „0,000000768“ (Quelle: Runde 1, Screenshot hindernis-zeile) (v0.53.0)
 - [P0] Story & Ziele: Papa-Sackgasse bei rund 2.300 $ Schulden behoben: Papa hilft, solange Darlehen und Offenes zusammen höchstens 5.000 $ sind; danach bietet das Spiel den Verkauf der Grafikkarte an (v0.53.0)

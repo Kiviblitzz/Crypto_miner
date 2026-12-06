@@ -62,7 +62,7 @@ export const PAPA_TXT = {
 // Umzug: Angebot als Ereignis von Papa (kommt nur über Game.papaDay, nie nach Kalender)
 const yes = {
   label: 'Ja, ich zieh um',
-  hint: (g) => { const n = g.s.fac.kinder?.objects?.length || 0; return `Wohnung kündigen: −${usd(FACILITY.kinder.rent)} Miete ab ${monthOf(g.stockNext(g.s.day))}${n ? ` · Papas Lieferwagen bringt ${n === 1 ? 'ein Gerät als Kiste' : `${n} Geräte als Kisten`}` : ''}`; },
+  hint: (g) => { const n = g.s.fac.kinder?.objects?.length || 0; return `Spart ${usd(FACILITY.kinder.rent)} Miete im Monat ab ${monthOf(g.stockNext(g.s.day))}${n ? ` · Papas Lieferwagen bringt ${n === 1 ? 'ein Gerät als Kiste' : `${n} Geräte als Kisten`}` : ''}`; },
   fx: (g) => ({ do: () => g.moveHome(), log: 'Umzug ins Zimmer über dem Laden' }),
   reply: '<b>Papa:</b> Ich hol den Lieferwagen.',
 };

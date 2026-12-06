@@ -2,7 +2,7 @@
   "name": "hashwerk",
   "productName": "HASHWERK",
   "private": true,
-  "version": "0.53.1",
+  "version": "0.54.0",
   "description": "HASHWERK – Von der Einzimmerbude zur Milliarde",
   "type": "module",
   "main": "electron/main.cjs",

@@ -2,6 +2,15 @@
 
 Ein Block pro Runde, der neueste oben. Gepflegt vom Skill `/hashwerk-loop`.
 
+## Runde 2 – 2026-12-06 04:40 – v0.54.0
+Geprüft: Bauen & Inspektor, Shop & Pakete, Umzüge & Standorte, Fähigkeiten & Mini-Spiele, Börse & Kurse (3 Tester mit eigenem Spiel über `drive.mjs`), Geld & Alltag (Langlauf-Simulation in Node: 28 Läufe, 7 Strategien × 4 Schwierigkeiten, 2010–2024) · Gefunden: rund 90 (P0 1, P1 etwa 12, P2 etwa 40, Rest P3/Ideen) · Verbessert (4 Fixer parallel, nach Dateien getrennt, dazu eigene Fixes):
+– P0-Sackgasse in Kapitel 1/2 weg (Papa hilft, wenn sonst nichts mehr geht); ignorierte Mahnung zahlt mit Coins statt Strom zu sperren; keine Aufschub-Schleife bei der Bank; Notverkauf nur so viel wie nötig
+– kein Teleport im Haus über Karte und Tür-Dialog; Türzug an Wohnungstür und NOC-Glastür; unsichtbare Kellerteile nicht mehr greifbar
+– Börse: Limit-Orders zählen zum Vermögen und gehen in der Pleite mit unter, Chart mit echten Spitzen, Achsen, Limit-Linie, Gebühr in Prozent, verständliche Optionen
+– Bauen: Ziel zählt PCs erst mit System, Kontingent-Meldung, Installer erst mit Board, „Kein Strom“ im Inspektor, Platzier-Grund am roten Geist, Lizenz im Konfigurator, Miner mit Kabel, Paketgröße nach Inhalt
+– Standorte und Ziele: Miete im Tür-Dialog, Marker passt zur Ziel-Zeile, neue Zwischenziele für Werkstatt- und RZ-Wartezeiten, gebrauchter Robi von Deniz, Schlagzeilen passend zu den Tageskursen
+Neue Prüfungen: 36 Szenarien (jetzt 77, alle grün). Langlauf-Skript liegt als Entwurf in `scripts/sim/`. Drei Fragen an den Auftraggeber (Ertrag nach Difficulty, Altcoin-Tageskurse, Zimmer über dem Laden).
+
 ## Runde 1b – 2026-12-06 02:15 – v0.53.1 (Sofort-Fix)
 Zweiter Blick auf Runde 1 fand eine Regression (P0): „Perlenhochzeit“ am zweiten Spieltag, Lötkolben ohne Namen – Code war hinter Kommentare gerutscht. Behoben, neue Quelltext-Prüfung im Playtest. Übrige Funde des zweiten Blicks (Notverkauf der Grafikkarte, Ziel „Zweiten PC bauen“ verschwindet, Hängen an der Wohnungstür u. a.) gehen in Runde 2.
 

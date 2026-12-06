@@ -206,7 +206,9 @@ export function furniture(type) {
     box(g, 0.11, 0.07, 0.05, M.black(), -0.06, 0.358, -0.1, 0.3, 0.012);
     box(g, 0.08, 0.035, 0.002, mat('clockFace', { color: 0x120808, emissive: 0xff3a2a, emissiveIntensity: 1.4 }), -0.055, 0.37, -0.073, 0.3, 0);
     lathe(g, [[0, 0], [0.035, 0], [0.035, 0.2], [0.012, 0.25], [0.012, 0.28], [0, 0.28]], mat('waterBottle', { color: 0xbfd8e8, roughness: 0.1, transparent: true, opacity: 0.55 }), 0.08, 0.358, 0.12, 16);
-    tube(g, [[0.05, 0.36, -0.15], [0.12, 0.33, -0.21], [0.16, 0.1, -0.21], [0.2, 0.01, -0.12]], 0.0025, M.white(), 12, 4);
+    // Ladekabel: übers Brett nach hinten, zwischen Kiste und Wand runter in den Stecker (Wanddose: rooms.js, Wohnung)
+    tube(g, [[0.05, 0.362, -0.15], [0.06, 0.364, 0.0], [0.06, 0.362, 0.19], [0.06, 0.34, 0.211], [0.06, 0.27, 0.213], [0.059, 0.25, 0.214]], 0.0025, M.white(), 16, 4);
+    box(g, 0.034, 0.036, 0.02, M.white(), 0.059, 0.217, 0.214, 0, 0.003);
   } else if (type === 'movingboxes') {
     // Umzugskartons, gestapelt, einer offen
     const c = mat('movBox', { color: 0xb58d5c, roughness: 0.92 }), t = mat('movTape', { color: 0xc8b07c, roughness: 0.5 }), wr = mat('movWrite', { color: 0x2a2a2a, roughness: 0.8 });

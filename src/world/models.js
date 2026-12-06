@@ -483,7 +483,7 @@ export function buildDevice(look, parent = new THREE.Group()) {
     const f = fan(g, 0.06, { n: 7, square: true, grill: true, depth: 0.025 }); f.position.set(0, H / 2, D / 2 + 0.014);
     box(g, 0.08, 0.004, 0.06, M.pcbGreen(), 0, H, -0.08); box(g, 0.016, 0.012, 0.018, X.chrome(), 0.02, H + 0.004, -0.1);
     box(g, 0.006, 0.006, 0.004, M.ledGreen2(), 0.07, H - 0.03, D / 2 + 0.028);
-    tube(g, [[-0.06, H + 0.004, -0.04], [-0.08, H + 0.03, 0.0], [-0.09, H - 0.02, 0.05]], 0.004, M.black(), 10, 6);
+    box(g, 0.02, 0.014, 0.02, M.black(), -0.06, H + 0.004, -0.06); // Strombuchse: das Kabel zur Wand legt World.syncDevCables
   } else if (look === 'hydro') {
     const W = 0.44, H = 0.09, D = 0.56;
     box(g, W, H, D, M.alu(), 0, 0, 0);

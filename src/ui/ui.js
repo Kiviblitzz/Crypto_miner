@@ -26,6 +26,7 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 const SPEEDS = [{ l: 'II', v: 0, t: 'Pause' }, { l: '1×', v: 1, t: 'Echtzeit – eine Sekunde ist eine Sekunde' }, { l: '60×', v: 2, t: '1 Minute pro Sekunde' }, { l: '1 h/s', v: 3, t: '1 Stunde pro Sekunde – ein Tag in 24 s' }, { l: '6 h/s', v: 4, t: '6 Stunden pro Sekunde – ein Tag in 4 s' }, { l: '2 Tage/s', v: 5, t: '2 Tage pro Sekunde' }, { l: '8 Tage/s', v: 6, t: '8 Tage pro Sekunde' }];
 // Standorte im Satz: „steht jetzt in der Lagerhalle“, „Spar … für die Halle“
 const FAC_IN = { kinder: 'in der Wohnung', keller: 'im Keller', werkstatt: 'in der Werkstatt', halle: 'in der Lagerhalle', rz: 'im Rechenzentrum', fjord: 'in der Fjordhalle' };
+const RENT_NAME = { keller: 'Kellermiete', werkstatt: 'Werkstattmiete', halle: 'Hallenmiete', rz: 'RZ-Miete', fjord: 'Hallenmiete' };
 const FAC_ACC = { kinder: 'die Wohnung', keller: 'den Keller', werkstatt: 'die Werkstatt', halle: 'die Halle', rz: 'das RZ', fjord: 'die Fjordhalle' };
 // Ziel-Zeile ohne sichtbares Ziel: die laufende Lektion als kurzer Satz (ohne Taste – die steht auf der Karte bzw. am Fadenkreuz)
 const LESSON_LINE = { letter: 'Brief lesen', walk: 'Runter in den Keller', take: 'Teile nehmen', pcbuild: 'Teile einbauen', phone: 'Handy ansehen', bills: 'Kontoauszug ansehen', market: 'Börse ansehen', build: 'Shop ansehen', sleep: 'Abends ins Bett', parcel: 'Paket holen', install: 'Grafikkarte einbauen', skills: 'Fähigkeiten ansehen', speed2: 'Zeit vorspulen', speed3: 'Zeit vorspulen', heat: 'Wärmebild ansehen', rigs: 'Rigs im Shop ansehen', autosell: 'Auto-Verkauf ansehen', company: 'Meine Bude ansehen', coins: 'Coin am Rechner einstellen', cold: 'Cold-Wallet ansehen', map: 'Karte ansehen', ranking: 'Logbuch ansehen', loan: 'Bankkredit ansehen', buycoins: 'Börse ansehen' };
@@ -79,7 +80,8 @@ export class UI {
     world.onSelect = (uid) => this.inspect(uid);
     world.onHeat = () => this.sites();
     world.onEmpire = (on) => { this.dock(); this.hintKind = on ? 'empire' : null; this.modeHint(); document.body.classList.toggle('empire', on); };
-    world.onPlacing = (on) => { this.placingHint = on; this.placedRun = 0; this.prompt(null); this.hintKind = on ? 'place' : null; this.modeHint(); };
+    world.onPlacing = (on) => { this.placingHint = on; this.placedRun = 0; this.prompt(null); this.hintKind = on ? 'place' : null; this.placeWhyTxt = on ? world.placeWhy || null : null; this.modeHint(); };
+    world.onPlaceWhy = (why, click) => { this.placeWhyTxt = why || null; this.drawHint(); if (click && why) { const e = $('#hint'); e.classList.remove('nope'); void e.offsetWidth; e.classList.add('nope'); this.audio?.bad?.(); } }; // roter Platz: Grund in der Hinweiszeile, Klick darauf rüttelt sie
     world.onAim = (aim) => { document.body.classList.toggle('aiming', !!aim); this.prompt(aim); };
     world.onInteract = (uid) => this.openInspector(uid);
     world.onDoor = (door) => this.travel(door);
@@ -267,8 +269,8 @@ export class UI {
   // Bitcoin-Bestand im HUD: zählt zwischen den Tagesabrechnungen live mit. gross: was alle Geräte schürfen (wie Monitor und Inspektor) –
   // sonst nur, was auf der Börse ankommt (ohne den Auto-Verkauf; für den Live-Zähler)
   btcRate(gross = false) {
-    const g = this.g, s = g.s, p = g.price('BTC') || 1; let r = 0;
-    for (const id of s.unlocked) { const sm = g.summary[id]; if (!sm || sm.tripped) continue; for (const a of sm.per.values()) for (const u of a.units || []) if (u.coin === 'BTC' && u.rev > 0) r += (u.rev * sm.throttle) / p; }
+    const g = this.g, s = g.s, p = g.price('BTC') || 1; let r = g.coinRates?.()?.BTC; // wie die Börse rechnet (Game.coinRates)
+    if (!(r >= 0)) { r = 0; for (const id of s.unlocked) { const sm = g.summary[id]; if (!sm || sm.tripped) continue; for (const a of sm.per.values()) for (const u of a.units || []) if (u.coin === 'BTC' && u.rev > 0) r += (u.rev * sm.throttle) / p; } }
     return gross ? r : r * (1 - (s.autoSell.BTC || 0));
   }
   // Zielhinweis direkt am Objekt: wo der nächste Handgriff wartet
@@ -294,23 +296,27 @@ export class UI {
     }
     if (!pos && play && blk?.kind === 'envelope' && home && w.room?.letterSpots?.papa) { const lp = w.room.letterSpots.papa; pos = [lp[0], lp[1] + 0.06, lp[2]]; label = 'Umschlag'; kind = 'letter:papa'; aimed = w.aim?.letter === 'papa'; } // Papas Startgeld liegt noch auf dem Tisch
     if (!pos && play && (blk?.kind === 'bill' || blk?.kind === 'cut') && home && !g.has('phone')) { const pr = w.room?.props?.find((p) => p.action === 'market'); if (pr) { pos = monPos(pr); label = 'PC'; kind = 'monitor'; aimed = w.aim?.prop === pr; } } // ohne Handy: Rechnung am PC unter „Konto“
+    const gl = this.goalLine || '', parcelFirst = !!(where && w.parcelsLying?.()); // Marker folgt der Ziel-Zeile; ein Paket vor der Tür geht vor (Börse/Freischalten können warten)
+    if (!pos && play && (where || !this.visiting) && s.flags.miningStarted && gl.includes(' frei · ')) { // neuer Standort frei (Ziel-Zeile): im Haus an der Haustür bzw. Kellertür, sonst am Rolltor/Ausgang
+      const fu = FACILITIES.find((f) => g.canUnlock(f.id)), door = this.exitDoor();
+      if (fu && where) { if (fu.id === 'keller') { route('keller', fu.short, 'unlock'); final = where === 'low'; tdoor = { kind: 'kellertuer', label: 'Kellertür' }; } else { route('haustuer', fu.short, 'unlock'); tdoor = { kind: 'haustuer', label: 'Haustür' }; } }
+      else if (fu && door) { pos = [door.c[0], Math.min(1.7, door.c[1] + 0.5), door.c[2]]; label = fu.short; kind = 'unlock'; aimed = w.aim?.door === door; }
+    }
+    if (!pos && play && where && gl === 'Paket holen' && parcelFirst) { route('parcels', 'Paket', 'parcel'); if (pos && w.toScreen(...pos).dist < 1.7) pos = null; }
+    if (!pos && play && home && gl === 'Abends ins Bett') { const pr = w.room?.props?.find((p) => p.action === 'sleep'); if (pr) { pos = [pr.c[0], pr.c[1] + (pr.s?.[1] || 0.4) / 2 + 0.35, pr.c[2]]; label = 'Bett'; kind = 'bed'; aimed = w.aim?.prop === pr; } }
+    if (!pos && play && home && (gl === 'Grafikkarte einbauen' || gl === 'Stärkeres Netzteil einbauen')) { const pc = g.facObjects('kinder').find((o) => o.type === 'tower' && o.parts); if (pc) { pos = [pc.x, 0.78, pc.z]; label = 'Dein PC'; kind = 'pc'; aimed = w.aim?.uid === pc.uid; } }
+    const msgMain = !this.shownGoal; // ungelesene Nachricht als Hauptmarker nur, wenn die Ziel-Zeile auf sie wartet – sonst kleines Symbol am Monitor (msgMark)
     if (!pos && play && !where && w.facId === 'werkstatt') { // Werkstatt: Umzugskisten, Papas Miner, Papa selbst (Quest), ohne Handy der PC in Papas Ecke
       const fitsHere = (sid) => { const e = g.stockFind(sid), d = e && PLACEABLE[e.type]; return !!d && g.placeableAllowed(d, 'werkstatt') && g.slotOk('werkstatt', d); }; // volle Werkstatt: kein Dauer-Marker auf Kisten
       const cr = Object.entries(w.papaCrates || {}).filter(([sid]) => fitsHere(sid)), cp = w.camera.position, st = g.papaSt();
       if (cr.length) { const [sid, c] = cr.sort((a, b) => Math.hypot(a[1].position.x - cp.x, a[1].position.z - cp.z) - Math.hypot(b[1].position.x - cp.x, b[1].position.z - cp.z))[0]; pos = [c.position.x, 0.62, c.position.z]; label = 'Kisten'; kind = 'crate:' + sid; aimed = w.aim?.prop?.key === sid; }
       else if ((st === 'psu' || st === 'heat') && w.papaEntry) { const A = w.papaEntry.obj; pos = [A.x, A.y + 0.62, A.z]; label = 'Papas Miner'; kind = 'papaRig'; aimed = w.aim?.prop?.action === 'papaRig'; }
       else if ((st === 'panic' || st === 'proud') && w.people?.userData?.papa) { const pp = w.people.userData.papa.position; pos = [pp.x, 1.95, pp.z]; label = 'Papa'; kind = 'papaTalk'; aimed = w.aim?.prop?.who === 'papa'; }
-      else if (g.homeOut() && !g.has('phone') && unreadChats(s) > 0) { const pr = w.room?.props?.find((p) => p.label === 'PC-Monitor'); if (pr) { pos = monPos(pr); label = 'Nachricht'; kind = 'monitor'; aimed = w.aim?.prop === pr; } }
+      else if (msgMain && g.homeOut() && !g.has('phone') && unreadChats(s) > 0) { const pr = w.room?.props?.find((p) => p.label === 'PC-Monitor'); if (pr) { pos = monPos(pr); label = 'Nachricht'; kind = 'monitor'; aimed = w.aim?.prop === pr; } }
     }
-    if (!pos && play && (where === 'apt' || (!where && w.facId === 'kinder')) && s.flags.miningStarted && !g.has('phone') && unreadChats(s) > 0) { const pr = w.room?.props?.find((p) => p.action === 'market'); if (pr) { pos = monPos(pr); label = 'Nachricht'; kind = 'monitor'; aimed = w.aim?.prop === pr; } } // ohne Handy: Ungelesenes wartet im Messenger am PC
+    if (!pos && msgMain && play && (where === 'apt' || (!where && w.facId === 'kinder')) && s.flags.miningStarted && !g.has('phone') && unreadChats(s) > 0) { const pr = w.room?.props?.find((p) => p.action === 'market'); if (pr) { pos = monPos(pr); label = 'Nachricht'; kind = 'monitor'; aimed = w.aim?.prop === pr; } } // ohne Handy: Ungelesenes wartet im Messenger am PC
     if (!pos && s.chapter === 0 && play && (where === 'apt' || (!where && w.facId === 'kinder')) && s.flags.miningStarted && s.flags.cpuStart && g.has('build') && !s.flags.gpuOrdered && !s.flags.boughtGpu && !blk) { const pr = w.room?.props?.find((p) => p.action === 'market'); if (pr) { pos = monPos(pr); label = 'Shop'; kind = 'monitor'; aimed = w.aim?.prop === pr; } } // erstes Ziel nach dem Einschalten (Grafikkarte bestellen): der Shop am Monitor
-    const parcelFirst = !!(where && w.parcelsLying?.()); // ein Paket vor der Tür geht vor (Börse/Freischalten können warten)
     if (!pos && !parcelFirst && !blk && s.chapter === 0 && play && (where === 'apt' || (!where && w.facId === 'kinder')) && s.flags.miningStarted && g.has('market') && !(s.stats.sold > 0) && (g.lesson() === 'market' || (s.flags.boughtGpu && this.sellWorth()))) { const pr = w.room?.props?.find((p) => p.action === 'market'); if (pr) { pos = monPos(pr); label = 'Börse'; kind = 'monitor'; aimed = w.aim?.prop === pr; } } // nur, wenn die Ziel-Zeile auch „Börse ansehen“ bzw. „Bitcoin verkaufen“ sagt
-    if (!pos && !parcelFirst && play && (where || !this.visiting) && s.flags.miningStarted) { // neuer Standort frei: im Haus an der Haustür (Keller: an der Kellertür), sonst an der Tür
-      const fu = FACILITIES.find((f) => g.canUnlock(f.id)), door = w.room?.doors?.[0];
-      if (fu && where) { if (fu.id === 'keller') { route('keller', fu.short, 'unlock'); final = where === 'low'; tdoor = { kind: 'kellertuer', label: 'Kellertür' }; } else { route('haustuer', fu.short, 'unlock'); tdoor = { kind: 'haustuer', label: 'Haustür' }; } }
-      else if (fu && door && !door.auto) { pos = [door.c[0], Math.min(1.7, door.c[1] + 0.5), door.c[2]]; label = fu.short; kind = 'unlock'; aimed = w.aim?.door === door; }
-    }
     if (!pos && play && where && w.parcelsLying?.()) { // Pakete vor der Wohnungstür
       route('parcels', 'Paket', 'parcel'); if (pos && w.toScreen(...pos).dist < 1.7) pos = null;
     }
@@ -318,6 +324,7 @@ export class UI {
       const done = this.walkGoal.id === 'keller' ? where === 'kel' : where === 'apt';
       if (done || performance.now() > this.walkGoal.until) this.walkGoal = null; else route(this.walkGoal.id, this.walkGoal.id === 'keller' ? 'Keller' : 'Wohnung');
     }
+    this.msgMark(play && kind !== 'monitor' && s.flags.miningStarted && !g.has('phone') && unreadChats(s) > 0 && (home || (!where && w.facId === 'werkstatt' && g.homeOut())));
     const sp = pos && w.toScreen(...pos);
     this.objTarget = sp && sp.dist < 2.0 ? { label, kind, pos, final, door: tdoor } : null;
     if (!sp || aimed || (w.aim && !aimed)) { el.classList.add('hidden'); return; }
@@ -329,6 +336,14 @@ export class UI {
     // nicht mit Meldungen und Lektionskarten überlappen (der Marker scheint sonst durch die Handy-Karte)
     const mr = el.querySelector('.om-in').getBoundingClientRect(); let hit = false; for (const t of document.querySelectorAll('#toasts .toast, #featcards .featcard')) { const r = t.getBoundingClientRect(); if (mr.right > r.left - 12 && mr.left < r.right + 12 && mr.bottom > r.top - 12 && mr.top < r.bottom + 12) { hit = true; break; } } el.style.visibility = hit ? 'hidden' : '';
     const t = el.querySelector('.om-t'), full = label; if (t.textContent !== full) t.textContent = full;
+  }
+  // Kleines Brief-Symbol über dem PC-Monitor: Ungelesenes wartet, ist aber gerade nicht das Ziel (kein Pfeil am Rand)
+  msgMark(on) {
+    let el = document.getElementById('msgmark'); const w = this.w, pr = on && w.room?.props?.find((p) => p.label === 'PC-Monitor' && (w.facId === 'kinder' || p.home));
+    const sp = pr && w.toScreen(pr.c[0], pr.c[1] + (pr.s?.[1] || 0.4) / 2 + 0.12, pr.c[2]);
+    if (!sp || !sp.on || sp.dist > 9 || w.aim?.prop === pr) { el?.classList.add('hidden'); return; }
+    if (!el) { el = h('<div id="msgmark" class="hidden" title="Neue Nachricht am PC"><svg viewBox="0 0 24 24" width="16" height="16"><rect x="3" y="5" width="18" height="14" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M3.5 6.5 12 13l8.5-6.5" fill="none" stroke="currentColor" stroke-width="2"/></svg></div>'); document.body.append(el); }
+    el.classList.remove('hidden'); el.style.transform = `translate(${Math.round(sp.x)}px, ${Math.round(sp.y)}px)`;
   }
   // Heute schon geschürft, aber noch nicht gutgeschrieben
   pendingBtc() {
@@ -344,7 +359,7 @@ export class UI {
     el.style.display = on ? '' : 'none'; document.body.classList.toggle('has-wallet', on); document.body.classList.toggle('showrun', !!this.showRun); if (!on) return;
     if (!(s.stats.sold > 0) && g.has('market')) { const sw = this.sellWorth(); if (sw !== this.swLast) { this.swLast = sw; this.goals(); this.mk?.renderAct?.(); } } // erster Verkauf lohnt sich jetzt: Ziel-Zeile, Marker und Börse sofort, nicht erst am nächsten Tag
     if (this.rateDay !== s.day || !this.rateT || performance.now() - this.rateT > 1000) { this.rate = this.btcRate(); this.rateG = this.btcRate(true); this.rateDay = s.day; this.rateT = performance.now(); }
-    const w = s.wallet.BTC, live = w.ex + w.cold + this.pendingBtc(), usd = live * g.price('BTC'), rate = s.flags.miningStarted ? this.rateG || 0 : 0; // Bruttozahl wie Monitor und Inspektor
+    const w = s.wallet.BTC, live = (g.coinsHeld ? g.coinsHeld('BTC') : w.ex + w.cold) + this.pendingBtc(), usd = live * g.price('BTC'), rate = s.flags.miningStarted ? this.rateG || 0 : 0; // Bruttozahl wie Monitor und Inspektor
     const as = Math.round((s.autoSell?.BTC || 0) * 100), tip = rate > 0 && as > 0 && g.has('autosell') ? `davon ${as} % Auto-Verkauf` : '';
     const txt = `<div class="v"><span class="cn">₿</span> ${fmtCoin(live)}</div><div class="l">${usd < 0.01 ? '< 1 Cent' : `≈ ${fmtUSD(usd)}`}${rate > 0 ? ` · <span class="pos">+${fmtCoin(rate)} BTC/Tag</span>` : ''}</div>`; // Ertrag als Coins, am Bestand – nicht am Kontostand
     if (el.title !== tip) el.title = tip;
@@ -440,7 +455,7 @@ export class UI {
       if (it.kind === 'holder') s = `${esc(it.desc)}<br/><span class="rc-dim">1 Stellplatz für ${it.slots} Geräte</span>`;
       if (it.kind === 'device' && g.facTier(fac) >= 1 && !it.hydro) s += `<br/><span class="rc-dim">Tipp: im Regal teilen sich 8 Miner einen Stellplatz</span>`;
       const left = g.stockLeft(it), sold = left === 0; if (left !== Infinity) s += `<br/><span class="stock ${sold ? 'neg' : ''}">${sold ? 'Kontingent: ' + esc(g.stockText(it)) : `Kontingent: noch ${left} Stück diesen Monat`}</span>`;
-      if ((it.kind === 'device' || it.kind === 'holder') && g.slotOk(fac, it) && g.rentStart(fac) > 0) s += `<br/><b class="rc-warn">Startet die Miete: −${fmtUSD(g.rentStart(fac))}/Tag</b>`; // erstes Gerät am Miet-Standort
+      if ((it.kind === 'device' || it.kind === 'holder') && g.slotOk(fac, it) && g.rentStart(fac) > 0) s += `<br/><b class="rc-warn">${this.rentNote(fac)}</b>`; // erstes Gerät am Miet-Standort
       const noSlot = pm ? !g.orderRoomOk(it) : !g.slotOk(fac, it); if (noSlot) s += `<br/><span class="stock neg">${pm && g.pendingSlots() ? 'Kein Platz mehr – Bestelltes belegt die letzten Plätze' : `Alle ${g.slotsMax(fac)} Plätze belegt`}</span>`;
       const card = h(`<div class="item ${price > g.s.cash || it.hydro || noSlot ? 'dis' : ''}" data-price="${price}" data-id="${it.id}" ${it.hydro ? 'data-hydro="1"' : ''} ${noSlot ? 'data-full="1"' : ''}><div class="t"><span>${esc(it.name)}${isNew ? '<span class="new">NEU</span>' : ''}</span><span class="p">${this.money(price)}</span></div><div class="s">${s}</div><div class="miss">${this.missText(price)}</div><button class="btn small primary place" ${price > g.s.cash || it.hydro ? 'disabled' : ''}>${this.buyLabel(price)}</button></div>`);
       try { const url = this.w.thumbnail(it.id); if (url) card.prepend(h(`<div class="thumb"><img alt="" src="${url}"/></div>`)); } catch (e) { /* ohne Vorschau weiter */ }
@@ -496,8 +511,9 @@ export class UI {
     const r = this.g.pickupParcel(id); if (!r) return null;
     this.audio?.install?.();
     const names = r.names.slice(0, 2).join(', ') + (r.names.length > 2 ? ' …' : '');
-    this.toast(`<b>Ausgepackt:</b> ${esc(names)}${r.place ? ' – im Shop aufstellen' : ''}`, 'good', 4500);
-    this.goals(); return r;
+    this.goals(); const gs = this.goalLine === 'Gehäuse aufstellen' || / aufstellen$/.test(this.goalLine || ''); // Ziel-Zeile hat den Knopf: kein Umweg über den Shop
+    this.toast(`<b>Ausgepackt:</b> ${esc(names)}${r.place ? (gs ? ' – jetzt aufstellen' : ' – im Shop aufstellen') : ''}`, 'good', 4500);
+    return r;
   }
   // Bestellt (Toast) – mit Hinweis auf die Lieferung
   ordered(what) { this.audio?.buy?.(); this.toast(`<b>Bestellt:</b> ${esc(what)} – kommt morgen früh`, 'good', 4000); this.goals(); }
@@ -641,19 +657,20 @@ export class UI {
       html = `${kbd('use')}Paket holen${aim.label ? `<span> · ${esc(aim.label)}</span>` : ''}`; // dasselbe Verb wie in der Ziel-Zeile
     } else if (aim.door) {
       const k = aim.door.kind;
-      html = k === 'kellertuer' ? (this.g.canUnlock('keller') ? `${kbd('use')}${esc(FACILITY.keller.short)} freischalten` : `${kbd('use')}Kellertür<span> · abgeschlossen</span>`) : k === 'haustuer' ? `${kbd('use')}Haustür<span> · raus in die Stadt</span>` : `${kbd('use')}${esc(aim.door.label)}`;
+      html = k === 'kellertuer' ? (this.g.canUnlock('keller') ? `${kbd('use')}${esc(FACILITY.keller.short)} aufschließen` : `${kbd('use')}Kellertür<span> · abgeschlossen</span>`) : k === 'haustuer' ? `${kbd('use')}Haustür<span> · raus in die Stadt</span>` : `${kbd('use')}${esc(aim.door.label)}`;
     } else if (aim.prop && (aim.prop.action === 'papaRig' || aim.prop.action === 'crate')) {
       html = papaPrompt(this, aim.prop);
     } else if (aim.prop) {
       const mon = this.monitorUse(aim.prop), un = mon && aim.prop.label === 'PC-Monitor' ? unreadChats(this.g.s) : 0; // PC-Monitor: Shop, Börse, Nachrichten
-      html = un ? `${kbd('use')}An den PC<span> · ${un === 1 ? 'eine neue Nachricht' : `${un} neue Nachrichten`}</span>` : mon === 'msgs' ? `${kbd('use')}Nachrichten` : mon ? `${kbd('use')}${mon === 'both' ? 'Shop · Börse' : mon === 'shop' ? 'Online-Shop' : esc(aim.prop.hint)}` : aim.prop.action === 'market' ? `Monitor · ${this.g.s.flags.miningStarted ? 'Miner läuft' : 'aus'}` : aim.prop.action === 'sleep' && this.tooEarly() ? `${kbd('use')}${esc(aim.prop.hint)}<span> · ab 20 Uhr</span>` : `${kbd('use')}${esc(aim.prop.hint)}`;
+      const many = mon && mon !== 'msgs' && (mon === 'both' || (aim.prop.label === 'PC-Monitor' && (this.w.facId === 'kinder' || aim.prop.home) && (this.g.s.messages || []).length > 0)); // mehrere Programme: einfach „An den PC“
+      html = un ? `${kbd('use')}An den PC<span> · ${un === 1 ? 'eine neue Nachricht' : `${un} neue Nachrichten`}</span>` : mon === 'msgs' ? `${kbd('use')}Nachrichten` : many ? `${kbd('use')}An den PC` : mon ? `${kbd('use')}${mon === 'shop' ? 'Online-Shop' : esc(aim.prop.hint)}` : aim.prop.action === 'market' ? `Monitor · ${this.g.s.flags.miningStarted ? 'Miner läuft' : 'aus'}` : aim.prop.action === 'sleep' && this.tooEarly() ? `${kbd('use')}${esc(aim.prop.hint)}<span> · ab 20 Uhr</span>` : `${kbd('use')}${esc(aim.prop.hint)}`;
     } else {
       const o = this.g.findObj(aim.uid); if (!o) { el.classList.add('hidden'); return; }
       const def = PLACEABLE[o.type], sm = this.g.summary[this.g.facOf(aim.uid)], a = sm?.per.get(aim.uid);
       let line = '';
       if (a && a.units.length) { const rev = a.units.reduce((x, u) => x + u.rev, 0) * sm.throttle; const cost = a.watt / 1000 * 24 * sm.elec; line = `${a.units.filter((u) => u.h).map((u) => fmtHash(u.h * sm.throttle, u.algo)).join(' · ') || 'pausiert'} · <span class="${rev - cost >= 0 ? 'pos' : 'neg'}">${rev - cost >= 0 ? '+' : ''}${fmtUSD(rev - cost)}/Tag</span>`; }
       else if (def.kind === 'cooling') line = `kühlt ${fmtWatt(def.cool)}`;
-      const st = a?.psuOff && a.status === 'ok' ? `Netzteil zu schwach – ${a.psuOff === 1 ? '1 Karte' : a.psuOff + ' Karten'} aus` : { broken: 'Defekt – reparieren', partial: 'Teilweise defekt', psu: 'Netzteil zu schwach', incomplete: 'Teile fehlen – bestücken', noos: 'Kein Betriebssystem – installieren', nobit: 'Bitstream fehlt – laden', empty: '➕ Leer – Geräte einsetzen', idle: { heat: 'pausiert (zu heiß)', event: 'gedrosselt (Ereignis)', loss: 'pausiert (kaum rentabel)' }[a?.limit] || 'pausiert (unrentabel)', full: 'pausiert (Anschluss voll)', off: '⏻ aus' }[a?.status];
+      const st = sm?.tripped && def.kind !== 'decor' ? 'Kein Strom – Sicherung raus' : a?.psuOff && a.status === 'ok' ? `Netzteil zu schwach – ${a.psuOff === 1 ? '1 Karte' : a.psuOff + ' Karten'} aus` : { broken: 'Defekt – reparieren', partial: 'Teilweise defekt', psu: 'Netzteil zu schwach', incomplete: 'Teile fehlen – bestücken', noos: 'Kein Betriebssystem – installieren', nobit: 'Bitstream fehlt – laden', empty: '➕ Leer – Geräte einsetzen', idle: { heat: 'pausiert (zu heiß)', event: 'gedrosselt (Ereignis)', loss: 'pausiert (kaum rentabel)' }[a?.limit] || 'pausiert (unrentabel)', full: 'pausiert (Anschluss voll)', off: '⏻ aus' }[a?.status];
       const build = o.type === 'tower' && o.parts && !this.g.s.flags.miningStarted, first = this.g.isFirstPc(o), need = first ? this.g.firstNeed().length : 4, miss = build ? (first ? this.g.firstMissing(o) : this.g.pcMissing(o)).length : 0;
       const gp = !build && def.kind === 'rig' && o.parts?.mobo && o.parts.gpus.length < this.g.rigGpuCap(o) ? this.g.bagList('gpu') : []; // passende Karte im Lager und ein Platz frei: „Grafikkarte einbauen“ wie in der Ziel-Zeile
       const gpOk = gp.length && gp.some((b) => !this.g.psuWhy(o, b.id));
@@ -682,7 +699,7 @@ export class UI {
   // Schlafen: Augen zu, Uhr tickt, Morgenlicht und Wecker; die Zeit steht währenddessen (main.js)
   sleepScene(nextDay) {
     if (this.sleeping) return; this.sleeping = true; const g = this.g, s = g.s;
-    const btc = () => { const w = s.wallet.BTC || { ex: 0, cold: 0 }; return w.ex + w.cold + (this.pendingBtc?.() || 0); }, b0 = btc();
+    const btc = () => { const w = s.wallet.BTC || { ex: 0, cold: 0 }; return (g.coinsHeld ? g.coinsHeld('BTC') : w.ex + w.cold) + (this.pendingBtc?.() || 0); }, b0 = btc();
     const fx = h('<div id="sleepfx"><div class="zz">Zzz</div><div class="clk"><i></i><i></i></div></div>'); document.body.append(fx);
     requestAnimationFrame(() => fx.classList.add('in'));
     let n = 0; const tk = setInterval(() => { this.audio?.clockTick?.(); if (++n >= 8) clearInterval(tk); }, 280);
@@ -713,7 +730,7 @@ export class UI {
     if (id === 'keller') this.g.learned?.('cellar'); // Anlernen: „Runter in den Keller“
     this.visiting = id === 'keller' && cur !== 'keller' ? 'keller' : this.g.siteGone(cur) ? 'kinder' : null; // Keller noch nicht frei (Teile-Suche): nur zu Besuch; nach dem Umzug oben nur noch Treppenhaus
     document.body.classList.toggle('visiting', !!this.visiting);
-    if (cur !== prev) { s.current = cur; this.toast(this.g.siteGone(cur) ? 'Treppenhaus' : esc(FACILITY[cur].name), 'info', 1600); }
+    if (cur !== prev) { s.current = cur; const inApt = id === 'kinder' && this.w.houseWhere?.() === 'apt'; this.toast(this.g.siteGone(cur) || (cur === 'kinder' && !inApt) ? 'Treppenhaus' : esc(FACILITY[cur].name), 'info', 1600); } // vom Keller hoch: erst das Treppenhaus, nicht schon die Wohnung
     this.top(); this.sites(); this.goals(); this.keysHint(); this.dock();
     if (document.body.classList.contains('show-build')) this.build(true);
   }
@@ -732,8 +749,9 @@ export class UI {
       const un = g.s.unlocked.includes(f.id), here = g.s.current === f.id, can = g.canUnlock(f.id);
       if (!un && !can) continue;
       const sm = g.summary[f.id];
-      const c = h(`<div class="card"><h3>${here ? '' : ''}${esc(f.name)}</h3><div class="sub">${esc(f.place)}</div>${un && sm ? `<div style="font-size:12px;color:var(--dim)">${fmtWatt(sm.watt)} · ${fmtNum(sm.temp, 1)} °C · Platz ${g.slotsUsed(f.id)}/${g.slotsMax(f.id)}</div>` : `<div style="font-size:12px;color:var(--dim)">${f.slots} Stellplätze · ${fmtNum(f.power[0].kw, 1)} kW</div>`}</div>`);
-      const b = h(`<button class="btn small ${here ? '' : 'primary'}" style="margin-top:6px">${here ? 'Hierbleiben' : un ? 'Hingehen' : f.cost ? `Übernehmen (${fmtUSD(f.cost)})` : 'Einziehen'}</button>`);
+      const cd = this.capDevices(f), rent = this.facRent(f.id);
+      const c = h(`<div class="card"><h3>${esc(f.name)}</h3><div class="sub">${esc(f.place)}</div>${un && sm ? `<div style="font-size:12px;color:var(--dim)">${fmtWatt(sm.watt)} · ${fmtNum(sm.temp, 1)} °C · Platz ${g.slotsUsed(f.id)}/${g.slotsMax(f.id)}</div>` : `<div style="font-size:12px;color:var(--dim)">${cd ? `bis ${cd.n.toLocaleString('de-DE')} Miner in ${cd.in}` : `${f.slots} Stellplätze`} · ${this.kwText(f.power[0].kw)}</div>${rent ? `<div class="nw" style="font-size:12px;color:var(--dim)">Miete ${this.money(rent)}/Monat${f.cost ? ` · einmalig ${this.money(f.cost)}` : ''}</div>` : ''}`}</div>`);
+      const b = h(`<button class="btn small ${here ? '' : 'primary'}" style="margin-top:6px">${here ? 'Hierbleiben' : un ? 'Hingehen' : f.cost ? `Mieten · ${this.money(f.cost)}` : 'Mieten'}</button>`);
       b.onclick = () => { this.closeModal(); if (here) return; if (!un) { this.unlock(f.id); return; } this.goSite(f.id); }; // goSite: im Haus zu Fuß, Keller von draußen über die Haustür
       c.append(b); cards.append(c);
     }
@@ -773,20 +791,21 @@ export class UI {
     c.append(deviceSecs(this, o)); // Fähigkeiten: System, Tuning, Firmware, Wartung, Wasserkühlung, Bitstream, Robi
     if (def.kind === 'rig') c.append(this.rigBuild(o));
     if (def.kind === 'holder') c.append(this.holderUI(o));
-    const row = h('<div class="row sec"></div>');
-    repairRow(this, o, row); // selbst (Mini-Spiel) · Routine · reparieren lassen
-    if (!g.has('build')) { if (row.childElementCount) c.append(row); return; }
+    const row = h('<div class="row sec"></div>'), rrow = h('<div class="row sec repair-sec"></div>');
+    repairRow(this, o, rrow); // selbst (Mini-Spiel) · Routine · reparieren lassen
+    const topFix = () => { if (rrow.childElementCount) c.prepend(rrow); }; // defekt: Defekt-Zeile und Knöpfe ganz nach oben, sonst rutschen sie bei kleinen Fenstern unten raus
+    if (!g.has('build')) { if (row.childElementCount) c.append(row); topFix(); return; }
     const ks = def.kind === 'rig' && o.parts ? this.kitSec(o) : null;
     if (g.slotKind(def) && (def.kind !== 'rig' || g.has('rigs')) && !g.cloneBlocked(o.kit && !g.pcReady(o) ? { ...o, parts: o.kit } : o)) { // weitere PCs erst ab „Mehr PCs“ (nach der ersten Grafikkarte)
       const src = o.kit && !g.pcReady(o) ? { ...o, parts: o.kit } : o; // offener Bausatz: „noch so einen“ = derselbe Bausatz, nicht das leere Gehäuse
-      const fac = g.facOf(uid), pm = g.parcelMode(), full = pm ? !g.orderRoomOk(def) : !g.slotOk(fac, def), rig = g.cloneRig(src), lock = rig && (!g.readyOk(o.type) || src !== o), cc = g.cloneCost(src, lock), ck = rig ? g.cloneCost(src, true) : 0, cid = g.readyBy(o.type), ow = rig ? g.cloneWhy(src, lock) : '';
+      const fac = g.facOf(uid), pm = g.parcelMode(), full = pm ? !g.orderRoomOk(def) : !g.slotOk(fac, def), rig = g.cloneRig(src), lock = rig && (!g.readyOk(o.type) || src !== o), cc = g.cloneCost(src, lock), ck = rig ? g.cloneCost(src, true) : 0, cid = g.readyBy(o.type), ow = g.cloneWhy?.(src, lock) || ''; // auch für Geräte (Kontingent ausverkauft): grau mit Grund statt „Nicht genug Geld“
       const kitT = () => ({ type: o.type, rot: o.rot, coin: o.coin, parts: { mobo: null, cpu: null, psu: null, gpus: [] }, kit: true, src }); // Bausatz-Kopie: leeres Gehäuse, Teile ins Lager
-      const ag = h(`<button class="btn ${ks ? '' : 'primary'} wide again" ${full || ow || cc > g.s.cash ? 'disabled' : ''} title="${full ? 'Alle Plätze belegt' : ow ? esc(ow) : lock ? 'Gleiches Gehäuse, alle Teile ins Lager – selbst einbauen' : rig && cid ? `Gleicher Rig, fertig montiert von ${esc(CONTACT[cid].name)} (${Math.round(g.buildFee(o.type) * 100)} % Montage)` : 'Gleiches Gerät mit allen Teilen noch mal kaufen und hinstellen'}">${full ? (pm ? 'Kein Platz mehr frei' : 'Kein Platz mehr hier') : lock ? `Noch so einen als Bausatz${pm ? ' bestellen' : ''} · ${this.money(cc)}` : `Noch so einen ${pm ? 'bestellen' : 'bauen'} · ${this.money(cc)}`}</button>`);
+      const ag = h(`<button class="btn ${ks ? '' : 'primary'} wide again" ${full || ow || cc > g.s.cash ? 'disabled' : ''} title="${full ? 'Alle Plätze belegt' : ow ? esc(ow) : lock ? 'Gleiches Gehäuse, alle Teile ins Lager – selbst einbauen' : rig && cid ? `Gleicher Rig, fertig montiert von ${esc(CONTACT[cid].name)} (${Math.round(g.buildFee(o.type) * 100)} % Montage)` : 'Gleiches Gerät mit allen Teilen noch mal kaufen und hinstellen'}">${full ? (pm ? 'Kein Platz mehr frei' : 'Kein Platz mehr hier') : lock ? `Noch so einen als Bausatz${pm ? ' bestellen' : ''} <span class="nw">· ${this.money(cc)}</span>` : `Noch so einen ${pm ? 'bestellen' : 'bauen'} <span class="nw">· ${this.money(cc)}</span>`}</button>`);
       ag.onclick = () => { if (pm) { this.orderAgain(lock ? src : o, lock); return; } this.resume(); this.w.startPlacement(o.type, null, lock ? kitT() : o); };
       const as = h('<div class="sec again-sec"></div>'); as.append(ag);
       if (ow) as.append(h(`<div class="again-why">${esc(ow)}.</div>`));
       else if (rig && !full && lock && cid && !g.readyOk(o.type)) { const lt = this.lockLine(cid); if (lt) { const ll = h(lt); this.lockWire(ll); as.append(ll); } } // Sperrkasten erst nach Kemals Vorstellung
-      else if (rig && !full && !lock) { const kb = h(`<button class="btn small again-kit" ${ck > g.s.cash ? 'disabled' : ''} title="Gleiches Gehäuse, alle Teile ins Lager – selbst einbauen (günstiger, Schrauben-EP)">Als Bausatz${pm ? ' bestellen' : ''} · ${this.money(ck)}</button>`); kb.onclick = () => { if (pm) { this.orderAgain(o, true); return; } this.resume(); this.w.startPlacement(o.type, null, kitT()); }; as.append(kb); }
+      else if (rig && !full && !lock) { const kb = h(`<button class="btn small again-kit" ${ck > g.s.cash ? 'disabled' : ''} title="Gleiches Gehäuse, alle Teile ins Lager – selbst einbauen (günstiger, Schrauben-EP)">Als Bausatz${pm ? ' bestellen' : ''} <span class="nw">· ${this.money(ck)}</span></button>`); kb.onclick = () => { if (pm) { this.orderAgain(o, true); return; } this.resume(); this.w.startPlacement(o.type, null, kitT()); }; as.append(kb); }
       c.prepend(as);
     }
     if (ks) c.prepend(ks);
@@ -797,6 +816,7 @@ export class UI {
     if (def.kind !== 'decor' && !g.slotKind(def)) { const blk = g.cloneBlocked(o), pm = g.parcelMode(); const dp = h(`<button class="btn" title="${blk ? esc(blk) + ' gibt es nicht mehr zu kaufen' : pm ? 'Gleiches Gerät noch mal bestellen – Lieferung morgen' : 'Gleiches Objekt inkl. Teilen noch mal kaufen'}" ${blk ? 'disabled' : ''}>⧉ ${pm ? 'Nachbestellen' : 'Duplizieren'} ${blk ? '· Teile nicht mehr im Handel' : `(${fmtUSD(this.g.cloneCost ? this.g.cloneCost(o) : 0)})`}</button>`); dp.onclick = () => { if (pm) { this.orderAgain(o, false); return; } this.resume(); this.w.startPlacement(o.type, null, o); }; row.append(dp); }
     if (g.canSell(o)) { const sell = h(`<button class="btn danger">Verkaufen (+${fmtUSD(g.objectValue(o))})</button>`); sell.onclick = () => { const v = g.objectValue(o); if (!g.canSell(o)) return; g.removeObject(uid); this.resume(); this.audio?.cash?.(); this.toast(`Verkauft für ${this.money(v)}`, 'good', 2500); }; row.append(sell); } // nur, wo es auch wirklich geht
     if (row.childElementCount) c.append(row);
+    topFix();
   }
   // „Noch so einen“ / Nachbestellen im Paket-Modus (Game.orderClone)
   orderAgain(src, kit) {
@@ -804,7 +824,7 @@ export class UI {
     if (why) { this.toast(`${esc(why)}.`, 'bad'); return; }
     if (!g.orderRoomOk(def)) { this.toast(esc(g.orderWhy(def) || 'Kein Platz mehr.'), 'bad'); return; }
     if (!g.orderClone(src, kit)) { this.toast(g.cloneRig(src) && !kit && !g.readyOk(src.type) ? 'Fertig bestückt geht erst über einen Kontakt – als Bausatz geht’s sofort.' : 'Nicht genug Geld.', 'bad'); return; }
-    this.ordered(`${src.type === 'tower' ? (kit ? 'PC-Bausatz' : 'Mining-PC') : def.name}${kit && src.type !== 'tower' ? ' als Bausatz' : ''}`, kit ? ' Die Teile kommen mit ins Paket.' : '');
+    this.ordered(`${src.type === 'tower' ? (kit ? 'Mining-PC (Bausatz)' : 'Mining-PC') : def.name}${kit && src.type !== 'tower' ? ' als Bausatz' : ''}`, kit ? ' Die Teile kommen mit ins Paket.' : '');
     if (this.inspUid) this.inspect(this.inspUid);
   }
   // ---------- Umziehen: Gerät samt Teilen an einen anderen Standort ----------
@@ -824,7 +844,7 @@ export class UI {
     const body = h(`<div><h2>Wohin damit?</h2><p style="color:var(--dim);margin-top:-6px">${esc(def.name)} – mit allen Teilen${o.items?.length ? ` und ${o.items.length} Geräten` : ''}</p><div class="cards"></div></div>`), cards = body.querySelector('.cards');
     for (const to of g.liveSites()) {
       if (to === from) continue; const f = FACILITY[to], why = g.moveWhy(o, to), fee = g.moveFee(o, to);
-      const c = h(`<div class="card"><h3>${esc(f.name)}</h3><div class="sub">${esc(f.place)}</div><div style="font-size:12px;color:var(--dim)">Platz ${g.slotsUsed(to)}/${g.slotsMax(to)} · Strom ${fmtNum(g.elecPrice(to, g.s.day, true) * 100, 1)} ct/kWh${f.rent && g.rentStart(to) > 0 ? ` · startet die Miete (−${fmtUSD(g.rentStart(to))}/Tag)` : ''}</div>${why ? `<div style="font-size:12px;color:#ff8f84">${esc(why)}</div>` : ''}</div>`);
+      const c = h(`<div class="card"><h3>${esc(f.name)}</h3><div class="sub">${esc(f.place)}</div><div style="font-size:12px;color:var(--dim)">Platz ${g.slotsUsed(to)}/${g.slotsMax(to)} · Strom ${fmtNum(g.elecPrice(to, g.s.day, true) * 100, 1)} ct/kWh${f.rent && g.rentStart(to) > 0 ? `<br/>${this.rentNote(to)}` : ''}</div>${why ? `<div style="font-size:12px;color:#ff8f84">${esc(why)}</div>` : ''}</div>`);
       const b = h(`<button class="btn small ${why ? '' : 'primary'}" style="margin-top:6px" ${why ? 'disabled' : ''}>${fee ? `Hinbringen · ${this.money(fee)}` : 'Hinbringen'}</button>`); b.onclick = () => { this.closeModal(); this.doMove(o.uid, to); };
       c.append(b); cards.append(c);
     }
@@ -844,7 +864,7 @@ export class UI {
     const take = list.slice(0, free), n = take.length, fee = take.reduce((a, c) => a + c.fee, 0), save = take.reduce((a, c) => a + c.save, 0), F = FACILITY[to];
     const pcs = take.every((c) => c.o.type === 'tower'), rigs = take.every((c) => PLACEABLE[c.o.type].kind === 'rig'), noun = pcs ? (n === 1 ? 'PC' : 'PCs') : rigs ? (n === 1 ? 'Rig' : 'Rigs') : n === 1 ? 'Gerät' : 'Geräte';
     const froms = [...new Set(take.map((c) => c.from))].map((id) => FACILITY[id].short).join(' und '), first = g.s.fac.kinder.objects.some((x) => g.isFirstPc(x)) && take.some((c) => c.from === 'kinder');
-    const body = h(`<div class="story"><div class="ch">Umziehen?</div><p><b>Deine ${n} ${noun} mitnehmen?</b><br/>${esc(froms)} → ${esc(F.name)}: dort ist der Strom günstiger${save > 0.005 ? ` – spart etwa <b>${fmtUSD(save)}/Tag</b>` : ''}.${list.length > n ? ` Es passen ${n} von ${list.length}.` : ''}${first ? '<br/>Dein erster PC bleibt in der Wohnung.' : ''}${fee ? `<br/>Umzug: ${fmtUSD(fee)}.` : ''}${F.rent && g.rentStart(to) > 0 ? `<br/>Damit startet die Miete: −${fmtUSD(g.rentStart(to))}/Tag.` : ''}</p><div class="row" style="justify-content:flex-end;gap:8px"><button class="btn">Lieber nicht</button><button class="btn primary" ${fee > g.s.cash ? 'disabled' : ''}>Alle mitnehmen${fee ? ` · ${this.money(fee)}` : ''}</button></div></div>`);
+    const body = h(`<div class="story"><div class="ch">Umziehen?</div><p><b>Deine ${n} ${noun} mitnehmen?</b><br/>${esc(froms)} → ${esc(F.name)}: dort ist der Strom günstiger${save > 0.005 ? ` – spart etwa <b>${fmtUSD(save)}/Tag</b>` : ''}.${list.length > n ? ` Es passen ${n} von ${list.length}.` : ''}${first ? '<br/>Dein erster PC bleibt in der Wohnung.' : ''}${fee ? `<br/>Umzug: ${fmtUSD(fee)}.` : ''}${F.rent && g.rentStart(to) > 0 ? `<br/>Ab dann ${RENT_NAME[to] || 'Miete'} ${this.money(g.rentStart(to) * 30.4)}/Monat.` : ''}</p><div class="row" style="justify-content:flex-end;gap:8px"><button class="btn">Lieber nicht</button><button class="btn primary" ${fee > g.s.cash ? 'disabled' : ''}>Alle mitnehmen${fee ? ` · ${this.money(fee)}` : ''}</button></div></div>`);
     const [no, yes] = body.querySelectorAll('button');
     no.onclick = () => this.closeModal();
     yes.onclick = () => { const r = g.moveAll(to, take); this.closeModal(); if (r.n) { this.audio?.install?.(); this.toast(`${r.n} ${noun} stehen jetzt ${FAC_IN[to] || `in: ${esc(F.name)}`}${r.fee ? ` · Umzug ${fmtUSD(r.fee)}` : ''}`, 'good', 5000); } };
@@ -867,6 +887,7 @@ export class UI {
     if (this.showRun && g.s.flags.miningStarted && o.type === 'tower') { if (badge) badge.innerHTML = `<span class="badge ok"><i></i>Läuft</span>`; const se = $('#insp-stats'); if (se) se.innerHTML = ''; return; }
     if (!g.s.flags.miningStarted && def.kind === 'rig' && o.parts) { const need = g.isFirstPc(o) ? g.firstNeed().length : 4, n = need - (g.isFirstPc(o) ? g.firstMissing(o) : g.pcMissing(o)).length; if (badge) badge.innerHTML = `<span class="badge ${n === need ? 'ok' : 'idle'}"><i></i>${n} / ${need} Teile</span>`; const se = $('#insp-stats'); if (se) se.innerHTML = ''; return; }
     if (badge) badge.innerHTML = `<span class="badge ${st[0]}"><i></i>${st[1]}</span>`;
+    if (sm.tripped && def.kind !== 'decor') { const el = $('#insp-stats'); if (el) el.innerHTML = `<div class="kv"><div class="k">Strom</div><div class="v"><span class="neg">${esc(this.tripText(facId))}</span></div><div class="k">Ertrag / Tag</div><div class="v">–</div></div><div class="trip-next">${esc(this.tripNext(facId))}</div>`; return; } // Sicherung raus: nichts läuft, also auch kein Ertrag
     let rev = 0, hs = [];
     for (const u of a.units) { rev += u.rev * sm.throttle; if (u.idle) hs.push(`<span style="color:var(--dim)">pausiert – wäre ${fmtUSD(u.potential)}/Tag mit ${u.coin ? COIN[u.coin].name : '–'}</span>`); else if (u.coin) hs.push(`${fmtHash(u.h * sm.throttle, u.algo)} → ${COIN[u.coin].name}`); else if (Object.keys(u.hash).length) hs.push('kein lohnender Coin'); if (u.note) hs.push(`<span class="neg">${u.note}</span>`); }
     const cost = (a.watt / 1000) * 24 * sm.elec;
@@ -960,7 +981,7 @@ export class UI {
     const list = body.querySelector('.list');
     if (cur) { const rm = h(`<div class="picker-row cur"><div><b>${esc(PART[cur].name)}</b><div class="s">eingebaut</div></div><div></div><button class="btn small">Ausbauen · ins Lager</button></div>`); rm.querySelector('button').onclick = () => { g.removePart(o.uid, type, idx); this.closeModal(); this.inspect(o.uid); this.toast(`${esc(PART[cur].name)} liegt im Lager${type === 'mobo' ? ' (mit CPU und Karten)' : ''}`, 'info', 3000); }; list.append(rm); }
     const parts = g.partList(type);
-    const bestId = type === 'gpu' ? this.bestGpu()?.id : null;
+    const bestId = type === 'gpu' ? ((b) => { if (!b) return null; const c = g.bestCoin(b.hash, b.vram), el = g.elecPrice(g.s.current); return (c ? g.revenueFor(b.hash, c, b.vram) : 0) - (b.watt / 1000) * 24 * el > 0 ? b.id : null; })(this.bestGpu()) : null; // „Bester Wert“ nur mit Gewinn
     for (const it of parts) {
       let s = `ab ${it.release.slice(0, 4)}`;
       if (type === 'gpu' || type === 'cpu') {
@@ -1019,15 +1040,15 @@ export class UI {
   goals() {
     const el = $('#goals'), g = this.g, s = g.s;
     const ch = CHAPTERS[s.chapter];
-    el.innerHTML = ''; this.shownGoal = null;
+    el.innerHTML = ''; this.shownGoal = null; this.goalLine = '';
     const fin = () => el.classList.toggle('empty', !el.childElementCount);
-    const line = (txt, cls = '', title = '', extra = '') => el.append(h(`<div class="goal ${cls}" ${title ? `title="${esc(title)}"` : ''}><div class="ck"></div><div>${esc(txt)}${extra}</div></div>`));
+    const line = (txt, cls = '', title = '', extra = '') => (this.goalLine = txt, el.append(h(`<div class="goal ${cls}" ${title ? `title="${esc(title)}"` : ''}><div class="ck"></div><div>${esc(txt)}${extra}</div></div>`)));
     // Hindernis (offene Rechnung, Strom gesperrt, Papas Umschlag): ersetzt die Zeile, statt angehängt zu werden
     const blk = g.blocker?.(); if (blk?.text) { line(blk.text, `next block ${blk.kind || ''}`); fin(); return; }
     // Freischaltbarer Standort: eine Zeile – reicht das Konto nicht, erst sparen
     const fu = FACILITIES.find((f) => g.canUnlock(f.id));
-    if (fu) { if (fu.cost > 0 && s.cash < fu.cost) line(`Spar ${this.money(fu.cost)} für ${FAC_ACC[fu.id] || fu.short}`, 'next', 'Kostet beim Einzug – dann durch die Tür', `<span class="cnt">${fmtNum(Math.max(0, Math.floor(s.cash)), 0)} / ${this.money(fu.cost)}</span>`); else line(`${fu.short} ist frei · geh durch die Tür`, 'next'); fin(); return; }
-    const mc = g.moveCrates().filter((e) => g.liveSites().some((id) => g.placeableAllowed(PLACEABLE[e.type], id) && g.slotOk(id, PLACEABLE[e.type]))).length; if (mc) { el.append(h(`<div class="goal next"><div class="ck"></div><div>Umzugskisten auspacken <span class="cnt">${mc}</span></div></div>`)); fin(); return; } // nach dem Umzug: erst die Kisten
+    if (fu) { if (fu.cost > 0 && s.cash < fu.cost) line(`Spar ${this.money(fu.cost)} für ${FAC_ACC[fu.id] || fu.short}`, 'next', 'Kostet beim Einzug – dann durch die Tür', `<span class="cnt">${fmtNum(Math.max(0, Math.floor(s.cash)), 0)} / ${this.money(fu.cost)}</span>`); else line(`${fu.short} frei · ${this.unlockDoorText(fu.id)}`, 'next'); fin(); return; }
+    const mc = g.moveCrates().filter((e) => g.liveSites().some((id) => g.placeableAllowed(PLACEABLE[e.type], id) && g.slotOk(id, PLACEABLE[e.type]))).length; if (mc) { this.goalLine = 'Umzugskisten auspacken'; el.append(h(`<div class="goal next"><div class="ck"></div><div>Umzugskisten auspacken <span class="cnt">${mc}</span></div></div>`)); fin(); return; } // nach dem Umzug: erst die Kisten
     if (!ch) { endlessGoals(this, el); fin(); return; }
     const first = ch.goals.find((x) => !s.goals[x.id]);
     let go = null; for (const x of ch.goals) { if (s.goals[x.id]) continue; if (this.goalVisible(x)) { go = x; break; } if (!x.skip) break; } // der Reihe nach; nur „Fülle …“ unter 70 % wird übersprungen
@@ -1051,8 +1072,11 @@ export class UI {
     const bag = s.loose && !s.flags.miningStarted && go.id === 'collect' ? `<span class="bag">${g.firstNeed().map((t) => `<i class="${s.loose[t] ? 'miss' : 'got'}" title="${PNAME[t]}${s.loose[t] ? ' – noch nicht gefunden' : ' – eingesammelt'}">${partSvg(t, 16)}${s.loose[t] ? '' : '<b class="tk"></b>'}<em>${{ mobo: 'Board', cpu: 'CPU', gpu: 'GPU', psu: 'Netzteil' }[t]}</em></i>`).join('')}</span>` : '';
     const step = this.goalStep(go);
     const gtext = step || ((go.id === 'sell' && !g.has('market') ? 'PC schürfen lassen' : go.id === 'pcbuild' && this.w.facId === 'keller' ? 'Zurück in die Wohnung' : go.text) + (go.skip && ch.unlock && !ch.hard ? ` → ${FACILITY[ch.unlock].short} sofort` : '')); // kurz: höchstens ein paar Wörter; „sofort“ nur, wenn ein voller Standort das Wartedatum wirklich aufhebt (Game.chSkip)
+    this.goalLine = gtext;
     const row = h(`<div class="goal ${enter ? 'enter' : ''}" ${go.orDate && !go.skip ? `title="Sonst ab ${this.monthYear(g.orDate(ch, go))} auch so"` : ''}><div class="ck"></div><div>${bag ? `<div class="goal-line">${esc(gtext)}${step ? '' : prog}</div>${bag}` : `${esc(gtext)}${step ? '' : prog}`}</div></div>`);
     if (go.action) { const b = h(`<button class="btn small primary">${kbd('goal')}${esc(paid > 0 && left > 0 ? `Rest überweisen · ${fmtUSD(left)}` : go.action.label)}</button>`); b.disabled = !g.canPayGoal(go); b.onclick = () => { if (g.goalAction(go)) { this.toast('✔ Erledigt!', 'good'); this.goals(); } }; row.lastElementChild.append(b); }
+    this.goalPlace = null;
+    if (step === 'Gehäuse aufstellen') { const st = this.rigStock(s.current); if (st) { this.goalPlace = st.key; const pb = h(`<button class="btn small primary">${kbd('goal')}Aufstellen</button>`); pb.onclick = () => this.placeFromStock(st.key); row.lastElementChild.append(pb); } }
     if (go.open === 'company' && g.has('company')) { const cb = h(`<button class="btn small primary">${kbd('company')}Ausbauten</button>`); cb.onclick = () => this.company(); row.lastElementChild.append(cb); } // z. B. Opas Nachtstromzähler
     el.append(row); fin();
   }
@@ -1083,14 +1107,20 @@ export class UI {
     const g = this.g, s0 = g.s;
     if (go.id === 'gpu') { const bag = g.bagList('gpu'), pc0 = g.facObjects('kinder').find((x) => x.type === 'tower' && x.parts); if (bag.length) return !pc0 || bag.some((b) => !g.psuWhy(pc0, b.id)) ? '' : 'Stärkeres Netzteil einbauen'; if (s0.parcels?.length) return 'Paket holen'; if (s0.orders?.length) return 'Abends ins Bett'; return ''; } // Hindernis ersetzt die Zeile (das Wie steht im Inspektor)
     if (go.id === 'tech' && !s0.flags.robiGift && PLACEABLE.robi && g.skillLock?.(PLACEABLE.robi) && !g.s.unlocked.some((id) => (s0.fac[id]?.objects || []).some((o) => o.type === 'robi'))) return 'Robi-Fähigkeit lernen'; // ohne Fähigkeit gibt es Robi nicht im Shop
+    if (go.id === 'rzhalv' && s0.day < toDay('2016-07-10')) return 'Halving im Juli 2016 abwarten'; // Ziele mit Datum: kurze Wartezeile statt einer Aufgabe, die noch nicht geht
+    if (go.id === 'rzboom' && (g.price('BTC') || 0) < 1e4) return 'Bitcoin noch unter 10.000 $';
     const site = { rig2: 'kinder', openrig: 'keller' }[go.id]; if (!site || !g.has('rigs') || !g.s.unlocked.includes(site)) return '';
+    if (this.rigStock(site)) return g.s.current === site ? 'Gehäuse aufstellen' : `Gehäuse ${site === 'kinder' ? 'in der Wohnung' : 'im Keller'} aufstellen`; // ausgepackter Bausatz wartet: erst hinstellen (Knopf an der Ziel-Zeile)
     if (g.facObjects(site).some((o) => g.osNeed?.(o) && g.pcReady(o))) return 'Betriebssystem installieren'; // Fähigkeiten: ohne System schürft er nicht
-    if (g.kitsOpen(site).length) return g.s.current === site ? 'Bausatz einbauen' : `Bausatz ${site === 'kinder' ? 'in der Wohnung' : 'im Keller'} einbauen`;
+    if (g.kitsOpen(site).length) return g.s.current === site ? 'Teile einbauen' : `Teile ${site === 'kinder' ? 'in der Wohnung' : 'im Keller'} einbauen`;
     return '';
   }
+  // Ausgepacktes Gehäuse (kein Umzug), das an diesem Standort Platz hat – für „Gehäuse aufstellen“
+  rigStock(site) { const g = this.g; return g.stockGroups().find((x) => { const d = PLACEABLE[x.e.type]; return d?.kind === 'rig' && !x.e.moved && g.placeableAllowed(d, site) && g.slotOk(site, d); }) || null; }
   // Taste G: Bezahl-Aktion des sichtbaren Ziels (z. B. die Strom-Nachzahlung) – ohne sichtbares Bezahl-Ziel tut G nichts
   goalActionKey() {
     const s = this.g.s, ch = CHAPTERS[s.chapter]; if (!ch) return egoalKey(this);
+    if (this.goalPlace && this.goalLine === 'Gehäuse aufstellen') { const k = this.goalPlace; this.placeFromStock(k); return true; } // ausgepacktes Gehäuse: G stellt es auf
     const go = this.shownGoal; if (!go?.action || s.goals[go.id] || !ch.goals.includes(go)) return false;
     const left = this.g.payLeft(go);
     if (!this.g.canPayGoal(go)) { this.toast(`Du brauchst ${fmtUSD(left)}.`, 'bad'); return false; }
@@ -1137,7 +1167,8 @@ export class UI {
     } else this.switchSite(id);
     const ci = CHAPTERS.findIndex((c) => c.unlock === id);
     const next = CHAPTERS[ci + 1];
-    this.story(next?.title || f.name, `${(this.g.s.flags.shopLost && next?.introLost) || next?.intro || ''}<br/><br/><b>${esc(f.name)}</b> – ${esc(f.place)}<br/>${f.w} × ${f.d} m · ${f.power[0].kw.toLocaleString('de-DE')} kW Anschluss${f.rent ? ` · Miete ${fmtUSD(f.rent)}/Monat ab dem ersten Gerät` : ''}<br/><i>${esc(f.desc)}</i><br/><br/><b>${f.slots}</b> Stellplätze statt ${FACILITY[FACILITIES[Math.max(0, f.tier - 1)].id].slots} · <b>${Math.round((f.w * f.d) / 14).toLocaleString('de-DE')}×</b> so groß wie deine erste Bude · <b>${Math.round(f.power[0].kw / 1.8).toLocaleString('de-DE')}×</b> so viel Strom.`);
+    const k0 = FACILITIES[0], cd = this.capDevices(f), rent = this.facRent(id), xf = (v) => `${(v < 10 ? Math.round(v * 10) / 10 : Math.round(v)).toLocaleString('de-DE')}×`; // Faktoren ehrlich: 4,5 kW statt 1,8 kW sind 2,5×, nicht 3×
+    this.story(next?.title || f.name, `${(this.g.s.flags.shopLost && next?.introLost) || next?.intro || ''}<br/><br/><b>${esc(f.name)}</b> – ${esc(f.place)}<br/>${fmtNum(f.w, f.w % 1 ? 1 : 0)} × ${fmtNum(f.d, f.d % 1 ? 1 : 0)} m · ${this.kwText(f.power[0].kw)} Anschluss${rent ? ` · Miete ${this.money(rent)}/Monat ab dem ersten Gerät` : ''}<br/><i>${esc(f.desc)}</i><br/><br/>${cd ? `Platz für bis zu <b>${cd.n.toLocaleString('de-DE')}</b> Miner in ${cd.in}` : `<b>${f.slots}</b> Stellplätze`} · <b>${xf((f.w * f.d) / (k0.w * k0.d))}</b> so groß wie deine erste Bude · <b>${xf(f.power[0].kw / k0.power[0].kw)}</b> so viel Strom.`);
     this.onModalClose = () => setTimeout(() => this.offerMove(id), 300); // danach: Geräte mitnehmen? (V2)
   }
 
@@ -1145,7 +1176,7 @@ export class UI {
   dock() {
     const el = $('#dock'), g = this.g;
     const unread = unreadChats(g.s) + (g.s.ev?.open ? 1 : 0);
-    const skN = g.has('skills') && g.s.sk ? g.skillsOpenN() : 0; // Fähigkeiten, die man gerade auf einem Weg lernen kann
+    const skN = g.has('skills') && g.s.sk && g.skillsOpenN() ? g.fpFree() : 0; // Zahl = freie Punkte (wie oben im Baum), nur wenn man davon gerade etwas lernen kann
     el.innerHTML = '';
     const btns = [
       ['', 'Shop', 'B', () => this.toggleBuild()], ['', 'Börse', 'M', () => this.market()], ['', 'Handy', 'H', () => this.phone(), unread], ['', this.budeName(), 'C', () => this.company()],
@@ -1229,7 +1260,7 @@ export class UI {
     this.w.screensDirty = true; this.dock(); this.keysHint();
     if (this.mk?.where) { this.audio?.message?.(); return; } // Browser am PC offen: Chat zeigt sie gleich, sonst steht die Zahl am Reiter „Nachrichten“ – kein „am PC“-Toast, man sitzt ja davor
     const now = performance.now(); if (now - (this.pcMsgAt || 0) < 8000) return; this.pcMsgAt = now;
-    setTimeout(() => { this.audio?.uhoh?.(); this.toast('Neue Nachricht am PC', 'info', 4200); }, 300);
+    setTimeout(() => { if (this.mk?.where) return; this.audio?.uhoh?.(); this.toast('Neue Nachricht am PC', 'info', 4200); }, 300); // inzwischen am PC: kein Toast
   }
   // Ereignis entschieden: Frage, eigene Antwort (rechts) und Reaktion landen im Chat der Person – die Reaktion bei der, die spricht („<b>Kemal:</b> …“)
   eventChat(e, intro, label, reply) {
@@ -1271,7 +1302,7 @@ export class UI {
     const card = h(`<div class="msg decide bill st${st}"><div class="fr">${esc((o.who || [])[0] || 'Rechnung')}<span>${esc(BILL_STAGE[st])}</span></div><div class="bl-amt"><b>${fmtUSD(amt)}</b> offen${o.stage >= 3 ? ' · Strom abgestellt' : ` · zahlen bis <b>${fmtDate(o.due)}</b>`}</div><div class="bl-next">${esc(next)}</div><div class="row"></div></div>`);
     const row = card.querySelector('.row'), done = () => { this.audio?.cash?.(); this.phone('msgs', null); };
     if (g.billPayable(amt)) { const b = h(`<button class="btn small primary">Jetzt zahlen · ${fmtUSD(amt)}</button>`); b.onclick = () => { if (g.payBills(false)) done(); }; row.append(b); }
-    else if (g.billCoinOk()) { const b = h('<button class="btn small primary">Coins verkaufen und zahlen</button>'); b.onclick = () => { if (g.payBills(true)) done(); }; row.append(b); }
+    else if (g.billCoinOk()) { const cold = Math.max(0, s.cash) + (g.exchangeValue?.() || 0) < amt - 1e-6; const b = h(`<button class="btn small primary">Coins verkaufen und zahlen${cold ? ' (auch aus der Cold-Wallet)' : ''}</button>`); b.onclick = () => { if (g.payBills(true)) done(); }; row.append(b); }
     if (g.papaHelpOk() && !g.billPayable(amt)) { const b = h('<button class="btn small">Papa um Hilfe bitten</button>'); b.onclick = () => { if (g.papaHelp()) { this.toast(`<b>Papa:</b> ${esc(PAPA_HELP[Math.min(PAPA_HELP.length - 1, (s.papaLoan?.help || 1) - 1)])}`, 'msg', 8000); done(); } }; row.append(b); }
     if (s.ev?.open?.id === 'mahnung' && g.has('loan') && s.chapter >= 2) { const b = h('<button class="btn small">Mit der Bank reden</button>'); b.onclick = () => { this.evSnooze = null; this.closeModal(); this.eventCard(); }; row.append(b); }
     if (this.kontoOk()) { const b = h('<button class="btn small">Details</button>'); b.onclick = () => this.phone('konto'); row.append(b); }
@@ -1758,7 +1789,8 @@ export class UI {
     let line = '';
     if (a && a.units.length) { const rev = a.units.reduce((x, u) => x + u.rev, 0) * sm.throttle; const cost = a.watt / 1000 * 24 * sm.elec; line = `${fmtWatt(a.watt)} · <span class="${rev - cost >= 0 ? 'pos' : 'neg'}">${fmtUSD(rev - cost)}/Tag</span>`; }
     else if (def.kind === 'cooling') line = `kühlt ${fmtWatt(def.cool)}`;
-    if (a?.status && a.status !== 'ok') line += `<br/><span class="neg">${{ broken: 'Defekt', partial: 'Teilweise defekt', psu: 'Netzteil überlastet', incomplete: 'Unvollständig', noos: 'Kein Betriebssystem', nobit: 'Bitstream fehlt', empty: 'Leer', idle: 'Pausiert (unrentabel)', full: 'Anschluss voll', off: 'Aus' }[a.status] || ''}</span>`;
+    if (sm?.tripped && def.kind !== 'decor') line = '<span class="neg">Kein Strom – Sicherung raus</span>';
+    else if (a?.status && a.status !== 'ok') line += `<br/><span class="neg">${{ broken: 'Defekt', partial: 'Teilweise defekt', psu: 'Netzteil überlastet', incomplete: 'Unvollständig', noos: 'Kein Betriebssystem', nobit: 'Bitstream fehlt', empty: 'Leer', idle: 'Pausiert (unrentabel)', full: 'Anschluss voll', off: 'Aus' }[a.status] || ''}</span>`;
     if (o.items) line += `<br/>${o.items.length}/${def.slots} belegt`;
     el.innerHTML = `<b>${esc(def.name)}</b><br/>${line}`;
     el.style.left = pos[0] + 'px'; el.style.top = pos[1] + 'px';
@@ -1804,11 +1836,29 @@ export class UI {
     ctx.fillText(fmtDate(hist[0].d), 70, H - 6); ctx.fillText(fmtDate(hist[hist.length - 1].d), W - 150, H - 6);
     ctx.beginPath(); hist.forEach((p, i) => (i ? ctx.lineTo(x(i), y(vals[i])) : ctx.moveTo(x(i), y(vals[i])))); ctx.strokeStyle = '#ffb000'; ctx.lineWidth = 3; ctx.stroke();
   }
-  hint(text) { const e = $('#hint'); if (!text) e.classList.add('hidden'); else { e.textContent = text; e.classList.remove('hidden'); } }
+  hint(text) { this.hintBase = text || ''; this.drawHint(); }
+  drawHint() { const e = $('#hint'); if (!e) return; const t = this.hintBase || '', why = this.hintKind === 'place' ? this.placeWhyTxt : null; if (!t && !why) { e.classList.add('hidden'); return; } e.innerHTML = `${why ? `<b class="hint-why">${esc(why)}</b>${t ? ' · ' : ''}` : ''}${esc(t)}`; e.classList.remove('hidden'); }
   // Hinweis unten für Karte bzw. Platzieren – Tasten nach der Belegung (refreshKeys zeichnet neu)
   modeHint() { this.hint(this.hintKind === 'empire' ? `Ziehen = drehen · Rad = Zoom · ${K('map')} = zurück` : this.hintKind === 'place' ? `Klick = setzen · ${K('rotate')} = drehen · Rechtsklick = fertig` : null); }
 
   // ---------- Kern-Kreislauf: Belegung, Fertig-PCs, Bausätze, Teile-Lager, Einbau ----------
+  // Windows-Lizenz, die ein Bausatz hier noch kostet (ohne Linux und ohne Automatik) – gehört in die Amortisation
+  kitLic(fac) { const g = this.g; return g.skOn?.() && !g.osAutoOk?.(fac) && !g.knows?.('linux') ? g.osPrice('win') : 0; }
+  // Miet-Standort ohne Gerät: der Vertrag startet mit dem ersten Gerät (Game.rentStart ist pro Tag)
+  rentNote(fac) { const r = this.g.rentStart?.(fac) || 0; return r > 0 ? `Ab dem ersten Gerät: ${RENT_NAME[fac] || 'Miete'} ${this.money(r * 30.4)}/Monat` : ''; }
+  // Ziel-Zeile „… frei“: welche Tür? Im Haus Kellertür bzw. Haustür, sonst das Rolltor oder der Ausgang
+  unlockDoorText(id) {
+    const w = this.w; if (w.hoff) return id === 'keller' ? (w.facId === 'keller' ? 'zur Kellertür' : 'runter zur Kellertür') : 'raus zur Haustür';
+    const d = this.exitDoor(); return !d ? 'durch die Tür' : d.label === 'Rolltor' || d.label === 'Ausgang' ? `zum ${d.label}` : `zur ${d.label}`;
+  }
+  exitDoor() { const ds = (this.w.room?.doors || []).filter((d) => !d.auto); return ds.find((d) => d.label === 'Rolltor' || d.label === 'Ausgang') || ds[0] || null; } // Werkstatt: Rolltor statt „Tür zum Laden“
+  // Standort-Kärtchen: Anschluss ab 1.000 kW in MW, Kapazität in Geräten statt Stellplätzen (Regal/Rack/Container zählen sonst als einer), Miete mit Zuschlägen
+  kwText(kw) { return kw >= 1000 ? `${fmtNum(kw / 1000, kw % 1000 ? 1 : 0)} MW` : `${fmtNum(kw, kw % 1 ? 1 : 0)} kW`; }
+  capDevices(f) { if (!f || f.tier < 2) return null; const best = PLACEABLES.filter((d) => d.kind === 'holder' && (d.minTier || 0) <= f.tier && d.slots > 1).sort((a, b) => b.slots - a.slots)[0]; return best ? { n: best.slots * f.slots, in: { shelf: 'Regalen', rack: 'Racks', container: 'Containern' }[best.id] || 'Halterungen' } : null; }
+  facRent(id) { const f = FACILITY[id], g = this.g; if (!f?.rent) return 0; if (g.rentStart) { const r = g.rentStart(id); if (r > 0) return r * 30.4; } return f.rent * (g.relFx?.('rent', id) ?? 1); } // Game.fx('rent') ist 0, solange der Standort ruht – hier zählt der Vertrag
+  // Sicherung raus (facSummary.tripped): Last gegen Anschluss und der kürzeste Ausweg
+  tripText(fac) { const sm = this.g.summary[fac]; return sm ? `Kein Strom – Last ${fmtNum(sm.watt / 1000, 1)} von ${fmtNum(sm.capKw, 1)} kW` : 'Kein Strom'; }
+  tripNext(fac) { const g = this.g, nx = FACILITY[fac]?.power?.[(g.s.fac[fac]?.power || 0) + 1]; return `Ein Gerät ausschalten${nx && g.has('company') ? ` oder ${nx.label} (${this.budeName()})` : ''}.`; }
   roiText(roi) { return Number.isFinite(roi) ? `amortisiert in ${Math.max(1, Math.round(roi)).toLocaleString('de-DE')} Tagen` : 'lohnt sich hier nicht'; }
   monthYear(d) { const [y, m] = d.split('-'); return `${['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'][+m - 1]} ${y}`; }
   capInfo(fac) {
@@ -1838,9 +1888,10 @@ export class UI {
     const entry = r ? null : this.rigEntry(it, fac, rd), price = r ? r.price : entry ? entry.price : cp;
     const cfg = r ? { type: r.type, mobo: r.mobo, cpu: r.cpu, psu: r.psu, gpu: r.gpu, n: r.n } : null;
     const per = (x) => `<b class="${x.net >= 0 ? 'pos' : 'neg'}">${x.net >= 0 ? '+' : ''}${fmtUSD(x.net)}/Tag</b>`;
-    const spec = r ? `${lock ? 'Bausatz' : 'Fertig'}: ${r.n}× ${esc(PART[r.gpu].name)} · ${fmtWatt(r.watt)}<br/>schürft ≈ ${per(r)} · ${this.roiText(r.roi)}` : entry ? `Einstieg: 1× ${esc(PART[entry.gpu].name)} · ${fmtWatt(entry.watt)}<br/>schürft ≈ ${per(entry)}` : esc(it.desc || '');
+    const spec = r ? `${lock ? 'Bausatz' : 'Fertig'}: ${r.n}× ${esc(PART[r.gpu].name)} · ${fmtWatt(r.watt)}<br/>schürft ≈ ${per(r)} · ${this.roiText(lock ? (r.net > 0 ? (r.price + this.kitLic(fac)) / r.net : Infinity) : r.roi)}` : entry ? `Einstieg: 1× ${esc(PART[entry.gpu].name)} · ${fmtWatt(entry.watt)}<br/>schürft ≈ ${per(entry)}` : esc(it.desc || '');
     const fd = full ? 'data-full="1"' : '', warn = r && !full ? this.rigWarn(fac, r.watt) : '', cid = g.readyBy(it.id), slots = this.rigSlots(it);
-    const main = !r ? '' : lock ? `<button class="btn small primary wide rc-kit" data-p="${r.price}" ${fd} ${full ? 'disabled' : ''} title="${pm ? 'Gehäuse und Teile kommen morgen im Paket – auspacken, aufstellen, selbst einbauen' : 'Gehäuse wird aufgestellt, die Teile liegen im Lager – selbst einbauen'}">${pm ? 'Bausatz bestellen' : 'Als Bausatz'} · ${this.money(r.price)}</button>` : `<button class="btn small primary wide rc-ready" data-p="${r.price}" ${fd} ${full ? 'disabled' : ''} title="${cid ? `Fertig montiert von ${esc(CONTACT[cid].name)} · ${Math.round(g.buildFee(it.id) * 100)} % Montage` : 'Fertig montiert'}">${pm ? 'Fertig bestellen' : 'Fertig bestückt'} · ${this.money(r.price)}</button>`;
+    const loss = !!r && !(r.net > 0), pc = loss ? '' : 'primary'; // Vorschlag macht Verlust: Knopf neutral, Klick auf die Karte öffnet den Konfigurator
+    const main = !r ? '' : lock ? `<button class="btn small ${pc} wide rc-kit" data-p="${r.price}" ${fd} ${full ? 'disabled' : ''} title="${pm ? 'Gehäuse und Teile kommen morgen im Paket – auspacken, aufstellen, selbst einbauen' : 'Gehäuse wird aufgestellt, die Teile liegen im Lager – selbst einbauen'}">${pm ? 'Bausatz bestellen' : 'Als Bausatz'} · ${this.money(r.price)}</button>` : `<button class="btn small ${pc} wide rc-ready" data-p="${r.price}" ${fd} ${full ? 'disabled' : ''} title="${cid ? `Fertig montiert von ${esc(CONTACT[cid].name)} · ${Math.round(g.buildFee(it.id) * 100)} % Montage` : 'Fertig montiert'}">${pm ? 'Fertig bestellen' : 'Fertig bestückt'} · ${this.money(r.price)}</button>`;
     const save = !r && !full && entry; // nichts bezahlbar: statt eines leeren Kastens „Spar noch X $“
     const card = h(`<div class="item rigc ${full || price > g.s.cash ? 'dis' : ''}" data-rig="1" data-price="${price}" data-fp="${price}" data-id="${it.id}" ${save ? 'data-save="1"' : ''} ${fd}><div class="t"><span>${esc(it.name)}${isNew ? '<span class="new">NEU</span>' : ''}</span><span class="p">${save ? 'ab ' : ''}${this.money(price)}</span></div><div class="s">${spec}<br/><span class="rc-dim">bis ${slots} ${slots === 1 ? 'Grafikkarte' : 'Grafikkarten'}${full || !g.has('rigs') ? '' : ` · Platz ${g.slotsUsed(fac)}/${g.slotsMax(fac)}`}</span>${warn ? `<br/><b class="rc-warn">${warn}</b>` : ''}</div>${lock && cid ? this.lockLine(cid) : ''}<div class="miss ${save ? 'rc-save' : ''}">${full ? (pm && g.pendingSlots() ? 'Kein Platz mehr – Bestelltes belegt die letzten Plätze' : 'Kein Platz mehr – Zeit für einen größeren Standort') : save ? this.saveText(price) : ''}</div>${main}<div class="rc-row"><button class="btn small rc-cfg" data-p="0" ${fd} ${full ? 'disabled' : ''} title="Teile selbst wählen${lock ? '' : ': als Bausatz oder fertig montiert'}">Selbst bauen</button><button class="btn small rc-case" data-p="${cp}" ${fd} ${full || cp > g.s.cash ? 'disabled' : ''} title="Leeres Gehäuse – Teile einzeln einbauen">Gehäuse · ${this.money(cp)}</button></div></div>`);
     try { const url = this.w.thumbnail(it.id); if (url) card.prepend(h(`<div class="thumb"><img alt="" src="${url}"/></div>`)); } catch (e) { /* ohne Vorschau weiter */ }
@@ -1858,7 +1909,7 @@ export class UI {
     card.querySelector('.rc-case').onclick = caseOnly;
     card.querySelector('.rc-cfg').onclick = go(() => this.configurator(it.id, null, true));
     this.lockWire(card);
-    card.onclick = r ? (lock ? kit : ready) : save ? go(() => this.configurator(it.id, null, true)) : caseOnly;
+    card.onclick = r && !loss ? (lock ? kit : ready) : r || save ? go(() => this.configurator(it.id, null, true)) : caseOnly;
     return card;
   }
   // Wie viele Grafikkarten passen wirklich? (Rahmen und das Mainboard mit den meisten Plätzen, das es gerade gibt)
@@ -1914,7 +1965,7 @@ export class UI {
   rigWarn(fac, watt) {
     const sm = this.g.summary?.[fac]; if (!sm || sm.tripped || !watt) return '';
     const rent = this.g.rentStart?.(fac) || 0; // erstes Gerät an einem Miet-Standort: der Mietvertrag startet (sonst ruht er)
-    return sm.watt + watt > sm.capKw * 1000 ? 'Anschluss reicht nicht – erst Strom ausbauen' : sm.temp + (12 * watt) / Math.max(1, sm.cool) > 38 ? 'Wird hier zu heiß – erst Kühlung aufstellen' : rent > 0 ? `Startet die Miete: −${fmtUSD(rent)}/Tag` : '';
+    return sm.watt + watt > sm.capKw * 1000 ? 'Anschluss reicht nicht – erst Strom ausbauen' : sm.temp + (12 * watt) / Math.max(1, sm.cool) > 38 ? 'Wird hier zu heiß – erst Kühlung aufstellen' : rent > 0 ? this.rentNote(fac) : '';
   }
   lastBuildCard(fac) {
     const g = this.g, lb = g.s.lastBuild; if (!lb || g.buildBlocked(lb) || !g.placeableAllowed(PLACEABLE[lb.type], fac)) return null;
@@ -1940,7 +1991,7 @@ export class UI {
     if (pm) { // Paket-Modus: bestellen statt hinstellen – morgen früh vor der Tür, dann „Ausgepackt“ → Aufstellen
       if (!g.orderBuild(cfg, fac, ready)) { this.toast('Bestellen ging nicht.', 'bad'); return; }
       if (this.modalKind === 'config') this.closeModal();
-      this.ordered(`${cfg.type === 'tower' ? (ready ? 'Mining-PC' : 'PC-Bausatz') : PLACEABLE[cfg.type].name}${ready ? (cfg.type === 'tower' ? '' : ' (fertig bestückt)') : cfg.type === 'tower' ? '' : ' als Bausatz'}${st.n ? ` mit ${st.n}× ${PART[cfg.gpu]?.name || 'Karte'}` : ''}`, ready ? '' : ' Die Teile kommen mit ins Paket.');
+      this.ordered(`${cfg.type === 'tower' ? (ready ? 'Mining-PC' : 'Mining-PC (Bausatz)') : PLACEABLE[cfg.type].name}${ready ? (cfg.type === 'tower' ? '' : ' (fertig bestückt)') : cfg.type === 'tower' ? '' : ' als Bausatz'}${st.n ? ` mit ${st.n}× ${PART[cfg.gpu]?.name || 'Karte'}` : ''}`, ready ? '' : ' Die Teile kommen mit ins Paket.');
       if (document.body.classList.contains('show-build')) this.build(true); return;
     }
     this.resume();
@@ -1966,7 +2017,9 @@ export class UI {
     if (t?.stock) { // aus dem Bestand „Ausgepackt“: gleich das nächste gleiche Stück, solange eins da ist und Platz bleibt
       const left = g.stockGroups().find((x) => x.key === t.stock)?.n || 0;
       if (left && g.slotOk(fac, d)) { this.hint(`${n} aufgestellt · Klick = noch eins (${left} übrig) · ${K('rotate')} = drehen · Rechtsklick = fertig`); return true; }
-      if (empty) this.toast(o.kit ? 'Bausatz steht – Teile einbauen' : 'Steht – jetzt bestücken', 'good', 3500);
+      let moved = false; try { moved = JSON.parse(t.stock)[6] === 1; } catch (e) { moved = false; } // Umzugskiste (Game.stockKey): das Gerät stand schon so in der Wohnung
+      if (moved) this.toast(o.parts && !(o.parts.mobo && o.parts.cpu && o.parts.psu) ? 'Wieder aufgestellt – Teile fehlen noch' : 'Wieder aufgestellt', 'good', 3000);
+      else if (empty) this.toast(o.kit ? 'Bausatz steht – Teile einbauen' : 'Steht – jetzt bestücken', 'good', 3500);
       if (left) this.toast('Hier ist kein Platz mehr.', 'info', 3500);
       return false;
     }
@@ -1985,7 +2038,7 @@ export class UI {
   configurator(type, cfg0 = null, fromShop = false) {
     const g = this.g, fac = g.s.current;
     const base = cfg0 || this.likeMyPc(type) || g.readyRig(type, fac, g.s.cash, false) || { type };
-    const cfg = { type: base.type || type, mobo: base.mobo, cpu: base.cpu, psu: base.psu, gpu: base.gpu, n: Math.max(1, base.n ?? 1) };
+    const cfg = { type: base.type || type, mobo: base.mobo, cpu: base.cpu, psu: base.psu, gpu: base.gpu, n: Math.max(1, base.n ?? 1), psuWant: base.psuWant ?? base.psu }; // psuWant: das gewählte Netzteil – automatisch hochgestuft wird nur, solange es nicht reicht
     const body = h(`<div class="cfgr"><h2>PC zusammenstellen</h2><p class="cf-x"></p><div class="cf-grid"></div><div class="cf-sum"></div><div class="cf-go"></div></div>`);
     const grid = body.querySelector('.cf-grid'), sum = body.querySelector('.cf-sum'), goEl = body.querySelector('.cf-go'), el = g.elecPrice(fac), cfx = body.querySelector('.cf-x');
     const val = (it) => { const c = g.bestCoin(it.hash, it.vram); const r = c ? g.revenueFor(it.hash, c, it.vram) : 0; return r - (it.watt / 1000) * 24 * el; }; // Strom wie im Inspektor (Pauschale = 0)
@@ -1998,7 +2051,7 @@ export class UI {
       // Auswahlfeld – oder bei nur einer Möglichkeit eine Textzeile
       const sel = (lab, list, cur, txt, key, num = false) => {
         if (list.length === 1) { cfg[key] = num ? +list[0].id : list[0].id; const r = h(`<div class="cf-r one"><span>${lab}</span><b>${esc(txt(list[0]))}</b></div>`); grid.append(r); return r; }
-        const r = h(`<label class="cf-r"><span>${lab}</span><select>${list.map((it) => `<option value="${it.id}" ${String(it.id) === String(cur) ? 'selected' : ''}>${esc(txt(it))}</option>`).join('')}</select></label>`); r.querySelector('select').onchange = (e) => { cfg[key] = num ? +e.target.value : e.target.value; if (key === 'type' || key === 'mobo') cfg.n = Math.max(cfg.n, 1); render(); }; grid.append(r); return r;
+        const r = h(`<label class="cf-r"><span>${lab}</span><select>${list.map((it) => `<option value="${it.id}" ${String(it.id) === String(cur) ? 'selected' : ''}>${esc(txt(it))}</option>`).join('')}</select></label>`); r.querySelector('select').onchange = (e) => { cfg[key] = num ? +e.target.value : e.target.value; if (key === 'psu') cfg.psuWant = cfg.psu; if (key === 'type' || key === 'mobo') cfg.n = Math.max(cfg.n, 1); render(); }; grid.append(r); return r;
       };
       sel('Gehäuse', rigs, cfg.type, (it) => `${it.name} · ${this.money(g.itemPrice(it))}`, 'type');
       const mbl = g.partList('mobo'); if (!mbl.some((x) => x.id === cfg.mobo)) cfg.mobo = mbl[0]?.id;
@@ -2011,13 +2064,15 @@ export class UI {
       const cap = g.buildCap(cfg); cfg.n = Math.max(1, Math.min(cfg.n, cap));
       sel('Anzahl', Array.from({ length: Math.max(1, cap) }, (_, i) => ({ id: i + 1 })), cfg.n, (it) => `${it.id} ${it.id === 1 ? 'Grafikkarte' : 'Grafikkarten'}`, 'n', true); // mindestens eine Karte
       const w0 = 25 + [cfg.mobo, cfg.cpu].filter(Boolean).reduce((a, id) => a + (PART[id].watt || 0), 0) + (cfg.gpu ? PART[cfg.gpu].watt * cfg.n : 0);
-      const psl = [...g.partList('psu')].sort((a, b) => a.cap - b.cap), fit = psl.find((x) => x.cap * np >= w0);
-      if (!psl.some((x) => x.id === cfg.psu) || (fit && PART[cfg.psu]?.cap * np < w0)) cfg.psu = fit?.id || psl[0]?.id; // zu schwach: gleich das passende
+      const psl = [...g.partList('psu')].sort((a, b) => a.cap - b.cap), fit = psl.find((x) => x.cap * np >= w0), want = psl.find((x) => x.id === cfg.psuWant);
+      cfg.psu = want && want.cap * np >= w0 ? want.id : fit?.id || psl[psl.length - 1]?.id; // zu schwach: das kleinste passende; werden die Karten wieder kleiner, zurück zum gewählten – reicht keins: das größte
       sel(np > 1 ? 'Netzteile (2 Stück)' : 'Netzteil', psl.filter((x) => x.cap * np >= w0).length ? psl.filter((x) => x.cap * np >= w0) : psl, cfg.psu, (it) => `${it.name} · ${it.cap * np} W · ${this.money(g.itemPrice(it) * np)}`, 'psu');
       const kit = g.buildStats(cfg, fac, false, g.s.day, el), rd = g.buildStats(cfg, fac, true, g.s.day, el), algo = kit.coin ? g.coinAlgo(kit.coin) : null;
+      const osTxt = !g.skOn?.() || g.osAutoOk?.(fac) ? '' : g.knows?.('linux') ? 'Linux · gratis' : `Windows 7 · ${this.money(g.osPrice('win'))}`, lic = this.kitLic(fac); // Bausatz kommt ohne System: Lizenz gehört in die Rechnung
+      const roiKit = kit.net > 0 ? (kit.price + lic) / kit.net : Infinity, noPsu = !fit && w0 > 0;
       const cn = kit.coin ? kit.rev / (g.price(kit.coin) || 1) : 0;
       const pausch = el === 0 && kit.watt > 0;
-      sum.innerHTML = `<div class="kv"><div class="k">Rechenleistung</div><div class="v">${algo ? fmtHash(kit.hash[algo] || 0, algo) : '–'}</div><div class="k">Verbrauch</div><div class="v ${kit.cap && kit.watt > kit.cap ? 'neg' : ''}">${fmtWatt(kit.watt)} von ${fmtWatt(kit.cap)}</div><div class="k">Ertrag / Tag</div><div class="v pos">${kit.coin ? `≈ ${cn >= 10 ? Math.round(cn).toLocaleString('de-DE') : fmtCoin(cn)} ${kit.coin} <span style="color:var(--dim)">(${fmtUSD(kit.rev)})</span>` : '–'}</div><div class="k">Strom</div><div class="v ${pausch ? 'pos' : 'neg'}">${pausch ? 'Pauschale in der Warmmiete' : `−${fmtUSD(kit.rev - kit.net)}/Tag`}</div>${pausch ? '' : `<div class="k">Gewinn / Tag</div><div class="v"><b class="${kit.net >= 0 ? 'pos' : 'neg'}">${fmtUSD(kit.net)}</b></div>`}<div class="k">Amortisation</div><div class="v">${Number.isFinite(kit.roi) ? `${Math.round(lock ? kit.roi : rd.roi)} Tage` : 'lohnt sich hier nicht'}</div></div>${kit.why ? `<div class="cf-why">${esc(kit.why)}</div>` : ''}`;
+      sum.innerHTML = `<div class="kv"><div class="k">Rechenleistung</div><div class="v">${algo ? fmtHash(kit.hash[algo] || 0, algo) : '–'}</div><div class="k">Verbrauch</div><div class="v ${kit.cap && kit.watt > kit.cap ? 'neg' : ''}">${fmtWatt(kit.watt)} von ${fmtWatt(kit.cap)}</div><div class="k">Ertrag / Tag</div><div class="v pos">${kit.coin ? `≈ ${cn >= 10 ? Math.round(cn).toLocaleString('de-DE') : fmtCoin(cn)} ${kit.coin} <span style="color:var(--dim)">(${fmtUSD(kit.rev)})</span>` : '–'}</div><div class="k">Strom</div><div class="v ${pausch ? 'pos' : 'neg'}">${pausch ? 'Pauschale in der Warmmiete' : `−${fmtUSD(kit.rev - kit.net)}/Tag`}</div>${pausch ? '' : `<div class="k">Gewinn / Tag</div><div class="v"><b class="${kit.net >= 0 ? 'pos' : 'neg'}">${fmtUSD(kit.net)}</b></div>`}${osTxt ? `<div class="k">System</div><div class="v">${osTxt}${lock ? '' : ' <span style="color:var(--dim)">(fertig: drauf)</span>'}</div>` : ''}<div class="k">Amortisation</div><div class="v">${Number.isFinite(lock ? roiKit : rd.roi) ? `${Math.max(1, Math.round(lock ? roiKit : rd.roi)).toLocaleString('de-DE')} Tage` : 'lohnt sich hier nicht'}</div></div>${noPsu ? '<div class="cf-why">Kein Netzteil schafft das – weniger Karten.</div>' : kit.why ? `<div class="cf-why">${esc(kit.why)}</div>` : ''}`;
       const pm = g.parcelMode(), full = pm ? !g.orderRoomOk(PLACEABLE[cfg.type]) : !g.slotOk(fac, PLACEABLE[cfg.type]);
       const bk = h(`<button class="btn big ${lock ? 'primary' : ''}" ${full || !kit.ok || kit.price > g.s.cash ? 'disabled' : ''} title="Gehäuse wird aufgestellt, die Teile liegen im Lager – selbst einbauen">${pm ? 'Bausatz bestellen' : 'Bausatz'} · ${this.money(kit.price)}</button>`);
       bk.onclick = () => this.startBuild(cfg, false); goEl.append(bk);
@@ -2052,7 +2107,7 @@ export class UI {
     const kb = this.kitsBar(fac); if (kb) list.append(kb);
     const val = (it) => { const c = g.bestCoin(it.hash, it.vram); const r = c ? g.revenueFor(it.hash, c, it.vram) : 0; return { c, r, net: r - (it.watt / 1000) * 24 * el }; };
     let parts = g.partList(T); if (T === 'gpu') parts = [...parts].sort((a, b) => val(b).net / g.itemPrice(b) - val(a).net / g.itemPrice(a)); if (T === 'psu') parts = [...parts].sort((a, b) => a.cap - b.cap);
-    const bestId = T === 'gpu' && parts.length > 1 ? parts[0]?.id : null; // „Bester Wert“ nur, wenn es mehr als eine Karte gibt
+    const bestId = T === 'gpu' && parts.length > 1 && val(parts[0]).net > 0 ? parts[0]?.id : null; // „Bester Wert“ nur, wenn es mehr als eine Karte gibt – und nur mit Gewinn
     for (const it of parts) {
       const price = g.itemPrice(it), n = g.bagN(it.id), isNew = g.s.day - it.releaseDay < 120;
       let spec = '';
@@ -2108,9 +2163,9 @@ export class UI {
     for (const [t, lab, id, idx] of rows) {
       const key = `${t}:${idx}`, locked = (t === 'cpu' || t === 'gpu') && !p.mobo, it = id ? PART[id] : null, isOpen = open === key, noSwap = !!it && t !== 'gpu' && !swapOk;
       const bagN = g.bagList(t).filter((b) => b.n >= (t === 'psu' ? np : 1)).length, pendT = Object.entries(pend).filter(([pid]) => PART[pid]?.type === t).reduce((a, [, n]) => a + n, 0);
-      const fr = t === 'gpu' && idx >= 0 && !it ? `Platz ${idx + 1} von ${cap} frei` : 'frei', bagT = g.bagList(t).filter((b2) => b2.n >= (t === 'psu' ? np : 1)).reduce((a, b2) => a + b2.n, 0);
+      const fr = t === 'gpu' && idx >= 0 && !it ? `Steckplatz ${idx + 1} · frei` : 'frei', bagT = g.bagList(t).filter((b2) => b2.n >= (t === 'psu' ? np : 1)).reduce((a, b2) => a + b2.n, 0);
       const one = !it && !locked && !isOpen ? g.bagList(t).filter((b2) => b2.n >= (t === 'psu' ? np : 1) && !g.psuWhy(o, b2.id)) : []; // genau ein passendes Teil im Lager: ein Klick baut es ein
-      const row = h(`<div class="pcb-step ${it ? 'done' : locked ? 'locked' : 'free'} ${isOpen ? 'open' : ''}"><span class="ic">${partSvg(t)}${it ? '<i class="tick"></i>' : ''}</span><div class="tx"><b>${lab}</b><span>${it ? esc(it.name) : locked ? 'Erst ein Mainboard einbauen' : bagN && !(t === 'gpu' && idx > p.gpus.length) ? `${fr} · ${bagT} im Lager` : pendT && !(t === 'gpu' && idx > p.gpus.length) ? `${fr} · ${pendT} unterwegs` : fr}</span></div>${locked || noSwap ? '' : `<button class="btn small ${!it ? 'primary' : ''}" ${one.length === 1 ? `title="${esc(one[0].part.name)} aus dem Lager"` : ''}>${isOpen ? 'Zu' : it ? 'Tauschen' : 'Einbauen'}</button>`}</div>`);
+      const row = h(`<div class="pcb-step ${it ? 'done' : locked ? 'locked' : 'free'} ${isOpen ? 'open' : ''}"><span class="ic">${partSvg(t)}${it ? '<i class="tick"></i>' : ''}</span><div class="tx"><b>${lab}</b><span>${it ? esc(it.name) : locked ? 'Erst ein Mainboard einbauen' : bagN && !(t === 'gpu' && idx > p.gpus.length) ? `${fr} · ${bagT} im Lager` : pendT && !(t === 'gpu' && idx > p.gpus.length) ? `${fr} · ${pendT} unterwegs` : fr}</span></div>${locked || noSwap ? '' : `<button class="btn small ${!it ? 'primary' : ''}" ${one.length === 1 ? `title="${esc(one[0].part.name)} aus dem Lager"` : ''}>${isOpen ? 'Zu' : it ? 'Ändern…' : bagN || one.length ? 'Einbauen' : 'Kaufen…'}</button>`}</div>`);
       const b = row.querySelector('button');
       if (b) b.onclick = () => { if (one.length === 1) { install(one[0].id, null); return; } this.rbOpen = isOpen ? null : { uid, key }; this.w.ghostPart?.(null); this.inspect(uid); };
       sec.append(row);
@@ -2139,7 +2194,7 @@ export class UI {
       for (const x of shop) {
         const si = t === 'gpu' && id ? idx : null, pl = g.buyPlan(o, x.id, si) || { why: 'Geht nicht' }, price = pl.total ?? g.itemPrice(x) * (t === 'psu' ? np : 1);
         const tip = pl.why || (pm ? (pl.psu ? `Bestellen – mit ${PART[pl.psu].name} (+${fmtUSD(pl.extra)}), weil das Netzteil sonst nicht reicht. Morgen früh im Paket.` : 'Bestellen – morgen früh im Paket, dann aus dem Lager einbauen') : pl.psu ? `Kaufen und gleich einbauen – mit ${PART[pl.psu].name} (+${fmtUSD(pl.extra)}), weil das Netzteil sonst nicht reicht. Das alte kommt ins Lager.` : 'Kaufen und gleich einbauen');
-        const c = h(`<div class="rb-opt"><span><b>${esc(x.name)}</b> <em>${t === 'gpu' ? `${x.watt} W` : t === 'psu' ? `${x.cap} W` : t === 'mobo' ? `${x.slots} Plätze` : `${x.watt} W`}</em></span><button class="btn small" ${pl.why || price > g.s.cash ? 'disabled' : ''} title="${esc(tip)}">${pm ? (pl.psu ? 'Bestellen + Netzteil' : 'Bestellen') : pl.psu ? 'Kaufen + Netzteil' : 'Kaufen'} · ${this.money(price)}</button></div>`);
+        const c = h(`<div class="rb-opt"><span><b>${esc(x.name)}</b> <em>${((sp) => (x.name.includes(sp) ? '' : sp))(t === 'psu' ? `${x.cap} W` : t === 'mobo' ? `${x.slots} Plätze` : `${x.watt} W`)}</em></span><button class="btn small" ${pl.why || price > g.s.cash ? 'disabled' : ''} title="${esc(tip)}">${pm ? (pl.psu ? 'Bestellen + Netzteil' : 'Bestellen') : pl.psu ? 'Kaufen + Netzteil' : 'Kaufen'} · ${this.money(price)}</button></div>`);
         c.onmouseenter = () => this.w.ghostPart?.(uid, t, x.id); c.onmouseleave = () => this.w.ghostPart?.(null);
         c.querySelector('button').onclick = () => buyIn(x.id, si);
         pick.append(c);

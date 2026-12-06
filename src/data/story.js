@@ -35,7 +35,7 @@ export const PEOPLE = {
 export const talkWho = (s, who) => (who === 'deniz' && s.flags.denizLeft && !s.flags.denizReturned ? 'tech' : who);
 
 export const TALK = [
-  // ===================== Opa Heinz (im Hobbyraum im Keller deines Hauses – er hat das Haus 1971 verkabelt) =====================
+  // ===================== Opa Heinz (im Hobbyraum im Keller von Herrn Krauses Altbau – er hat das Haus 1971 verkabelt) =====================
   { who: 'opa', ch: [1, 2], lines: [
     'Starkstrom im Keller. Deine Oma hätte mich dafür erschlagen. Und dann gefragt, ob es jetzt wärmer wird.',
     'Ich hab 1962 mein erstes Radio gebaut. Röhren, Lötzinn, verbrannte Finger. Du machst im Grunde dasselbe, nur mit mehr Lüftern.',
@@ -310,7 +310,7 @@ export const KEEPSAKES = [
   {
     id: 'radio', fac: 'keller', spot: [0.34, 0.0, 4.855, Math.PI / 2], label: 'Altes Röhrenradio', name: 'Opas Röhrenradio, 1962',
     text: 'Hinter dem Heizkessel, unter einer Decke im Gerümpel vom Vormieter: ein Holzradio mit Stoffbespannung. Innen klebt ein Zettel in Opas Schrift: <b>„Mein erstes. Gebaut 1962, für Lisbeth. Rauscht nie.“</b> Du drehst am Knopf – und es knistert tatsächlich.',
-    gain: 'Opa +1 · +40 Erfahrung', reward: { rel: { opa: 1 }, xp: { hw: 40 }, msg: { from: 'Opa Heinz', text: 'Das Radio! Das hab ich 1971 dem alten Krause geliehen, als ich in deinem Haus die Leitungen gezogen hab – und nie zurückgekriegt. Behalt es, Junge. Und dreh ab und zu Kurzwelle.' } },
+    gain: 'Opa +1 · +40 Erfahrung', reward: { rel: { opa: 1 }, xp: { hw: 40 }, msg: { from: 'Opa Heinz', text: 'Das Radio! Das hab ich 1971 dem alten Krause geliehen, als ich bei ihm im Haus die Leitungen gezogen hab – und nie zurückgekriegt. Behalt es, Junge. Und dreh ab und zu Kurzwelle.' } },
   },
   {
     id: 'loetkolben', fac: 'werkstatt', spot: [2.68, 0.0, 0.22, 1.5], label: 'Alter Lötkolben', name: 'Papas erster Lötkolben', // hinter dem Werkbank-Bein (x 2,8), wie im Text

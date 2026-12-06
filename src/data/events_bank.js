@@ -2,6 +2,10 @@
 // chain: true – kommt nie nach Kalender, nur über Game.openEvent. Wird in game.js an EVENTS/EVENT angehängt.
 import { usd } from './events.js';
 
+// Aufschub, obwohl nur noch die Insolvenz hilft: höchstens DEFER_MAX-mal je Krise (s.bankDefer = { n, d }; nach 45 Tagen ohne Gespräch zählt es neu)
+const DEFER_MAX = 3;
+const deferN = (g) => { const b = g.s.bankDefer; return b && (g.s.day || 0) - b.d <= 45 ? b.n || 0 : 0; };
+
 export const BANK_EVENTS = [
   {
     id: 'bank', chain: true, from: 'Lindentaler Bank', title: 'Bankgespräch', expire: 7, fallback: 1,
@@ -52,9 +56,10 @@ export const BANK_EVENTS = [
       },
       {
         label: 'Um Aufschub bitten',
-        hint: 'Die Bank meldet sich in zwei Wochen wieder · Zinsen laufen weiter',
-        fx: { log: 'Bankgespräch: Aufschub erbeten' },
-        reply: '<b>Herr Albers:</b> Zwei Wochen. Dann reden wir noch einmal.',
+        hint: (g) => { const n = deferN(g); return `Die Bank meldet sich in zwei Wochen wieder · Zinsen laufen weiter${g.insolvencyOk() ? ` · noch ${DEFER_MAX - n}× möglich` : ''}`; },
+        show: (s, h, g) => !g.insolvencyOk() || deferN(g) < DEFER_MAX, // nichts anderes geht mehr: höchstens DEFER_MAX-mal vertrösten, dann nur noch echte Wege
+        fx: (g) => ({ do: () => { const s = g.s, n = deferN(g); s.bankDefer = { n: g.insolvencyOk() ? n + 1 : n, d: s.day || 1 }; }, log: 'Bankgespräch: Aufschub erbeten' }),
+        reply: (g) => (g.insolvencyOk() && deferN(g) >= DEFER_MAX ? '<b>Herr Albers:</b> Zwei Wochen. Das war das letzte Mal, Herr Brandt.' : '<b>Herr Albers:</b> Zwei Wochen. Dann reden wir noch einmal.'),
       },
     ],
   },

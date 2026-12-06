@@ -46,7 +46,7 @@ export function siteNet(g, id) {
   if (sm.tripped) return -rent;
   return sm.rev * sm.throttle - Math.max(0, sm.watt / 1000 * 24 - g.solarKwh(id)) * sm.elec - rent;
 }
-const rentSites = (g) => g.s.unlocked.filter((id) => g.siteRent(id) > 0);
+const rentSites = (g) => g.s.unlocked.filter((id) => id !== 'kinder' && id !== 'keller' && g.siteRent(id) > 0); // „Alle Standorte im Plus“: ohne Wohnung und Keller (dort wohnst bzw. bastelst du, keine Miet-Halle)
 const siteNames = (ids) => ids.map((id) => FACILITY[id]?.short || id).join(', ');
 // Hallen, die man über den Ausbau „… kaufen“ (world.js UPGRADES) besitzen kann – gemietet, solange der Ausbau fehlt
 const HALL_BUY = { halle: 'buyhall', rz: 'buyrz', fjord: 'buyfjord' };

@@ -184,6 +184,7 @@ export class World {
     this.ghostOk = new THREE.MeshStandardMaterial({ color: 0xbfe6ff, transparent: true, opacity: 0.35, emissive: 0x6fb8ff, emissiveIntensity: 0.25, depthWrite: false });
     this.ghostBad = new THREE.MeshStandardMaterial({ color: 0xff7a72, transparent: true, opacity: 0.38, emissive: 0xff4a40, emissiveIntensity: 0.2, depthWrite: false });
     this.ghostOk.userData.shared = this.ghostBad.userData.shared = true;
+    this.placeWhy = null; // Grund für einen roten Platz (setPlaceWhy → onPlaceWhy)
     this.footprint = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ color: 0xbfe6ff, transparent: true, opacity: 0.2, depthWrite: false }));
     this.footprint.rotation.x = -Math.PI / 2; this.footprint.visible = false; this.scene.add(this.footprint);
     this.gridHelper = null;
@@ -523,12 +524,26 @@ export class World {
     let x0 = 9, x1 = -9, z0 = 9, z1 = -9, top = 0; const heights = [0, 0, 0, 0];
     list.forEach((p, i) => {
       let g = have.get(p.id);
-      if (!g) { g = parcelModel(p.label, typeof p.id === 'number' ? p.id : String(p.id).length * 7 + i); g.userData.pid = p.id; g.traverse((m) => { m.userData.parcel = p.id; m.userData.parcelLabel = p.label; }); h.parcels.add(g); }
+      if (!g) { g = parcelModel(p.label, typeof p.id === 'number' ? p.id : String(p.id).length * 7 + i, this.parcelKind(p.items)); g.userData.pid = p.id; g.traverse((m) => { m.userData.parcel = p.id; m.userData.parcelLabel = p.label; }); h.parcels.add(g); }
       const sI = i % 4, [sx, sz, ry] = slots[sI], [w, hh, d] = g.userData.size;
       g.position.set(bx + sx, heights[sI], bz + sz); g.rotation.y = ry + (i >= 4 ? (sI % 2 ? -0.1 : 0.1) : 0); heights[sI] += hh; // obere Lage leicht verdreht, ragt aber nicht ins Nachbarpaket
       x0 = Math.min(x0, bx + sx - w / 2); x1 = Math.max(x1, bx + sx + w / 2); z0 = Math.min(z0, bz + sz - d / 2); z1 = Math.max(z1, bz + sz + d / 2); top = Math.max(top, heights[sI]);
     });
     h.parcelSolid = list.length ? { x0: x0 - 0.04, x1: x1 + 0.04, z0: z0 - 0.04, z1: z1 + 0.04, y0: -0.1, y1: top } : null;
+  }
+  // Kartongröße nach Inhalt: Gehäuse kommt im hohen Karton (mit Teilen: zweiter Karton obendrauf), Miner und viele Teile im großen
+  parcelKind(items) {
+    if (!Array.isArray(items) || !items.length) return null;
+    let place = 0, dev = 0, mid = 0, n = 0;
+    for (const it of items) {
+      const k = it.n || 1; n += it.k === 'place' ? 1 : k;
+      if (it.k === 'place') { const d = PLACEABLE[it.type]; if (d?.kind === 'rig' || d?.kind === 'holder') place++; else dev++; if (it.kit && Object.values(it.kit).some((v) => (Array.isArray(v) ? v.length : v))) n++; } // Bausatz: Teile liegen im eigenen Karton bei
+      else if (it.k === 'dev') dev += k;
+      else if (it.k === 'part' && ['gpu', 'psu', 'mobo'].includes(PART[it.id]?.type)) mid += k;
+    }
+    if (place) return n > 1 ? 'kit' : 'xl';
+    if (dev || n >= 4) return 'l';
+    return mid ? 'm' : 's';
   }
   pickParcel(id) {
     const g = this.house?.parcels.children.find((c) => c.userData.pid === id); if (g) g.userData.picked = true;
@@ -602,7 +617,7 @@ export class World {
     for (const [uid, e] of this.entries) if (!seen.has(uid)) { this.objGroup.remove(e.group); disposeTree(e.group); this.entries.delete(uid); if (this.selected === uid) this.select(null); }
     // Deko, die es im alten Kinderzimmer noch nicht gab: weglassen, wo ein Gerät aus einem alten Spielstand steht
     for (const d of this.room.optional || []) { const r = d.r; d.o.visible = !objs.some((o) => { const a = this.rectOf(o); return a.x0 < r.x1 && a.x1 > r.x0 && a.z0 < r.z1 && a.z1 > r.z0; }); }
-    this.syncPcCable(objs);
+    this.syncPcCable(objs); this.syncDevCables(objs);
     this.updateStatus(); this.syncPeople(); if (this.ghostSpec && !this.ghost?.parent?.parent) this.applyGhost();
   }
   // Netzkabel vom Start-PC (Netzteil hinten) zur Steckdosenleiste unterm Schreibtisch: nur mit Netzteil und solange der Turm
@@ -622,6 +637,59 @@ export class World {
     const pts = [...local, ...world.map(toL)].map((q) => new THREE.Vector3(...q)), curve = new THREE.CatmullRomCurve3(pts);
     const geo = mergeGeometries([new THREE.TubeGeometry(curve, Math.min(120, Math.ceil(curve.getLength() / 0.02)), 0.0035, 5), new THREE.BoxGeometry(0.026, 0.018, 0.024).translate(0.05, 0.071, -0.248), new THREE.BoxGeometry(0.026, 0.026, 0.03).translate(...toL([p[0], p[1] + 0.013, p[2]]))]);
     const m = new THREE.Mesh(geo, M.cable()); m.raycast = () => {}; m.receiveShadow = true; e.group.add(m); this.pcCable = m; // beide Stecker gehören zum Kabel
+  }
+  // Stromkabel frei stehender Miner: hinten runter auf den Boden, gerade zur nächsten freien Wand, hoch in eine Steckdose
+  // (Wand hinter oder neben dem Gerät; Weg darf nicht unter anderen Geräten, Möbeln oder durch Türen laufen)
+  syncDevCables(objs) {
+    const EXIT = { // Austritt am Gerät (lokal, Rückseite = −z), letzter Punkt liegt auf dem Boden
+      asic: [[0.035, 0.225, -0.142], [0.035, 0.226, -0.17], [0.035, 0.2, -0.214], [0.035, 0.1, -0.226], [0.035, 0.03, -0.232], [0.035, 0.006, -0.26]],
+      asic_old: [[-0.06, 0.211, -0.07], [-0.06, 0.232, -0.11], [-0.06, 0.205, -0.168], [-0.06, 0.1, -0.176], [-0.06, 0.03, -0.18], [-0.06, 0.006, -0.21]],
+      whirl: [[0.03, 0.044, -0.236], [0.03, 0.044, -0.258], [0.03, 0.022, -0.276], [0.03, 0.006, -0.3]],
+    };
+    const key = this.facId + '|' + objs.map((o) => `${o.uid}:${o.type}:${o.x}:${o.z}:${o.rot}`).join(',');
+    const W = this.def.w, D = this.def.d, doors = this.room.doors || [];
+    const rects = objs.map((o) => [o, this.rectOf(o)]), blocked = this.room.blocked.filter((b) => !b.walk);
+    const inR = (r, x, z, m = 0.02) => x > r.x0 + m && x < r.x1 - m && z > r.z0 + m && z < r.z1 - m;
+    for (const o of objs) {
+      const look = PLACEABLE[o.type]?.kind === 'device' && PLACEABLE[o.type].look, ex = EXIT[look], e = this.entries.get(o.uid);
+      if (!ex || !e || e.key === '__anim' || e.devCableKey === key) continue;
+      if (e.devCable) { e.devCable.parent?.remove(e.devCable); e.devCable.geometry.dispose(); e.devCable = null; }
+      e.devCableKey = key;
+      const a = -(o.rot || 0) * Math.PI / 2, c = Math.cos(a), sn = Math.sin(a);
+      const toW = ([x, y, z]) => [o.x + x * c + z * sn, y, o.z - x * sn + z * c], toL = ([x, y, z]) => { const dx = x - o.x, dz = z - o.z; return [dx * c - dz * sn, y, dx * sn + dz * c]; };
+      const f = toW(ex[ex.length - 1]), back = [-sn, -c];
+      const walls = [[0, -1, 0, f[0]], [0, 1, 0, W - f[0]], [1, 0, -1, f[2]], [1, 0, 1, D - f[2]]] // [Achse (0 = x), dx, dz, Abstand]
+        .filter((w) => w[3] < 8 && back[0] * w[1] + back[1] * w[2] > -0.3).sort((p, q) => p[3] - q[3]);
+      let path = null;
+      for (const [ax, dx, dz, dist] of walls) {
+        const end = ax === 0 ? [dx < 0 ? 0.03 : W - 0.03, f[2]] : [f[0], dz < 0 ? 0.03 : D - 0.03];
+        if (doors.some((d) => Math.abs(end[0] - d.c[0]) < d.s[0] / 2 + 0.15 && Math.abs(end[1] - d.c[2]) < d.s[2] / 2 + 0.15)) continue;
+        const n = Math.max(2, Math.ceil(dist / 0.1)), pts = []; let ok = true;
+        for (let i = 1; i <= n && ok; i++) { const t = i / n, x = f[0] + (end[0] - f[0]) * t, z = f[2] + (end[1] - f[2]) * t; if (rects.some(([u, r]) => u !== o && inR(r, x, z)) || blocked.some((b) => inR(b, x, z, 0))) ok = false; pts.push([x, 0.006, z]); }
+        if (!ok) continue;
+        const wx = ax === 0 ? (dx < 0 ? 0.016 : W - 0.016) : end[0], wz = ax === 0 ? end[1] : (dz < 0 ? 0.016 : D - 0.016);
+        path = { ax, dx, dz, pts: [...pts.slice(0, -1), [end[0], 0.006, end[1]], [ax === 0 ? (end[0] + wx) / 2 : wx, 0.03, ax === 0 ? wz : (end[1] + wz) / 2], [wx, 0.1, wz], [wx, 0.27, wz]], wx, wz };
+        break;
+      }
+      const geos = [], local = ex.map((q) => new THREE.Vector3(...q));
+      if (path) {
+        const pts = [...local, ...path.pts.map((q) => new THREE.Vector3(...toL(q)))], curve = new THREE.CatmullRomCurve3(pts, false, 'centripetal');
+        geos.push(new THREE.TubeGeometry(curve, Math.min(200, Math.ceil(curve.getLength() / 0.03)), 0.004, 5));
+        const out = [path.ax === 0 ? -path.dx : 0, 0, path.ax === 0 ? 0 : -path.dz]; // zeigt von der Wand in den Raum
+        const sock = new THREE.BoxGeometry(path.ax === 0 ? 0.014 : 0.08, 0.08, path.ax === 0 ? 0.08 : 0.014), plug = new THREE.BoxGeometry(path.ax === 0 ? 0.026 : 0.034, 0.036, path.ax === 0 ? 0.034 : 0.026);
+        const wallX = path.ax === 0 ? (path.dx < 0 ? 0 : W) : path.wx, wallZ = path.ax === 0 ? path.wz : (path.dz < 0 ? 0 : D);
+        sock.translate(wallX + out[0] * 0.007, 0.3, wallZ + out[2] * 0.007); plug.translate(wallX + out[0] * 0.026, 0.29, wallZ + out[2] * 0.026);
+        const inv = new THREE.Matrix4().makeRotationY(-a).multiply(new THREE.Matrix4().makeTranslation(-o.x, 0, -o.z));
+        sock.applyMatrix4(inv); plug.applyMatrix4(inv);
+        sock.deleteAttribute('uv'); plug.deleteAttribute('uv'); geos[0].deleteAttribute('uv');
+        geos.push(plug); e.devSock = sock;
+      } else { // keine freie Wand: Kabel endet als Rolle hinter dem Gerät
+        const [x, , z] = ex[ex.length - 1], curve = new THREE.CatmullRomCurve3([...local, new THREE.Vector3(x, 0.006, z - 0.12)]);
+        geos.push(new THREE.TubeGeometry(curve, 24, 0.004, 5).deleteAttribute('uv'), new THREE.TorusGeometry(0.06, 0.006, 5, 18).rotateX(Math.PI / 2).translate(x, 0.008, z - 0.18).deleteAttribute('uv'));
+      }
+      const m = new THREE.Mesh(mergeGeometries(geos.map((g) => g.index ? g.toNonIndexed() : g)), M.cable()); m.raycast = () => {}; m.receiveShadow = true; e.group.add(m); e.devCable = m;
+      if (e.devSock) { const sm2 = new THREE.Mesh(e.devSock.index ? e.devSock.toNonIndexed() : e.devSock, M.white()); sm2.raycast = () => {}; m.add(sm2); e.devSock = null; }
+    }
   }
   updateStatus() {
     const sm = this.game.summary[this.facId]; if (!sm) return;
@@ -896,21 +964,25 @@ export class World {
     this.scene.remove(this.placing.ghost); disposeTree(this.placing.ghost);
     if (this.placing.moveUid) { const e = this.entries.get(this.placing.moveUid); if (e) e.group.visible = true; }
     this.placing = null; this.gridHelper.visible = false; this.footprint.visible = false;
+    this.setPlaceWhy(null);
     this.onPlacing?.(false);
   }
   footprintOf(def, rot) { const [w, d] = def.size; return rot % 2 ? [d, w] : [w, d]; }
   rectOf(o) { const def = PLACEABLE[o.type]; const [w, d] = this.footprintOf(def, o.rot); return { x0: o.x - w / 2, x1: o.x + w / 2, z0: o.z - d / 2, z1: o.z + d / 2 }; }
-  canPlace(def, x, z, rot, ignoreUid) {
+  canPlace(def, x, z, rot, ignoreUid) { return !this.placeReason(def, x, z, rot, ignoreUid); }
+  // Warum der Platz rot ist (null = frei): steht am Geist in der Hinweiszeile (UI über onPlaceWhy)
+  placeReason(def, x, z, rot, ignoreUid) {
     const [w, d] = this.footprintOf(def, rot); const e = 0.001;
-    if (this.hoff && (!this.playerInRoom() || this.game.s.current !== this.facId)) return false; // im Treppenhaus wird nicht gebaut
+    if (this.hoff && (!this.playerInRoom() || this.game.s.current !== this.facId)) return 'Hier nicht'; // im Treppenhaus wird nicht gebaut
     const r = { x0: x - w / 2, x1: x + w / 2, z0: z - d / 2, z1: z + d / 2 };
-    if (r.x0 < -e || r.z0 < -e || r.x1 > this.def.w + e || r.z1 > this.def.d + e) return false;
+    if (r.x0 < -e || r.z0 < -e || r.x1 > this.def.w + e || r.z1 > this.def.d + e) return 'Hier nicht';
     const hit = (a) => a.x0 < r.x1 - e && a.x1 > r.x0 + e && a.z0 < r.z1 - e && a.z1 > r.z0 + e;
-    if (this.room.blocked.some(hit)) return false;
-    if (!this.placing?.template?.stock && this.game.crateRects?.(this.facId).some(hit)) return false; // Umzugskisten stehen im Weg (beim Auspacken nicht)
-    for (const o of this.game.facObjects(this.facId)) if (o.uid !== ignoreUid && hit(this.rectOf(o))) return false;
-    return true;
+    for (const o of this.game.facObjects(this.facId)) if (o.uid !== ignoreUid && hit(this.rectOf(o))) return 'Belegt';
+    const b = this.room.blocked.find(hit); if (b) return b.n && !b.walk ? 'Zu nah ' + b.n : 'Kein Stellplatz';
+    if (!this.placing?.template?.stock && this.game.crateRects?.(this.facId).some(hit)) return 'Zu nah an den Umzugskisten'; // Umzugskisten stehen im Weg (beim Auspacken nicht)
+    return null;
   }
+  setPlaceWhy(why) { why ||= null; if (why === this.placeWhy) return; this.placeWhy = why; this.onPlaceWhy?.(why); }
   reach() { return Math.min(8, 3.2 + Math.max(this.def.w, this.def.d) * 0.06); }
   updatePlacement() {
     const p = this.placing; if (!p) return;
@@ -925,14 +997,16 @@ export class World {
     p.x = x; p.z = z;
     const r = this.player.radius + 0.05, pr = this.player.pos;
     const cx = Math.max(x - w / 2, Math.min(pr.x, x + w / 2)), cz = Math.max(z - d / 2, Math.min(pr.z, z + d / 2));
-    p.valid = this.canPlace(p.def, x, z, p.rot, p.moveUid) && Math.hypot(pr.x - cx, pr.z - cz) > r;
+    const why = this.placeReason(p.def, x, z, p.rot, p.moveUid) || (Math.hypot(pr.x - cx, pr.z - cz) > r ? null : 'Du stehst im Weg');
+    p.valid = !why; this.setPlaceWhy(why);
     p.ghost.position.set(x, 0.002, z); p.ghost.rotation.y = -p.rot * Math.PI / 2;
     const m = p.valid ? this.ghostOk : this.ghostBad;
     p.ghost.traverse((o) => { if (o.isMesh) o.material = m; });
     this.footprint.position.set(x, 0.01, z); this.footprint.scale.set(w, d, 1); this.footprint.material.color.set(p.valid ? 0xbfe6ff : 0xff7a72);
   }
   confirmPlacement() {
-    const p = this.placing; if (!p || !p.valid) return;
+    const p = this.placing; if (!p) return;
+    if (!p.valid) { if (this.placeWhy) this.onPlaceWhy?.(this.placeWhy, true); return; } // Klick auf roten Platz: nicht still nichts tun (UI darf toasten)
     if (p.moveUid) {
       const o = this.game.findObj(p.moveUid); o.x = p.x; o.z = p.z; o.rot = p.rot;
       this.cancelPlacement(); this.syncObjects(); return;
@@ -1036,10 +1110,11 @@ export class World {
     const hits = this.raycaster.intersectObjects([...this.objGroup.children, ...this.doorGroup.children, ...(this.looseGroup?.children || []), this.room.root, ...(this.hoff && this.house ? this.house.aimables : [])], true);
     { const extra = [...(this.keepGroup?.children || []), ...(this.letterGroup?.children || []), ...(this.papaGroup?.children || []), ...(this.people?.children || []).map((p) => p.userData.hit).filter(Boolean)]; if (extra.length) { hits.push(...this.raycaster.intersectObjects(extra, true)); hits.sort((a, b) => a.distance - b.distance); } } // Fundstücke und ansprechbare Personen
     this.raycaster.far = Infinity;
-    let aim = null; const looseHit = hits.some((x) => x.object.userData.loose);
-    const keepHit = hits.some((x) => x.object.userData.keep), papaHit = hits.some((x) => x.object.userData.prop?.papa);
-    for (const h of hits) {
-      const o = h.object; if (o.isSprite || !shownTree(o)) continue; // ausgeblendete Gruppen (Kellerteile, solange man in der Wohnung ist) nicht greifbar – der Raycaster prüft „visible“ nicht
+    const shown = hits.filter((x) => !x.object.isSprite && shownTree(x.object)); // ausgeblendete Gruppen (Kellerteile, solange man in der Wohnung ist) nicht greifbar – der Raycaster prüft „visible“ nicht
+    let aim = null; const looseHit = shown.some((x) => x.object.userData.loose);
+    const keepHit = shown.some((x) => x.object.userData.keep), papaHit = shown.some((x) => x.object.userData.prop?.papa);
+    for (const h of shown) {
+      const o = h.object;
       if (o.userData.keep) { aim = { keep: o.userData.keep, dist: h.distance }; break; }
       if (o.userData.letter) { aim = { letter: o.userData.letter, dist: h.distance }; break; }
       if (o.userData.parcel != null) { aim = { parcel: o.userData.parcel, label: o.userData.parcelLabel, dist: h.distance }; break; }
@@ -1282,14 +1357,16 @@ export class World {
     for (const id of ids) {
       const def = FACILITY[id]; const room = buildRoom(def, this.roomOpt(id));
       for (const wl of room.walls) wl.group.visible = wl.name === 'back' || wl.name === 'left';
+      if (room.ceil) room.ceil.visible = false; // von oben: Decke weg, sonst sieht man nichts vom Inneren
       room.root.position.set(x, 0, -def.d / 2); g.add(room.root);
       for (const o of this.game.facObjects(id)) { const m = objectModel(o); m.position.set(x + o.x, 0, -def.d / 2 + o.z); m.rotation.y = -o.rot * Math.PI / 2; g.add(m); }
       // Schild
       const c = document.createElement('canvas'); c.width = 512; c.height = 128; const cx = c.getContext('2d');
-      cx.fillStyle = 'rgba(38,28,22,0.88)'; cx.beginPath(); cx.roundRect(4, 4, 504, 120, 28); cx.fill(); cx.fillStyle = '#ffc23a'; cx.font = '700 54px Fredoka, Nunito, sans-serif'; cx.textAlign = 'center'; cx.fillText(def.name, 256, 62);
+      cx.fillStyle = 'rgba(38,28,22,0.88)'; cx.beginPath(); cx.roundRect(4, 4, 504, 120, 28); cx.fill(); cx.fillStyle = '#ffc23a'; cx.textAlign = 'center'; { let fs = 54; do cx.font = `700 ${fs}px Fredoka, Nunito, sans-serif`; while (cx.measureText(def.name).width > 470 && (fs -= 2) > 26); } cx.fillText(def.name, 256, 62); // lange Namen („Werkstatt hinterm Laden“) passen aufs Schild
       const sm = this.game.summary[id]; cx.fillStyle = '#f3e6d4'; cx.font = '600 26px Nunito, sans-serif';
       const sha = sm ? (sm.hashByAlgo.sha256 || 0) * sm.throttle : 0;
-      cx.fillText(`${def.w}×${def.d} m · ${sm ? (sm.watt / 1000).toFixed(sm.watt < 1e4 ? 2 : 0) : 0} kW${sha ? ' · ' + fmtHash(sha) : ''}`, 256, 106);
+      const de = (v, n = 0) => v.toLocaleString('de-DE', { minimumFractionDigits: n, maximumFractionDigits: n }), kw = sm ? sm.watt / 1000 : 0;
+      cx.fillText(`${de(def.w, def.w % 1 ? 1 : 0)} × ${de(def.d, def.d % 1 ? 1 : 0)} m · ${de(kw, kw && kw < 10 ? 2 : 0)} kW${sha ? ' · ' + fmtHash(sha) : ''}`, 256, 106);
       const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
       const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false })); const sc = Math.max(5, def.w * 0.3);
       sp.scale.set(sc, sc / 4, 1); sp.position.set(x + def.w / 2, def.h + sc * 0.25 + 1, -def.d / 2 - 0.5); sp.renderOrder = 20; g.add(sp);
@@ -1396,6 +1473,7 @@ export class World {
       const hit = (a) => a.x0 < r.x1 && a.x1 > r.x0 && a.z0 < r.z1 && a.z1 > r.z0;
       if (this.room.blocked.some(hit)) continue;
       if (this.game.facObjects(this.facId).some((o) => hit(this.rectOf(o)))) continue;
+      if (this.game.crateRects?.(this.facId).some((c) => hit({ x0: c.x0 - 0.15, x1: c.x1 + 0.15, z0: c.z0 - 0.15, z1: c.z1 + 0.15 }))) continue; // nicht in oder direkt an den Umzugskisten stehen
       return new THREE.Vector3(x, 0, z);
     }
     return new THREE.Vector3(this.def.w / 2, 0, this.def.d / 2);
@@ -1403,6 +1481,8 @@ export class World {
   updatePeople(dt) {
     if (!this.people) return;
     const paused = !this.game.s.speed;
+    { const hr = (this.game.s.frac ?? 0.5) * 24, night = hr >= 20 || hr < 7, talk = ['panic', 'proud'].includes(this.game.papaSt?.()); // nachts sind Familie und Deniz zu Hause (Papa bleibt, solange er dir etwas sagen will)
+      for (const p of this.people.children) { const who = p.userData.hit?.userData.prop?.who; if (who === 'papa' || who === 'opa' || who === 'deniz') p.visible = !night || (who === 'papa' && talk); } }
     for (const p of this.people.children) {
       const u = p.userData;
       if (u.static && u.work) { u.armR.rotation.x = -0.9 + Math.sin(this.t * 3) * 0.25; u.armL.rotation.x = -0.7 + Math.cos(this.t * 2.3) * 0.1; continue; }
@@ -1587,7 +1667,7 @@ export class World {
       g.fillStyle = '#7fe3ff'; g.font = 'bold 54px Arial'; g.fillText('HASHWERK · NOC', 40, 80);
       g.font = '34px monospace'; g.fillStyle = '#cfe';
       const btcH = this.game.algoHash('sha256');
-      const lines = [`Datum        ${fmtDate(s.day)}`, `Hashrate     ${fmtHash(btcH)}`, `BTC-Kurs     ${fmtUSD(this.game.price('BTC'))}`, `Netzanteil   ${(btcH / this.game.netHash('BTC') * 100).toFixed(4)} %`, `Vermögen     ${fmtUSD(this.game.netWorth())}`];
+      const lines = [`Datum        ${fmtDate(s.day)}`, `Hashrate     ${fmtHash(btcH)}`, `BTC-Kurs     ${fmtUSD(this.game.price('BTC'))}`, `Netzanteil   ${(btcH / this.game.netHash('BTC') * 100).toLocaleString('de-DE', { minimumFractionDigits: 4, maximumFractionDigits: 4 })} %`, `Vermögen     ${fmtUSD(this.game.netWorth())}`];
       lines.forEach((l, i) => g.fillText(l, 40, 160 + i * 62));
       const hist = s.stats.history.slice(-120); if (hist.length > 2) { const mx = Math.max(...hist.map((x) => x.n)) || 1; g.strokeStyle = '#38f39a'; g.lineWidth = 4; g.beginPath(); hist.forEach((p, i) => { const x = 620 + (i / (hist.length - 1)) * 370, y = 460 - (p.n / mx) * 300; i ? g.lineTo(x, y) : g.moveTo(x, y); }); g.stroke(); }
       sc.tex.needsUpdate = true;

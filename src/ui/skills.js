@@ -87,7 +87,7 @@ export function skillsMenu(ui, sel = undefined) {
   const g = ui.g; g.learned?.('skills');
   const L = (LAYOUT ||= layout());
   const v = (ui.skView ||= { k: 1, tx: null, ty: 0, tip: null, pin: false });
-  v.tip = null; v.pin = false; v.reveal = sel ? GROUP_OF[sel] || sel : null; v.seen = null;
+  v.tip = null; v.pin = false; v.just = null; v.reveal = sel ? GROUP_OF[sel] || sel : null; v.seen = null;
   const body = h(`<div class="skt"><div class="skt-head"></div><div class="skt-view" tabindex="0"><div class="skt-tip hidden" role="dialog"></div><div class="skt-foot">Ziehen = verschieben · Rad oder zwei Finger = zoomen · Symbol ${ui.w?.touchMode ? 'antippen' : 'anklicken'} = Details</div></div></div>`);
   ui.openModal(body, 'skt-card', 'skills');
   const view = body.querySelector('.skt-view');
@@ -118,11 +118,11 @@ export function skillsMenu(ui, sel = undefined) {
   });
   const up = (e) => {
     if (!pts.has(e.pointerId)) return; const wasTap = pts.size === 1 && moved < 8; pts.delete(e.pointerId); if (pts.size < 2) pinch = null; if (!wasTap) return;
-    const el = document.elementFromPoint(e.clientX, e.clientY)?.closest?.('[data-sk]'); if (el) { showTip(ui, el.dataset.sk, true); ui.audio?.click?.(); } else hideTip(ui, true);
+    const el = document.elementFromPoint(e.clientX, e.clientY)?.closest?.('[data-sk]'); if (el) { v.just = null; showTip(ui, el.dataset.sk, true); ui.audio?.click?.(); } else hideTip(ui, true); // erneut antippen: Stufen-Knoten zeigt die nächste Stufe
   };
   view.addEventListener('pointerup', up); view.addEventListener('pointercancel', (e) => { pts.delete(e.pointerId); pinch = null; });
   view.addEventListener('wheel', (e) => { if (e.target.closest('.skt-tip')) return; e.preventDefault(); const r = view.getBoundingClientRect(); zoomAt(e.clientX - r.left, e.clientY - r.top, e.deltaY < 0 ? 1.12 : 1 / 1.12); }, { passive: false });
-  view.addEventListener('keydown', (e) => { if (e.target.closest?.('.skt-tip')) return; const st = { ArrowLeft: [60, 0], ArrowRight: [-60, 0], ArrowUp: [0, 60], ArrowDown: [0, -60] }[e.key]; if (st) { v.tx += st[0]; v.ty += st[1]; apply(); e.preventDefault(); } if (e.key === '+' || e.key === '-') zoomAt(vw() / 2, vh() / 2, e.key === '+' ? 1.15 : 1 / 1.15); const n = e.target.closest?.('[data-sk]'); if (n && (e.key === 'Enter' || e.key === ' ')) { showTip(ui, n.dataset.sk, true); e.preventDefault(); } });
+  view.addEventListener('keydown', (e) => { if (e.target.closest?.('.skt-tip')) return; const st = { ArrowLeft: [60, 0], ArrowRight: [-60, 0], ArrowUp: [0, 60], ArrowDown: [0, -60] }[e.key]; if (st) { v.tx += st[0]; v.ty += st[1]; apply(); e.preventDefault(); } if (e.key === '+' || e.key === '-') zoomAt(vw() / 2, vh() / 2, e.key === '+' ? 1.15 : 1 / 1.15); const n = e.target.closest?.('[data-sk]'); if (n && (e.key === 'Enter' || e.key === ' ')) { v.just = null; showTip(ui, n.dataset.sk, true); e.preventDefault(); } });
   const tipEl = view.querySelector('.skt-tip'); tipEl.addEventListener('pointerenter', () => clearTimeout(v.hideT)); tipEl.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') hideTip(ui); });
 }
 // Tooltip: Esc schließt zuerst ihn (main.js über ui.escLocal)
@@ -182,24 +182,32 @@ function showTip(ui, id, pin = false) {
   const el = T.view.querySelector('.skt-tip'); clearTimeout(v.hideT); v.tip = id; v.pin = pin || (v.pin && v.tip === id);
   for (const x of T.root.querySelectorAll('.skn')) x.classList.toggle('sel', x.dataset.sk === id);
   if (id === 'start') { el.innerHTML = '<div class="tp-h"><span class="tp-sym">⭐</span><b>Start</b></div><p>Dein erster PC in der Einzimmerwohnung. Was du lernst, deckt den Baum auf.</p>'; el.classList.remove('hidden'); placeTip(ui); return; }
-  const S = v.fog?.S[id] || nodeState(g, n), k = SKILL[S.cur], col = CAT_COLOR[n.cat], G = n.group ? GROUPS[id] : null;
-  const name = G ? `${G.name} · Stufe ${S.st === 'known' && !S.part ? S.of : Math.min(S.n + 1, S.of)}/${S.of}` : k.name;
+  const S = v.fog?.S[id] || nodeState(g, n), G = n.group ? GROUPS[id] : null, jl = G && v.just?.node === id && g.knows(v.just.sk) ? v.just.sk : null; // Stufe gerade gekauft: erst „Gelernt“, die nächste erst nach erneutem Antippen (kein Doppelklick-Kauf)
+  const k = SKILL[jl || S.cur], col = CAT_COLOR[n.cat];
+  const name = G ? `${G.name} · Stufe ${jl ? G.ids.indexOf(jl) + 1 : S.st === 'known' && !S.part ? S.of : Math.min(S.n + 1, S.of)}/${S.of}` : k.name;
   el.innerHTML = `<div class="tp-h" style="--c:${col}"><span class="tp-sym">${SYM[id] || '•'}</span><b>${esc(name)}</b><button class="tp-x" title="Schließen (Esc)">✕</button></div><p>${esc(k.can)}</p><div class="tp-act"></div>`;
   el.querySelector('.tp-x').onclick = () => hideTip(ui, true);
   const act = el.querySelector('.tp-act');
-  if (S.st === 'known' && !S.part) { act.append(h('<span class="tp-done">✓ Gelernt</span>')); if (k.where) { const b = h('<button class="btn small tp-where">Zeig mir wo</button>'); b.onclick = () => showWhere(ui, k); act.append(b); } }
+  if (jl || (S.st === 'known' && !S.part)) { act.append(h('<span class="tp-done">✓ Gelernt</span>')); if (k.where) { const b = h('<button class="btn small tp-where">Zeig mir wo</button>'); b.onclick = () => showWhere(ui, k); act.append(b); const wait = 500 - (performance.now() - (v.just?.at || 0)); if (wait > 0) { b.disabled = true; setTimeout(() => { b.disabled = false; }, wait); } } } // gerade gekauft: der zweite Klick eines Doppelklicks trifft hier nichts
   else if (S.st === 'auto') act.append(h('<span class="tp-done dim">Kommt von selbst, sobald du es brauchst</span>'));
   else {
-    const w = g.skillWays(S.cur)[0], need = S.st === 'soon' && /^braucht /.test(S.why || '') ? `Erst ${S.why.replace(/^braucht /, '').replace(/ und /g, ' und ')} lernen` : '';
+    const w = g.skillWays(S.cur)[0], st0 = g.skillState(S.cur), need = st0.st === 'soon' && /^braucht /.test(st0.why || '') ? `Erst ${st0.why.replace(/^braucht /, '')} lernen` : '';
     const b = h(`<button class="btn primary tp-buy" ${w?.ok ? '' : 'disabled'}>${esc(need || w?.label || 'Freischalten')}</button>`); act.append(b);
-    if (w && !w.ok && !need && S.st === 'open') act.append(h(`<small class="tp-why">${esc(w.why)}</small>`));
-    b.onclick = (e) => { e.stopPropagation(); const r = g.startLearn(S.cur); if (r) { ui.toast(esc(r), 'bad', 3000); return; } ui.toast(`<b>Gelernt:</b> ${esc(k.name)}`, 'good', 3000); skRefresh(ui); ui.dock?.(); };
+    const why = w && !w.ok && !need ? (st0.st === 'open' ? w.why : lockWhy(g, S.cur)) : ''; if (why) act.append(h(`<small class="tp-why">${esc(why)}</small>`)); // gesperrt: immer mit Grund
+    b.onclick = (e) => { e.stopPropagation(); const sk = S.cur, r = g.startLearn(sk); if (r) { ui.toast(esc(r), 'bad', 3000); return; } v.just = { node: G ? id : null, sk, at: performance.now() }; ui.toast(`<b>Gelernt:</b> ${esc(k.name)}`, 'good', 3000); skRefresh(ui); ui.dock?.(); };
   }
   el.classList.remove('hidden'); placeTip(ui);
 }
+// Grund für einen gesperrten Knopf: Datum/Standort und fehlende Vorgänger zusammen („ab Januar 2017 · braucht Löten“)
+function lockWhy(g, id) {
+  const st = g.skillState(id); if (st.st === 'open' || st.st === 'known') return '';
+  const miss = needsOf(SKILL[id] || {}).filter((x) => !g.knows(x)).map((x) => SKILL[x]?.name || x), out = [st.why];
+  if (miss.length && !/^braucht /.test(st.why || '')) out.push(`braucht ${miss.join(' und ')}`);
+  return out.filter(Boolean).join(' · ') || 'Noch nicht möglich';
+}
 function hideTip(ui, now = false) {
   const v = ui.skView, T = ui.skTree; if (!T || !v) return; clearTimeout(v.hideT);
-  const go = () => { if (!ui.skTree) return; v.tip = null; v.pin = false; T.view.querySelector('.skt-tip')?.classList.add('hidden'); T.root.querySelectorAll('.skn.sel').forEach((x) => x.classList.remove('sel')); };
+  const go = () => { if (!ui.skTree) return; v.tip = null; v.pin = false; v.just = null; T.view.querySelector('.skt-tip')?.classList.add('hidden'); T.root.querySelectorAll('.skn.sel').forEach((x) => x.classList.remove('sel')); };
   if (now) go(); else if (!v.pin) v.hideT = setTimeout(go, 260);
 }
 // Tooltip neben den Knoten (rechts, sonst links), in der Ansicht gehalten; schmal (Handy): unten angedockt
@@ -263,9 +271,9 @@ export function deviceSecs(ui, o) {
   const re = () => ui.inspect(o.uid);
   // Betriebssystem
   if (def.kind === 'rig' && o.parts) {
-    if (g.osNeed(o)) {
-      const n = g.facObjects(fac).filter((x) => g.osNeed(x)).length;
-      const sec = h(`<div class="sec os-need"><h4>System</h4><div class="os-mini"><b>Kein Betriebssystem</b><span>Ohne System schürft der Rig nicht.</span></div><div class="row"></div></div>`), row = sec.querySelector('.row');
+    if (g.osNeed(o) && o.parts.mobo && o.parts.cpu && o.parts.psu) { // Installer erst, wenn Board, CPU und Netzteil drin sind – vorher bootet da nichts
+      const n = g.facObjects(fac).filter((x) => g.osNeed(x) && x.parts?.mobo && x.parts.cpu && x.parts.psu).length;
+      const sec = h(`<div class="sec os-need"><h4>System</h4><div class="os-mini"><b>Kein Betriebssystem</b><span>Ohne System schürft ${o.type === 'tower' ? 'der PC' : 'das Rig'} nicht.</span></div><div class="row"></div></div>`), row = sec.querySelector('.row');
       const b = h('<button class="btn primary">Installer starten</button>'); b.onclick = () => { ui.osWiz = { uid: o.uid, step: 0 }; ui.audio?.click?.(); re(); }; row.append(b);
       if (g.knows('image')) { const u = h('<button class="btn">USB-Stick: Image · 1 Klick</button>'); u.onclick = () => handBar(ui, sec, 'Image wird aufgespielt …', 1400, () => { g.osInstall(o.uid, 'linux', true); ui.toast('Linux-Image drauf – der Miner läuft.', 'good', 3000); re(); }); row.append(u); if (n > 1) { const a = h(`<button class="btn small">Alle ${n} hier per USB-Stick</button>`); a.onclick = () => handBar(ui, sec, `${n} Images werden aufgespielt …`, 1800, () => { const k = g.osImageAll(fac); ui.toast(`${k} Rigs mit Linux-Image`, 'good', 3000); re(); }); row.append(a); } }
       out.append(sec);
@@ -365,7 +373,7 @@ async function repairGame(ui, o, k) {
   const r = await playMinigame(ui, { kind: G.kind, easy, title: easy ? `${G.title} (mit Übung)` : G.title, n: o.parts?.gpus?.length || 0 });
   if (r.skipped) ui.toast('Abgebrochen – nichts passiert.', 'info', 2200);
   else if (!r.ok) ui.toast(k === 'steck' ? 'Fehler nicht gefunden.' : k === 'chip' ? 'Die Kette läuft noch nicht.' : 'Lötstellen nicht sauber.', 'bad', 3000);
-  else if (g.repairSelf(uid, r)) { ui.audio?.powerOn?.(); ui.toast(`<b>Repariert!</b>${r.clean ? ' Ohne einen Fehlgriff.' : ''} Nur das Material bezahlt.${!easy ? ` Mit der Fähigkeit „${esc(SKILL[R.sk].name)}“ (${esc(K('skills'))}) geht es leichter.` : ''}`, 'good', 4500); }
+  else if (g.repairSelf(uid, r)) { ui.audio?.powerOn?.(); ui.toast(`<b>Repariert!</b> Nur Material bezahlt.${r.clean ? ' Kein Fehlgriff.' : ''}`, 'good', 3500); }
   if (ui.inspUid === uid) ui.inspect(uid);
 }
 async function psuGame(ui, o) {

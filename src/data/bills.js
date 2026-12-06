@@ -29,6 +29,8 @@ export const siteIn = (ids) => list(ids.map((id) => IN[id] || FACILITY[id]?.shor
 // Papas erste Nachricht: das Startgeld ist sein Umzugsdarlehen (ohne Frist, ohne Zinsen)
 export const PAPA_LOAN_MSG = (amt) => `Willkommen in der eigenen Bude, Kind! Ich hab dir ${usd(amt)} überwiesen – für die ersten Monate: Miete, Strom und was man so braucht. Die Kaution hab ich übernommen, die schenk ich dir zum Einzug. Die ${usd(amt)} zahlst du zurück, wenn du kannst. Keine Eile, keine Zinsen. Papa`;
 export const PAPA_THANKS = ['Eine Rate? Kind, das hätte es nicht gebraucht. Aber es freut mich. Mama sagt, ich grinse.', 'Schon wieder was zurück? Ich leg das alles in die Dose für schlechte Zeiten. Für deine, nicht für meine.', 'Danke, Kind. Ich hab’s Mama gezeigt. Sie hat gesagt: „Siehste.“'];
+// Papa legt im Notfall auch über seiner Grenze aus (Game.papaRescue): sonst gäbe es keinen Ausweg
+export const PAPA_RESCUE = 'Ich hab’s bezahlt, damit du nicht im Dunkeln sitzt. Das ist mehr, als ich je verleihen wollte, Kind. Schalt ab, was nichts bringt – und dann rechnen wir zusammen.';
 export const PAPA_DONE = 'Alles zurück, auf den Cent. Ich hab’s dreimal nachgerechnet. Weißt du, was? Ich bin stolz auf dich. Nicht wegen des Geldes. Weil du Wort hältst.';
 export const PAPA_HELP = ['Herr Krause hat bei uns angerufen. Ich hab’s ausgelegt und schreib’s zum Umzugsgeld. Kein Drama, Kind – aber das muss sich tragen.', 'Schon wieder? Ich leg’s aus, klar. Aber setz dich mal hin und rechne, was dich der Monat kostet. Bitte.', 'Ich leg’s noch mal aus. Aber Kind, so geht das nicht ewig. Wenn die Kisten mehr kosten als sie bringen, dann mach welche aus. Das schreib ich auch dazu.'];
 
@@ -57,15 +59,15 @@ export const BILL_EVENTS = [
         label: 'Coins verkaufen und alles bezahlen',
         hint: (g) => `Verkauft nur so viel wie nötig, erst von der Börse, dann aus der Cold-Wallet · ${usd(g.owed())}`,
         need: (s, h, g) => g.billCoinOk(), needText: 'Dafür reichen deine Coins nicht',
-        fx: (g) => ({ do: () => g.payBills(true), log: 'Offene Rechnung mit Coins bezahlt' }),
+        fx: (g) => ({ do: () => g.payBills(true), log: 'Offene Rechnung mit Coins bezahlt', autoText: 'mit Coins bezahlt' }),
         reply: (g) => `<b>${cap(g.s.bills?.lastWho || 'Herr Krause')}:</b> Na also, geht doch. Danke!`,
       },
       {
         label: 'Papa um Hilfe bitten',
-        hint: (g) => `Papa legt ${usd(g.owed())} aus – kommt aufs Umzugsdarlehen${(g.s.papaLoan?.help || 0) > 0 ? ' · Papa −1' : ''}`,
+        hint: (g) => (g.papaRescue?.() ? `Eigentlich ist es zu viel – Papa legt ${usd(g.owed())} trotzdem aus, aufs Umzugsdarlehen · Papa −1` : `Papa legt ${usd(g.owed())} aus – kommt aufs Umzugsdarlehen${(g.s.papaLoan?.help || 0) > 0 ? ' · Papa −1' : ''}`),
         need: (s, h, g) => g.papaHelpOk(), needText: (g) => g.papaHelpWhy(),
         fx: (g) => ({ do: () => g.papaHelp(), log: 'Papa hat eine offene Rechnung ausgelegt' }),
-        reply: (g) => `<b>Papa:</b> ${PAPA_HELP[Math.min(PAPA_HELP.length - 1, Math.max(0, (g.s.papaLoan?.help || 1) - 1))]}`,
+        reply: (g) => `<b>Papa:</b> ${g.s.papaLoan?.rescueDay === g.s.day ? PAPA_RESCUE : PAPA_HELP[Math.min(PAPA_HELP.length - 1, Math.max(0, (g.s.papaLoan?.help || 1) - 1))]}`,
       },
       {
         label: 'Mit der Bank reden',
@@ -79,6 +81,6 @@ export const BILL_EVENTS = [
         fx: {},
       },
     ],
-    fallback: 3,
+    fallback: (g) => (g.billCoinOk() ? 0 : 3), // ohne Antwort: reichen die Coins, wird damit bezahlt (sonst ginge der Strom aus, obwohl Geld da ist)
   },
 ];
