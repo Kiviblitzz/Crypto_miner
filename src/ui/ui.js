@@ -97,7 +97,7 @@ export class UI {
     world.onSelect = (uid) => this.inspect(uid);
     world.onHeat = () => this.sites();
     world.onEmpire = (on) => { this.dock(); this.hintKind = on ? 'empire' : null; this.modeHint(); document.body.classList.toggle('empire', on); };
-    world.onPlacing = (on) => { this.placingHint = on; this.placedRun = 0; this.prompt(null); this.hintKind = on ? 'place' : null; this.placeWhyTxt = on ? world.placeWhy || null : null; this.modeHint(); };
+    world.onPlacing = (on) => { this.placingHint = on; this.placedRun = 0; this.prompt(null); this.hintKind = on ? 'place' : null; this.placeWhyTxt = on ? world.placeWhy || null : null; this.modeHint(); this.keysHint(); }; // Tastenleiste: beim Aufstellen „Esc Abbrechen“
     world.onPlaceWhy = (why, click) => { this.placeWhyTxt = why || null; this.drawHint(); if (click && why) { const e = $('#hint'); e.classList.remove('nope'); void e.offsetWidth; e.classList.add('nope'); this.audio?.bad?.(); } }; // roter Platz: Grund in der Hinweiszeile, Klick darauf rüttelt sie
     world.onAim = (aim) => { document.body.classList.toggle('aiming', !!aim); this.prompt(aim); };
     world.onInteract = (uid) => this.openInspector(uid);
@@ -141,11 +141,15 @@ export class UI {
     world.onUiEsc = () => { if (this.mg || this.stickyModal()) return; if (this.escLocal?.()) return; if (this.mk?.esc?.()) return; this.resume(); };
     world.onCanvasClickInUI = () => this.resume();
     world.onPowerChange = (off) => { if (off) this.audio?.powerCut?.(); else this.audio?.powerBack?.(); }; // Sicherung im laufenden Raum raus/rein (nicht beim Betreten): Licht flackert in der Welt, hier der Ton
-    world.onPlaced = (o, p) => { this.placedAt = { uid: o.uid, t: performance.now() }; const again = this.placedAgain(o, p); this.pauseHint(this.g.facOf(o.uid) || this.g.s.current); return again; }; // true = gleich noch einen setzen (Rigs, Miner, Regale)
+    world.onPlaced = (o, p) => { this.placedAt = { uid: o.uid, t: performance.now() }; const again = this.placedAgain(o, p); this.pauseHint(this.g.facOf(o.uid) || this.g.s.current); this.keysHint(); return again; }; // true = gleich noch einen setzen (Rigs, Miner, Regale)
     world.onModeChange = (m) => { document.body.dataset.mode = m; this.dock(); };
+    window.addEventListener('resize', () => this.dockFit());
     world.onLockChange = (locked) => { $('#clickhint').classList.toggle('hidden', locked || this.w.mode !== 'play' || this.w.touchMode || !!this.paused); };
     $('#modal .modal-x').onclick = () => this.closeModal();
     $('#modal').addEventListener('pointerdown', (e) => { if (e.target.id === 'modal') this.closeModal(); });
+    { const m = $('#modal'), card = m.querySelector('.modal-card'); new MutationObserver(() => this.fitModal()).observe(m, { attributes: true, attributeFilter: ['class'] }); // auf/zu: Fenster und Kontostand sortieren (fitModal)
+      if (window.ResizeObserver) new ResizeObserver(() => { cancelAnimationFrame(this.fitRaf); this.fitRaf = requestAnimationFrame(() => this.fitModal()); }).observe(card); // Inhalt wächst (neu gezeichnet)
+      addEventListener('resize', () => this.fitModal()); }
     $('#pause-resume').onclick = () => this.resume();
     $('#pause-menu').onclick = () => this.toTitle(); // Pause: zurück zum Titelbild (dort Weiterspielen oder Neues Spiel)
     // Ton, Grafik, Maus, Tasten: Einstellungen (settings.js, prefs.js) – hier nur noch der Jahresrückblick-Schalter (pref.year)
@@ -157,6 +161,7 @@ export class UI {
     game.on('message', (m) => {
       this.mk?.onMessage?.(); if (this.modalKind === 'phone' && this.phoneTab === 'msgs') this.phoneChat?.render(); // offene Chats laufen mit
       if (!this.g.has('phone')) { this.pcMsg(m); return; } // noch kein Handy: die Nachricht wartet im Messenger am PC
+      if (m.quiet) { this.dock(); this.keysHint(); return; } // erste Bank-Nachricht: die Abrechnungs-Meldung (onBill) sagt dasselbe – nur der Zähler am Handy
       if (this.inspUid || this.w.focus) { (this.msgQ ||= []).push(m); this.dock(); return; } showMsg(m);
     });
     game.on('news', () => this.ticker());
@@ -647,8 +652,7 @@ export class UI {
   toTitle() { if (!this.g.save()) { this.toast('Speichern fehlgeschlagen – bleib lieber hier.', 'bad', 3000); return; } location.reload(); }
   pause(on) {
     if (!on) { this.settings?.pauseOff?.(); this.tipps?.helpOff(); } // Pause zu: die Einstellungen und die Hilfe darüber auch
-    if (on) this.psSync();
-    if (on) { const yb = $('#ps-year'); if (yb) yb.style.display = this.g.s.flags?.yrSeen || this.pref?.year === false ? '' : 'none'; } // Jahresrückblick-Schalter erst nach dem ersten Rückblick
+    if (on) this.psSync(true); // Kurzschalter: Stand und Sichtbarkeit (Tagesbilanz und Jahresrückblick erst, wenn man die Karte einmal gesehen hat)
     if (on && !this.paused) this.pausedAt = performance.now();
     this.paused = on; this.w.paused = on; // Welt: keine Bewegung/Spieltasten in der Pause
     $('#pause').classList.toggle('hidden', !on);
@@ -729,12 +733,30 @@ export class UI {
   // Tasten-Hinweise unten rechts: nur, was schon freigeschaltet ist
   keysHint() {
     const g = this.g, el = $('#keys'); if (!el) return;
-    const unread = unreadChats(g.s);
+    const unread = unreadChats(g.s), pl = !!this.w.placing;
     const ks = [['build', 'Shop'], ['market', 'Börse']].filter(([f]) => g.has(f));
-    if (this.w.carry) ks.unshift(['drop', 'Karton abstellen']);
+    if (this.w.carry && !pl) ks.unshift(['drop', 'Karton abstellen']); // beim Aufstellen stellt Q nichts ab
     if (g.has('phone')) ks.unshift(['phone', unread ? `Handy (${unread})` : 'Handy']);
     if (this.w.facId === 'keller' && this.w.dusty) ks.unshift(['lamp', this.w.vm?.lampOn ? 'Lampe aus' : 'Taschenlampe']);
-    el.innerHTML = ks.map(([a, l]) => `<span>${kbd(a)}${l}</span>`).join('') + '<span><kbd>Esc</kbd>Menü</span>';
+    const escL = pl ? (this.placedRun ? 'Fertig' : 'Abbrechen') : 'Menü'; // Aufstellen: Esc bricht ab (nach dem ersten gesetzten Stück: fertig), sonst Menü
+    el.innerHTML = ks.map(([a, l]) => `<span>${kbd(a)}${l}</span>`).join('') + `<span><kbd>Esc</kbd>${escL}</span>`;
+  }
+  // Hat der Spieler diese Aktion schon? (Tastenliste in Einstellungen → Tasten, „Steuerung“ in der Hilfe) – wie Dock und Tastenleiste:
+  // Fenster erst mit ihrer Freischaltung, Tempo-Stufen wie die Tempo-Knöpfe, Aufstellen erst, wenn man etwas aufstellen kann
+  keyOk(act) {
+    const g = this.g, s = g.s; if (!s) return true;
+    const old = !s.flags?.tutor; // alte Stände und Spiele ohne Anlernen: alles da
+    switch (act) {
+      case 'phone': case 'build': case 'market': case 'skills': case 'company': case 'ranking': case 'map': case 'heat': return g.has(act);
+      case 'speed': case 'halt': case 'sp1': return this.speedMax() > 1; // vor dem Zeitraffer gibt es nur Echtzeit
+      case 'sp2': case 'sp3': case 'sp4': case 'sp5': case 'sp6': return +act[2] <= this.speedMax();
+      case 'lamp': return old || !!s.flags.miningStarted || !!s.unlocked?.includes('keller') || this.w.facId === 'keller' || !!s.flags.idea; // Taschenlampe: ab dem Weg in den Keller
+      case 'goal': return old || !!s.flags.boughtGpu || (s.chapter || 0) > 0 || !!this.goalPlace || !!this.shownGoal?.action || !!this.evWaiting?.(); // G: Ziel bezahlen, Gehäuse aufstellen, Entscheidung zurückholen
+      case 'drop': return !!this.w.carry || !!s.parcels?.length || (g.parcelMode() && (!!s.orders?.length || !!s.flags.boughtGpu)); // Pakete tragen
+      case 'rotate': case 'cancel': case 'sell': return old || g.has('rigs') || (g.has('build') && !g.parcelMode()) || !!s.unpacked?.length || !!this.w.placing;
+      case 'tip': return !!this.tipps?.on?.();
+      default: return true; // Laufen, Rennen, Benutzen
+    }
   }
   // Tastenbelegung geändert (Einstellungen): alles mit Tasten-Hinweis neu zeichnen
   refreshKeys() {
@@ -821,7 +843,7 @@ export class UI {
   // Tagesbilanz an/aus: nur prefs.morning (Einstellungen → Spiel, Kurzschalter in der Pause); der alte Wert „hashwerk_morning“ wird in prefs.load() einmal übernommen
   morningOn() { return this.pref?.morning !== false; }
   setMorning(on) { if (this.pref) this.pref.morning = !!on; this.savePref?.(); this.psSync(); }
-  psSync() { for (const f of this.psApply || []) f(); } // Kurzschalter in der Pause nachziehen (nach Änderung in den Einstellungen)
+  psSync(open = false) { for (const f of this.psApply || []) f(open); const box = $('#pause .pause-set'); if (box) box.classList.toggle('empty', ![...box.children].some((c) => c.style.display !== 'none')); } // Kurzschalter in der Pause nachziehen (nach Änderung in den Einstellungen); open: Pause geht gerade auf – nur dann darf ein Schalter auch verschwinden (nie unter der Maus weg)
   morningCard(day, mined) {
     const g = this.g, s = g.s, p1 = g.price('BTC') || 0, p0 = g.price('BTC', s.day - 7) || p1, ch = p0 > 0 ? (p1 / p0 - 1) * 100 : 0, L = [];
     if (mined > 1e-9) L.push(`Nachts geschürft: <b>₿ ${fmtCoin(mined)}</b>${mined * p1 >= 0.005 ? ` <span class="hc-d">(≈ ${fmtUSD(mined * p1)})</span>` : ''}`);
@@ -831,7 +853,7 @@ export class UI {
     else if (ob > 0) L.push(`<span class="neg">Offene Rechnung: ${fmtUSD(ob)}</span>`);
     else if (est >= 1) L.push(`Abrechnung ${dl <= 0 ? 'heute' : dl === 1 ? 'morgen' : `in ${dl} Tagen`}: ~${fmtUSD(est)}`); // wie im HUD unterm Kontostand
     if (!L.length) return false; // nichts zu melden: nur der kurze Toast (sleepScene)
-    this.morningOff?.();
+    this.morningOff?.(); s.flags.mornSeen ||= s.day || 1; // ab jetzt steht der Kurzschalter „Tagesbilanz“ in der Pause
     const el = h(`<div id="morning" class="hcard" title="Weiter mit ${esc(K('use'))}, Leertaste oder Klick"><div class="hc-k">Guten Morgen · ${esc(day)}</div>${L.slice(0, 3).map((t) => `<div class="hc-l">${t}</div>`).join('')}<div class="hc-x">${kbd('use')} weiter</div></div>`);
     document.body.append(el); const t0 = performance.now();
     const sp0 = s.speed || 0; if (sp0 > 1) this.setSpeed(1); // beim Lesen keine Stunden verlieren: kurz Echtzeit, danach wieder das alte Tempo
@@ -1122,6 +1144,7 @@ export class UI {
     const parts = g.partList(type);
     const bestId = type === 'gpu' ? ((b) => { if (!b) return null; const c = g.bestCoin(b.hash, b.vram), el = g.elecPrice(g.s.current); return (c ? g.revenueNow(b.hash, c, b.vram) : 0) - (b.watt / 1000) * 24 * el > 0 ? b.id : null; })(this.bestGpu()) : null; // „Bester Wert“ nur mit Gewinn
     for (const it of parts) {
+      if (it.id === cur) continue; // das eingebaute Modell steht schon oben („eingebaut · Ausbauen“) – keine zweite, graue Kaufzeile
       let s = `ab ${it.release.slice(0, 4)}`;
       if (type === 'gpu' || type === 'cpu') {
         const c = g.bestCoin(it.hash, it.vram || 99); const r = c ? g.revenueNow(it.hash, c, it.vram || 99) : 0; const cost = it.watt / 1000 * 24 * elec;
@@ -1144,6 +1167,7 @@ export class UI {
       };
       list.append(row);
     }
+    if (!list.querySelector('.picker-row:not(.cur)')) list.append(h(`<div class="picker-none">Im Shop gibt’s gerade ${{ gpu: 'keine andere', cpu: 'keinen anderen' }[type] || 'kein anderes'}.</div>`));
     this.openModal(body, 'narrow', 'parts', true); // Unterfenster des Inspektors
   }
   holderUI(o) {
@@ -1330,7 +1354,10 @@ export class UI {
     const les = g.lesson(), lf = les && (les === 'bills' ? 'phone' : FEATURES[les]?.by || les); // Anlernen: der Knopf der laufenden Lektion leuchtet (Monatsabrechnung: das Handy)
     for (const [ic, l, key, fn, b] of btns.filter((x) => !need[x[2]] || g.has(need[x[2]]))) { const kl = need[key] ? KH(need[key]) : key; const e = h(`<button class="${act === key ? 'on' : ''} ${lf && need[key] === lf ? 'learn' : ''}" title="${l} (${kl})">${ic}${l}<span class="key">${kl}</span>${b ? `<span class="bdg">${b}</span>` : ''}</button>`); e.onclick = () => { if (this.stickyModal()) return; fn(); }; el.append(e); }
     el.classList.toggle('solo', el.childElementCount <= 1); // nur „Menü“: die Leiste oben bliebe verwaist – dann weg (Esc tut's auch)
+    this.dockFit();
   }
+  // Tasten in der Leiste immer zeigen – nur wenn es wirklich nicht passt (schmales Fenster, viele Knöpfe), fallen sie weg statt dass Knöpfe umbrechen
+  dockFit() { const el = $('#dock'); if (!el) return; el.classList.remove('tight'); if (el.offsetWidth && el.scrollWidth > el.clientWidth + 1) el.classList.add('tight'); }
   toggleMap() {
     this.g.learned?.('map');
     if (this.w.empire) { this.w.hideEmpire(); this.pause(false); this.w.setMode('play'); }
@@ -1344,8 +1371,23 @@ export class UI {
     document.getElementById('lvup')?.remove();
     if (document.body.classList.contains('show-build')) document.body.classList.remove('show-build');
     const sub = child && !!this.inspUid; if (this.inspUid) { if (sub) $('#inspector').classList.add('hidden'); else this.closeInspector(); }
-    this.modalBack = sub ? 'insp' : null;
-    this.openUI(); const m = $('#modal'); m.classList.remove('hidden'); const card = m.querySelector('.modal-card'); card.className = 'modal-card ' + cls; card.scrollTop = 0; /* neues Fenster beginnt oben (reCompany stellt die Position selbst wieder her) */ const b = m.querySelector('.modal-body'); b.innerHTML = ''; b.append(node); this.modalKind = kind; document.body.dataset.modal = kind || ''; this.dock(); }
+    this.modalBack = sub ? 'insp' : kind === 'phone' && this.modalKind === 'phone' && this.modalBack === 'company' ? 'company' : null; // Handy aus der Bude: Reiterwechsel im Handy bleibt dieselbe Ebene (Esc → Bude)
+    this.openUI(); const m = $('#modal'); m.classList.remove('hidden'); const card = m.querySelector('.modal-card'); card.className = 'modal-card ' + cls; card.scrollTop = 0; /* neues Fenster beginnt oben (reCompany stellt die Position selbst wieder her) */ const b = m.querySelector('.modal-body'); b.innerHTML = ''; b.append(node); this.modalKind = kind; document.body.dataset.modal = kind || ''; this.dock(); this.fitModal(); }
+  // Großes Fenster und Kontostand oben links nie übereinander (1366×768: „Meine Bude“ unter der BTC-Zeile): das Fenster rutscht unter die Anzeige
+  // und scrollt dann; reicht der Platz dafür nicht, tritt die Anzeige zurück. Gilt für jedes Fenster in #modal, nicht nur für eins.
+  fitModal() {
+    const m = $('#modal'), card = m?.querySelector('.modal-card'); if (!card) return;
+    const st = card.scrollTop; m.style.paddingTop = ''; card.style.maxHeight = ''; document.body.classList.remove('modal-hud-off');
+    if (m.classList.contains('hidden') || innerWidth < 721) { card.scrollTop = st; return; } // schmal: das Fenster liegt ohnehin über dem HUD
+    const x0 = card.offsetLeft, x1 = x0 + card.offsetWidth, y0 = card.offsetTop, y1 = y0 + card.offsetHeight; let b = 0; // offset*: ohne die Einblend-Animation (transform)
+    for (const e of document.querySelectorAll('#top .stat')) { const q = e.getBoundingClientRect(); if (q.width && q.height && getComputedStyle(e).visibility !== 'hidden' && q.right > x0 && q.left < x1 && q.bottom > y0 && q.top < y1) b = Math.max(b, q.bottom); }
+    if (b) {
+      const top = Math.ceil(b + 12), room = innerHeight - top - Math.max(12, parseFloat(getComputedStyle(m).paddingBottom) || 0);
+      if (room >= Math.min(card.offsetHeight, 420)) { m.style.paddingTop = `${top}px`; if (room < card.offsetHeight) card.style.maxHeight = `${Math.floor(room)}px`; }
+      else document.body.classList.add('modal-hud-off');
+    }
+    card.scrollTop = st; // kurzes Zurücksetzen beim Messen verschiebt die Scroll-Position nicht
+  }
   closeInspector() { if (!this.inspUid) return; this.inspUid = null; $('#inspector').classList.add('hidden'); this.w.select(null); this.w.focusObject?.(null); this.w.ghostPart?.(null); this.pickType = null; this.showRun = false; this.osWiz = null; }
   closeModal() { const wasEvent = this.modalKind === 'event', back = this.modalBack; this.modalBack = null; if (back === 'insp' && this.inspUid) $('#inspector').classList.remove('hidden'); $('#modal').classList.add('hidden'); this.modalKind = null; document.body.dataset.modal = ''; this.dock(); const cb = this.onModalClose; this.onModalClose = null; cb?.(); if (wasEvent && this.g.s.ev?.open) this.evSnooze = this.g.s.ev.open.key; else if (this.g.s.ev?.open) setTimeout(() => this.tryEvent(), 500); this.evPill(); if (!this.inspUid && !document.body.classList.contains('show-build') && $('#modal').classList.contains('hidden') && (this.w.mode === 'ui')) this.w.setMode('play'); }
   story(title, html, btn = 'Los geht’s') {
@@ -1484,7 +1526,7 @@ export class UI {
     for (const f of fam) {
       const lv = s.rel?.[f.id] || 0, face = f.id;
       const dots = Array.from({ length: 5 }, (_, i) => `<i class="${i < lv ? 'on' : ''}"></i>`).join('');
-      const card = h(`<div class="ct-card fam"><div class="ct-av">${faceSvg(face)}</div><div class="ct-main"><div class="ct-name"><b>${esc(f.name)}</b><span class="ct-rel" title="Beziehung ${lv} von 5">${lv < 0 ? `<em class="neg">verstimmt (${lv})</em>` : `<span class="ct-dots">${dots}</span>`}</span></div><div class="ct-role">${esc(f.role(s))}</div></div></div>`);
+      const card = h(`<div class="ct-card fam"><div class="ct-av">${faceSvg(face)}</div><div class="ct-main"><div class="ct-name"><b>${esc(f.name)}</b><span class="ct-rel" title="Beziehung ${lv} von 5 – wächst mit Gesprächen">${lv < 0 ? `<em class="neg">verstimmt (${lv})</em>` : `<small>Beziehung</small><span class="ct-dots">${dots}</span>`}</span></div><div class="ct-role">${esc(f.role(s))}</div></div></div>`);
       if (f.id === 'papa') { const lb = this.papaLoanBox(() => this.phone('contacts')); if (lb) card.querySelector('.ct-main').append(lb); }
       ph.append(card);
     }
@@ -1505,10 +1547,9 @@ export class UI {
   // Handy → Konto bzw. am PC → Konto (market.js): Kontostand, nächste Abrechnung, offene Rechnung (Mahnung), laufende Monatskosten, Monatsabrechnungen, Schulden
   phoneKonto(ph, opt = {}) {
     const re = opt.re || (() => this.phone('konto')), toMarket = opt.toMarket || (() => { this.closeModal(); this.market(); });
-    const g = this.g, s = g.s, B = s.bills || { hist: [] }, o = B.open, L = s.papaLoan, nb = g.nextBillDay();
+    const g = this.g, s = g.s, B = s.bills || { hist: [] }, o = B.open, nb = g.nextBillDay();
     ph.classList.add('ph-contacts', 'ph-konto');
     ph.append(h(`<div class="kt-head"><div><span>Kontostand</span><b class="${s.cash < 0 ? 'neg' : ''}">${fmtUSD(s.cash)}</b></div><div><span>Nächste Abrechnung</span><b>${fmtDate(nb)}</b><small>etwa ${fmtUSD(g.billEstimate())} · bisher ${fmtUSD(g.billAccrued())}</small></div></div>`));
-    if (L?.left > 0) ph.append(h(`<div class="kt-papa">Papa: <b>${fmtUSD(L.left)}</b> offen</div>`)); // Papas Umzugsdarlehen, damit man es nicht vergisst
     if (o) {
       const box = h(`<div class="kt-open st${o.stage}"><div class="kt-oh"><b>${esc(BILL_STAGE[Math.min(3, o.stage)])}</b><span>${fmtUSD(g.owed())} offen</span></div><div class="kt-ot">${billText(s, g)}</div><div class="ct-act"></div></div>`);
       const act = box.querySelector('.ct-act');
@@ -1519,6 +1560,7 @@ export class UI {
       else if (!g.billPayable(g.owed()) && !g.billCoinOk()) { const gs = this.gpuSale(); if (gs) act.before(h(`<div class="kt-ot">Papa kann nicht mehr helfen. Notfalls die Grafikkarte aus dem PC verkaufen: +${this.money(gs.v)}.</div>`)); } // Notausgang (Rig-Fenster: „Grafikkarte verkaufen“)
       ph.append(box);
     }
+    this.debtsSec(ph, re); // Schulden gleich oben, damit man sie nicht vergisst – ein Block, am PC und im Handy gleich
     const mc = g.monthlyCosts(), OTHER = { staff: 'Gehälter', ups: 'Ausbauten (laufend)', deals: 'Laufende Verträge', income: 'Einnahmen aus Verträgen' };
     const rows = mc.rows.filter((r) => r.rent >= 0.5 || r.elec >= 0.5 || r.pausch).map((r) => [`${esc(this.homeOutLabel(r.fac) || FACILITY[r.fac].short)}${r.cut ? ' <em class="neg">gesperrt</em>' : ''}`, [r.rent >= 0.5 ? `Miete ${fmtUSD(r.rent)}${this.homeOutTill(r.fac)}` : '', r.pausch ? 'Strom in der Warmmiete' : r.elec >= 0.5 ? `Strom ~${fmtUSD(r.elec)}` : ''].filter(Boolean).join(' · ')]);
     for (const [k, v] of Object.entries(mc.other)) if (Math.abs(v) >= 0.5) rows.push([OTHER[k], v < 0 ? `<span class="pos">+${fmtUSD(-v)}</span>` : fmtUSD(v)]);
@@ -1528,15 +1570,13 @@ export class UI {
     ph.append(h('<div class="ct-sec">Monatsabrechnungen</div>'));
     if (!B.hist?.length) ph.append(h(`<div class="kt-card kt-empty">Noch keine Abrechnung. Miete und Strom werden am ${fmtDate(nb)} zum ersten Mal abgebucht.</div>`));
     (B.hist || []).slice(0, 12).forEach((b, i) => ph.append(this.billCard(b, i === 0)));
-    const loan = s.loan || 0;
-    if (L?.total > 0 || loan > 0) {
-      ph.append(h('<div class="ct-sec">Schulden</div>'));
-      const kv = []; if (L?.total > 0) kv.push(['Papas Umzugsdarlehen', L.left > 0 ? `${fmtUSD(L.left)} von ${fmtUSD(L.total)}` : '<span class="pos">zurückgezahlt</span>']); if (loan > 0) kv.push(['Bankkredit', fmtUSD(loan)]);
-      const c = h(`<div class="kt-card"><div class="kv">${kv.map(([k, v]) => `<div class="k">${k}</div><div class="v">${v}</div>`).join('')}</div>${L?.left > 0 ? '<div class="ct-act"></div>' : ''}</div>`);
-      if (L?.left > 0 && opt.inline) { const lb = this.papaLoanBox(re); c.querySelector('.ct-act').replaceWith(lb || ''); } // am PC: gleich hier zurückzahlen
-      else if (L?.left > 0) { const b = h('<button class="btn small">Bei Papa zurückzahlen</button>'); b.onclick = () => this.phone('contacts'); c.querySelector('.ct-act').append(b); c.querySelector('.ct-act').append(h('<span class="ct-hint">ohne Zinsen, ohne Frist – auch in Raten</span>')); }
-      ph.append(c);
-    }
+  }
+  // Konto → Schulden: Papas Umzugsdarlehen (mit denselben Knöpfen wie unter Kontakte → Papa) und der Bankkredit (getilgt wird in der Bude)
+  debtsSec(ph, re) {
+    const g = this.g, s = g.s, L = s.papaLoan, loan = s.loan || 0; if (!(L?.total > 0) && !(loan > 0)) return;
+    ph.append(h('<div class="ct-sec">Schulden</div>'));
+    const lb = L?.total > 0 ? this.papaLoanBox(re) : null; if (lb) ph.append(lb);
+    if (loan > 0) ph.append(h(`<div class="kt-card kt-debt"><div class="kv"><div class="k">Bankkredit</div><div class="v neg">${fmtUSD(loan)}</div></div><div class="ct-hint">Tilgen in „${esc(this.budeName())}“ (${KH('company')})</div></div>`));
   }
   // Eine Monatsabrechnung: Miete und Strom je Standort, sonstige Posten, Summe, Status
   billCard(b, open = false) {
@@ -1632,7 +1672,7 @@ export class UI {
     if (L?.left > 0) rows.push(['Papas Umzugsdarlehen', `${usd0(L.left)} · ohne Zinsen`]);
     const sec = h(`<div class="sec costs"><h4>Monatskosten</h4><div class="kv">${rows.map(([k, v]) => `<div class="k">${k}</div><div class="v">${v}</div>`).join('')}</div><div class="row"></div></div>`), r = sec.querySelector('.row');
     if (o && g.billCoinOk()) { const b = h('<button class="btn small primary">Coins verkaufen und bezahlen</button>'); b.onclick = () => { if (g.payBills(true)) this.audio?.cash?.(); this.reCompany(); }; r.append(b); }
-    if (this.kontoOk() && g.has('phone')) { const b = h('<button class="btn small">Abrechnungen im Handy</button>'); b.onclick = () => { this.closeModal(); this.phone('konto'); }; r.append(b); } // ohne Handy: am PC unter „Konto“
+    if (this.kontoOk() && g.has('phone')) { const b = h('<button class="btn small">Abrechnungen im Handy</button>'); b.onclick = () => { this.phone('konto'); this.modalBack = 'company'; }; r.append(b); } // ohne Handy: am PC unter „Konto“; Esc im Handy führt zurück in die Bude (escLocal)
     return sec;
   }
   // Wohnung gekündigt (Umzug ins Zimmer über dem Laden): bis Monatsende läuft die Miete, danach steht hier ein paar Monate „keine Miete mehr“
@@ -1685,13 +1725,16 @@ export class UI {
     const lb = h(`<div class="sec"><h4>Bankkredit</h4><div class="kv"><div class="k">Offener Kredit</div><div class="v ${loan ? 'neg' : ''}">${usd0(loan)}</div><div class="k">Zinssatz</div><div class="v">${(g.loanRate() * 100).toFixed(1).replace('.', ',')} % p. a.</div><div class="k">Zinsen pro Tag</div><div class="v">${usd0(loan * g.loanRate() / 365)}</div><div class="k">Weiterer Rahmen</div><div class="v">${usd0(lim)}</div></div><div class="row"></div></div>`);
     const lr = lb.querySelector('.row');
     lb.querySelector('.kv').insertAdjacentHTML('beforeend', `<div class="k">Dispo-Rahmen</div><div class="v ${-s.cash > g.dispoLimit() ? 'neg' : ''}">${s.cash < 0 ? usd0(-s.cash) + ' von ' : ''}${usd0(g.dispoLimit())} · ${fmtNum(g.dispoRate() * 100, 0)} %</div>${loan > 0 ? `<div class="k">Tilgung</div><div class="v">${usd0(g.loanPayment())}/Monat</div>` : ''}${s.loanHi > 0 && loan > 0 ? `<div class="k">davon Umschuldung</div><div class="v">${usd0(Math.min(s.loanHi, loan))} · 13 %</div>` : ''}`);
-    for (const f of (lim >= 400 ? [0.25, 1] : [1])) { const amt = Math.round(lim * f / 100) * 100; const b = h(`<button class="btn small">${usd0(amt)} leihen</button>`); b.disabled = amt <= 0; b.onclick = () => { const u = g.takeLoan(amt); if (u) { this.audio?.cash(); this.toast(`Kredit über ${usd0(u)} aufgenommen`, 'good'); } this.company(); }; lr.append(b); }
-    const rp = h(`<button class="btn small good">Tilgen (${usd0(Math.min(loan, Math.max(0, s.cash)))})</button>`); rp.disabled = !loan || s.cash <= 0; rp.onclick = () => { const u = g.repayLoan(loan); if (u) this.toast(`${usd0(u)} getilgt`, 'good'); this.company(); }; lr.append(rp);
+    // Knöpfe nur, wenn sie etwas tun (ausblenden statt ausgrauen): Leihen nur mit freiem Rahmen, Tilgen nur bei offenem Kredit und Geld auf dem Konto
+    for (const f of (lim >= 400 ? [0.25, 1] : [1])) { const amt = Math.round(lim * f / 100) * 100; if (amt <= 0) continue; const b = h(`<button class="btn small">${usd0(amt)} leihen</button>`); b.onclick = () => { const u = g.takeLoan(amt); if (u) { this.audio?.cash(); this.toast(`Kredit über ${usd0(u)} aufgenommen`, 'good'); } this.reCompany(); }; lr.append(b); }
+    if (loan > 0 && s.cash > 0) { const rp = h(`<button class="btn small good">Tilgen (${usd0(Math.min(loan, s.cash))})</button>`); rp.onclick = () => { const u = g.repayLoan(loan); if (u) this.toast(`${usd0(u)} getilgt`, 'good'); this.reCompany(); }; lr.append(rp); }
+    if (!lr.childElementCount) lr.replaceWith(h(`<div class="sv-ln kr-none">${loan > 0 ? 'Tilgen geht wieder, sobald Geld auf dem Konto ist.' : 'Noch kein Rahmen frei: Die Bank leiht nur gegen Hardware und Coins.'}</div>`));
     if (g.has('loan')) st.append(lb);
     if (stHide) { st.innerHTML = ''; if (g.has('loan')) st.append(lb); }
     st.prepend(this.costsSec()); // Monatskosten und nächste Abrechnung ganz oben
     const nwc = h('<div class="sec"><h4 title="Logarithmische Skala: jeder Strich ist zehnmal so viel">Vermögen</h4><canvas class="nwchart" width="1100" height="260"></canvas></div>'); if (g.has('ranking') && (s.stats.history || []).length >= 3) st.append(nwc); requestAnimationFrame(() => this.nwChart(nwc.querySelector('canvas')));
-    st.append(h(`<div class="sec"><h4>Bilanz pro Tag</h4><div class="kv"><div class="k">Mining-Ertrag</div><div class="v pos">${usd0(p.rev)}</div><div class="k">${s.staff?.list?.length ? 'Strom, Miete, Löhne' : 'Strom und Miete'}</div><div class="v neg">−${usd0(p.cost)}</div><div class="k">Gesamt geschürft</div><div class="v">${usd0(s.stats.minedUSD)}</div><div class="k">Stromkosten bisher</div><div class="v">${usd0(s.stats.elec)}</div><div class="k">In Hardware investiert</div><div class="v">${usd0(s.stats.spentHW)}</div></div></div>`));
+    st.append(h(`<div class="sec"><h4>Bilanz pro Tag</h4><div class="kv"><div class="k">Mining-Ertrag</div><div class="v pos">${usd0(p.rev)}</div><div class="k">${s.staff?.list?.length ? 'Strom, Miete, Löhne' : 'Strom und Miete'}</div><div class="v neg">−${usd0(p.cost)}</div></div></div>`));
+    st.append(h(`<div class="sec"><h4>Bisher</h4><div class="kv"><div class="k">Geschürft</div><div class="v">${usd0(s.stats.minedUSD)}</div><div class="k">Stromkosten</div><div class="v">${usd0(s.stats.elec)}</div><div class="k">In Hardware investiert</div><div class="v">${usd0(s.stats.spentHW)}</div></div></div>`)); // Summen seit dem Start – nicht unter „pro Tag“
     this.openModal(body, '', 'company');
   }
 
@@ -1879,15 +1922,16 @@ export class UI {
     const box = $('#pause .pause-set');
     if (box && !$('#ps-year')) {
       const b = h('<button id="ps-year" class="ps-t"></button>'); box.append(b);
-      const apply = () => { const on = this.pref?.year !== false; b.innerHTML = `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="5.5" width="16" height="14.5" rx="2.5"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/>${on ? '<path d="M9 14.5l2 2 4-4"/>' : '<path d="M10 13l4 4M14 13l-4 4"/>'}</svg><span>Jahresrückblick ${on ? 'an' : 'aus'}</span>`; b.classList.toggle('off', !on); b.setAttribute('aria-pressed', on); b.title = on ? 'Am 1. Januar erscheint ein Rückblick aufs alte Jahr – klicken zum Ausschalten' : 'Kein Jahresrückblick – klicken zum Einschalten'; };
+      const apply = (open) => { const on = this.pref?.year !== false, show = !!this.g.s?.flags?.yrSeen || !on; if (show || open) b.style.display = show ? '' : 'none'; b.innerHTML = `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="5.5" width="16" height="14.5" rx="2.5"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/>${on ? '<path d="M9 14.5l2 2 4-4"/>' : '<path d="M10 13l4 4M14 13l-4 4"/>'}</svg><span>Jahresrückblick ${on ? 'an' : 'aus'}</span>`; b.classList.toggle('off', !on); b.setAttribute('aria-pressed', on); b.title = on ? 'Am 1. Januar erscheint ein Rückblick aufs alte Jahr – klicken zum Ausschalten' : 'Kein Jahresrückblick – klicken zum Einschalten'; };
       b.onclick = () => { if (!this.pref) return; this.pref.year = this.pref.year === false; this.savePref?.(); apply(); };
-      apply(); (this.psApply ||= []).push(apply);
+      apply(true); (this.psApply ||= []).push(apply);
     }
+    // Kurzschalter in der Pause erst, wenn man das Ding einmal gesehen hat (oder es ausgeschaltet ist, damit man es wieder anbekommt); in Einstellungen → Spiel immer
     if (box && !$('#ps-morning')) { // Tagesbilanz (Morgenkarte) nach dem Schlafen: Kurzschalter wie der Jahresrückblick, dieselben Schalter stehen in Einstellungen → Spiel
       const b = h('<button id="ps-morning" class="ps-t"></button>'); box.append(b);
-      const apply = () => { const on = this.morningOn(); b.innerHTML = `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 18h16M7 18a5 5 0 0 1 10 0"/><path d="M12 6v3M5.6 9.6l1.8 1.8M18.4 9.6l-1.8 1.8"/>${on ? '' : '<path d="M4 4l16 16"/>'}</svg><span>Tagesbilanz ${on ? 'an' : 'aus'}</span>`; b.classList.toggle('off', !on); b.setAttribute('aria-pressed', on); b.title = on ? 'Nach dem Schlafen eine kleine Karte: was nachts passiert ist – klicken zum Ausschalten' : 'Nach dem Schlafen nur eine kurze Zeile – klicken für die Tagesbilanz'; };
+      const apply = (open) => { const on = this.morningOn(), show = !!this.g.s?.flags?.mornSeen || !on; if (show || open) b.style.display = show ? '' : 'none'; b.innerHTML = `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 18h16M7 18a5 5 0 0 1 10 0"/><path d="M12 6v3M5.6 9.6l1.8 1.8M18.4 9.6l-1.8 1.8"/>${on ? '' : '<path d="M4 4l16 16"/>'}</svg><span>Tagesbilanz ${on ? 'an' : 'aus'}</span>`; b.classList.toggle('off', !on); b.setAttribute('aria-pressed', on); b.title = on ? 'Nach dem Schlafen eine kleine Karte: was nachts passiert ist – klicken zum Ausschalten' : 'Nach dem Schlafen nur eine kurze Zeile – klicken für die Tagesbilanz'; };
       b.onclick = () => { this.setMorning(!this.morningOn()); apply(); };
-      apply(); (this.psApply ||= []).push(apply);
+      apply(true); (this.psApply ||= []).push(apply);
     }
   }
   // wie tryEvent: nie über ein anderes Fenster legen, sondern warten
@@ -1992,11 +2036,11 @@ export class UI {
   skills(sel) { if (!this.g.has('skills') && this.g.s.flags?.tutor) return; skillsMenu(this, sel); } // noch kein Baum: T tut nichts
   // Esc zuerst für das, was gerade offen ist: Mini-Spiel, Installer, Details im Baum (main.js) – true = erledigt
   // Karten ohne Fenster-Modus (Maus bleibt gefangen) haben eigene Esc-Tasten – die erreicht Esc im echten Browser nicht, nur das Freigeben der Maus. Dann schließt es hier.
-  escSoft() { if (this.morningOff) { this.morningOff(); return true; } if (this.tipps?.escSoft()) return true; return false; } // Morgenkarte, dann Tipp-Karte
+  escSoft() { if (this.mk?.dropLater?.()) return true; if (this.morningOff) { this.morningOff(); return true; } if (this.tipps?.escSoft()) return true; return false; } // gemerktes B/M (Rückfahrt vom Monitor), Morgenkarte, dann Tipp-Karte
   escLocal() {
     if (this.mg) { this.mg.cancel(); return true; } if (this.osWiz) return osAbort(this); if (skCloseDetail(this)) return true;
     if (this.modalKind === 'phone' && this.phoneTab === 'msgs' && this.phoneChat?.back()) return true; // Handy-Chat: erst zurück zur Liste
-    const b = this.modalBack; if (b && !$('#modal').classList.contains('hidden') && !this.stickyModal()) { this.closeModal(); if (b === 'shop' && !this.mk?.where) this.toggleBuild(); return true; } // im Browser „Shop | Börse“ springt der Shop-Reiter von selbst zurück // Unterfenster: zurück zu Inspektor bzw. Shop
+    const b = this.modalBack; if (b && !$('#modal').classList.contains('hidden') && !this.stickyModal()) { if (b === 'company') { this.modalBack = null; this.company(); return true; } this.closeModal(); if (b === 'shop' && !this.mk?.where) this.toggleBuild(); return true; } // im Browser „Shop | Börse“ springt der Shop-Reiter von selbst zurück // Unterfenster: zurück zu Inspektor, Shop bzw. Meine Bude (Handy aus der Bude: gleich das Bude-Fenster statt zu und wieder auf)
     return false;
   }
   milestone(title, sub, kicker = 'Meilenstein') {
@@ -2023,7 +2067,7 @@ export class UI {
   hint(text) { this.hintBase = text || ''; this.drawHint(); }
   drawHint() { const e = $('#hint'); if (!e) return; const t = this.hintBase || '', why = this.hintKind === 'place' ? this.placeWhyTxt : null; if (!t && !why) { e.classList.add('hidden'); return; } e.innerHTML = `${why ? `<b class="hint-why">${esc(why)}</b>${t ? ' · ' : ''}` : ''}${esc(t)}`; e.classList.remove('hidden'); }
   // Hinweis unten für Karte bzw. Platzieren – Tasten nach der Belegung (refreshKeys zeichnet neu)
-  modeHint() { this.hint(this.hintKind === 'empire' ? `Ziehen = drehen · Rad = Zoom · ${K('map')} = zurück` : this.hintKind === 'place' ? `Klick = setzen · ${K('rotate')} = drehen · Rechtsklick = fertig` : null); }
+  modeHint() { this.hint(this.hintKind === 'empire' ? `Ziehen = drehen · Rad = Zoom · ${K('map')} = zurück` : this.hintKind === 'place' ? `Klick = setzen · ${K('rotate')} = drehen · Rechtsklick/Esc = abbrechen` : null); }
 
   // ---------- Kern-Kreislauf: Belegung, Fertig-PCs, Bausätze, Teile-Lager, Einbau ----------
   // Windows-Lizenz, die ein Bausatz hier noch kostet (ohne Linux und ohne Automatik) – gehört in die Amortisation
@@ -2200,7 +2244,7 @@ export class UI {
     const empty = (d.kind === 'rig' && !g.pcReady(o)) || (d.kind === 'holder' && !o.items?.length), src = t?.kit ? t.src : t;
     if (t?.stock) { // aus dem Bestand „Ausgepackt“: gleich das nächste gleiche Stück, solange eins da ist und Platz bleibt
       const left = g.stockGroups().find((x) => x.key === t.stock)?.n || 0;
-      if (left && g.slotOk(fac, d)) { this.hint(`${n} aufgestellt · Klick = noch eins (${left} übrig) · ${K('rotate')} = drehen · Rechtsklick = fertig`); return true; }
+      if (left && g.slotOk(fac, d)) { this.hint(`${n} aufgestellt · Klick = noch eins (${left} übrig) · ${K('rotate')} = drehen · Rechtsklick/Esc = fertig`); return true; }
       let moved = false; try { moved = JSON.parse(t.stock)[6] === 1; } catch (e) { moved = false; } // Umzugskiste (Game.stockKey): das Gerät stand schon so in der Wohnung
       if (moved) this.toast(o.parts && !(o.parts.mobo && o.parts.cpu && o.parts.psu) ? 'Wieder aufgestellt – Teile fehlen noch' : 'Wieder aufgestellt', 'good', 3000);
       else if (empty) this.toast(o.kit ? 'Bausatz steht – Teile einbauen' : 'Steht – jetzt bestücken', 'good', 3500);
@@ -2211,7 +2255,7 @@ export class UI {
     if (!g.slotKind(d)) { tipE(); return false; }
     const cost = t?.build ? g.buildStats(t.build, fac, t.ready).price : src ? g.cloneCost(src, !!t.kit) : g.itemPrice(d);
     const why = !g.slotOk(fac, d) ? 'full' : !g.canAfford(cost) ? 'money' : (t?.build ? g.buildBlocked(t.build) : src ? g.cloneBlocked(src) || !g.cloneStockOk(src) : g.stockLeft(d) < 1) ? 'stock' : '';
-    if (!why) { this.hint(`${n} gesetzt · Klick = noch einer (${this.money(cost)}) · ${K('rotate')} = drehen · Rechtsklick = fertig`); return true; }
+    if (!why) { this.hint(`${n} gesetzt · Klick = noch einer (${this.money(cost)}) · ${K('rotate')} = drehen · Rechtsklick/Esc = fertig`); return true; }
     tipE();
     if (why === 'full') this.toast(`${n > 1 ? `${n} Stück gesetzt. ` : ''}Kein Platz mehr – Zeit für einen größeren Standort.`, 'info', 5000);
     else if (why === 'money' && n > 1) this.toast(`${n} Stück gesetzt – für den nächsten fehlen ${this.money(cost - g.s.cash)}.`, 'info', 4000);
@@ -2244,23 +2288,24 @@ export class UI {
       sel('Prozessor', cpl, cfg.cpu, (it) => `${it.name} · ${it.watt} W · ${this.money(g.itemPrice(it))}`, 'cpu');
       const gl = [...g.partList('gpu')].sort((a, b) => val(b) / g.itemPrice(b) - val(a) / g.itemPrice(a));
       if (!gl.some((x) => x.id === cfg.gpu)) cfg.gpu = gl[0]?.id;
-      sel('Grafikkarte', gl, cfg.gpu, (it) => `${it.name} · ${this.money(g.itemPrice(it))} · ${val(it) >= 0 ? '+' : ''}${fmtUSD(val(it))}/Tag`, 'gpu');
+      const perDay = (v) => `${v >= 0 ? '+' : '−'}${Math.abs(v) >= 10 ? `${Math.round(Math.abs(v)).toLocaleString('de-DE')} $` : fmtUSD(Math.abs(v))}/Tag`; // kurz, sonst schneidet die Auswahl ab („+45,71 $/T…“)
+      sel('Grafikkarte', gl, cfg.gpu, (it) => `${it.name} · ${this.money(g.itemPrice(it))} · ${perDay(val(it))}`, 'gpu');
       const cap = g.buildCap(cfg); cfg.n = Math.max(1, Math.min(cfg.n, cap));
       sel('Anzahl', Array.from({ length: Math.max(1, cap) }, (_, i) => ({ id: i + 1 })), cfg.n, (it) => `${it.id} ${it.id === 1 ? 'Grafikkarte' : 'Grafikkarten'}`, 'n', true); // mindestens eine Karte
       const w0 = 25 + [cfg.mobo, cfg.cpu].filter(Boolean).reduce((a, id) => a + (PART[id].watt || 0), 0) + (cfg.gpu ? PART[cfg.gpu].watt * cfg.n : 0);
       const psl = [...g.partList('psu')].sort((a, b) => a.cap - b.cap), fit = psl.find((x) => x.cap * np >= w0), want = psl.find((x) => x.id === cfg.psuWant);
       cfg.psu = want && want.cap * np >= w0 ? want.id : fit?.id || psl[psl.length - 1]?.id; // zu schwach: das kleinste passende; werden die Karten wieder kleiner, zurück zum gewählten – reicht keins: das größte
-      sel(np > 1 ? 'Netzteile (2 Stück)' : 'Netzteil', psl.filter((x) => x.cap * np >= w0).length ? psl.filter((x) => x.cap * np >= w0) : psl, cfg.psu, (it) => `${it.name} · ${it.cap * np} W · ${this.money(g.itemPrice(it) * np)}`, 'psu');
+      sel(np > 1 ? 'Netzteile (2 Stück)' : 'Netzteil', psl.filter((x) => x.cap * np >= w0).length ? psl.filter((x) => x.cap * np >= w0) : psl, cfg.psu, (it) => `${it.name}${np > 1 || !it.name.includes(`${it.cap} W`) ? ` · ${it.cap * np} W` : ''} · ${this.money(g.itemPrice(it) * np)}`, 'psu'); // „Netzteil 400 W · 400 W“: die Watt nur, wenn sie nicht schon im Namen stehen
       const kit = g.buildStats(cfg, fac, false, g.s.day, el), rd = g.buildStats(cfg, fac, true, g.s.day, el), algo = kit.coin ? g.coinAlgo(kit.coin) : null;
       const osTxt = !g.skOn?.() || g.osAutoOk?.(fac) ? '' : g.knows?.('linux') ? 'Linux · gratis' : `Windows 7 · ${this.money(g.osPrice('win'))}`, lic = this.kitLic(fac); // Bausatz kommt ohne System: Lizenz gehört in die Rechnung
       const roiKit = kit.net > 0 ? (kit.price + lic) / kit.net : Infinity, noPsu = !fit && w0 > 0;
       const cn = kit.coin ? kit.rev / (g.price(kit.coin) || 1) : 0;
       const pausch = el === 0 && kit.watt > 0;
-      sum.innerHTML = `<div class="kv"><div class="k">Rechenleistung</div><div class="v">${algo ? fmtHash(kit.hash[algo] || 0, algo) : '–'}</div><div class="k">Verbrauch</div><div class="v ${kit.cap && kit.watt > kit.cap ? 'neg' : ''}">${fmtWatt(kit.watt)} von ${fmtWatt(kit.cap)}</div><div class="k">Ertrag / Tag</div><div class="v pos">${kit.coin ? `≈ ${cn >= 10 ? Math.round(cn).toLocaleString('de-DE') : fmtCoin(cn)} ${kit.coin} <span style="color:var(--dim)">(${fmtUSD(kit.rev)})</span>` : '–'}</div><div class="k">Strom</div><div class="v ${pausch ? 'pos' : 'neg'}">${pausch ? 'Pauschale in der Warmmiete' : `−${fmtUSD(kit.rev - kit.net)}/Tag`}</div>${pausch ? '' : `<div class="k">Gewinn / Tag</div><div class="v"><b class="${kit.net >= 0 ? 'pos' : 'neg'}">${fmtUSD(kit.net)}</b></div>`}${osTxt ? `<div class="k">System</div><div class="v">${osTxt}${lock ? '' : ' <span style="color:var(--dim)">(fertig: drauf)</span>'}</div>` : ''}<div class="k">Amortisation</div><div class="v">${Number.isFinite(lock ? roiKit : rd.roi) ? `${Math.max(1, Math.round(lock ? roiKit : rd.roi)).toLocaleString('de-DE')} Tage` : 'lohnt sich hier nicht'}</div></div>${noPsu ? '<div class="cf-why">Kein Netzteil schafft das – weniger Karten.</div>' : kit.why ? `<div class="cf-why">${esc(kit.why)}</div>` : ''}`;
+      sum.innerHTML = `<div class="kv"><div class="k">Rechenleistung</div><div class="v">${algo ? fmtHash(kit.hash[algo] || 0, algo) : '–'}</div><div class="k">Verbrauch</div><div class="v ${kit.cap && kit.watt > kit.cap ? 'neg' : ''}">${fmtWatt(kit.watt)} von ${fmtWatt(kit.cap)}</div><div class="k">Ertrag / Tag</div><div class="v pos">${kit.coin ? `≈ ${cn >= 10 ? Math.round(cn).toLocaleString('de-DE') : fmtCoin(cn)} ${kit.coin} <span style="color:var(--dim)">(${fmtUSD(kit.rev)})</span>` : '–'}</div><div class="k">Strom</div><div class="v ${pausch ? 'pos' : 'neg'}">${pausch ? 'Pauschale in der Warmmiete' : `−${fmtUSD(kit.rev - kit.net)}/Tag`}</div>${pausch ? '' : `<div class="k">Gewinn / Tag</div><div class="v"><b class="${kit.net >= 0 ? 'pos' : 'neg'}">${fmtUSD(kit.net)}</b></div>`}${osTxt ? `<div class="k">System</div><div class="v">${osTxt}${lic ? `<small class="cf-os">${lock ? 'kommt beim Installieren dazu' : 'beim Bausatz extra · fertig schon drauf'}</small>` : ''}</div>` : ''}<div class="k">Amortisation</div><div class="v">${Number.isFinite(lock ? roiKit : rd.roi) ? `${Math.max(1, Math.round(lock ? roiKit : rd.roi)).toLocaleString('de-DE')} Tage` : 'lohnt sich hier nicht'}</div></div>${noPsu ? '<div class="cf-why">Kein Netzteil schafft das – weniger Karten.</div>' : kit.why ? `<div class="cf-why">${esc(kit.why)}</div>` : ''}`;
       const pm = g.parcelMode(), full = pm ? !g.orderRoomOk(PLACEABLE[cfg.type]) : !g.slotOk(fac, PLACEABLE[cfg.type]);
-      const bk = h(`<button class="btn big ${lock ? 'primary' : ''}" ${full || !kit.ok || kit.price > g.s.cash ? 'disabled' : ''} title="Gehäuse wird aufgestellt, die Teile liegen im Lager – selbst einbauen">${pm ? 'Bausatz bestellen' : 'Bausatz'} · ${this.money(kit.price)}</button>`);
+      const bk = h(`<button class="btn big ${lock ? 'primary' : ''}" ${full || !kit.ok || kit.price > g.s.cash ? 'disabled' : ''} title="${pm ? 'Bestellen – ' : ''}Gehäuse wird aufgestellt, die Teile liegen im Lager – selbst einbauen">Bausatz · <span class="nw">${this.money(kit.price)}</span></button>`); // kurz, und der Preis bricht nie um („355 / $“)
       bk.onclick = () => this.startBuild(cfg, false); goEl.append(bk);
-      if (!lock) { const br = h(`<button class="btn big primary" ${full || !rd.ok || rd.price > g.s.cash ? 'disabled' : ''} title="Läuft sofort">${pm ? 'Fertig bestellen' : 'Fertig montiert'} · ${this.money(rd.price)}</button>`); br.onclick = () => this.startBuild(cfg, true); goEl.append(br); }
+      if (!lock) { const br = h(`<button class="btn big primary" ${full || !rd.ok || rd.price > g.s.cash ? 'disabled' : ''} title="${pm ? 'Bestellen – fertig montiert, läuft sofort' : 'Fertig montiert, läuft sofort'}">Fertig · <span class="nw">${this.money(rd.price)}</span></button>`); br.onclick = () => this.startBuild(cfg, true); goEl.append(br); }
       else if (met) { const lt = this.lockText(cid); const br = h(`<button class="btn big cf-call" title="${esc(lt.long)} Danach geht’s fertig montiert.">${esc(CONTACT[cid].name)} anrufen</button>`); br.onclick = () => { this.callContact(cid); this.configurator(cfg.type, cfg, fromShop); }; goEl.append(br); } // fertig montiert erst über den Kontakt
       if (full) goEl.append(h(`<div class="cf-why">${pm && g.pendingSlots() ? 'Kein Platz mehr – Bestelltes belegt die letzten Plätze.' : 'Kein Platz mehr – Zeit für einen größeren Standort.'}</div>`));
       else if (kit.price > g.s.cash) goEl.append(h(`<div class="cf-why">${this.saveText(kit.price)}.</div>`));
@@ -2297,11 +2342,11 @@ export class UI {
       let spec = '';
       let psuNeed = 0; // passt die Karte in keinen PC mit freiem Platz, weil das Netzteil zu schwach ist? Dann gleich beim Kauf sagen
       if (T === 'gpu') { const v = val(it); const rigs = g.facObjects(fac).filter((o2) => o2.parts?.mobo && o2.parts.psu && PLACEABLE[o2.type]?.kind === 'rig' && o2.parts.gpus.length < g.rigGpuCap(o2)); if (rigs.length && rigs.every((o2) => g.psuWhy(o2, it.id))) psuNeed = Math.min(...rigs.map((o2) => g.wattAfter(o2, it.id)));
-        spec = `${it.watt} W${multi ? ` · ${fmtNum(it.vram, it.vram < 1 ? 1 : 0)} GB` : ''}${v.c ? ` · ${fmtHash(it.hash[g.coinAlgo(v.c)] || 0, g.coinAlgo(v.c))}` : ''}<br/>schürft allein ≈ <b class="${v.net >= 0 ? 'pos' : 'neg'}">${v.net >= 0 ? '+' : ''}${fmtUSD(v.net)}/Tag</b>${v.c && multi ? ` mit ${COIN[v.c].name}` : ''}${psuNeed ? `<br/><b class="neg">Netzteil zu schwach (ab ${psuNeed} W)</b>` : ''}`; } // VRAM und Coin erst, wenn es mehr als Bitcoin gibt
+        spec = `${it.watt} W${multi ? ` · ${fmtNum(it.vram, it.vram < 1 ? 1 : 0)} GB` : ''}${v.c ? ` · ${fmtHash(it.hash[g.coinAlgo(v.c)] || 0, g.coinAlgo(v.c))}` : ''}<br/>schürft allein ≈ <b class="${v.net >= 0 ? 'pos' : 'neg'}">${v.net >= 0 ? '+' : ''}${fmtUSD(v.net)}/Tag</b>${v.c && multi ? ` mit ${COIN[v.c].name}` : ''}${psuNeed ? `<br/><b class="neg">Netzteil zu schwach (ab ${psuNeed} W)</b>${more ? '' : '<br/><span class="pv-psu">Ein stärkeres gibt’s beim Einbau dazu</span>'}` : ''}`; } // vor „Mehr PCs“ gibt es Netzteile nicht einzeln im Shop, aber im PC-Fenster beim Einbau („Kaufen + Netzteil“) // VRAM und Coin erst, wenn es mehr als Bitcoin gibt
       if (T === 'cpu') spec = `${it.watt} W${it.hash.sha256 ? ` · schürft mit (${fmtHash(it.hash.sha256, 'sha256')})` : ''}`;
       if (T === 'mobo') spec = `${it.slots} Grafikkarten-Plätze · ${it.watt} W`;
-      if (T === 'psu') spec = `${it.cap} W${it.cap >= 1600 ? ' · große Rahmen brauchen zwei' : ''}`;
-      const card = h(`<div class="item part" data-price="${price}"><div class="t"><span>${esc(it.name)}${isNew ? '<span class="new">NEU</span>' : ''}</span><span class="p">${this.money(price)}</span></div><div class="s">${it.id === bestId ? '<b class="pv-best">Bester Wert für dein Geld</b><br/>' : ''}${spec}${n ? `<br/><b class="pv-n">Im Lager: ${n}</b>` : ''}${pend[it.id] ? `<br/><b class="pv-n">Unterwegs: ${pend[it.id]}</b>` : ''}</div><div class="miss"></div><div class="rc-row"><button class="btn small primary place" data-p="${price}">${pm ? 'Bestellen' : 'Kaufen'} · ${this.money(price)}</button></div></div>`);
+      if (T === 'psu') spec = [it.name.includes(`${it.cap} W`) ? '' : `${it.cap} W`, it.cap >= 1600 ? 'Große Rahmen brauchen zwei' : ''].filter(Boolean).join(' · '); // die Watt stehen schon im Namen („Netzteil 400 W“)
+      const card = h(`<div class="item part" data-price="${price}"><div class="t"><span>${esc(it.name)}${isNew ? '<span class="new">NEU</span>' : ''}</span><span class="p">${this.money(price)}</span></div><div class="s">${[it.id === bestId ? '<b class="pv-best">Bester Wert für dein Geld</b>' : '', spec, n ? `<b class="pv-n">Im Lager: ${n}</b>` : '', pend[it.id] ? `<b class="pv-n">Unterwegs: ${pend[it.id]}</b>` : ''].filter(Boolean).join('<br/>')}</div><div class="miss"></div><div class="rc-row"><button class="btn small primary place" data-p="${price}">${pm ? 'Bestellen' : 'Kaufen'} · ${this.money(price)}</button></div></div>`);
       const [b1] = card.querySelectorAll('button');
       const buy = (k) => (e) => { e.stopPropagation(); if (g.parcelMode()) { const got = g.orderPart(it.id, k); if (!got) { this.toast('Nicht genug Geld.', 'bad'); return; } this.ordered(`${got}× ${it.name}`); return; } const got = g.buyPart(it.id, k); if (!got) { this.toast('Nicht genug Geld.', 'bad'); return; } this.audio?.buy?.(); this.toast(`${got}× ${esc(it.name)} im Lager`, 'good', 3000); };
       b1.onclick = buy(1); card.onclick = buy(1);

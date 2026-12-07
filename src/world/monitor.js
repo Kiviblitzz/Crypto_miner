@@ -70,8 +70,8 @@ export class MonitorOverlay {
 }
 
 // ---------- Monitor aus dem Zimmer: derselbe Bildschirm wie beim Hinsetzen ----------
-// Market.mirror baut die Seite (Reiterleiste, Börse bzw. Nachrichten) unsichtbar in der Größe wie im Sitzen; hier wird sie auf die Textur gemalt:
-// Flächen, Verläufe, Ränder, Texte an ihrer echten Stelle, Icons und Gesichter (SVG) als Bild, der Chart direkt aus seinem Canvas.
+// Market.mirror baut die Seite (Reiterleiste, Shop, Börse, Nachrichten bzw. Konto) unsichtbar in der Größe wie im Sitzen; hier wird sie auf die Textur gemalt:
+// Flächen, Verläufe, Ränder, Texte an ihrer echten Stelle, Icons und Gesichter (SVG) und Vorschaubilder als Bild, der Chart direkt aus seinem Canvas.
 const BOOT_S = 2.6; // wie BOOT_MS in ui.js: so lange fährt der PC beim ersten Einschalten hoch
 const _img = new Map(); let _imgNew = false, _w = null;
 function svgImage(el, color, w, h) {
@@ -124,6 +124,16 @@ function paint(g, el, R, out) {
   const r = el.getBoundingClientRect(), x = r.left - R.left, y = r.top - R.top, w = r.width, h = r.height, tag = el.tagName.toLowerCase();
   if (tag === 'svg') { const im = w && h && svgImage(el, cs.color, w, h); if (im) g.drawImage(im, x, y, w, h); return; }
   if (tag === 'canvas') { if (w && h && el.width && el.height) g.drawImage(el, x, y, w, h); return; }
+  if (tag === 'img') { // Vorschaubilder im Shop: wie object-fit: contain, mittig
+    let im = el; if (!(w && h)) return;
+    if (!im.complete || !im.naturalWidth) { // noch nicht geladen: einmal vorladen und neu malen, sobald es da ist
+      const src = el.currentSrc || el.src; im = src && _img.get(src); if (!src) return;
+      if (!im) { im = new Image(); im.onload = () => { _imgNew = true; if (_w) _w.screensDirty = true; }; im.src = src; _img.set(src, im); }
+      if (!im.complete || !im.naturalWidth) return;
+    }
+    const k = cs.objectFit === 'fill' ? null : Math.min(w / im.naturalWidth, h / im.naturalHeight), iw = k ? im.naturalWidth * k : w, ih = k ? im.naturalHeight * k : h;
+    g.drawImage(im, x + (w - iw) / 2, y + (h - ih) / 2, iw, ih); return;
+  }
   if (tag === 'input') { // Häkchen bzw. Schieber in den Extras der Börse
     g.fillStyle = 'rgba(255,255,255,.16)';
     if (el.type === 'checkbox') { g.beginPath(); g.roundRect?.(x, y, w, h, 3); g.fillStyle = el.checked ? '#f0b54a' : 'rgba(255,255,255,.16)'; g.fill(); }
@@ -148,12 +158,14 @@ export function drawPcScreen(world, sc) {
   const boot = world.powerT != null && world.t - world.powerT < BOOT_S; // gerade eingeschaltet: im Kasten „Dein PC schürft“ steht, was das PC-Fenster zeigt
   const m = world.pcMirror?.({ boot, size: (top) => monitorPose(world, top) });
   if (!m) return flat('leer', (w, hh) => { g.fillStyle = '#121214'; g.fillRect(0, 0, w, hh); });
-  const sig = `${m.sig}|${W}x${H}`; if (sig === sc.sig && !_imgNew) return false;
-  _imgNew = false;
-  const R = m.el.getBoundingClientRect(); if (!R.width || !R.height) return false;
-  g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = '#121214'; g.fillRect(0, 0, W, H);
-  g.setTransform(W / R.width, 0, 0, H / R.height, 0, 0); // Seite im Seitenverhältnis des Bildschirms, auf die Textur gestreckt
-  const out = []; paint(g, m.el, R, out);
-  sc.sig = sig; sc.drawn = { ...m.drawn, boot, texts: out };
-  return true;
+  try {
+    const sig = `${m.sig}|${W}x${H}`; if (sig === sc.sig && !_imgNew) return false;
+    _imgNew = false;
+    const R = m.el.getBoundingClientRect(); if (!R.width || !R.height) return false;
+    g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = '#121214'; g.fillRect(0, 0, W, H);
+    g.setTransform(W / R.width, 0, 0, H / R.height, 0, 0); // Seite im Seitenverhältnis des Bildschirms, auf die Textur gestreckt
+    const out = []; paint(g, m.el, R, out);
+    sc.sig = sig; sc.drawn = { ...m.drawn, boot, texts: out };
+    return true;
+  } finally { m.done?.(); } // Shop: die Katalog-Kopie wieder weg (es gibt #build sonst zweimal)
 }

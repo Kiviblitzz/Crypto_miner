@@ -1,0 +1,9 @@
+/* Grafik weg (src/ui/gfxlost.js): eigene Ebene über allem – über Pause (35), Titelbild (40), Spielstand-Liste (45/46) und Fehlerfenster (60).
+   Fast deckend, weil das Bild dahinter nach dem Verlust weiß oder schwarz ist. */
+#gfxlost { position: fixed; inset: 0; z-index: 70; display: grid; place-items: center; padding: 16px; background: rgba(14,10,8,.88); backdrop-filter: blur(3px); }
+#gfxlost.hidden { display: none; }
+#gfxlost .gl-card { width: min(420px, 100%); background: rgba(40,28,20,.98); border-radius: 24px; padding: 22px 24px 20px; box-shadow: 0 24px 60px rgba(0,0,0,.55); color: #fff6e6; text-align: center; font-family: var(--font); }
+#gfxlost .gl-ic { color: #ffc23a; line-height: 0; margin-bottom: 8px; }
+#gfxlost h3 { margin: 0 0 6px; font: 600 26px/1.15 var(--font-fun); color: #fff8ec; }
+#gfxlost .gl-sub { margin: 0; font: 600 16px/1.4 var(--font); color: rgba(255,248,236,.9); }
+#gfxlost .gl-go { width: 100%; margin-top: 18px; padding: 12px 18px; }

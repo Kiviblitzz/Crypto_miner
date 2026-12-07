@@ -421,7 +421,7 @@ const COMMANDS = {
   async geld(S, a) { const v = Number(a[0]); if (!Number.isFinite(v)) throw new Error('geld <betrag>'); await S.page.evaluate((x) => { window.__hw.game.s.cash = x; }, v); await advance(S.page, 1100); return '  (Abkürzung)'; },
   async standort(S, a) {
     const id = (a[0] || '').toLowerCase(); if (!SITES.includes(id)) throw new Error(`Standorte: ${SITES.join(', ')}`);
-    const ok = await S.page.evaluate((fid) => { const { game, ui } = window.__hw; if (!game.s.unlocked.includes(fid)) game.s.unlocked.push(fid); ui.switchSite(fid); return game.s.current === fid; }, id);
+    const ok = await S.page.evaluate((fid) => { const { game, ui } = window.__hw; if (!game.s.unlocked.includes(fid)) { game.s.unlocked.push(fid); (game.s.since ||= {})[fid] = game.s.day; game.dayUpdate(true); } ui.switchSite(fid); return game.s.current === fid; }, id); // wie Game.unlockFacility: danach dayUpdate(true), sonst fehlt der Standort in game.summary (Sicherungskasten: „reading 'watt'“)
     await advance(S.page, 1500);
     if (!ok) throw new Error(`Wechsel nach ${id} hat nicht geklappt`);
     return '  (Abkürzung: freigeschaltet und hingewechselt, nicht erspielt)';

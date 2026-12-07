@@ -33,6 +33,7 @@ import { SCENARIOS_BOERSE } from './scenarios-boerse.mjs';
 import { SCENARIOS_SIM } from './scenarios-sim.mjs';
 import { SCENARIOS_TECHNIK } from './scenarios-technik.mjs';
 import { SCENARIOS_ECHT } from './scenarios-echt.mjs';
+import { SCENARIOS_MENUE_C } from './scenarios-menue-c.mjs';
 
 const words = (s) => (s || '').split(/\s+/).filter(Boolean).length;
 // sichtbar: nicht .hidden, hat eine Fläche, nicht unsichtbar gestellt (offsetParent taugt nicht: bei position: fixed immer null)
@@ -264,6 +265,8 @@ export const SCENARIOS = [
       await t.press('Escape'); await t.wait(300);
       t.check(!(await t.page.$('.diff-pick')) && (await visible(t.page, '#btn-new')), 'Esc: zurück zum Titelbild');
       await t.page.click('#btn-new'); await t.wait(300);
+      const bk = await t.page.evaluate(() => { const b = document.querySelector('.dp-back'), r = b.getBoundingClientRect(); return { btn: b.classList.contains('btn'), h: Math.round(r.height), w: Math.round(r.width), txt: b.textContent.trim() }; });
+      t.check(bk.btn && bk.h >= 40 && bk.w >= 100 && bk.txt === 'Zurück', `„Zurück“ ist ein richtiger Knopf, kein kleiner Text-Link (${JSON.stringify(bk)})`);
       await t.page.click('.dp-back'); await t.wait(300);
       t.check(!(await t.page.$('.diff-pick')) && (await visible(t.page, '#btn-new')), '„Zurück“: zurück zum Titelbild');
     },
@@ -344,7 +347,9 @@ export const SCENARIOS = [
     async run(t) {
       await t.page.click('#btn-settings'); await t.wait(300);
       const hs = [];
-      for (const tab of ['gfx', 'snd', 'ctl', 'keys', 'game', 'lang']) { await t.page.click(`.set-tab[data-t="${tab}"]`); await t.wait(150); hs.push(await t.page.evaluate(() => Math.round(document.querySelector('#settings .set-card').getBoundingClientRect().height))); }
+      const tabs = await t.page.evaluate(() => [...document.querySelectorAll('#settings .set-tab')].map((b) => b.dataset.t)); // „Sprache“ erst ab der zweiten Sprache (settings.js)
+      t.check(['gfx', 'snd', 'ctl', 'keys', 'game'].every((x) => tabs.includes(x)) && !tabs.includes('lang'), `Reiter: ${tabs.join(', ')} (ohne „Sprache“, solange es nur Deutsch gibt)`);
+      for (const tab of tabs) { await t.page.click(`.set-tab[data-t="${tab}"]`); await t.wait(150); hs.push(await t.page.evaluate(() => Math.round(document.querySelector('#settings .set-card').getBoundingClientRect().height))); }
       t.check(new Set(hs).size === 1, `gleiche Höhe (${hs.join(' / ')} px)`);
       await t.page.click('.set-tab[data-t="gfx"]'); await t.wait(150);
       t.check(await t.page.evaluate(() => /Bildschärfe/.test(document.querySelector('#settings .set-body').textContent) && !/Auflösung/.test(document.querySelector('#settings .set-body').textContent)), '„Bildschärfe“ statt „Auflösung“');
@@ -413,4 +418,5 @@ export const SCENARIOS = [
   ...SCENARIOS_SIM,
   ...SCENARIOS_TECHNIK,
   ...SCENARIOS_ECHT,
+  ...SCENARIOS_MENUE_C,
 ];

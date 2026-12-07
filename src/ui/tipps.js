@@ -2,11 +2,11 @@
 //  1. Tipp-Karte unten links: jeder Tipp einmal, genau wenn er passt; blockiert nichts, Maus bleibt gefangen.
 //     Weg mit Enter (Aktion 'tip'), Esc, ✕ oder von selbst. Esc schließt zuerst die Karte, erst das nächste pausiert –
 //     auch bei gefangener Maus (Chrome schluckt das Esc, dann kommt es über world.onPause → UI.escSoft hier an).
-//  2. Hilfe in der Pause: alle schon gesehenen Tipps nach Themen, dazu der Schalter „Tipps zeigen“.
+//  2. Hilfe in der Pause: oben immer „Steuerung“ (aktuelle Belegung, nur Freigeschaltetes), dann der Schalter „Tipps zeigen“ und alle schon gesehenen Tipps nach Themen.
 //  3. Erklärungen an den Zahlen oben (Maus drüber): Kontostand, Gewinn/Tag, Bitcoin-Bestand, Kurs, Vermögen, Hashrate, Datum/Tempo.
 // Gesehen-Stand im Spielstand (s.tipps, alte Stände werden beim ersten Blick übernommen), „Tipps aus“ fürs ganze Gerät (Datei 'tipps').
 import { TIPPS, TIPP, TIPP_PRIO, TIPP_THEMEN } from '../data/tipps.js';
-import { kbd, is as keyIs } from '../keys.js';
+import { kbd, is as keyIs, ACTION } from '../keys.js';
 import { fmtUSD, fmtNum, fmtCoin, fmtHash, fmtDate } from '../sim/game.js';
 import { FACILITY, START_DAY } from '../data/world.js';
 import { ALGO_LABEL } from '../data/coins.js';
@@ -173,7 +173,7 @@ export class Tipps {
     const el = h(`<div id="hilfe" role="dialog" aria-modal="true" aria-labelledby="hl-title"><div class="set-card hl-card">
       <div class="set-head"><h2 id="hl-title">Hilfe</h2><button class="set-x" title="Zurück (Esc)" aria-label="Zurück">✕</button></div>
       <div class="set-body hl-body"></div>
-      <div class="set-foot"><kbd>Esc</kbd> zurück · Tasten ändern: Einstellungen → Tasten</div></div></div>`);
+      <div class="set-foot"><span><kbd>Esc</kbd> zurück · Tasten ändern: Einstellungen → Tasten</span></div></div></div>`);
     el.querySelector('.set-x').onclick = () => this.helpOff();
     el.addEventListener('pointerdown', (e) => { if (e.target === el) this.helpOff(); });
     document.body.append(el); document.body.classList.add('help-open'); this.help = el; this.renderHelp();
@@ -184,6 +184,7 @@ export class Tipps {
     const body = this.help?.querySelector('.hl-body'); if (!body) return;
     const t = this.st() || { seen: {} }, c = this.ctx(true), keep = body.scrollTop;
     body.innerHTML = '';
+    body.append(this.ctlBlock());
     const tg = h(`<div class="set-row"><div class="set-l"><b>Tipps zeigen</b><small>Kleine Karte unten links, wenn etwas zum ersten Mal passiert. Hier stehen sie danach zum Nachlesen.</small></div><div class="set-c"><button class="set-tg ${this.on() ? 'on' : ''}" role="switch" aria-checked="${this.on()}"><i></i><span>${this.on() ? 'An' : 'Aus'}</span></button></div></div>`);
     tg.querySelector('.set-tg').onclick = () => this.setOn(!this.on());
     body.append(tg);
@@ -196,6 +197,16 @@ export class Tipps {
     }
     if (!n) body.append(h('<p class="hl-empty">Noch keine Tipps. Die kommen, wenn sie gerade passen – und landen dann hier.</p>'));
     body.scrollTop = keep;
+  }
+  // Steuerung mit der aktuellen Belegung (keys.js) – nur, was der Spieler schon hat (UI.keyOk, wie Einstellungen → Tasten)
+  ctlBlock() {
+    const ui = this.ui, ok = (a) => !ui.keyOk || ui.keyOk(a), mx = ui.speedMax?.() || 1;
+    const NAME = { sprint: 'Rennen (halten)', company: ui.budeName?.() || ACTION.company.name, rotate: 'Drehen beim Aufstellen' };
+    const L = [[['fwd', 'left', 'back', 'right'].map((a) => kbd(a)).join(''), 'Laufen'], [kbd('sprint'), NAME.sprint], [kbd('use'), ACTION.use.name]];
+    for (const a of ['lamp', 'heat', 'goal', 'drop', 'rotate', 'phone', 'build', 'market', 'skills', 'company', 'ranking', 'map', 'speed', 'halt']) if (ok(a)) L.push([kbd(a), NAME[a] || ACTION[a].name]);
+    if (mx > 2) L.push([`${kbd('sp1')}–${kbd('sp' + mx)}`, 'Tempo direkt']);
+    L.push(['<kbd>Esc</kbd>', 'Menü, zurück']);
+    return h(`<section class="hl-ctl"><h3>Steuerung</h3><div class="hl-keys">${L.map(([k, l]) => `<div class="hl-k"><span class="hk">${k}</span><span>${esc(l)}</span></div>`).join('')}</div></section>`);
   }
 }
 

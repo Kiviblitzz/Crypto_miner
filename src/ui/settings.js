@@ -1,4 +1,6 @@
 // Einstellungsmenü: Grafik · Ton · Steuerung · Tasten · Spiel · Sprache. Alles wirkt sofort und wird gespeichert (prefs.js, Plattform-Datei „settings“).
+// Nur, was es gibt: „Sprache“ erst ab der zweiten fertigen Sprache (prefs.LANGS), in der Tastenliste (aus der Pause) nur Freigeschaltetes (ui.keyOk).
+// Hinweise beim Tastenbelegen stehen in der Fußzeile (fest reserviert) – die Liste springt nicht unter der Maus weg.
 // Erreichbar über „Einstellungen“ im Titelbild und in der Pause. Esc schließt das Menü (zurück zur Pause bzw. zum Titelbild);
 // beim Tastenbelegen bricht Esc nur das Belegen ab. Solange das Menü offen ist, lösen Tasten nichts im Spiel aus.
 import { platform } from '../platform.js';
@@ -12,6 +14,8 @@ const pct = (v) => `${Math.round(v * 100)} %`;
 const de1 = (v) => v.toLocaleString('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const GEAR = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v2.6M12 18.6v2.6M21.2 12h-2.6M5.4 12H2.8M18.5 5.5l-1.8 1.8M7.3 16.7l-1.8 1.8M18.5 18.5l-1.8-1.8M7.3 7.3L5.5 5.5"/></svg>';
 const TABS = [['gfx', 'Grafik'], ['snd', 'Ton'], ['ctl', 'Steuerung'], ['keys', 'Tasten'], ['game', 'Spiel'], ['lang', 'Sprache']];
+const tabs = () => TABS.filter(([id]) => id !== 'lang' || P.LANGS.filter((x) => x[2]).length > 1); // eine Sprache: nichts zu wählen, Reiter weg
+const FOOT = '<span>Änderungen gelten sofort und werden gespeichert. <kbd>Esc</kbd> zurück</span>';
 const QNAME = { auto: 'Auto', low: 'Niedrig', medium: 'Mittel', high: 'Hoch' };
 const SENS_BASE = 0.0022;
 
@@ -46,18 +50,19 @@ export function initSettings({ world, ui, audio }) {
     // feste Kartenhöhe: die Karte springt beim Reiterwechsel nicht, der Inhalt scrollt (.set-body)
     root = h(`<div id="settings" class="hidden" role="dialog" aria-modal="true" aria-labelledby="set-title"><div class="set-card">
       <div class="set-head"><h2 id="set-title">Einstellungen</h2><button class="set-x" title="Zurück (Esc)" aria-label="Zurück">✕</button></div>
-      <div class="set-tabs" role="tablist">${TABS.map(([id, l]) => `<button class="set-tab" role="tab" data-t="${id}">${l}</button>`).join('')}</div>
+      <div class="set-tabs" role="tablist">${tabs().map(([id, l]) => `<button class="set-tab" role="tab" data-t="${id}">${l}</button>`).join('')}</div>
       <div class="set-body"></div>
-      <div class="set-foot">Änderungen gelten sofort und werden gespeichert. <kbd>Esc</kbd> zurück</div>
+      <div class="set-foot" aria-live="polite">${FOOT}</div>
     </div></div>`);
     root.querySelector('.set-x').onclick = () => close();
     root.querySelectorAll('.set-tab').forEach((b) => { b.onclick = () => { S.tab = b.dataset.t; S.cap = null; S.note = ''; render(); }; });
-    root.addEventListener('pointerdown', (e) => { if (S.cap && !e.target.closest('.kb, .set-cap')) { S.cap = null; render(); } }); // Klick daneben: Belegen abbrechen
+    root.addEventListener('pointerdown', (e) => { if (S.cap && !e.target.closest('.kb, .set-foot')) { S.cap = null; render(); } }); // Klick daneben: Belegen abbrechen (die Fußzeile mit „Taste entfernen“ zählt nicht)
     document.body.append(root);
   }
   function open(from) {
     if (!root) build();
     S.open = true; S.from = from; S.cap = null; S.note = ''; back = document.activeElement;
+    if (!tabs().some(([id]) => id === S.tab)) S.tab = 'gfx';
     root.classList.remove('hidden'); document.body.classList.add('settings-open'); document.body.dataset.settings = from;
     render(); root.querySelector(`.set-tab[data-t="${S.tab}"]`)?.focus({ preventScroll: true });
   }
@@ -93,7 +98,7 @@ export function initSettings({ world, ui, audio }) {
     const s = P.get(), mode = world.gfx?.mode || s.gfx.mode || 'auto';
     body.append(row('Qualität', 'Schatten, Licht und Effekte', seg([['auto', 'Auto'], ['low', 'Niedrig'], ['medium', 'Mittel'], ['high', 'Hoch']], mode, (k) => { if (world.setGfxMode) world.setGfxMode(k); else world.setQuality?.(k === 'auto' ? 'high' : k); render(); }, 'Qualität')));
     const cur = QNAME[world.quality] || 'Hoch';
-    body.append(note(mode === 'auto' ? `Gerade: ${cur} – ruckelt es, schaltet das Spiel selbst herunter.` : 'Ruckelt es? Stell auf „Niedrig“ oder auf „Auto“.'));
+    body.append(note(mode === 'auto' ? `Gerade: ${cur}. Ruckelt es, stellt das Spiel selbst runter.` : 'Ruckelt es? Stell auf „Niedrig“ oder auf „Auto“.'));
     if (world.glInfo) body.append(note(world.glSoft ? (platform.desktop ? 'Die Grafikkarte wird nicht genutzt – die 3D-Grafik läuft auf dem Prozessor. Abhilfe: Grafiktreiber aktualisieren.' : 'Die Grafikkarte wird nicht genutzt – der Browser rechnet die 3D-Grafik auf dem Prozessor. Abhilfe: im Browser „Hardwarebeschleunigung verwenden“ einschalten.') : `Grafikkarte: ${esc(world.glInfo)}`, world.glSoft ? 'warn' : 'dim'));
     body.append(row('Bildrate begrenzen', 'Höchstens so viele Bilder pro Sekunde', seg(P.FPS_STEPS.map((n) => [n, n ? String(n) : 'Aus']), s.fps, (n) => { P.set({ fps: n }); world.setFpsLimit?.(n); render(); }, 'Bildrate')));
     const fs = platform.isFullscreen();
@@ -126,18 +131,15 @@ export function initSettings({ world, ui, audio }) {
     body.append(row('Sichtfeld', 'Wie viel du auf einmal siehst', slider(P.FOV.min, P.FOV.max, 1, s.fov, (v) => `${v}°`, (v) => world.setFov?.(v), (v) => P.set({ fov: v }), 'Sichtfeld')));
     body.append(note(`Tasten belegst du im Reiter „Tasten“.`, 'dim'));
   }
+  // Aus der Pause nur, was der Spieler schon hat (wie Dock und Tastenleiste); im Titelbild alles (noch kein Spiel)
+  const keyShown = (id) => S.from !== 'pause' || !ui.keyOk || ui.keyOk(id);
   function paneKeys(body) {
     const un = new Set(KEYS.unbound());
-    if (S.cap) {
-      const a = KEYS.ACTION[S.cap.act];
-      const c = h(`<div class="set-cap" role="status"><span>Taste für „${esc(a.name)}“ drücken …</span><small><kbd>Esc</kbd> bricht ab</small><button class="btn small">Taste entfernen</button></div>`);
-      c.querySelector('button').onclick = () => { const { act, slot } = S.cap; KEYS.clear(act, slot); S.cap = null; S.note = KEYS.unbound().includes(act) ? `„${esc(a.name)}“ hat jetzt keine Taste.` : ''; P.save(); ui.refreshKeys?.(); render(); };
-      body.append(c);
-    } else if (S.note) body.append(note(S.note, un.size ? 'warn' : ''));
     const map = KEYS.bindings();
     for (const [gid, gname] of KEYS.GROUPS) {
+      const acts = KEYS.ACTIONS.filter((x) => x.group === gid && keyShown(x.id)); if (!acts.length) continue;
       const grp = h(`<div class="set-grp"><h4>${gname}</h4></div>`);
-      for (const a of KEYS.ACTIONS.filter((x) => x.group === gid)) {
+      for (const a of acts) {
         const r = h(`<div class="set-key ${un.has(a.id) ? 'bad' : ''}" data-a="${a.id}"><span class="n">${esc(a.name)}${un.has(a.id) ? '<em>nicht belegt</em>' : ''}</span></div>`);
         for (const slot of [0, 1]) {
           const code = map[a.id][slot], on = S.cap && S.cap.act === a.id && S.cap.slot === slot, lab = code ? KEYS.codeLabel(code) : '–';
@@ -150,9 +152,22 @@ export function initSettings({ world, ui, audio }) {
       body.append(grp);
     }
     body.append(h('<div class="set-grp"><div class="set-key fixed"><span class="n">Menü und Pause</span><kbd>Esc</kbd><span class="fx">fest</span></div></div>'));
-    const rs = h(`<div class="set-act"><button class="btn" ${KEYS.isDefault() ? 'disabled' : ''}>Standard wiederherstellen</button></div>`);
+    if (KEYS.isDefault()) return; // alles wie am Anfang: nichts wiederherzustellen, Knopf weg
+    const rs = h('<div class="set-act"><button class="btn">Standard wiederherstellen</button></div>');
     rs.querySelector('button').onclick = () => { KEYS.reset(); S.cap = null; S.note = 'Alle Tasten wie am Anfang.'; P.save(); ui.refreshKeys?.(); render(); };
     body.append(rs);
+  }
+  // Fußzeile: beim Belegen „Taste für … drücken“, danach der Hinweis (Tausch, keine Taste), sonst der feste Satz. Feste Mindesthöhe (settings.css)
+  function foot() {
+    const f = root.querySelector('.set-foot'); f.className = 'set-foot';
+    if (S.tab === 'keys' && S.cap) {
+      const a = KEYS.ACTION[S.cap.act]; f.classList.add('cap');
+      f.innerHTML = `<span class="sf-t">Taste für „${esc(a.name)}“ drücken …</span><small><kbd>Esc</kbd> bricht ab</small><button class="btn small">Taste entfernen</button>`;
+      f.querySelector('button').onclick = () => { const { act, slot } = S.cap; KEYS.clear(act, slot); S.cap = null; S.note = KEYS.unbound().includes(act) ? `„${esc(a.name)}“ hat jetzt keine Taste.` : ''; P.save(); ui.refreshKeys?.(); render(); };
+      return;
+    }
+    if (S.tab === 'keys' && S.note) { f.classList.add('note'); if (KEYS.unbound().length) f.classList.add('warn'); f.innerHTML = `<span>${S.note}</span>`; return; }
+    f.innerHTML = FOOT;
   }
   // Spielablauf: Karten, die von selbst kommen (in der Pause stehen dieselben Schalter als Kurzschalter – ui.psSync zieht sie nach)
   function paneGame(body) {
@@ -164,14 +179,14 @@ export function initSettings({ world, ui, audio }) {
   function paneLang(body) {
     const s = P.get(), list = h('<div class="set-langs" role="radiogroup" aria-label="Sprache"></div>');
     for (const [id, l, ok] of P.LANGS) { if (!ok) continue; const b = h(`<button class="set-lang ${s.lang === id ? 'on' : ''}" role="radio" aria-checked="${s.lang === id}" ${ok ? '' : 'disabled'}><i></i>${esc(l)}</button>`); if (ok) b.onclick = () => { P.set({ lang: id }); render(); }; list.append(b); }
-    body.append(row('Sprache', P.LANGS.some((x) => !x[2]) ? 'Englisch kommt später.' : '', list)); // Noch nicht Verfügbares ausgeblendet statt ausgegraut (Wunschprofil „Menüs zu voll“)
+    body.append(row('Sprache', '', list)); // Noch nicht Verfügbares ausgeblendet statt ausgegraut (Wunschprofil „Menüs zu voll“); der Reiter kommt erst mit der zweiten Sprache
   }
   function render() {
     if (!root || !S.open) return;
     root.querySelectorAll('.set-tab').forEach((b) => { const on = b.dataset.t === S.tab; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); });
     const body = root.querySelector('.set-body'), keep = body.scrollTop; body.innerHTML = ''; body.dataset.t = S.tab;
     ({ gfx: paneGfx, snd: paneSnd, ctl: paneCtl, keys: paneKeys, game: paneGame, lang: paneLang })[S.tab](body);
-    body.scrollTop = keep;
+    body.scrollTop = keep; foot();
   }
 
   // ---------- Tastenbelegen ----------

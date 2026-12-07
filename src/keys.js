@@ -13,7 +13,7 @@ export const ACTIONS = [
   { id: 'use', name: 'Benutzen', group: 'act', def: ['KeyE'] },
   { id: 'lamp', name: 'Taschenlampe', group: 'act', def: ['KeyF'] },
   { id: 'heat', name: 'Wärmebild', group: 'act', def: ['KeyI'] },
-  { id: 'goal', name: 'Ziel bezahlen', group: 'act', def: ['KeyG'] },
+  { id: 'goal', name: 'Ziel erledigen', group: 'act', def: ['KeyG'] }, // G bezahlt das Ziel, stellt das Gehäuse auf, holt aufgeschobene Entscheidungen zurück (ui.goalActionKey); ID bleibt (gespeicherte Belegungen)
   { id: 'drop', name: 'Karton abstellen', group: 'act', def: ['KeyQ'] }, // Paket tragen (World.dropCarry): abstellen, wo man steht
   { id: 'tip', name: 'Tipp wegklicken', group: 'act', def: ['Enter', 'NumpadEnter'] }, // Tipp-Karte unten links (ui/tipps.js); Enter brauchen sonst nur Mini-Spiele
   { id: 'rotate', name: 'Drehen', group: 'place', def: ['KeyR'] },

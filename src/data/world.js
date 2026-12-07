@@ -475,5 +475,5 @@ export const DIFFICULTY = {
   normal: { name: 'Normal', desc: 'So ist das Spiel gedacht.', cash: 1000, wear: 1, dispo: 1, exLoss: 1, badEvents: 1, hw: 1 },
   // Schwer trifft auch den Halte-Weg (Runde 3): fee = Faktor Börsengebühr (1,5 % → 2 %), loanCoin = Faktor Coin-Anteil am Kreditrahmen (25 % → 15 %),
   // moveDays = Umzüge und Ausweich-Daten der Ziele so viele Tage später (Game.diffAdd), exLoss = Börsenpleiten härter (Cold-Wallet schützt weiter)
-  hard: { name: 'Schwer', desc: 'Teurer Strom, höhere Gebühren, mehr Pech – Umzüge einen Monat später.', cash: 1000, wear: 1.3, dispo: 1.5, exLoss: 1.5, badEvents: 1.3, hw: 1, elec: 1.2, fee: 4 / 3, loanCoin: 0.6, moveDays: 30 },
+  hard: { name: 'Schwer', desc: 'Teurer Strom, höhere Gebühren, mehr Pech. Neue Standorte erst einen Monat später.', cash: 1000, wear: 1.3, dispo: 1.5, exLoss: 1.5, badEvents: 1.3, hw: 1, elec: 1.2, fee: 4 / 3, loanCoin: 0.6, moveDays: 30 },
 };

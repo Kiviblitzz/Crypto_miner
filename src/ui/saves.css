@@ -35,6 +35,8 @@
 .sv-btns { display: flex; gap: 10px; justify-content: center; }
 .sv-btns .btn { min-width: 128px; padding: 11px 18px; }
 body:has(#pause:not(.hidden)) #toasts { z-index: 36; }
+/* Liste offen: Pausenkarte bzw. Titelbild-Knöpfe ausblenden – wie bei Einstellungen und Hilfe (nichts liegt halb darüber) */
+body.sv-open #pause .pause-card, body.sv-open #splash .splash-inner { visibility: hidden; }
 
 /* Pause: Speichern | Laden in einer Zeile */
 .pause-sv { display: flex; gap: 10px; width: 100%; }

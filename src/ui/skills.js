@@ -190,7 +190,7 @@ function showTip(ui, id, pin = false) {
   el.innerHTML = `<div class="tp-h" style="--c:${col}"><span class="tp-sym">${SYM[id] || '•'}</span><b>${esc(name)}</b><button class="tp-x" title="Schließen (Esc)">✕</button></div><p>${esc(k.can)}</p><div class="tp-act"></div>`;
   el.querySelector('.tp-x').onclick = () => hideTip(ui, true);
   const act = el.querySelector('.tp-act');
-  if (jl || (S.st === 'known' && !S.part)) { act.append(h('<span class="tp-done">✓ Gelernt</span>')); if (k.where) { const b = h('<button class="btn small tp-where">Zeig mir wo</button>'); b.onclick = () => showWhere(ui, k); act.append(b); const wait = 500 - (performance.now() - (v.just?.at || 0)); if (wait > 0) { b.disabled = true; setTimeout(() => { b.disabled = false; }, wait); } } } // gerade gekauft: der zweite Klick eines Doppelklicks trifft hier nichts
+  if (jl || (S.st === 'known' && !S.part)) { act.append(h('<span class="tp-done">✓ Gelernt</span>')); if (k.where && whereOk(ui, k)) { const b = h('<button class="btn small tp-where">Zeig mir wo</button>'); b.onclick = () => showWhere(ui, k); act.append(b); const wait = 500 - (performance.now() - (v.just?.at || 0)); if (wait > 0) { b.disabled = true; setTimeout(() => { b.disabled = false; }, wait); } } } // gerade gekauft: der zweite Klick eines Doppelklicks trifft hier nichts
   else if (S.st === 'auto') act.append(h('<span class="tp-done dim">Kommt von selbst, sobald du es brauchst</span>'));
   else {
     const w = g.skillWays(S.cur)[0], st0 = g.skillState(S.cur), need = st0.st === 'soon' && /^braucht /.test(st0.why || '') ? `Erst ${st0.why.replace(/^braucht /, '')} lernen` : '';
@@ -221,18 +221,25 @@ function placeTip(ui) {
   el.style.left = `${Math.round(left)}px`; el.style.top = `${Math.round(top)}px`;
 }
 
-// „Zeig mir wo“: Baum zu, dann das passende Fenster (nie zwei übereinander)
+// „Zeig mir wo“: Baum zu, dann das passende Fenster (nie zwei übereinander). Inspektor: gleich zum passenden Abschnitt („Inspektor → Wartung“) scrollen und kurz aufleuchten
+const WHERE_PICK = (g) => ({ rig: (o) => PLACEABLE[o.type].kind === 'rig' && o.parts, gpuRig: (o) => g.profKind(o) === 'gpu', rigNoOs: (o) => g.osNeed(o), asic: (o) => g.profKind(o) === 'asic', fpga: (o) => PLACEABLE[o.type].look === 'fpga', broken: (o) => o.broken || (o.items || []).some((i) => i.b), robi: (o) => o.type === 'robi' });
+function whereObj(ui, k) { const g = ui.g, objs = g.facObjects(g.s.current), pick = WHERE_PICK(g)[k.where]; return pick ? objs.find(pick) || (k.where === 'rigNoOs' ? objs.find((x) => PLACEABLE[x.type].kind === 'rig') : null) : null; }
+// Gibt es am Standort etwas zu zeigen? Sonst kein Knopf (statt eines Klicks ins Leere). Fenster und Shop gibt es immer, sobald sie freigeschaltet sind
+function whereOk(ui, k) { const g = ui.g, w = k.where; if (w === 'market') return g.has('market'); if (w === 'company') return g.has('company'); if (w === 'phone') return g.has('phone'); if (w?.startsWith('shop:')) return g.has('build'); return !!whereObj(ui, k); }
 function showWhere(ui, k) {
-  const g = ui.g, s = g.s, fac = s.current, objs = g.facObjects(fac);
-  const pick = { rig: (o) => PLACEABLE[o.type].kind === 'rig' && o.parts, gpuRig: (o) => g.profKind(o) === 'gpu', rigNoOs: (o) => g.osNeed(o), asic: (o) => g.profKind(o) === 'asic', fpga: (o) => PLACEABLE[o.type].look === 'fpga', broken: (o) => o.broken || (o.items || []).some((i) => i.b), robi: (o) => o.type === 'robi' }[k.where];
   ui.resume();
   if (k.where === 'market') { ui.market(); return; }
   if (k.where === 'company') { ui.company(); return; }
   if (k.where === 'phone') { ui.phone('contacts'); return; }
   if (k.where?.startsWith('shop:')) { ui.cat = k.where.slice(5); ui.toggleBuild(); return; }
-  const o = pick && (objs.find(pick) || (k.where === 'rigNoOs' ? objs.find((x) => PLACEABLE[x.type].kind === 'rig') : null));
-  if (o) { ui.openInspector(o.uid); return; }
-  ui.toast(k.where === 'asic' ? 'Hier steht noch kein ASIC-Miner.' : k.where === 'gpuRig' ? 'Hier steht noch kein Rig mit Grafikkarte.' : k.where === 'broken' ? 'Gerade ist nichts kaputt.' : k.where === 'robi' ? 'Hier steht noch kein Robi – Shop → Roboter.' : 'Hier gibt es dafür gerade kein Gerät.', 'info', 4500);
+  const o = whereObj(ui, k);
+  if (o) {
+    ui.showRun = false; ui.openInspector(o.uid);
+    const sec = /^Inspektor → ([^(,]+)/.exec(k.use || '')?.[1]?.trim();
+    if (sec) requestAnimationFrame(() => { const hd = [...document.querySelectorAll('#insp-ctrl .sec h4')].find((e) => e.textContent.trim().startsWith(sec)), box = hd?.closest('.sec'); if (!box) return; box.scrollIntoView({ block: 'center', behavior: 'smooth' }); box.classList.remove('sk-here'); void box.offsetWidth; box.classList.add('sk-here'); });
+    return;
+  }
+  ui.toast('Hier gibt es dafür gerade kein Gerät.', 'info', 4500); // nur, wenn sich seit dem Öffnen des Baums etwas geändert hat (sonst gibt es den Knopf nicht)
 }
 
 // ---------- Handgriffe im Inspektor ----------

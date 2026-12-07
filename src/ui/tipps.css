@@ -39,6 +39,13 @@ body.help-open #pause .pause-card { visibility: hidden; }
 #hilfe .hl-tip p { margin: 4px 0 0; font: 500 14px/1.45 var(--font); color: var(--text2, #d8d0c4); }
 #hilfe .hl-empty { margin: 22px 0 8px; font: 600 14px/1.45 var(--font); color: var(--dim); text-align: center; }
 #hilfe .set-foot { flex: none; }
+/* Steuerung (immer oben): Taste(n) und was sie tun, zweispaltig */
+#hilfe .hl-ctl h3 { margin: 12px 0 8px; font: 700 12px var(--font); letter-spacing: 1.4px; text-transform: uppercase; color: var(--acc); }
+#hilfe .hl-keys { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 22px; margin-bottom: 6px; }
+#hilfe .hl-k { display: flex; align-items: center; gap: 10px; min-height: 28px; font: 600 14px/1.25 var(--font); color: var(--text2, #d8d0c4); }
+#hilfe .hl-k .hk { flex: none; display: inline-flex; align-items: center; gap: 3px; min-width: 112px; color: var(--dim); }
+#hilfe .hl-k .hk kbd { margin: 0; }
+@media (max-width: 560px) { #hilfe .hl-keys { grid-template-columns: 1fr; } }
 
 /* ---------- Erklärung an den Zahlen oben ---------- */
 #hudtip { position: fixed; z-index: 60; width: max-content; max-width: 300px; padding: 10px 14px 11px; border-radius: 14px; pointer-events: none;

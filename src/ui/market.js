@@ -79,9 +79,23 @@ export class Market {
   // B (UI.toggleBuild) bzw. M: Fenster mit diesem Reiter – ist es schon offen, schaltet es um bzw. geht zu
   openTab(tab) {
     if (this.where) { if (this.where === 'win' && this.tab === tab) this.ui.resume(); else this.setTab(tab); return; }
-    if (this.w.fc?.page && this.w.focusK > 0) return; // die Kamera fährt gerade vom Monitor zurück: nichts doppelt öffnen
-    this.pcWin = false; this.openWindow(tab);
+    if (this.w.fc?.page && this.w.focusK > 0) { this.later(tab); return; } // die Kamera fährt gerade vom Monitor zurück: Taste merken, Fenster kommt, sobald sie da ist
+    this.wantTab = null; this.pcWin = false; this.openWindow(tab);
   }
+  // B/M während der Rückfahrt vom Monitor (knapp 1 s): danach öffnen – außer, inzwischen ist etwas anderes offen (Pause, Fenster, Mini-Spiel …)
+  later(tab) {
+    this.wantTab = tab; if (this.wantRaf) return;
+    const f = () => {
+      if (!this.wantTab) { this.wantRaf = 0; return; }
+      if (this.w.fc?.page && this.w.focusK > 0) { this.wantRaf = requestAnimationFrame(f); return; }
+      const t = this.wantTab, ui = this.ui, m = document.getElementById('modal'); this.wantTab = null; this.wantRaf = 0;
+      if (this.where || this.w.mode !== 'play' || this.w.cine || this.w.placing || ui.paused || ui.mg || ui.sleeping || ui.inspUid || (m && !m.classList.contains('hidden'))) return;
+      this.pcWin = false; this.openWindow(t);
+    };
+    this.wantRaf = requestAnimationFrame(f);
+  }
+  // Esc nach B/M während der Rückfahrt: nur das Gemerkte zurücknehmen (main.js) – ein Druck, eine Handlung
+  dropLater() { if (!this.wantTab) return false; this.wantTab = null; return true; }
   // Tasten B/M bei offenem Browser (main.js): am PC nur den Reiter umschalten, im Fenster wie ein Schalter
   key(k) {
     if (!this.where) return false;
@@ -129,13 +143,15 @@ export class Market {
     this.renderTabs();
     if (tab === 'shop') {
       this.closePicker(true); this.hostShop();
-      if (was !== 'shop') { const s = g.s; if (s.flags.cpuStart && !s.goals.gpuorder) { ui.cat = 'parts'; ui.partTab = 'gpu'; } else if (g.has('rigs') && (g.lesson?.() === 'rigs' || ui.shownGoal?.id === 'rig2')) ui.cat = 'rigs'; } // erste Grafikkarte: gleich bei den Grafikkarten; „Mehr PCs“ und „Zweiten PC bauen“: bei den Rigs
+      if (was !== 'shop') this.shopCat();
       document.body.classList.add('show-build'); ui.build(true); g.learned?.('build');
     } else if (tab === 'msgs') { document.body.classList.remove('show-build'); if (was !== 'msgs') this.chat.who = null; this.renderChat(); }
     else if (tab === 'bank') { document.body.classList.remove('show-build'); g.learned?.('konto'); this.renderBank(); }
     else { document.body.classList.remove('show-build'); g.learned?.('market'); this.render(); requestAnimationFrame(() => this.chart()); }
     ui.dock?.(); this.renderTabs(); // benutzt → evtl. kommt gerade der nächste Reiter dazu (Anlernen: erst Börse, dann Shop)
   }
+  // Shop-Reiter frisch geöffnet: erste Grafikkarte gleich bei den Grafikkarten; „Mehr PCs“ und „Zweiten PC bauen“ bei den Rigs (auch fürs Spiegelbild auf dem Monitor)
+  shopCat() { const g = this.g, ui = this.ui, s = g.s; if (s.flags.cpuStart && !s.goals.gpuorder) { ui.cat = 'parts'; ui.partTab = 'gpu'; } else if (g.has('rigs') && (g.lesson?.() === 'rigs' || ui.shownGoal?.id === 'rig2')) ui.cat = 'rigs'; }
   renderTabs() {
     const bar = this.el?.querySelector('.mkb-tabs'); if (!bar) return; const tabs = this.tabs(); this.tabKey = this.tabSig(); bar.innerHTML = '';
     this.tabHtml(tabs, this.tab).forEach((html, i) => { const b = h(html), t = tabs[i]; b.onclick = () => this.setTab(t); bar.append(b); });
@@ -145,18 +161,29 @@ export class Market {
     return tabs.map((t) => { const n = t === 'msgs' && un ? `<i class="mkb-n">${un}</i>` : t === 'bank' && owe ? '<i class="mkb-n warn">!</i>' : ''; return `<button class="mkb-tab ${t === on ? 'on' : ''}">${ICON[t === 'market' ? 'chart' : t]}<span>${L[t]}</span>${K[t] ? `<kbd>${K[t]}</kbd>` : ''}${n}</button>`; });
   }
   // ---------- Monitor aus dem Zimmer (monitor.js, drawPcScreen): dieselbe Seite wie beim Hinsetzen ----------
-  // Unsichtbar neben dem Bild gebaut, mit denselben Funktionen (render, ChatView), in der Größe wie im Sitzen; monitor.js malt sie auf die Textur.
-  // Shop und Konto: dort die Börse (der Katalog #build gibt es nur einmal). opt.boot: PC fährt gerade hoch (wie im PC-Fenster), opt.size(top) → {W, H}
+  // Unsichtbar neben dem Bild gebaut, mit denselben Funktionen (render, ChatView, phoneKonto, Katalog), in der Größe wie im Sitzen; monitor.js malt sie auf die Textur.
+  // Gezeigt wird der Reiter, auf dem der PC beim Hinsetzen aufgeht (firstTab), nach dem Aufstehen der zuletzt benutzte. Shop: eine Kopie des Katalogs (#build),
+  // nur solange gemalt wird (done() räumt sie weg, damit es #build nie zweimal gibt). opt.boot: PC fährt gerade hoch (wie im PC-Fenster), opt.size(top) → {W, H}
   mirror(opt = {}) {
     const g = this.g, ui = this.ui, prop = this.w.room?.props?.find((p) => p.label === 'PC-Monitor'); if (!prop) return null;
     const tabs = this.tabs('pc', prop); let tab = this.where === 'pc' ? this.tab : this.firstTab(ui.monitorUse(prop)); if (!tabs.includes(tab)) tab = tabs[0];
-    if (tab === 'shop' || tab === 'bank') tab = tabs.includes('market') ? 'market' : tabs.includes('msgs') ? 'msgs' : null;
     if (!tab) return null;
     const M = this.mir ||= this.mirrorDom(), el = M.el, P = opt.size?.(this.topEdge()), W = Math.max(480, Math.round(P?.W || 1000)), H = Math.max(280, Math.round(P?.H || 580));
     el.style.width = `${W}px`; el.style.height = `${H}px`; el.style.fontSize = `${Math.max(11, Math.min(24, H / 41)).toFixed(2)}px`; el.dataset.tab = tab; // wie size(P)
     el.querySelector('.mkb-tabs').innerHTML = this.tabHtml(tabs, tab).join('');
+    let done = null;
     if (tab === 'msgs') M.chat.render();
-    else {
+    else if (tab === 'shop') { // wie setTab('shop') beim Hinsetzen: Rubrik wählen, Katalog frisch – aber nur, solange der Browser zu ist (offen pflegt er sich selbst)
+      if (!this.where) { // neu bauen bei anderer Rubrik oder neuem Tag; Kontostand („Dir fehlen …“) höchstens alle 4 s
+        this.shopCat(); const k = `${ui.cat}|${ui.partTab}|${g.s.day}`, c = Math.floor(g.s.cash), now = performance.now();
+        if (M.shopKey !== k || (M.shopCash !== c && now - (M.shopT || 0) > 4000) || !document.getElementById('build')?.childElementCount) { M.shopKey = k; M.shopCash = c; M.shopT = now; ui.build(true); }
+      }
+      const b = document.getElementById('build'); if (!b) return null;
+      M.shop.replaceChildren(b.cloneNode(true)); done = () => M.shop.replaceChildren();
+    } else if (tab === 'bank') {
+      const box = h('<div class="mkb-bankin"><h2>Konto</h2><div class="phone"></div></div>');
+      ui.phoneKonto(box.querySelector('.phone'), { re: () => {}, toMarket: () => {}, inline: true }); M.bank.replaceChildren(box); // wie renderBank (angeklickt wird hier nichts)
+    } else {
       const K = ['pg', 'layout', 'hov', 'hovY', 'colKey', 'colS', 'cols', 'step'], keep = K.map((k) => this[k]);
       { const mc = COIN[ui.marketCoin]; if (!mc || !this.coins().includes(mc)) ui.marketCoin = 'BTC'; }
       Object.assign(this, M.cache, { pg: M.pg, hov: null });
@@ -166,14 +193,14 @@ export class Market {
       } finally { M.cache = { colKey: this.colKey, colS: this.colS, cols: this.cols, step: this.step }; K.forEach((k, i) => { this[k] = keep[i]; }); }
     }
     const q = (sel, i = 0) => el.querySelectorAll(sel)[i]?.textContent || '', mk = tab === 'market';
-    return { el, tab, sig: `${tab}|${W}x${H}|${g.s.day}|${ui.range}|${el.textContent}`, drawn: { tab: q('.mkb-tab.on span'), tabs: [...el.querySelectorAll('.mkb-tab')].map((b) => b.querySelector('span').textContent + (b.querySelector('.mkb-n') ? ` (${b.querySelector('.mkb-n').textContent})` : '')).join(' | '), px: mk ? q('.mkp-px') : '', have: mk ? q('.mkp-fact b') : '', rate: mk ? q('.mkp-fact b', 1) : '', chats: tab === 'msgs' ? el.querySelectorAll('.ch-row').length : 0 } };
+    return { el, tab, done, sig: `${tab}|${W}x${H}|${g.s.day}|${ui.range}|${el.textContent}`, drawn: { tab: q('.mkb-tab.on span'), tabs: [...el.querySelectorAll('.mkb-tab')].map((b) => b.querySelector('span').textContent + (b.querySelector('.mkb-n') ? ` (${b.querySelector('.mkb-n').textContent})` : '')).join(' | '), px: mk ? q('.mkp-px') : '', have: mk ? q('.mkp-fact b') : '', rate: mk ? q('.mkp-fact b', 1) : '', chats: tab === 'msgs' ? el.querySelectorAll('.ch-row').length : 0, items: tab === 'shop' ? el.querySelectorAll('.mkb-shop .item').length : 0, item: tab === 'shop' ? q('.mkb-shop .item .t span') : '', cash: tab === 'bank' ? q('.mkb-bank .kt-head b') : '' } };
   }
   mirrorDom() {
     const box = h('<div class="mk-mirror" aria-hidden="true" inert style="position:fixed;left:-40000px;top:0;pointer-events:none"></div>');
-    const el = h(`<div class="mkb mkb-pc"><div class="mkb-bar"><div class="mkb-tabs"></div><button class="mkb-x" tabindex="-1">${ICON.back}</button></div><div class="mkb-body"><div class="mkb-pane mkb-mk"></div><div class="mkb-pane mkb-msgs"></div></div></div>`);
+    const el = h(`<div class="mkb mkb-pc"><div class="mkb-bar"><div class="mkb-tabs"></div><button class="mkb-x" tabindex="-1">${ICON.back}</button></div><div class="mkb-body"><div class="mkb-pane mkb-shop"></div><div class="mkb-pane mkb-mk"></div><div class="mkb-pane mkb-msgs"></div><div class="mkb-pane mkb-bank"></div></div></div>`);
     const pg = this.page('pc'), chat = new ChatView(this.g, { face: (k) => this.ui.face(k), money: (v) => this.ui.money(v), onBank: () => {} }); // onBank: die Zeile „Rechnung offen“ wie am PC (angeklickt wird hier nichts)
     el.querySelector('.mkb-mk').append(pg); el.querySelector('.mkb-msgs').append(chat.el); box.append(el); document.body.append(box);
-    return { box, el, pg, chat, cache: {} };
+    return { box, el, pg, chat, shop: el.querySelector('.mkb-shop'), bank: el.querySelector('.mkb-bank'), cache: {} };
   }
   // Der Katalog (#build) wandert in den Shop-Reiter und beim Schließen zurück an seinen Platz im HUD
   hostShop() { const b = document.getElementById('build'), pane = this.el?.querySelector('.mkb-shop'); if (!b || !pane || b.parentNode === pane) return; if (!this.home) this.home = { p: b.parentNode, n: b.nextSibling }; pane.append(b); }

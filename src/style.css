@@ -583,8 +583,14 @@ select, input[type=number] { border: none; border-radius: var(--r-sm); backgroun
   #milestone { max-width: 60vw; }
 }
 @media (min-width: 721px) and (max-width: 1400px) {
-  #dock button { padding: 7px 11px; font-size: 12px; }
-  #dock .key { display: none; }
+  #dock button { padding: 7px 7px; font-size: 12px; }
+  #dock .key { margin-left: 4px !important; padding: 1px 3px !important; font-size: 9.5px !important; } /* Tasten bleiben sichtbar, nur kompakter */
+}
+@media (min-width: 721px) {
+  body[data-mode="ui"] #dock { width: max-content; } /* sonst begrenzt left: 50 % die Breite und „Meine Bude“ bricht um */
+  #dock button { white-space: nowrap; flex-shrink: 0; } /* nicht stauchen (sonst schieben sich Zähler und Tasten übereinander) – dann lieber dockFit */
+  #dock.tight button { padding: 7px 6px; font-size: 11.5px; }
+  #dock.tight .key { display: none !important; } /* nur, wenn es trotzdem nicht passt (ui.dockFit) */
 }
 /* Titel & Pause: große, ruhige Menüpunkte */
 #splash .splash-btns .btn, #pause .pause-card .btn { font: 700 34px/1.15 var(--font-c); letter-spacing: 1.5px; text-transform: uppercase; padding: 4px 0; background: none; color: #fff; }
@@ -1650,8 +1656,9 @@ body[data-modal="market"] :is(#st-cash, #st-profit, #st-wallet) { visibility: hi
 #splash .diff-pick .btn { width: 460px; min-width: 0 !important; max-width: calc(100vw - 48px); }
 #splash .diff-pick .btn .bt { min-width: 0; }
 #splash .diff-pick .btn .bt small { white-space: normal !important; }
-#splash .diff-pick .dp-back { background: none; border: 0; color: rgba(255,248,236,.6); font: 700 14px var(--font); padding: 4px 2px; cursor: pointer; }
-#splash .diff-pick .dp-back:hover { color: #fff; }
+/* „Zurück“ als richtiger Knopf (kleiner als die drei Wahl-Knöpfe, damit er nicht wie eine vierte Schwierigkeit aussieht) */
+#splash .diff-pick .btn.dp-back { width: auto !important; min-width: 0 !important; min-height: 48px !important; margin-top: 6px; padding: 5px 22px 5px 6px !important; gap: 10px; font: 600 17px/1.1 var(--font-fun) !important; }
+#splash .diff-pick .btn.dp-back .bi { width: 36px; height: 36px; }
 .diff-row { align-items: center; }
 .diff-row .dp-lab { font: 700 13px var(--font); color: var(--dim); margin-right: 4px; }
 @media (max-height: 700px) {
@@ -1723,7 +1730,7 @@ body[data-modal="market"] :is(#st-cash, #st-profit, #st-wallet) { visibility: hi
 /* Datum/Kurs-Kasten verdeckt kein Schließen-Kreuz breiter Fenster */
 body:has(#modal:not(.hidden)) #rbox { visibility: hidden; }
 /* Dock kompakter, bevor es das Datum berührt */
-@media (min-width: 721px) and (max-width: 1520px) { #dock { max-width: calc(100vw - 2 * 290px); } }
+@media (min-width: 721px) and (max-width: 1520px) { #dock { max-width: calc(100vw - 2 * 340px); } body:has(#modal:not(.hidden)) #dock { max-width: calc(100vw - 2 * 250px); } } /* der Datumskasten ist gut 320 px breit; bei offenem Fenster ist er ausgeblendet, dann reicht der Abstand zum Kontostand links */
 /* Ereigniskarte: Platz fürs Schließen-Kreuz */
 .story.event .ev-from { padding-right: 44px; }
 /* Handy: Toasts und EP-Einblendungen nicht über Fenstern stapeln */
@@ -2117,7 +2124,8 @@ body[data-modal="skills"] :is(#st-cash, #st-profit, #st-wallet) { visibility: hi
 .pause-set .ps-q span { flex: 1; }
 .pause-set .ps-qb { border: 0; cursor: pointer; padding: 6px 10px; border-radius: 9px; background: transparent; color: var(--text2, var(--dim)); font: 600 13px var(--font-fun); }
 .pause-set .ps-qb.on { background: var(--acc); color: #3a2300; }
-.pause-note small { display: block; margin-top: 6px; font: 500 10.5px var(--font); opacity: .75; }
+.pause-note small { display: block; margin-top: 6px; font: 500 12px/1.35 var(--font); opacity: .8; } /* Kleingedrucktes mindestens 12 px (auch bei 1920×1080 gut lesbar) */
+#pause .pause-set.empty { display: none !important; } /* noch kein Kurzschalter (Tagesbilanz/Jahresrückblick erst nach dem ersten Mal): keine leere Lücke */
 /* Zielmarker: nicht im Blick → nur ein schlichter Pfeil am Rand */
 #objmark.edge .om-t { display: none; }
 #objmark.edge .om-in { padding: 4px 10px !important; gap: 0; }
@@ -2207,3 +2215,31 @@ body[data-modal="intro"] .hcard, body:has(#pause:not(.hidden)) .hcard, .hcard.wa
 @media (min-width: 721px) { #dock.solo { display: none !important; } } /* Anfang: nur „Menü“ in der Fensterleiste – ausblenden */
 .toast .tsub { display: inline-block; margin-top: 2px; font-size: 12px; opacity: 0.8; }
 .toast .tsub b { font-weight: 600; }
+/* Konfigurator: Hinweis zur System-Lizenz klein darunter (der Preis im Knopf steht in .nw und bricht nie um) */
+.cfgr .cf-sum .cf-os { display: block; font: 500 12px var(--font); color: var(--dim); margin-top: 1px; }
+/* Teileauswahl: nichts anderes im Shop */
+.picker-none { color: var(--dim); font-size: 13px; padding: 4px 2px 2px; }
+/* Großes Fenster, das nicht unter den Kontostand passt (UI.fitModal): die Anzeige tritt zurück, statt ins Fenster zu ragen */
+@media (min-width: 721px) { body.modal-hud-off #top .stat { visibility: hidden; } }
+/* Fenster: das ✕ bleibt beim Scrollen oben rechts stehen (vorher scrollte es mit weg) – gleiche Stelle wie bisher (16 px vom Rand) */
+/* sticky misst ab der Innenkante (28 px Polster): top −12 px = 16 px vom Kartenrand; die Ränder heben die Höhe auf, es schiebt nichts nach unten */
+.modal-card > .modal-x { position: sticky; top: -12px; right: auto; display: grid; place-items: center; margin: -12px -16px -22px auto; z-index: 6; }
+/* Feste Fensterhöhe: beim Reiterwechsel springt nichts, der Inhalt scrollt innen */
+.modal-card.logbook-card { height: min(780px, calc(100vh - 100px)); }
+body[data-modal="phone"] #modal .modal-card { width: min(440px, 94vw); height: min(800px, calc(100vh - 100px)); display: flex; flex-direction: column; overflow: hidden; } /* Handy: hochkant wie ein echtes */
+body[data-modal="phone"] #modal .modal-body, body[data-modal="phone"] #modal .modal-body > div { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+body[data-modal="phone"] #modal .modal-body > div > :not(.phone) { flex: none; }
+body[data-modal="phone"] #modal .phone { flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; margin-right: -14px; padding-right: 14px; scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, .18) transparent; }
+body[data-modal="phone"] #modal .phone > * { flex: none; }
+body[data-modal="phone"] #modal .phone > .chat-thread { flex: 1 1 auto; height: auto; min-height: 14em; }
+/* Meine Bude: Bankkredit ohne Knopf, wenn es nichts zu leihen gibt */
+.kr-none { margin-top: 8px; }
+/* Kontakte: Beziehung mit Wort statt fünf Punkten ohne Erklärung */
+.ph-contacts .ct-rel { display: inline-flex; align-items: center; gap: 6px; }
+.ph-contacts .ct-rel small { font: 600 11px var(--font); color: var(--dim); }
+/* „Klicken zum Spielen“ über dem Fadenkreuz – unter dem Fadenkreuz steht der Hinweis „E …“ */
+#clickhint { top: calc(50% - 34px) !important; transform: translate(-50%, -100%) !important; }
+.item .s:empty { display: none; }
+/* Fähigkeiten → „Zeig mir wo“: der passende Abschnitt im Inspektor leuchtet kurz auf */
+#insp-ctrl .sec.sk-here { animation: skHere 1.8s ease-out; border-radius: 12px; }
+@keyframes skHere { 0%, 35% { box-shadow: inset 0 0 0 2px var(--acc), 0 0 18px rgba(255, 176, 0, .35); } 100% { box-shadow: inset 0 0 0 2px transparent, 0 0 0 rgba(255, 176, 0, 0); } }

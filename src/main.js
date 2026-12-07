@@ -10,6 +10,7 @@ import { Audio } from './ui/audio.js';
 import { initTouch } from './ui/touch.js';
 import { SavesUI } from './ui/saves.js';
 import { Crash } from './ui/crash.js';
+import { GfxLost } from './ui/gfxlost.js';
 import { platform } from './platform.js';
 import { load as loadSettings } from './prefs.js';
 import { actionOf, is as keyIs, keyLabel } from './keys.js';
@@ -27,6 +28,15 @@ const crash = new Crash({
   toTitle: () => { store.blocked = true; location.reload(); },
 });
 crash.install();
+// Grafik weg (WebGL-Kontext verloren, src/ui/gfxlost.js): sichern, Zeit anhalten, Karte „Grafik neu starten“ → Neuladen in genau diesen Stand.
+// Vor Spielstand-Liste, Welt und Tasten unten installiert: Solange die Karte offen ist, geht keine Taste ins Spiel (auch Esc nicht).
+const gfx = new GfxLost(document.getElementById('c'), {
+  inGame: () => inGame(), save: () => !crash.stop && game.save('exit') !== false,
+  onShow: () => { if (document.pointerLockElement) { world.expectUnlock = true; document.exitPointerLock(); } audio.ctx?.suspend?.().catch(() => {}); },
+  freeMouse: () => { world.expectUnlock = true; document.exitPointerLock(); },
+  restart: () => { if (!inGame()) { location.reload(); return; } const msg = 'Grafik läuft wieder.'; if (!saves.reloadInto(store.cur || '*', msg) && !saves.reloadInto('*', msg)) location.reload(); },
+});
+gfx.install();
 // Spielstände (src/sim/saves.js): Plätze, Autosaves, Prüfsumme; alter Einzelstand wird beim ersten Start übernommen
 const store = new SaveStore(); store.migrateLegacy();
 loadSettings(); // Einstellungen und Tastenbelegung vor der Welt (alte Schalter werden einmalig übernommen)
@@ -40,7 +50,7 @@ window.addEventListener('pointerdown', () => audio.init(), { once: true });
 window.addEventListener('keydown', () => audio.init(), { once: true });
 initSettings({ game, world, ui, audio }); // Einstellungen (Grafik, Ton, Steuerung, Tasten, Sprache): anwenden, Knöpfe in Titelbild und Pause
 world.player.onStep = (run) => { audio.step(run); ui.steps = (ui.steps || 0) + 1; }; // Schritte zählen: Deniz schreibt, sobald man sich in der Bude umgesehen hat (ui.ideaTick)
-window.__hw = { game, world, ui, store, crash }; // Debug/Tests
+window.__hw = { game, world, ui, store, crash, gfx }; // Debug/Tests
 document.body.dataset.mode = 'title';
 if (world.touchMode) initTouch(world, ui);
 
@@ -95,7 +105,8 @@ function pickDifficulty(start, again) {
     b.onclick = () => { close(); start(id); };
     box.append(b);
   }
-  const back = document.createElement('button'); back.className = 'dp-back'; back.textContent = 'Zurück';
+  const back = document.createElement('button'); back.className = 'btn dp-back'; // richtiger Knopf, kein kleiner Text-Link
+  back.innerHTML = '<span class="bi"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H6M11 6l-6 6 6 6"/></svg></span><span class="bt">Zurück</span>';
   back.onclick = goBack;
   box.append(back);
   btns.after(box);
@@ -140,7 +151,7 @@ window.addEventListener('beforeunload', saveNow);
 window.addEventListener('pagehide', saveNow);
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) { saveNow(); audio.ctx?.suspend?.().catch(() => {}); } // Ton im Hintergrund-Tab anhalten
-  else audio.ctx?.resume?.().catch(() => {});
+  else if (!gfx.open) audio.ctx?.resume?.().catch(() => {}); // Grafik weg: Ton bleibt aus bis zum Neustart
 });
 
 // Tastatur (Hotkeys) – alle Tasten über die Belegung (keys.js, änderbar in den Einstellungen); Esc ist fest
@@ -162,6 +173,7 @@ function onKey(e) {
   if (act === 'halt') { ui.setSpeed(game.s.speed ? 0 : (ui.lastSpeed || 1)); return; }
   if (act && /^sp[1-6]$/.test(act)) { ui.setSpeed(+act[2]); return; }
   if (e.key === 'Escape') {
+    if (ui.mk?.dropLater?.()) { if (document.pointerLockElement === world.canvas) { world.expectUnlock = true; document.exitPointerLock?.(); } return; } // B/M gerade gemerkt (Kamera fährt vom Monitor zurück): Esc nimmt nur das zurück
     if (ui.escLocal()) return; // erst das Offene: Mini-Spiel, Installer, Details im Fähigkeiten-Baum – dann Fenster, dann Pause
     if (world.mode === 'map') { ui.toggleMap(); return; }
     if (ui.mk?.esc()) return; // Börse: erst schließt Esc die Betragsauswahl, dann die Seite (am Monitor fährt die Kamera zurück)
@@ -169,6 +181,9 @@ function onKey(e) {
     if (ui.paused) { if (performance.now() - (ui.pausedAt || 0) > 350) ui.resume(); return; } // dasselbe Esc, das gerade die Maus freigab und pausierte, nicht gleich wieder auflösen
     // Im Spiel ohne eingefangene Maus (z. B. gerade ein Fenster mit Esc geschlossen, eingebettete Seite): das nächste Esc öffnet die Pause
     if (world.mode === 'play' && !world.cine && document.pointerLockElement !== world.canvas) { ui.pause(true); return; }
+    // Maus gefangen und das Esc kommt trotzdem an: Browser-Vollbild mit Keyboard Lock (platform.js) – der Browser gibt die Maus dann nicht selbst frei.
+    // Wie sonst beim Freigeben (world.onPause): erst Offenes (Morgenkarte, Tipp-Karte), dann Pause; die Maus geben wir selbst frei (kein zweites Ereignis)
+    if (world.mode === 'play' && !world.cine) { world.expectUnlock = true; document.exitPointerLock?.(); if (!ui.escSoft()) ui.pause(true); return; }
     return;
   }
   if (world.mode === 'ui' && act === 'use' && ui.modalKind === 'letter' && performance.now() - (ui.letterAt || 0) > 250) { ui.closeModal(); return; } // Brief: Benutzen legt ihn wieder weg
@@ -203,11 +218,11 @@ let screenTimer = 0;
 let manual = false; // Tests (src/testhooks.js): advanceTime treibt das Spiel in festen Schritten, die Echtzeit-Schleife wartet
 function loop(now) {
   requestAnimationFrame(loop); // zuerst: ein Fehler in einem Bild hält die Schleife nicht an
-  if (crash.stop || manual) { last = now; return; } // Fehlerfenster offen oder angehalten: keine Simulation
+  if (crash.stop || gfx.stop || manual) { last = now; return; } // Fehlerfenster offen, angehalten oder Grafik weg: keine Simulation
   try { frame(now); } catch (e) { crash.report(e, 'Hauptschleife'); }
 }
 function frame(now, dtFix) {
-  const dt = dtFix ?? Math.min(0.1, (now - last) / 1000); last = now;
+  const dt = dtFix ?? Math.max(0, Math.min(0.1, (now - last) / 1000)); last = now; // nie rückwärts: Der Zeitstempel des ersten Bilds nach einem langen Start (Neuladen, langsame Grafik) liegt oft vor `last` – sonst lief die Spielzeit bis zu Sekunden zurück
   const s = game.s;
   if (splashOrbit) {
     // Langsamer Blick durch die erste Wohnung hinter dem Titelbild
@@ -228,5 +243,5 @@ function frame(now, dtFix) {
   if (!splashOrbit) saves.tick(); // Autosave morgens und beim Standortwechsel
 }
 requestAnimationFrame(loop);
-installTestHooks({ game, world, ui, crash, setManual: (v) => { manual = !!v; }, step: (dt, render) => { if (crash.stop) return; world.skipRender = !render; try { frame(performance.now(), dt); } catch (e) { crash.report(e, 'advanceTime'); } finally { world.skipRender = false; } } });
+installTestHooks({ game, world, ui, crash, gfx, setManual: (v) => { manual = !!v; }, step: (dt, render) => { if (crash.stop || gfx.stop) return; world.skipRender = !render; try { frame(performance.now(), dt); } catch (e) { crash.report(e, 'advanceTime'); } finally { world.skipRender = false; } } });
 window.__hwBoot = 1; // Start geschafft: ab jetzt zeigt crash.js Fehler (davor index.html)

@@ -14,24 +14,24 @@ const rawText = (sel, max = 160) => { const el = document.querySelector(sel); if
 const shown = (sel) => visible(sel) && getComputedStyle(document.querySelector(sel)).visibility !== 'hidden';
 const round = (v, d = 0) => (Number.isFinite(v) ? Math.round(v * 10 ** d) / 10 ** d : v);
 
-export function installTestHooks({ game, world, ui, crash, step, setManual }) {
+export function installTestHooks({ game, world, ui, crash, gfx, step, setManual }) {
   window.advanceTime = (ms) => {
     setManual(true);
     const n = Math.max(1, Math.round((Number(ms) || 0) / (1000 / 60)));
     for (let i = 0; i < n; i++) step(1 / 60, i === n - 1); // gerendert wird nur der letzte Schritt (SwiftShader schafft ~1–3 Bilder/s)
   };
   window.__hwRealtime = () => setManual(false);
-  window.render_game_to_text = () => JSON.stringify(snapshot(game, world, ui, crash));
+  window.render_game_to_text = () => JSON.stringify(snapshot(game, world, ui, crash, gfx));
 }
 
-function snapshot(game, world, ui, crash) {
+function snapshot(game, world, ui, crash, gfx) {
   const s = game.s, title = visible('#splash');
   const sm = tryGet(() => game.summary?.[s.current]) || {};
   const btc = tryGet(() => (game.coinsHeld ? game.coinsHeld('BTC') : (s.wallet.BTC?.ex || 0) + (s.wallet.BTC?.cold || 0)) + (ui.pendingBtc?.() || 0)); // wie im HUD: Börse + Cold-Wallet + Limit-Orders + heute schon Geschürftes
   const p = world.player;
   return {
     screen: title ? 'title' : world.mode, // title | play | ui | map
-    paused: !!ui.paused, cine: !!world.cine, sleeping: !!ui.sleeping, minigame: !!ui.mg, crashDialog: !!crash.open,
+    paused: !!ui.paused, cine: !!world.cine, sleeping: !!ui.sleeping, minigame: !!ui.mg, crashDialog: !!crash.open, gfxLost: !!gfx?.open,
     window: ui.modalKind || null, modal: visible('#modal'), build: document.body.classList.contains('show-build'), browser: tryGet(() => ui.mk?.where) || null,
     pointerLock: !!document.pointerLockElement,
     date: tryGet(() => dayToDate(s.day).toISOString().slice(0, 10)), hour: round((s.frac || 0) * 24, 1), speed: s.speed, chapter: s.chapter,

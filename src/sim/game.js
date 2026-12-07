@@ -1667,7 +1667,7 @@ export class Game {
   // Neue Nachricht in den Chat der Person. „Gelernt: …“ am Ende ist kein Chat-Text, sondern ein kurzer Hinweis (Toast)
   pushMsg(m) {
     const s = this.s; let text = String(m.text || ''); const lm = /\s*Gelernt: ([^.]+)\.?\s*$/.exec(text); if (lm) { text = text.slice(0, lm.index).trim(); this.toast(`Gelernt: ${lm[1]}`, 'good', 4000); }
-    const x = { id: 'eg' + s.day + Math.random().toString(36).slice(2, 6), day: s.day, from: m.from, text, read: false }; s.messages.push(x); this.emit('message', x);
+    const x = { id: 'eg' + s.day + Math.random().toString(36).slice(2, 6), day: s.day, from: m.from, text, read: false }; s.messages.push(x); this.emit('message', m.quiet ? { ...x, quiet: true } : x); // quiet: ohne Toast (steht schon in einer anderen Meldung)
   }
   // Chat-Verlauf ohne Meldung (UI.eventChat: Ereignis, eigene Antwort, Reaktion) – schon gelesen; doppelte Zeile (wie die letzte der Person) entfällt
   chatLog(from, items) {
@@ -2287,7 +2287,7 @@ export class Game {
     b.hist.unshift(bill); if (b.hist.length > 24) b.hist.length = 24;
     if (total <= 0) { s.cash -= total; bill.st = 'gut'; } else this.chargeBill(bill); // Gutschrift (z. B. Lachszucht, KI-Mieter)
     s.stats.bills = (s.stats.bills || 0) + 1;
-    if (s.stats.bills === 1 && bill.st !== 'open') this.pushMsg({ from: 'Lindentaler Bank', text: `Monatsabrechnung ${monthName(bill.m)}: ${fmtUSD(total)} abgebucht. Ab jetzt jeden Monatsersten. Details: ${this.has('phone') ? 'Handy → Konto' : 'PC → Bank'}.` });
+    if (s.stats.bills === 1 && bill.st !== 'open') this.pushMsg({ from: 'Lindentaler Bank', text: `Monatsabrechnung ${monthName(bill.m)}: ${fmtUSD(total)} abgebucht. Ab jetzt jeden Monatsersten. Details unter „Konto“.`, quiet: true }); // Reiter „Konto“ heißt am PC und im Handy gleich; quiet: die Abrechnungs-Meldung (UI.onBill) sagt dasselbe, kein zweiter Toast
     this.grant('bills'); this.emit('bill', bill); return bill;
   }
   chargeBill(bill) {
