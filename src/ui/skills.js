@@ -87,7 +87,7 @@ export function skillsMenu(ui, sel = undefined) {
   const g = ui.g; g.learned?.('skills');
   const L = (LAYOUT ||= layout());
   const v = (ui.skView ||= { k: 1, tx: null, ty: 0, tip: null, pin: false });
-  v.tip = null; v.pin = false; v.just = null; v.reveal = sel ? GROUP_OF[sel] || sel : null; v.seen = null;
+  v.tip = null; v.pin = false; v.userPin = false; v.just = null; v.reveal = sel ? GROUP_OF[sel] || sel : null; v.seen = null;
   const body = h(`<div class="skt"><div class="skt-head"></div><div class="skt-view" tabindex="0"><div class="skt-tip hidden" role="dialog"></div><div class="skt-foot">Ziehen = verschieben · Rad oder zwei Finger = zoomen · Symbol ${ui.w?.touchMode ? 'antippen' : 'anklicken'} = Details</div></div></div>`);
   ui.openModal(body, 'skt-card', 'skills');
   const view = body.querySelector('.skt-view');
@@ -118,7 +118,7 @@ export function skillsMenu(ui, sel = undefined) {
   });
   const up = (e) => {
     if (!pts.has(e.pointerId)) return; const wasTap = pts.size === 1 && moved < 8; pts.delete(e.pointerId); if (pts.size < 2) pinch = null; if (!wasTap) return;
-    const el = document.elementFromPoint(e.clientX, e.clientY)?.closest?.('[data-sk]'); if (el) { v.just = null; showTip(ui, el.dataset.sk, true); ui.audio?.click?.(); } else hideTip(ui, true); // erneut antippen: Stufen-Knoten zeigt die nächste Stufe
+    const el = document.elementFromPoint(e.clientX, e.clientY)?.closest?.('[data-sk]'); if (el) { v.just = null; showTip(ui, el.dataset.sk, true); v.userPin = true; ui.audio?.click?.(); } else hideTip(ui, true); // erneut antippen: Stufen-Knoten zeigt die nächste Stufe
   };
   view.addEventListener('pointerup', up); view.addEventListener('pointercancel', (e) => { pts.delete(e.pointerId); pinch = null; });
   view.addEventListener('wheel', (e) => { if (e.target.closest('.skt-tip')) return; e.preventDefault(); const r = view.getBoundingClientRect(); zoomAt(e.clientX - r.left, e.clientY - r.top, e.deltaY < 0 ? 1.12 : 1 / 1.12); }, { passive: false });
@@ -126,7 +126,9 @@ export function skillsMenu(ui, sel = undefined) {
   const tipEl = view.querySelector('.skt-tip'); tipEl.addEventListener('pointerenter', () => clearTimeout(v.hideT)); tipEl.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') hideTip(ui); });
 }
 // Tooltip: Esc schließt zuerst ihn (main.js über ui.escLocal)
-export function skCloseDetail(ui) { if (ui.modalKind !== 'skills' || !ui.skTree) return false; if (ui.skView?.tip) { hideTip(ui, true); return true; } return false; }
+// Esc schließt zuerst nur eine selbst angeklickte Detailkarte. Hover-Tooltip (die Maus liegt zufällig auf einem Knoten) und die beim Öffnen
+// gezeigte Karte sind keine eigene Ebene: dann schließt Esc den Baum (im echten Chrome gefunden, 07.12.: Baum blieb nach Esc offen).
+export function skCloseDetail(ui) { if (ui.modalKind !== 'skills' || !ui.skTree) return false; if (ui.skView?.tip && ui.skView.userPin) { hideTip(ui, true); return true; } return false; }
 export function skRefresh(ui) { if (ui.modalKind !== 'skills' || !ui.skTree) return; renderHead(ui); drawTree(ui); if (ui.skView.tip) showTip(ui, ui.skView.tip, ui.skView.pin); }
 
 // Leiste oben (schmal): freie Punkte mit Balken bis zum nächsten, Geld
@@ -207,7 +209,7 @@ function lockWhy(g, id) {
 }
 function hideTip(ui, now = false) {
   const v = ui.skView, T = ui.skTree; if (!T || !v) return; clearTimeout(v.hideT);
-  const go = () => { if (!ui.skTree) return; v.tip = null; v.pin = false; v.just = null; T.view.querySelector('.skt-tip')?.classList.add('hidden'); T.root.querySelectorAll('.skn.sel').forEach((x) => x.classList.remove('sel')); };
+  const go = () => { if (!ui.skTree) return; v.tip = null; v.pin = false; v.userPin = false; v.just = null; T.view.querySelector('.skt-tip')?.classList.add('hidden'); T.root.querySelectorAll('.skn.sel').forEach((x) => x.classList.remove('sel')); };
   if (now) go(); else if (!v.pin) v.hideT = setTimeout(go, 260);
 }
 // Tooltip neben den Knoten (rechts, sonst links), in der Ansicht gehalten; schmal (Handy): unten angedockt

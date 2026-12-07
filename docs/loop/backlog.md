@@ -26,6 +26,17 @@ Format: `- [P1] Bereich: Problem (Quelle) → Datei`. P0 Absturz/Datenverlust/Sa
 | – | Feste Abgleiche (Wunsch, Ansichten, echter Browser) – jede Runde, nicht rotiert | Runde 5 |
 
 ## Offen
+### Menüs – Funde der drei Prüfer vom 07.12. (echter Chrome, nach dem Esc-Fix)
+- [ ] P2 3D-Monitor im Zimmer zeigt eine andere Seite als im Sitzen (market.js mirror) – Paket 22
+- [ ] P2 „Laden“ auf den laufenden Platz wirft den Fortschritt ohne Rückfrage weg
+- [ ] P2 Grafik-Ausfall (webglcontextlost): weißes Bild ohne Meldung; Startfehler ohne WebGL englisch
+- [ ] P2 Beim Aufstellen steht „Esc Menü“, Esc bricht dort aber ab
+- [ ] P2 Meine Bude: „0 $ leihen“/„Tilgen (0 $)“ ausgegraut; erste Bank-Nachricht nennt Reiter „Bank“ statt „Konto“
+- [ ] P3 Pause/Speichern/Einstellungen: Liste über Pausenkarte, Reiter „Sprache“ mit nur Deutsch, Tastenliste springt und zeigt Gesperrtes, „Ziel bezahlen“ → „Ziel erledigen“, Hilfe am Anfang leer, Laden-Liste unklar, Vollbild-Esc
+- [ ] P3 Fenster springen beim Reiterwechsel (Handy, Logbuch), ✕ scrollt weg, Konto doppelt, doppelte Abrechnungsmeldung, Dock-Tasten bei 1366 px, Konfigurator (Preis bricht um, liegt über dem Shop), Teileauswahl doppelt, „Netzteil zu schwach“ vor „Mehr PCs“, B/M nach dem Aufstehen kurz stumm
+- [ ] P3 Doppel-Esc am PC mal Pause, mal nur „Klicken zum Spielen“ (regelkonform, aber uneinheitlich)
+- Belege: scratchpad review-r1/r2/r3 (nicht im Git); Aufträge für die Fixer: fix-menues-A…D
+
 ### Steam 1.0 – Entscheidungen vom 06.12.2026 (Wunschprofil Paket 23)
 - [P0] Sprachen: alle Texte zentral, dann EN, FR, NL, ZH-Hans, RU, ES, PT-BR; Zahlen, Daten und Währung nach Sprache; Schrift-Fallback für Chinesisch und Kyrillisch (Issue #2). Grundlage steht (Runde 6: `src/i18n/`, `docs/i18n.md`, `scripts/i18n/extract.mjs`), Texte noch nicht umgestellt (etwa 2.500)
 - [P1] 1.0: 14 Fähigkeiten stehen als „Bald“ im Baum (abluft, tarif, elektrik, lager, pool, fpgakit, vorbestellen, gebraucht, serie, vermieten, sensoren, hydro, heizung, dual) – bauen statt zeigen; Gebrauchtmarkt und Vorbestellen bleiben im Baum („Im Baum lassen“) → `src/data/skills.js`, `src/sim/`, `src/ui/`
@@ -70,6 +81,7 @@ Format: `- [P1] Bereich: Problem (Quelle) → Datei`. P0 Absturz/Datenverlust/Sa
   ```
 
 ## Für den Auftraggeber zum Testen
+- **Esc (dein Video):** Am PC sitzen, Esc → nur aufstehen, keine Pause. Dasselbe in jedem Fenster (Shop, Börse, Handy, Inspektor, Karte, Fähigkeiten) und in der Pause (Einstellungen, Hilfe → Esc zurück in die Pause). Auch mal Esc länger gedrückt halten. Danach steht kurz „Klicken zum Spielen“ oder die Maus ist gleich wieder gefangen – beides richtig (v0.57.1)
 - Ertrag nach Difficulty: Bitcoin bringt jetzt so viel, wie es die echte Difficulty hergab (2013 und Ende 2017 etwa ein Fünftel weniger als vorher, Mitte 2021 etwas mehr). Fühlt sich das Tempo noch gut an? (v0.57.0)
 - Aufträge: In ruhigen Phasen melden sich Leute (Nachbarn, Deniz, Firmen) mit kleinen Aufträgen. Zu viele, zu wenige, lohnen sie sich? (v0.57.0)
 - Tipps beim ersten Mal (Tempo, Vorspulen, Bauen …): Helfen sie, oder nerven sie? Abschaltbar in den Einstellungen (v0.57.0)

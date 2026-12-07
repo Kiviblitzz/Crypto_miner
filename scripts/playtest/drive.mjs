@@ -6,7 +6,7 @@
 //   node scripts/playtest/drive.mjs "neu normal" "geh vor 1500" "rundum"    Befehle der Reihe nach, danach Zustand und neue Fehler
 //   node scripts/playtest/drive.mjs hilfe | status | stop
 //   node scripts/playtest/drive.mjs - < befehle.txt                         Befehle zeilenweise aus einer Datei
-// Optionen: --sitzung <name> (mehrere Spieler parallel, je eigener Browser), --qualitaet low|medium|high, --no-build, --url <adresse>
+// Optionen: --sitzung <name> (mehrere Spieler parallel, je eigener Browser), --qualitaet low|medium|high, --no-build, --url <adresse> (oder Umgebung HW_URL)
 // Bilder und Protokoll: playtest-drive/<sitzung>/ (nicht im Git). Eine Sitzung beendet sich nach 45 Minuten ohne Befehl selbst.
 // Zeit läuft nur, wenn ein Befehl sie laufen lässt (Schritt-Modus, siehe lib.mjs) – zwischen zwei Aufrufen steht das Spiel.
 import { spawn } from 'node:child_process';
@@ -14,7 +14,7 @@ import { createServer } from 'node:http';
 import { openSync, readFileSync, writeFileSync, mkdirSync, existsSync, rmSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ROOT, version, loadPlaywright, build, serve, launch, newContext, advance, readState, boot, newGame, continueGame, measureFps, watchErrors } from './lib.mjs';
+import { ROOT, version, loadPlaywright, build, serve, launch, newContext, humanKeys, advance, readState, boot, newGame, continueGame, measureFps, watchErrors } from './lib.mjs';
 
 const SELF = fileURLToPath(import.meta.url);
 const IDLE_MIN = 45;
@@ -25,7 +25,7 @@ const HELP = `HASHWERK frei spielen – Befehle (mehrere hintereinander als eige
             weiter                              Spielstand fortsetzen
             neuladen                            Seite neu laden (Spielstände bleiben)
   Bewegen   geh <vor|zurück|links|rechts> <ms> [renn]   laufen (Tasten W/S/A/D, Shift)
-            halte <taste[+taste]> <ms>          Tasten halten, z. B. halte w+shift 1200
+            halte <taste[+taste]> <ms>          Tasten halten, z. B. halte w+shift 1200 (Esc: echte Zeit)
             dreh <grad> [hoch-grad]             umdrehen, + = nach rechts; zweite Zahl hebt/senkt den Blick
             schau <grad> [hoch-grad]            Blick auf feste Richtung (Grad wie im Zustand)
             ziehen <dx> <dy>                    echtes Maus-Ziehen auf dem Bild (Umsehen ohne Mausfang)
@@ -54,7 +54,7 @@ Nach jedem Aufruf: Zustand (Ort, Zeit, Geld, Ziel, Marker, Fadenkreuz, Meldungen
 
 // ---------- Kommandozeile ----------
 function parseCli(argv) {
-  const o = { sitzung: process.env.HW_SITZUNG || 'haupt', quality: 'low', cmds: [] };
+  const o = { sitzung: process.env.HW_SITZUNG || 'haupt', quality: 'low', cmds: [], url: process.env.HW_URL || undefined }; // HW_URL: fester Testbau, auch wenn eine Sitzung von selbst neu startet
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--sitzung') o.sitzung = argv[++i] || '';
@@ -349,7 +349,8 @@ const COMMANDS = {
   async halte(S, a) {
     const keys = String(a[0] || '').split('+').filter(Boolean).map(keyCode); if (!keys.length) throw new Error('Taste fehlt');
     for (const k of keys) await S.page.keyboard.down(k);
-    await advance(S.page, ms(a[1], 500));
+    if (keys.includes('Escape')) await S.page.waitForTimeout(ms(a[1], 500)); // Esc halten: echte Zeit (Mausfang und Browser laufen in echter Zeit, nicht in Spielschritten)
+    else await advance(S.page, ms(a[1], 500));
     for (const k of keys.reverse()) await S.page.keyboard.up(k);
     await advance(S.page, 50);
   },
@@ -368,7 +369,7 @@ const COMMANDS = {
     for (let i = 1; i <= 6; i++) await m.move(x + (dx * i) / 6, y + (dy * i) / 6);
     await m.up(); await advance(S.page, 50);
   },
-  async taste(S, a) { if (!a.length) throw new Error('Taste fehlt'); for (const k of a) { await S.page.keyboard.press(keyCode(k)); await advance(S.page, 60); } },
+  async taste(S, a) { if (!a.length) throw new Error('Taste fehlt'); for (const k of a) { await S.page.keyboard.down(keyCode(k)); await S.page.waitForTimeout(110); await S.page.keyboard.up(keyCode(k)); await advance(S.page, 60); } }, // wie ein Mensch: ~0,1 s gedrückt (ein sofortiges Loslassen verdeckt Fehler, die erst beim Loslassen kommen, z. B. Esc)
   async benutze(S) { await S.page.keyboard.press('KeyE'); await advance(S.page, 60); },
   async klick(S, a, rest) {
     const t = await target(S.page, rest);
@@ -476,12 +477,12 @@ async function daemon(o) {
     const { chromium } = loadPlaywright();
     browser = await launch(chromium, { headed: o.headed });
     const ctx = await newContext(browser);
-    const page = await ctx.newPage();
+    const page = humanKeys(await ctx.newPage());
     page.setDefaultTimeout(15000);
     const S = { page, ctx, browser, dir, shotN: 0, quality: o.quality, errors: [], errSeen: 0 };
     watchErrors(page, (t) => S.errors.push(t));
     log('lade', url);
-    await page.goto(url, { waitUntil: 'domcontentloaded' });
+    await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 180000 }); // geteilter, voller Rechner: Laden darf dauern
     await boot(page, o.quality);
 
     let idle = null; const touch = () => { clearTimeout(idle); idle = setTimeout(() => { log(`${IDLE_MIN} min ohne Befehl`); shutdown(0); }, IDLE_MIN * 60000); };

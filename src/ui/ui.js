@@ -631,6 +631,7 @@ export class UI {
   stickyModal() { return !$('#modal').classList.contains('hidden') && ['story', 'won', 'year', 'intro'].includes(this.modalKind); }
   resume() {
     this.pause(false);
+    if (this.mk?.where) this.mk.left(); // Browser „Shop | Börse“ sofort zu, nicht erst im nächsten Bild (echtes Chrome unter Last: Bild kam Sekunden später, das Fenster stand im Spiel)
     if (!$('#modal').classList.contains('hidden') && this.modalKind === 'event' && this.g.s.ev?.open) this.evSnooze = this.g.s.ev.open.key; // ESC = später entscheiden
     if (!$('#modal').classList.contains('hidden')) { this.modalKind = null; document.body.dataset.modal = ''; $('#modal').classList.add('hidden'); this.onModalClose?.(); this.onModalClose = null; }
     this.modalBack = null; document.body.classList.remove('show-build', 'show-goals'); this.dock();

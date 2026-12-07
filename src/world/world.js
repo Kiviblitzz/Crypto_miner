@@ -97,9 +97,22 @@ export class World {
     this.player = new Player(this.camera, canvas);
     this.mode = 'title';
     this.touchMode = window.matchMedia?.('(pointer: coarse)').matches || false;
+    // Esc-Regel „ein Druck, eine Handlung“ (Auftraggeber 06.12., Video: Esc am PC → aufgestanden UND Pause):
+    // Schließt ein Esc ein Fenster, fängt das Spiel die Maus wieder ein. Passierte das noch während Esc gedrückt ist, gab der echte Browser
+    // die Maus beim Loslassen gleich wieder frei, und das Spiel hielt das für ein zweites Esc (Pause). Deshalb:
+    // (1) Maus erst nach dem Loslassen von Esc wieder fangen (requestLock wartet), (2) wurde sie trotzdem gefangen, während Esc noch unten war
+    // (z. B. Klick bei gehaltenem Esc), gehört die Freigabe beim Loslassen noch zum selben Druck: keine Pause, nur „Klicken zum Spielen“.
+    this.escHeld = false; this.escSeenAt = -1e9; this.lockAfterEsc = false;
+    const escUp = () => { this.escHeld = false; if (!this.lockAfterEsc) return; this.lockAfterEsc = false; setTimeout(() => { if (this.mode === 'play' && !this.paused) this.requestLock(); }, 60); };
+    window.addEventListener('keydown', (e) => { if (e.key === 'Escape') { this.escHeld = true; if (!e.repeat) this.escSeenAt = performance.now(); } }, true);
+    window.addEventListener('keyup', (e) => { if (e.key === 'Escape') escUp(); }, true);
+    window.addEventListener('blur', () => { if (this.escHeld) escUp(); });
     document.addEventListener('pointerlockchange', () => {
       const locked = document.pointerLockElement === canvas, wasLocked = !!this.player.locked; // nur ein echter Wechsel zählt (manche Browser melden auch Freigaben ohne vorherigen Fang)
-      this.player.locked = locked; if (locked) { this.player.lockAt = performance.now(); this.lockFailed = false; }
+      const inEsc0 = !!this.lockInEsc;
+      this.player.locked = locked; if (locked) { this.player.lockAt = performance.now(); this.lockFailed = false; this.lockInEsc = this.escHeld && performance.now() - this.escSeenAt < 3000; }
+      const escTail = !locked && wasLocked && inEsc0; // gefangen, während Esc noch unten war, und wieder frei: das ist das Loslassen desselben Drucks (der Browser schluckt dabei das keyup)
+      if (escTail && !this.expectUnlock) { this.lockInEsc = false; this.escHeld = false; this.onLockChange?.(false); return; }
       if (!locked && wasLocked && this.mode === 'play' && !this.expectUnlock) { if (this.placing || performance.now() - (this.escPlaceAt || 0) < 400) { this.cancelPlacement(); this.escPlaceAt = performance.now(); } else this.onPause?.(); } // Esc beim Aufstellen bricht nur das Aufstellen ab, erst das nächste pausiert
       else if (!locked && wasLocked && this.mode === 'ui' && !this.expectUnlock) this.onUiEsc?.(); // Fenster offen, aber die Maus war noch gefangen: Chromes Esc gibt nur die Maus frei – dann schließt dieses Esc das Fenster
       this.expectUnlock = false;
@@ -701,7 +714,7 @@ export class World {
   }
 
   // ---------- Objekte ----------
-  objKey(o) { return JSON.stringify([o.type, o.parts, o.items?.map((i) => i.id)]); }
+  objKey(o) { return JSON.stringify([o.type, o.parts, o.items?.map((i) => i.id), PLACEABLE[o.type]?.winOnly ? o.z : 0]); } // Fensterabluft: Schlauchlänge hängt am Abstand zur Wand
   // budget (ms): neue Geräte nur so lange bauen, Rest kommt in buildQueue und wird Bild für Bild nachgebaut (pumpBuild) –
   // volle Hallen frieren beim Betreten sonst über eine Sekunde ein. Nächste Geräte zuerst.
   syncObjects(budget = Infinity) {
@@ -1134,7 +1147,7 @@ export class World {
     const b = this.room.blocked.find(hit); if (b) return b.n && !b.walk ? 'Zu nah ' + b.n : 'Kein Stellplatz';
     if (this.drops.size && this.dropRects().some((q) => Math.abs(q.y) < 0.3 && hit(q))) return 'Da steht ein Karton'; // abgestellter Karton (Paket tragen)
     if (!this.placing?.template?.stock && this.game.crateRects?.(this.facId).some(hit)) return 'Zu nah an den Umzugskisten'; // Umzugskisten stehen im Weg (beim Auspacken nicht)
-    return null;
+    return this.game.spotWhy?.(def, this.facId, r, rot, ignoreUid) || null; // Fensterabluft nur am Fenster, Hydro-Miner nur mit Kühlwasser (src/sim/skills_strom.js)
   }
   setPlaceWhy(why) { why ||= null; if (why === this.placeWhy) return; this.placeWhy = why; this.onPlaceWhy?.(why); }
   reach() { return Math.min(8, 3.2 + Math.max(this.def.w, this.def.d) * 0.06); }
@@ -1184,6 +1197,7 @@ export class World {
   }
   requestLock() {
     if (this.touchMode || this.mode !== 'play' || document.pointerLockElement === this.canvas) return;
+    if (this.escHeld && performance.now() - this.escSeenAt < 3000) { this.lockAfterEsc = true; return; } // Esc noch gedrückt: erst nach dem Loslassen fangen (sonst gibt der Browser die Maus beim Loslassen frei → Pause)
     // NotAllowed/Abort (z. B. zu kurz nach dem Verlassen, keine Nutzergeste) ist nur vorübergehend – nächster Klick versucht es erneut
     const fail = (err) => { if (err?.name !== 'NotAllowedError' && err?.name !== 'AbortError') this.lockFailed = true; this.onLockChange?.(false); };
     const plain = () => { if (this.mode !== 'play') return; try { const r = this.canvas.requestPointerLock(); this.lockPromise = !!(r && r.catch); if (this.lockPromise) r.catch(fail); } catch (e) { this.lockFailed = true; } };

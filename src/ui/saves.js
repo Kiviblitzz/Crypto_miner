@@ -31,7 +31,7 @@ export class SavesUI {
     window.addEventListener('keydown', (e) => {
       if (!this.stack.length || this.crash?.open) return;
       e.stopImmediatePropagation();
-      if (e.key === 'Escape') { e.preventDefault(); this.closeTop(); }
+      if (e.key === 'Escape') { e.preventDefault(); if (!e.repeat) this.closeTop(); } // gehaltenes Esc schließt nur ein Fenster
     }, true);
     setInterval(() => { if (this.inGame() && !this.crash?.stop) this.game.save('zeit'); }, AUTO_MS);
     this.watch = { s: null, site: null, sleep: false };

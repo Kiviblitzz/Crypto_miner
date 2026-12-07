@@ -4,6 +4,13 @@
 const words = (s) => (s || '').split(/\s+/).filter(Boolean).length;
 const goalText = () => document.getElementById('goals').textContent.replace(/\s+/g, ' ').trim();
 
+// Klick auf HUD-Teile (Pille, ✕ der Tipp-Karte): Mit echt gefangener Maus (PLAYTEST_ECHT) landet jeder Klick im Spiel – ein Spieler
+// erreicht sie nur mit freier Maus. Dann wird der Klick per DOM ausgelöst und vermerkt, sonst echter Mausklick.
+const clickHud = async (t, sel) => {
+  if (await t.page.evaluate(() => !!document.pointerLockElement && window.__hwRealLock === 'chrome')) { t.note(`Echter Mausfang: ${sel} per DOM geklickt.`); await t.page.evaluate((q) => document.querySelector(q)?.click(), sel); }
+  else await t.page.click(sel);
+};
+
 export const UI_SCENARIOS = [
   {
     name: 'lektion-karten', title: 'Lektionskarten nur mit echter Taste (kein E-Kärtchen beim Brief/Keller)',
@@ -696,7 +703,7 @@ UI_SCENARIOS.push(
       await t.shot('pille');
       const r1b = await t.hw(() => { window.__hw.ui.goals(); return document.getElementById('evwait')?.innerText.replace(/\s+/g, ' ').trim() || ''; });
       t.check(/wartet auf Antwort/.test(r1b), `Pille bleibt nach dem Neuzeichnen der Ziele („${r1b}“)`);
-      await t.page.click('#evwait'); await t.wait(200);
+      await clickHud(t, '#evwait'); await t.wait(200); // die Taste G wird unten echt gedrückt
       const r2 = await t.hw(() => ({ m: window.__hw.ui.modalKind, pill: !!document.getElementById('evwait') }));
       t.check(r2.m === 'event' && !r2.pill, `Klick auf die Pille öffnet das Ereignis wieder, Pille weg (${JSON.stringify(r2)})`);
       await t.press('Escape'); await t.wait(200);
@@ -709,7 +716,7 @@ UI_SCENARIOS.push(
       t.check(!r4.open && !r4.pill, `Nach der Antwort keine Pille mehr (${JSON.stringify(r4)})`);
       await t.hw(() => { const { game: g, ui } = window.__hw; g.s.ev.open = { id: 'kemal', key: 'kemal2', day: g.s.day, until: g.s.day + 14 }; ui.eventCard(); });
       await t.wait(300); await t.press('Escape'); await t.wait(200);
-      await t.hw(() => { window.__hw.game.s.ev.open = null; }); await t.wait(1300);
+      await t.hw(() => { window.__hw.game.s.ev.open = null; }); await t.wait(1300); await t.advance(300); // echtes Fenster ohne Grafikkarte: wenige Bilder pro Sekunde
       t.check(!(await t.hw(() => !!document.getElementById('evwait'))), 'Abgelaufenes Ereignis: Pille verschwindet');
       // Tagesbilanz ohne Inhalt (nichts geschürft, keine Börse, keine Rechnung) → nur der Toast
       await t.hw(() => window.__hw.ui.sleepScene(true)); await t.wait(3900);
@@ -1042,7 +1049,7 @@ UI_SCENARIOS.push(
       t.check(!w2.open && !w2.paused && w2.card, `Esc schließt zuerst die Börse, die Karte bleibt (offen ${w2.open}, Pause ${w2.paused}, Karte ${w2.card})`);
       await t.shot('karte-nach-fenster');
       // d) ✕ mit der Maus
-      await t.page.click('#tipcard .tc-x'); await t.wait(100); await t.advance(50);
+      await clickHud(t, '#tipcard .tc-x'); await t.wait(100); await t.advance(50);
       t.check(!(await tipCard(t)), '✕ schließt die Karte');
     },
   },
@@ -1184,3 +1191,34 @@ UI_SCENARIOS.push(
     },
   },
 );
+
+// Im echten Chrome gefunden (07.12.): Lag die Maus beim Öffnen auf einem Knoten, schloss das erste Esc nur dessen Tooltip – der Baum blieb offen
+UI_SCENARIOS.push({
+  name: 'baum-esc-hover', title: 'Fähigkeiten-Baum: Tooltip unter der Maus → Esc schließt den Baum; selbst angeklickte Karte → erstes Esc nur die Karte, zweites den Baum, nie Pause',
+  async run(t) {
+    await t.newGame('normal');
+    t.note('Abkürzung: Briefe gelesen und alles freigeschaltet per window.__hw, sonst echte Tasten und Maus.');
+    await t.hw(() => { const { game: g, ui } = window.__hw; g.readLetter?.('deniz'); g.readLetter?.('papa'); g.s.feat = null; ui.closeModal?.(); ui.resume?.(); });
+    await t.advance(100);
+    const node = () => t.hw(() => { const v = document.querySelector('.skt-view')?.getBoundingClientRect(); const ok = (e) => { const r = e.getBoundingClientRect(); return r.width > 4 && v && r.x > v.x && r.y > v.y && r.right < v.right && r.bottom < v.bottom; }; const e = [...document.querySelectorAll('.skt [data-sk]')].find((x) => x.dataset.sk === 'start' && ok(x)) || [...document.querySelectorAll('.skt [data-sk]')].find(ok); const r = e?.getBoundingClientRect(); return r ? { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2), id: e.dataset.sk } : null; });
+    const st = () => t.hw(() => { const { ui } = window.__hw; return { kind: ui.modalKind || '', tip: !!ui.skView?.tip, paused: !!ui.paused }; });
+    // a) Maus liegt auf einem Knoten → Tooltip; Esc schließt den ganzen Baum
+    await t.press('KeyT'); await t.wait(400); await t.advance(100);
+    let n = await node(); let s = await st();
+    t.check(s.kind === 'skills' && !!n, `Taste T öffnet den Baum (${s.kind || '–'}), Knoten sichtbar (${n?.id || '–'})`);
+    if (!n) return;
+    await t.page.mouse.move(n.x - 40, n.y - 40); await t.page.mouse.move(n.x, n.y, { steps: 4 }); await t.wait(400); await t.advance(50);
+    s = await st(); t.check(s.tip, `Maus auf „${n.id}“: Tooltip da`);
+    await t.press('Escape'); await t.wait(400); await t.advance(100);
+    s = await st(); t.check(s.kind !== 'skills' && !s.paused, `Esc mit Tooltip unter der Maus: Baum zu, keine Pause (${JSON.stringify(s)})`);
+    // b) Knoten angeklickt (Karte festgehalten) → erstes Esc nur die Karte, zweites den Baum
+    await t.page.mouse.move(5, 5); await t.press('KeyT'); await t.wait(400); await t.advance(100);
+    n = await node(); if (!n) { t.check(false, 'Baum nach erneutem T nicht da'); return; }
+    await t.page.mouse.click(n.x, n.y); await t.wait(300); await t.advance(50);
+    s = await st(); t.check(s.kind === 'skills' && s.tip, `Klick auf „${n.id}“: Karte offen (${JSON.stringify(s)})`);
+    await t.press('Escape'); await t.wait(400); await t.advance(100);
+    s = await st(); t.check(s.kind === 'skills' && !s.tip && !s.paused, `Erstes Esc: nur die angeklickte Karte zu (${JSON.stringify(s)})`);
+    await t.press('Escape'); await t.wait(400); await t.advance(100);
+    s = await st(); t.check(s.kind !== 'skills' && !s.paused, `Zweites Esc: Baum zu, keine Pause (${JSON.stringify(s)})`);
+  },
+});

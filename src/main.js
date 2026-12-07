@@ -148,6 +148,7 @@ const HOT = { skills: () => ui.skills(), goal: () => ui.goalActionKey(), build: 
 // Nur echte Textfelder schlucken Tasten – Regler, Auswahl und Knöpfe nicht
 const typing = (el) => !!el && (el.isContentEditable || el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && ['text', 'search', 'number'].includes(el.type)));
 function onKey(e) {
+  if (e.key === 'Escape' && e.repeat) { e.preventDefault(); return; } // gehaltenes Esc: nur der erste Druck zählt (sonst schließt es das Fenster und öffnet gleich danach die Pause)
   if (e.key === 'Escape') { if (e.target !== document.body) e.target?.blur?.(); } // Esc gilt immer: erst Fokus weg, dann die normale Esc-Regel
   else if (typing(e.target)) return;
   if (!splash.classList.contains('hidden')) return;

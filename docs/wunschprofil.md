@@ -140,3 +140,9 @@ Zitate sind wörtlich (Tippfehler bleiben stehen), damit der Ton erhalten bleibt
   - Autotuning bleibt, wie es ist (nicht gewählt).
 - **Shop im Baum:** „Im Baum lassen“. Gebrauchtmarkt und Vorbestellen bleiben Knoten im Fähigkeiten-Baum.
 - **Store-Grafiken:** „Ich, aus dem Spiel“. Capsules, Header, Screenshots und das Trailer-Skript entstehen aus dem Spiel selbst.
+
+## Paket 24 – Esc, zum dritten Mal (06.12.2026, mit Video)
+- **Wörtlich:** „das mit dem esc hat immer noch nicht geklappt wie kann das sein? es öffnet imer noch das pause menü fix das zuerst bis es klappt und bitte in allen menüs uind überarbeite die mit kritischen subagents noch,al komplett“
+- **Im Video:** Am PC sitzen, Esc: Die Kamera fährt zurück, und im selben Moment geht die Pause auf. Zweimal hintereinander, in der Desktop-App von Claude (Chromium).
+- **Regel daraus:** Ein Druck, eine Handlung. Esc gilt erst beim Loslassen als fertig: Was ein Esc schließt, darf nicht durch dasselbe Esc (Halten, Loslassen, Wiederholung) noch etwas anderes auslösen. Geprüft wird Esc nur noch so, wie ein Mensch es drückt: gehalten, im echten Browser, mit echter Tastatur.
+- **Danach:** Alle Menüs werden von kritischen Prüfern komplett durchgegangen und überarbeitet, nicht nur Esc.

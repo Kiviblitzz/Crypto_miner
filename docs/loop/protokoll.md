@@ -2,6 +2,18 @@
 
 Ein Block pro Runde, der neueste oben. Gepflegt vom Skill `/hashwerk-loop`.
 
+## Runde 6.1 – 2026-12-06 22:30 – v0.57.1 (Sofort-Fix: Esc aus dem Video)
+Auftrag mit Video: „das mit dem esc hat immer noch nicht geklappt wie kann das sein? es öffnet imer noch das pause menü fix das zuerst bis es klappt und bitte in allen menüs …“ (Esc am PC → aufgestanden **und** Pause).
+– **Ursache:** Schloss ein Esc ein Fenster, fing das Spiel die Maus sofort wieder ein, noch während Esc unten war. Chrome gibt eine gefangene Maus auch beim **Loslassen** von Esc frei (und schluckt dieses Loslassen), das Spiel hielt das für ein zweites Esc → Pause. Im echten Chrome mit echter Tastatur nachgestellt: alter Stand Pause 107 ms nach dem Druck, neuer Stand keine.
+– **Warum kein Test es fand:** Playwright-Tasten laufen an Chromes Esc-Behandlung vorbei, `press` lässt sofort los, und die Nachbildung des Mausfangs kannte das Loslassen nicht. Alle Esc-Tests waren grün, das Spiel trotzdem kaputt.
+– **Fix:** Maus erst nach dem Loslassen von Esc wieder fangen; eine Freigabe, die noch zu einem gehaltenen Esc gehört, pausiert nicht; ein gehaltenes (wiederholtes) Esc zählt nur einmal – im Spiel, in den Einstellungen und in der Spielstand-Liste.
+– **Tests:** Jedes Esc im Playtest wird jetzt ~0,1 s gehalten; die Nachbildung gibt die Maus auch beim Loslassen frei; `PLAYTEST_ECHT=1` spielt im echten Chrome-Fenster mit echter X-Tastatur (`scripts/playtest/xkey.py`). Die Esc-Matrix prüft zusätzlich Pause → Einstellungen/Hilfe und das Aufstellen. Gegenprobe: alter Stand 4 Esc-Szenarien rot, neuer Stand alle grün.
+– **Im echten Chrome nachgeprüft, dabei ein zweiter Fehler:** Lag die Maus beim Öffnen des Fähigkeiten-Baums auf einem Knoten, schloss das erste Esc nur dessen Tooltip, der Baum blieb offen. Jetzt gilt nur eine selbst angeklickte Karte als eigene Ebene; neues Szenario `baum-esc-hover`.
+– **Was das echte Chrome sonst lehrt:** Ein Klick wartet dort aufs nächste gemalte Bild (ohne Grafikkarte nach dem Spielstart ~10 s), und mit gefangener Maus erreicht kein Klick die HUD-Pille oder das ✕ der Tipp-Karte – das kann ein Spieler auch nicht, dort zählen Esc und die Taste G. Die Tests berücksichtigen beides.
+– **Browser-Fenster schließt sofort:** „Weiterspielen“ (auch per Esc) räumte das Fenster „Shop | Börse“ erst im nächsten gemalten Bild weg; kam das spät, stand das Fenster im Spiel. Jetzt sofort.
+– **Drei kritische Prüfer im echten Chrome** (alle Menüs, Esc kurz, 0,4 s und 1,5 s gehalten, doppelt): nirgends mehr Pause zusammen mit dem Schließen, nie zwei Ebenen auf einmal. Ihre übrigen Funde (u. a. 3D-Monitor zeigt andere Seite als im Sitzen, Laden ohne Rückfrage, kein Hinweis bei Grafik-Ausfall, „Esc Menü“ beim Aufstellen) kommen in die nächste Runde.
+– **Ergebnis:** voller Playtest 152/152 grün; Esc-Matrix im echten Chrome grün.
+
 ## Runde 6 – 2026-12-06 21:00 – v0.57.0 (Steam 1.0, Teil 1)
 Auftrag: „bau das spiel fertig, das es einen anfang ein endde immer interressant bleibt und genau so bei steam veröffentlicht werden kann …“. Fragen am Anfang beantwortet (Wunschprofil Paket 23), dann 5 Bauer parallel (Kursdaten, Sim/Story, UI/Erklären, Welt/Pakete, Steam/Sprachen).
 – **Kursdaten:** Coin Metrics (nicht kommerziell) raus. Mt.Gox-Archiv 2010-07-18 bis 2011-12-31, Bitstamp ab 2012-01-01, Difficulty aus der Blockchain; Bau-Skript mit Prüfsummen. Spitzen jetzt 1.132 $ (2013), 19.190 $ (2017), 67.560 $ (2021)

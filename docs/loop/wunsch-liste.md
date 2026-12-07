@@ -67,6 +67,7 @@ Urteile: **E** erfüllt · **T** teilweise · **N** nicht erfüllt · **D** Deut
 | 59 | „sachen besser erklären wie zb vorsdpulen etc orientier dich an anderen games“ | :133 | E (Code und Szenarien) | Tipps beim ersten Mal (`data/tipps.js`), Szenarien `tipp-*`, HUD-Tooltips |
 | 60 | „mach das raus dass soll einfacher sein ohne anwalt etc … das komplizierte soll es sein eine funktionierende farm aufzubauen …“ | :135 | E | ICO und Folge-Ereignisse raus, alte Stände migriert (`migrateBills`) |
 | 61 | „französisch niederländisch, Chinesisch (vereinfacht), Russisch, Spanisch, Portugiesisch (BR)“ | :130 | **N** | Grundlage `src/i18n/` steht, Texte noch nicht umgestellt (Runde 7/8) |
+| 62 | „das mit dem esc hat immer noch nicht geklappt wie kann das sein? es öffnet imer noch das pause menü fix das zuerst bis es klappt und bitte in allen menüs …“ (Video) | :145 | E (Code, echtes Chrome) | Runde 6.1: Ursache Esc-Loslassen bei schon wieder gefangener Maus; Fix in `world/world.js`; jedes Test-Esc wird gehalten, `PLAYTEST_ECHT=1` mit echter Tastatur; Esc-Matrix über alle Fenster, Pause-Unterseiten, Aufstellen |
 
-**Zählung:** E 40 · T 4 · N 2 · D 1 · – 5 · P 9 (zusammen 61 Zeilen).
+**Zählung:** E 41 · T 4 · N 2 · D 1 · – 5 · P 9 (zusammen 62 Zeilen).
 

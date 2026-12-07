@@ -10,7 +10,7 @@
 import { writeFileSync, mkdirSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { SCENARIOS } from './scenarios.mjs';
-import { ROOT, version, loadPlaywright, build, serve, launch, newContext, advance, readState, boot, newGame, measureFps } from './lib.mjs';
+import { ROOT, version, loadPlaywright, build, serve, launch, newContext, humanKeys, advance, readState, boot, newGame, measureFps } from './lib.mjs';
 
 const args = parseArgs(process.argv.slice(2));
 const OUT = resolve(ROOT, args.out || 'playtest-out');
@@ -85,12 +85,12 @@ async function main() {
     const rec = { name: sc.name, title: sc.title, checks: [], notes: [], shots: [], states: [], errors: [], ms: 0 };
     const t0 = Date.now();
     const ctx = await newContext(browser, sc.viewport);
-    const page = await ctx.newPage();
+    const page = humanKeys(await ctx.newPage());
     page.on('pageerror', (e) => rec.errors.push(`pageerror: ${e.message}`));
     page.on('console', (m) => { if (m.type() === 'error') rec.errors.push(`console.error: ${m.text()}`.slice(0, 400)); });
     const t = toolkit(ctx, page, sc, rec, url);
     try {
-      await page.goto(url, { waitUntil: 'domcontentloaded' });
+      await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 180000 }); // voller, geteilter Rechner: Laden darf dauern
       await t.boot();
       await sc.run(t);
       const st = await t.state('Ende').catch(() => null);

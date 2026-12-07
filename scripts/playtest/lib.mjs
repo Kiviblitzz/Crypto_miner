@@ -2,7 +2,7 @@
 // Spielzeit läuft im Test nur über window.advanceTime(ms) (Schritt-Modus, siehe src/testhooks.js):
 // headless schafft SwiftShader nur 1–3 Bilder/s, in Echtzeit wären Klicks zäh und Ergebnisse zufällig.
 import { createRequire } from 'node:module';
-import { spawnSync } from 'node:child_process';
+import { spawnSync, execFileSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import { readFileSync, existsSync, statSync } from 'node:fs';
 import { join, resolve, extname, dirname } from 'node:path';
@@ -42,9 +42,13 @@ export function serve(dir) {
 }
 
 // ---------- Browser ----------
+// PLAYTEST_ECHT=1: echtes Chrome-Fenster (nicht die Headless-Shell) mit echtem Mausfang statt Nachbildung – braucht einen Bildschirm,
+// hier über Xvfb: `PLAYTEST_ECHT=1 xvfb-run -a -s "-screen 0 1400x900x24" node scripts/playtest/playtest.mjs --only echt-esc-matrix`.
+// Nur so sieht man, was Chrome selbst mit Esc und dem Mausfang macht (Runde 6b: Esc beim Loslassen gab die Maus frei → Pause).
+export const ECHT = process.env.PLAYTEST_ECHT === '1';
 export function launch(chromium, { headed = false } = {}) {
   return chromium.launch({
-    headless: !headed,
+    headless: !(headed || ECHT),
     executablePath: process.env.PLAYTEST_CHROMIUM || undefined,
     args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--autoplay-policy=no-user-gesture-required'],
   });
@@ -53,19 +57,25 @@ export function launch(chromium, { headed = false } = {}) {
 // in der die Maus nie gefangen ist – und Fehler, die nur echte Spieler sehen, bleiben unsichtbar (Runde 4: Esc pausierte hinter dem Inspektor).
 // Regeln (Chrome): requestPointerLock nur nach einer Nutzergeste (Klick oder Taste, aber NICHT Esc) in den letzten 5 s; ist die Maus gefangen,
 // schluckt der Browser ein echtes Esc (die Seite bekommt kein keydown) und gibt nur die Maus frei; per Skript ausgelöste Tasten (dispatchEvent) gehen wie in Chrome durch. PLAYTEST_NOLOCK=1 schaltet zurück auf „nie gefangen“.
+// Gemessen im echten Chrome (Runde 6b, PLAYTEST_ECHT): Hat die Seite die Maus selbst freigegeben (exitPointerLock), darf sie sie ohne
+// neue Geste wieder fangen; nur nach einer Freigabe per Esc braucht es einen Klick. Und Esc, das noch gedrückt ist, wenn die Maus
+// gefangen wird, gibt sie beim Loslassen gleich wieder frei (keyup).
 const REAL_INIT = () => {
-  let locked = null, escAt = -1e9, gAt = -1e9; const log = (window.__lockLog = []);
+  let locked = null, escAt = -1e9, gAt = -1e9, lastExit = null; const log = (window.__lockLog = []);
   const fire = (t) => document.dispatchEvent(new Event(t));
   const gesture = (e) => { if (e.isTrusted && !(e.type === 'keydown' && e.key === 'Escape')) gAt = performance.now(); };
   for (const t of ['keydown', 'mousedown', 'pointerdown', 'click']) window.addEventListener(t, gesture, true);
   Object.defineProperty(Document.prototype, 'pointerLockElement', { configurable: true, get() { return locked; } });
   Element.prototype.requestPointerLock = function () {
-    const now = performance.now(), ok = gAt > escAt && now - gAt < 5000; log.push(`req ${ok ? 'ok' : 'NEIN'} (Geste vor ${Math.round(now - gAt)} ms)`); if (log.length > 50) log.shift();
+    const now = performance.now(), ok = (gAt > escAt && now - gAt < 5000) || lastExit === 'prog'; log.push(`req ${ok ? 'ok' : 'NEIN'} (Geste vor ${Math.round(now - gAt)} ms, zuletzt frei durch ${lastExit || '–'})`); if (log.length > 50) log.shift();
     if (!ok) { setTimeout(() => fire('pointerlockerror'), 0); return Promise.reject(new DOMException('keine Nutzergeste', 'NotAllowedError')); }
     return new Promise((res) => setTimeout(() => { locked = this; fire('pointerlockchange'); res(); }, 0));
   };
-  Document.prototype.exitPointerLock = function () { if (!locked) return; locked = null; setTimeout(() => fire('pointerlockchange'), 0); };
-  window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && locked && e.isTrusted) { e.stopImmediatePropagation(); e.preventDefault(); locked = null; escAt = performance.now(); log.push('Esc: Browser gibt nur die Maus frei'); setTimeout(() => fire('pointerlockchange'), 0); } }, true);
+  Document.prototype.exitPointerLock = function () { if (!locked) return; locked = null; lastExit = 'prog'; setTimeout(() => fire('pointerlockchange'), 0); };
+  // Chrome (ExclusiveAccessManager) prüft Esc beim Drücken UND beim Loslassen: ist die Maus gefangen, gibt es sie frei und schluckt das Ereignis
+  const escFree = (e, how) => { if (e.key === 'Escape' && locked && e.isTrusted) { e.stopImmediatePropagation(); e.preventDefault(); locked = null; lastExit = 'esc'; escAt = performance.now(); log.push(`Esc (${how}): Browser gibt nur die Maus frei`); setTimeout(() => fire('pointerlockchange'), 0); } };
+  window.addEventListener('keydown', (e) => escFree(e, 'drücken'), true);
+  window.addEventListener('keyup', (e) => escFree(e, 'loslassen'), true);
   window.__hwRealLock = true;
 };
 // Feste Grafikstufe – auch nach jedem Neuladen, auch wenn das Spiel selbst neu lädt („Hauptmenü“); mit PLAYTEST_NOLOCK=1 außerdem nie Mausfang
@@ -78,9 +88,32 @@ const HEADLESS_INIT = (noLock) => {
   }, 150);
 };
 export const NOLOCK = process.env.PLAYTEST_NOLOCK === '1';
+// Esc wie ein Mensch: press('Escape') hält die Taste ~0,1 s statt sie sofort loszulassen. Fehler, die erst beim Loslassen kommen
+// (Runde 6b, Video: Esc am PC → aufgestanden UND Pause), sieht man nur so – das gilt damit für jedes Szenario, das Esc drückt.
+// Mit PLAYTEST_ECHT=1 geht Esc außerdem über eine echte X-Tastatur (xkey.py): Playwright-Tasten laufen an Chromes Esc-Behandlung vorbei
+// (gefangene Maus bleibt gefangen), nur eine echte Taste zeigt, was Chrome beim Drücken, Halten und Loslassen wirklich macht.
+const XKEY = join(ROOT, 'scripts/playtest/xkey.py');
+let xkeyOk = null;
+function xkey(args) {
+  if (xkeyOk === false) return false;
+  try { execFileSync('python3', [XKEY, ...args.map(String)], { stdio: ['ignore', 'ignore', 'pipe'], timeout: 10000 }); xkeyOk = true; return true; }
+  catch (e) { if (xkeyOk === null) console.warn(`xkey.py geht nicht (${String(e.stderr || e.message).trim().slice(0, 120)}) – Esc läuft über Playwright`); xkeyOk = false; return false; }
+}
+export function humanKeys(page, holdMs = 110) {
+  const kb = page.keyboard, press = kb.press.bind(kb), down = kb.down.bind(kb), up = kb.up.bind(kb);
+  const X = ECHT && !!process.env.DISPLAY, vp = () => page.viewportSize() || VIEWPORT, at = () => [Math.round(vp().width / 2), Math.round(vp().height / 2) + 90]; // Fenstermitte (Bildschirm-Koordinaten: Chrome-Leiste oben ≈ 90 px)
+  kb.press = async (key, opts = {}) => { if (key !== 'Escape') return press(key, opts); const ms = opts.delay ?? holdMs; if (X && xkey(['hold', ms, ...at()])) return; return press(key, { ...opts, delay: ms }); };
+  kb.down = async (key, opts) => { if (key === 'Escape' && X && xkey(['down', ...at()])) return; return down(key, opts); };
+  kb.up = async (key, opts) => { if (key === 'Escape' && X && xkey(['up'])) return; return up(key, opts); };
+  // Echtes Chrome mit Fenster: ein Klick gilt erst als erledigt, wenn das nächste Bild gemalt ist – das erste Bild nach dem Spielstart
+  // braucht mit SwiftShader rund 10 s (gemessen 06.12.). Darum dort lange Wartezeiten, sonst scheitert schon „Normal“ an 10 s.
+  if (ECHT) { const click = page.click.bind(page); page.click = (sel, opts = {}) => click(sel, { ...opts, timeout: Math.max(opts.timeout || 0, 120000) }); page.setDefaultTimeout(120000); }
+  return page;
+}
 export async function newContext(browser, viewport) {
   const ctx = await browser.newContext({ viewport: viewport || VIEWPORT, deviceScaleFactor: 1, locale: 'de-DE' });
-  if (!NOLOCK) await ctx.addInitScript(REAL_INIT);
+  if (ECHT) await ctx.addInitScript(() => { window.__hwRealLock = 'chrome'; }); // echter Mausfang, keine Nachbildung
+  else if (!NOLOCK) await ctx.addInitScript(REAL_INIT);
   await ctx.addInitScript(HEADLESS_INIT, NOLOCK);
   return ctx;
 }
@@ -109,7 +142,7 @@ export async function readState(page) {
 }
 // Warten, bis das Spiel bereit ist; dann im Schritt-Modus weiter (Mausfang nachgebildet, siehe REAL_INIT)
 export async function boot(page, quality = 'low') {
-  await page.waitForFunction(() => window.__hwBoot === 1 && typeof window.render_game_to_text === 'function', null, { timeout: 90000 });
+  await page.waitForFunction(() => window.__hwBoot === 1 && typeof window.render_game_to_text === 'function', null, { timeout: 240000 });
   await page.evaluate(([q, nl]) => { const w = window.__hw.world; if (nl) w.requestLock = () => {}; if (q) sessionStorage.setItem('hwTestQ', q); if (q && w.quality !== q) w.setQuality(q); window.advanceTime(16); }, [quality, NOLOCK]);
 }
 // Neues Spiel wie ein Spieler: Titelbild → Neues Spiel → (Platz) → Schwierigkeit → Aufwachen abwarten

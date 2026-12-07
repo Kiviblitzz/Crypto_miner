@@ -1,6 +1,8 @@
 // Szenarien unter echten Browser-Bedingungen (Runde 4, nach zwei Fehlern, die kein Test gesehen hat).
-// lib.mjs bildet den Mausfang so nach, wie Chrome ihn macht (REAL_INIT): Maus fangen nur nach Klick/Taste (nicht Esc) in den letzten 5 s,
-// und bei gefangener Maus schluckt der Browser Esc und gibt nur die Maus frei. Mit PLAYTEST_NOLOCK=1 sind diese Prüfungen sinnlos (werden übersprungen).
+// lib.mjs bildet den Mausfang so nach, wie Chrome ihn macht (REAL_INIT): Maus fangen nach Klick/Taste (nicht Esc) oder nachdem die Seite sie
+// selbst freigegeben hat; bei gefangener Maus schluckt der Browser Esc (Drücken und Loslassen) und gibt nur die Maus frei.
+// Mit PLAYTEST_ECHT=1 (unter xvfb-run) läuft es im echten Chrome-Fenster, Esc kommt dann von einer echten X-Tastatur (xkey.py).
+// Mit PLAYTEST_NOLOCK=1 sind diese Prüfungen sinnlos (werden übersprungen).
 // Allgemein statt Einzelfall: Die Fenster kommen aus der Tastenliste (keys.js, Gruppe „Fenster“) und aus den Dingen im Raum, die ein Fenster öffnen.
 // Kommt ein neues Fenster dazu, prüft dieses Szenario es mit, ohne dass jemand daran denken muss.
 
@@ -14,11 +16,21 @@ const look = (t) => t.hw(() => {
   return { mode: w.mode, paused: !!ui.paused, lock: !!document.pointerLockElement, open: !!ui.anyPanelOpen?.() || w.mode === 'map' || !!ui.mk?.where, modal: ui.modalKind || '', pause: vis('pause'), hint: vis('clickhint'), bad: window.__escBad || [] };
 });
 // Einmal ins Spiel klicken (Nutzergeste) – danach muss die Maus gefangen sein
-const clickIn = async (t) => { await t.page.mouse.click(CX, CY); await t.wait(150); await t.advance(50); };
-const esc = async (t) => { await t.page.keyboard.press('Escape'); await t.wait(250); await t.advance(100); };
+// Echtes Chrome meldet den Mausfang erst ein, zwei Bilder später (ohne Grafikkarte bis zu Sekunden) – darum kurz darauf warten
+const clickIn = async (t) => { await t.page.mouse.click(CX, CY); await t.wait(150); await t.advance(50); for (let i = 0; i < 20 && !(await t.hw(() => !!document.pointerLockElement)); i++) await t.wait(150); };
+// Esc wie ein Mensch: gedrückt halten (120 ms), dann loslassen. Ein Druck per press() lässt die Taste sofort los, bevor das Spiel die Maus
+// wieder fängt – genau den Fehler aus dem Video (Esc beim Loslassen gibt die Maus frei → Pause) sieht man nur mit echter Haltezeit.
+const esc = async (t, hold = 120) => { await t.page.keyboard.down('Escape'); await t.wait(hold); await t.page.keyboard.up('Escape'); await t.wait(250); await t.advance(100); };
 // Wächter im Spiel: „Pause hinter offenem Fenster“ darf nie vorkommen, egal wodurch (merkt sich jeden Fall)
 const guard = (t) => t.hw(() => {
   window.__escBad = [];
+  // Ablauf mitschreiben (Tasten, Mausfang, Modus, Fenster), damit ein roter Fall zeigt, was wirklich ankam
+  const log = window.__escLog = [], L = (x) => { log.push(`${Math.round(performance.now()) % 100000} ${x}`); if (log.length > 60) log.shift(); };
+  addEventListener('keydown', (e) => L(`↓${e.key === 'Escape' ? 'Esc' : e.code}${e.repeat ? '(wdh)' : ''}${e.isTrusted ? '' : '(js)'}`), true); addEventListener('keyup', (e) => L(`↑${e.key === 'Escape' ? 'Esc' : e.code}`), true);
+  addEventListener('blur', () => L('blur')); addEventListener('focus', () => L('focus'));
+  document.addEventListener('pointerlockchange', () => L(document.pointerLockElement ? 'gefangen' : 'frei')); document.addEventListener('pointerlockerror', () => L('fang-fehler'));
+  let last = '';
+  setInterval(() => { const { world: w, ui } = window.__hw, k = `${w.mode}/${ui.modalKind || (ui.mk?.where ? 'browser:' + ui.mk.where : '') || (document.body.classList.contains('show-build') ? 'shop' : '-')}${ui.paused ? '/PAUSE' : ''}`; if (k !== last) { last = k; L(k); } }, 30);
   setInterval(() => { const { world: w, ui } = window.__hw; const card = document.querySelector('#morning:not(.out)'), tip = document.querySelector('#tipcard:not(.out)'); if (ui.paused && (ui.anyPanelOpen?.() || ui.mk?.where || card || tip)) { const k = ui.modalKind || (ui.inspUid ? 'Inspektor' : ui.mk?.where ? 'Browser' : card ? 'Morgenkarte' : tip ? 'Tipp-Karte' : 'Shop'); if (!window.__escBad.includes(k)) window.__escBad.push(k); } }, 50);
 });
 async function ready(t) {
@@ -27,21 +39,25 @@ async function ready(t) {
   await t.note('Abkürzung: Briefe gelesen, alles freigeschaltet (g.s.feat = null), Anlernen aus, Tipps von selbst aus (die Tipp-Karte kommt gezielt in 3c)');
   await t.advance(200); await guard(t);
 }
+// Nach einem roten Fall aufräumen (alles zu, keine Pause), damit nicht jeder folgende Fall nur „Start kaputt“ meldet
+async function reset(t) { await t.hw(() => { const { ui, world: w } = window.__hw; ui.closeModal?.(); if (w.mode === 'map') ui.toggleMap?.(); ui.resume?.(); }); await t.advance(100); }
 // Ein Fall: Maus fangen (Klick), Fenster öffnen, länger als 5 s lesen (keine Geste mehr übrig), Esc
 async function escCase(t, name, open, res) {
   await clickIn(t);
   const a = await look(t);
-  if (!t.check(a.lock && !a.open, `[${name}] vorher: Maus gefangen, nichts offen`)) { res.push(`${name}: Start kaputt`); return; }
+  if (!t.check(a.lock && !a.open, `[${name}] vorher: Maus gefangen, nichts offen (Maus ${a.lock ? 'gefangen' : 'frei'}, offen ${a.open}${a.modal ? ' ' + a.modal : ''}, Pause ${a.paused})`)) { res.push(`${name}: Start kaputt`); t.note(`[${name}] Ablauf: ${await t.hw(() => (window.__escLog || []).slice(-12).join(' · '))}`); await reset(t); return; }
   await open(); await t.wait(200); await t.advance(100);
   const o = await look(t);
   if (!o.open) { t.note(`[${name}] öffnet hier nichts – übersprungen`); await esc(t); if ((await look(t)).paused) { await t.hw(() => window.__hw.ui.resume()); await t.advance(100); } return; }
   t.check(!o.lock && o.mode !== 'play', `[${name}] offen: Maus frei (Fenster-Modus) – sonst schluckt der Browser das Esc (mode ${o.mode}, Maus ${o.lock ? 'gefangen' : 'frei'})`);
-  await t.wait(5400); // länger als Chromes 5-s-Fenster: das Esc ist danach die einzige Taste
+  await t.wait(1500); // kurz lesen (echtes Chrome fängt die Maus danach ohne Klick wieder, die Wartezeit ändert daran nichts)
   await esc(t);
+  await t.wait(900); await t.advance(100); // eine Pause, die erst nach dem Loslassen kommt, muss hier schon da sein
   const r = await look(t);
   const ok = !r.open && !r.paused && !r.pause && (r.lock || r.hint);
-  t.check(ok, `[${name}] erstes Esc schließt das Fenster – keine Pause (offen ${r.open}${r.modal ? ' ' + r.modal : ''}, Pause ${r.paused}, Hinweis ${r.hint})`);
+  t.check(ok, `[${name}] erstes Esc (120 ms gehalten) schließt das Fenster – keine Pause, auch nicht nach dem Loslassen (offen ${r.open}${r.modal ? ' ' + r.modal : ''}, Pause ${r.paused}, Hinweis ${r.hint})`);
   res.push(`${name}: ${ok ? 'ok' : r.paused ? 'PAUSE' : r.open ? 'bleibt offen' : 'Maus weg, kein Hinweis'}`);
+  if (!ok) { t.note(`[${name}] Ablauf: ${await t.hw(() => (window.__escLog || []).slice(-18).join(' · '))}`); if (r.open) { await reset(t); return; } }
   if (!r.lock && !r.paused) { // Maus wieder fangen: ein Klick ins Spiel reicht
     await clickIn(t); const c = await look(t);
     t.check(c.lock && !c.open && !c.paused, `[${name}] danach fängt ein Klick die Maus wieder (Maus ${c.lock ? 'gefangen' : 'frei'})`);
@@ -52,10 +68,10 @@ async function escCase(t, name, open, res) {
 export const SCENARIOS_ECHT = [
   {
     name: 'echt-esc-matrix',
-    title: 'Echter Browser: Jedes Fenster (alle Fenster-Tasten + alles im Raum, was eins öffnet) nach 5 s mit Esc zu – nie Pause dahinter',
+    title: 'Echter Browser: Jedes Fenster (alle Fenster-Tasten, alles im Raum, Karten, Pause-Unterseiten, Aufstellen) mit gehaltenem Esc zu – genau eine Ebene, nie Pause dahinter',
     async run(t) {
       if (NOLOCK) { t.note('PLAYTEST_NOLOCK=1: übersprungen'); return; }
-      t.check(await t.hw(() => !!window.__hwRealLock), 'Mausfang-Nachbildung aktiv (lib.mjs REAL_INIT)');
+      const rl = await t.hw(() => window.__hwRealLock || false); t.check(!!rl, `Mausfang echt oder nachgebildet (${rl === 'chrome' ? 'echtes Chrome-Fenster' : 'Nachbildung lib.mjs REAL_INIT'})`);
       await ready(t);
       const res = [];
       // 1) Alle Tasten der Gruppe „Fenster“ (keys.js) – neue Fenster-Tasten kommen automatisch dazu
@@ -97,6 +113,32 @@ export const SCENARIOS_ECHT = [
       await t.wait(400); await esc(t); s = await look(t);
       t.check(!s.paused && !s.pause, 'Esc in der Pause macht weiter');
       await clickIn(t); s = await look(t); t.check(s.lock, 'Ein Klick fängt danach die Maus wieder');
+      // 5) Unterseiten der Pause: Esc schließt nur Einstellungen bzw. Hilfe, die Pause bleibt; das nächste Esc macht weiter
+      for (const [sel, name, isOpen] of [['#pause-settings', 'Einstellungen', () => !!window.__hw.ui.settings?.isOpen?.()], ['#pause-help', 'Hilfe', () => !!window.__hw.ui.tipps?.help]]) {
+        await clickIn(t); await esc(t);
+        if (!(await look(t)).paused) { t.check(false, `[Pause → ${name}] Pause ging nicht auf`); continue; }
+        if (!(await t.page.$(sel))) { t.note(`[Pause → ${name}] Knopf ${sel} fehlt – übersprungen`); await esc(t); continue; }
+        await t.page.click(sel); await t.wait(300); await t.advance(50);
+        const o = await t.hw(isOpen); if (!o) { t.check(false, `[Pause → ${name}] öffnet nicht`); await esc(t); continue; }
+        await esc(t); await t.wait(600); await t.advance(50);
+        const a = { sub: await t.hw(isOpen), ...(await look(t)) };
+        t.check(!a.sub && a.paused && a.pause, `[Pause → ${name}] erstes Esc: zurück in die Pause (${name} offen ${a.sub}, Pause ${a.paused})`);
+        await esc(t); await t.wait(400); const b = await look(t);
+        t.check(!b.paused && !b.pause, `[Pause → ${name}] zweites Esc: weiterspielen (Pause ${b.paused})`);
+        res.push(`Pause → ${name}: ${!a.sub && a.paused && !b.paused ? 'ok' : a.sub ? 'bleibt offen' : !a.paused ? 'Pause mit zu' : 'Pause bleibt'}`);
+        if (b.paused) { await t.hw(() => window.__hw.ui.resume()); await t.advance(100); }
+      }
+      // 6) Aufstellen bei gefangener Maus: Esc bricht nur das Aufstellen ab (keine Pause), erst das nächste Esc pausiert
+      await clickIn(t);
+      const pl = await t.hw(() => { const w = window.__hw.world; w.startPlacement('tower'); return !!w.placing; });
+      if (pl) {
+        await t.wait(300); await t.advance(50); await esc(t); await t.wait(600); await t.advance(50);
+        const p1 = await t.hw(() => ({ placing: !!window.__hw.world.placing, paused: !!window.__hw.ui.paused }));
+        t.check(!p1.placing && !p1.paused, `Aufstellen: erstes Esc bricht nur ab, keine Pause (aufstellen ${p1.placing}, Pause ${p1.paused})`);
+        res.push(`Aufstellen: ${!p1.placing && !p1.paused ? 'ok' : p1.paused ? 'PAUSE' : 'bleibt'}`);
+        if (p1.paused) { await t.hw(() => window.__hw.ui.resume()); await t.advance(100); }
+        else { await t.wait(500); await esc(t); const p2 = await look(t); t.check(p2.paused, `Aufstellen: das nächste Esc öffnet die Pause (Pause ${p2.paused})`); if (p2.paused) { await esc(t); await t.wait(300); } }
+      } else t.note('Aufstellen ließ sich nicht starten – übersprungen');
       const bad = (await look(t)).bad;
       t.check(!bad.length, `Nie Pause hinter einem offenen Fenster (Wächter: ${bad.join(', ') || 'nichts'})`);
       t.note(res.join(' · '));

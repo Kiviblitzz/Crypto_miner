@@ -188,7 +188,7 @@ export function initSettings({ world, ui, audio }) {
     if (!S.open) return;
     if (S.cap) { e.preventDefault(); e.stopImmediatePropagation(); if (e.repeat) return; const c = KEYS.codeOf(e); if (c === 'Escape') { S.cap = null; render(); return; } if (c) commit(c, e.key); return; }
     e.stopImmediatePropagation(); // Spieltasten wirken nicht, solange das Menü offen ist (Bedienen mit Tab, Pfeilen, Leertaste bleibt)
-    if (e.key === 'Escape') { e.preventDefault(); close(); }
+    if (e.key === 'Escape') { e.preventDefault(); if (!e.repeat) close(); } // gehaltenes Esc schließt nur die Einstellungen, nicht auch noch die Pause
   }, true);
   document.addEventListener('fullscreenchange', () => { if (S.open && S.tab === 'gfx') render(); });
   window.addEventListener('resize', () => { if (S.open && S.tab === 'gfx' && platform.desktop) render(); });
