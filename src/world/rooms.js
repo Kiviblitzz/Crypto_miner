@@ -186,7 +186,7 @@ function gewerbefenster(parent, { from, to, y0, y1 }) {
 }
 
 // Die Wannen bleiben an den Anschlusspunkten aus World.syncDevCables.
-function trays(parent, list, h, { alongZ = false, walls = [], columns = {} } = {}) {
+function trays(parent, list, h, { alongZ = false, walls = [], columns = {}, material = M.steel() } = {}) {
   const geos = [], teile = [], halter = [];
   const add = (art, w, height, d, x, y, z) => {
     geos.push(boxGeo(w, height, d, x, y, z));
@@ -226,7 +226,7 @@ function trays(parent, list, h, { alongZ = false, walls = [], columns = {} } = {
     }
   }
   if (alongZ) for (const geo of geos) geo.rotateY(-Math.PI / 2);
-  const mesh = merged(parent, geos, M.steel(), false);
+  const mesh = merged(parent, geos, material, false);
   mesh.userData.haengeteile = teile;
   mesh.userData.trassenhalter = halter;
   return list;
@@ -326,10 +326,10 @@ export function buildRoom(def, opt = {}) { // opt.home: Werkstatt nach dem Umzug
   const { w, d, h } = def;
   const quarter = Math.PI / 2;
   const modelle = [], sammlung = new THREE.Group();
-  const modell = (asset, x, y, z, yaw = 0, solid = false, pitch = 0) => {
+  const modell = (asset, x, y, z, yaw = 0, solid = false, pitch = 0, laenge = 1) => {
     const f = furniture(asset);
     if (!f.userData.asset) return false;
-    f.position.set(x, y, z); f.rotation.set(pitch, yaw, 0, 'YXZ');
+    f.position.set(x, y, z); f.rotation.set(pitch, yaw, 0, 'YXZ'); f.scale.x = laenge;
     sammlung.add(f);
     let flaeche;
     if (solid) {
@@ -626,10 +626,17 @@ export function buildRoom(def, opt = {}) { // opt.home: Werkstatt nach dem Umzug
       for (const [m, pts] of [[cab, [[2.68, 1.25, 0.2], [2.69, 1.38, 0.24], [2.74, 1.36, 0.33], [2.75, 1.22, 0.375]]], [cabG, [[2.84, 1.26, 0.18], [2.86, 1.4, 0.16], [2.95, 1.37, 0.1], [3.0, 1.3, 0.09]]]]) { const c = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(...p))), 16, 0.007, 6), m); c.castShadow = true; g.add(c); }
     }
     B.blocked.push(blk(2.5, 0, 3.5, 0.5, 'am Regal'));
-    // Zwei durchgehende Stränge unter der Decke.
+    // Der Seitenstrang endet vor der Kreuzung mit den Fensterrohren.
     if (hasAsset('pipe_bundle')) {
-      for (const x of [1.5, 3.5, 5.5]) modell('pipe_bundle', x, h - .016, .34, 0, false, Math.PI);
-      for (const z of [1.65, 3.65]) modell('pipe_bundle', .31, h - .016, z, quarter, false, Math.PI);
+      for (const [von, bis] of [[-.03, 2.5], [2.5, 4.5], [4.5, w + .03]])
+        modell('pipe_bundle', (von + bis) / 2, h - .016, .34, 0, false, Math.PI, (bis - von) / 2);
+      modell('pipe_bundle', .31, h - .016, 1.65, quarter, false, Math.PI);
+      modell('pipe_bundle', .31, h - .016, (2.65 + d + .03) / 2, quarter, false, Math.PI, (d + .03 - 2.65) / 2);
+      dekobatch(B, g, M.darkMetal(), [
+        rohrGeo(.051, .041, .167, h - .182, .65),
+        rohrGeo(.065, .041, .31, h - .185, .65),
+        rohrGeo(.088, .041, .438, h - .198, .65),
+      ]);
     } else {
       cyl(g, 0.05, 0.05, w, mat('pipe', { color: 0x9aa0a6, roughness: 0.4, metalness: 0.6 }), w / 2, h - 0.15, 0.3, 10, 'x');
       cyl(g, 0.035, 0.035, w, mat('pipeCopperOld', { color: 0x8a5a3c, roughness: 0.6, metalness: 0.5 }), w / 2, h - 0.25, 0.45, 10, 'x');
@@ -639,7 +646,8 @@ export function buildRoom(def, opt = {}) { // opt.home: Werkstatt nach dem Umzug
       }
       const anschluss = mat('kellerHeizung', { color: 0x76706a, roughness: .58, metalness: .45 });
       dekobatch(B, g, anschluss, [
-        ...schellen, rohrGeo(.039, 3.91, .21, h - .18, 2.28), rohrGeo(.033, 3.87, .39, h - .28, 2.38),
+        ...schellen, rohrGeo(.039, d - .62, .21, h - .18, (d + .68) / 2), rohrGeo(.033, d - .62, .39, h - .28, (d + .68) / 2),
+        rohrGeo(.052, .041, .21, h - .18, .65), rohrGeo(.045, .041, .39, h - .28, .65),
         boxGeo(.23, .046, .044, .30, h - .22, 1.99), boxGeo(.23, .046, .044, .30, h - .22, 3.89),
       ]);
     }
@@ -728,7 +736,8 @@ export function buildRoom(def, opt = {}) { // opt.home: Werkstatt nach dem Umzug
         front: hasAsset('barrel_set') ? [{ from: w - 5.7, to: w - 3.7, y0: 0, y1: 1.65 }] : [] },
     });
     // Das Rolltor bleibt geschlossen. Die obere Reihe ist verglast.
-    const torblech = mat('rolltor', { map: TEX.corrugated([1, 6], '#8e9aa6'), roughness: .5, metalness: .6, side: THREE.DoubleSide });
+    const torblech = mat('rolltor', { map: TEX.corrugated([1, 6], '#8e9aa6'), roughness: .5, side: THREE.DoubleSide });
+    torblech.metalness = .6; // Der Lack soll auch abseits des Fensterreflexes Licht streuen.
     const tor = ausblick ? gewerbefenster(S.right, { from: 2.5, to: 6, y0: 2.14, y1: 2.81 }) : S.right;
     for (const [unten, oben] of ausblick ? [[0, 2.14], [2.81, 3]] : [[0, 3]]) {
       const rt = new THREE.Mesh(new THREE.PlaneGeometry(3.5, oben - unten), torblech);
@@ -865,8 +874,12 @@ export function buildRoom(def, opt = {}) { // opt.home: Werkstatt nach dem Umzug
     }
     dekobatch(B, g, M.darkMetal(), rahmen);
     dekobatch(B, g, mat('whTorschutz', { color: 0xd7ac39, roughness: .64 }), warnband);
+    const streifen = new THREE.PlaneGeometry(.14, .12);
+    const punkte = streifen.attributes.position;
+    for (let i = 0; i < punkte.count; i++) punkte.setY(i, punkte.getY(i) + punkte.getX(i) * .34);
     dekobatch(B, g, M.black(), [5.92, 10.08, 13.92, 18.08].flatMap(x =>
-      Array.from({ length: 7 }, (_, i) => boxGeo(.14, .12, .011, 0, -.06, 0).rotateZ(.33).translate(x, .16 + i * .29, .137))));
+      Array.from({ length: 7 }, (_, i) => streifen.clone().translate(x, .16 + i * .29, .131))));
+    streifen.dispose();
     // Servicenische an der Rückwand. Die Fläche hinter der Markierung gehört zum Lager.
     techniknische(B, g, mat('whNische', { map: TEX.corrugated([4, 2], '#858e96'), roughness: .7 }), 12, 4.65, 2.6, 13, d, Math.PI);
     if (hasAsset('pallet_rack')) {
@@ -898,7 +911,6 @@ export function buildRoom(def, opt = {}) { // opt.home: Werkstatt nach dem Umzug
     neu('trash_bin', 18.52, d + 2.22, { solid: true });
     neu('pallet_boxes', 18.24, d + .96, { yaw: Math.PI, solid: true });
     dekobatch(B, g, M.tube(), [9.5, 14.4, 17.7].map(x => boxGeo(1.52, .035, .12, x, 4.57, d + 1.23)));
-    raumschild(B, g, 'LAGER · WARTUNG', 3.0, .40, 13, 4.97, d - .045, Math.PI);
     dekobatch(B, g, M.steel(), [5.60, 6.11].flatMap(y => [
       rohrGeo(.105, w - .6, w / 2, y, d - .28, true),
       ...[1, 4, 8, 12, 16, 20, 23].map(x => rohrGeo(.14, .105, x, y, d - .28, true)),
@@ -918,7 +930,7 @@ export function buildRoom(def, opt = {}) { // opt.home: Werkstatt nach dem Umzug
       box(dg, 0.9, 2.0, 0.03, mat('contDoor', { color: 0x9aa3ad, roughness: 0.5, metalness: 0.3 }), 0, 0, 0.015, 0, 0.005);
       doorTrim(dg, 0, 0.9, 2.0, 0, 0.03, mat('contFrame', { color: 0x5c636b, roughness: 0.5, metalness: 0.5 }), 1); }
     const logo = textTexture([{ text: 'HASHWERK', font: 'bold 110px Arial', color: '#ffb000' }, { text: 'MINING GmbH', font: 'bold 44px Arial', color: '#fff' }], { w: 1024, h: 320, bg: '#16181d' });
-    poster(S.left, logo, 6, 1.9, 8, 4.5, 0.14);
+    poster(S.left, logo, 4, 1.27, d - 10.4, 2.7, 0.15);
     B.blocked.push(blk(0, d - 3, 5, d));
     // Lagergut im vorhandenen Randstreifen.
     for (const z of [14.55, 15.51]) decor('pallet_boxes', w - .66, z, { scale: [.93, 1, 1], solid: true });
@@ -949,11 +961,14 @@ export function buildRoom(def, opt = {}) { // opt.home: Werkstatt nach dem Umzug
       B.lights.push({ pos: [x, h - 1, z], shadow: true, color: 0xdcebff, intensity: 18, dist: 16 });
     }
     decor('cable_tray', 18, 2.5, { y: h, yaw: quarter, scale: [.46, 1, 1], overhead: true });
+    const trassenblech = mat('whTrasse', { color: 0x7f8993, roughness: .7 });
     trays(g, [{ z: -18, x0: 2.93, x1: d - .6, y: h - .7 }], h,
-      { alongZ: true, walls: [null, d], columns: { '-18': [5.5, 10.5] } });
+      { alongZ: true, walls: [null, d], columns: { '-18': [5.5, 10.5] }, material: trassenblech });
     for (let z = 2; z < d; z += 2) decor('duct_segment', 22, z, { y: h, yaw: quarter, overhead: true });
     B.trays = trays(g, [2.6, 5.5, 8.0, 10.5, 13.4].map(z => ({ z, x0: .6, x1: w - .6, y: 3.8 })), h,
-      { walls: [0, w], columns: { 5.5: [6, 12, 18], 10.5: [6, 12, 18] } });
+      { walls: [0, w], columns: { 5.5: [6, 12, 18], 10.5: [6, 12, 18] }, material: trassenblech });
+    const lagertrasse = B.trays.at(-1);
+    raumschild(B, g, 'LAGER · WARTUNG', 3.0, .40, 8.25, lagertrasse.y - .22, lagertrasse.z, Math.PI);
     B.walkways = [3.0, 8.0, 13.0].map((z) => ({ x0: 1, x1: w - 1, z0: z - 0.15, z1: z + 0.15 })); // gelbe Linien
     B.windowless = true; // Bei Stromausfall bleiben Fensterlicht und ggf. Oberlichter.
     exitSign(B, g, 5.0, 2.15, d - 1.4, [1, 0, 0], modell); // über der Container-Tür
@@ -1064,7 +1079,7 @@ export function buildRoom(def, opt = {}) { // opt.home: Werkstatt nach dem Umzug
     B.doors = [{ c: [0.08, 1.1, 20], s: [0.16, 2.2, 1.0], label: 'Ausgang' }];
     B.spawn = { x: 1.3, z: 20, look: [18, 9.5], pitch: .025 };
     B.props = [{ c: [18, 3.6, 0.3], s: [5.4, 2.7, 0.3], label: 'NOC-Großbildschirm', hint: 'Rangliste', action: 'ranking' }, { c: [3.7, 1.1, 2.1], s: [6.2, 0.75, 0.9], label: 'NOC-Arbeitsplätze', hint: 'Börse', action: 'market' }];
-    B.props.push({ c: [0.12, 1.52, 18.86], s: [0.25, 0.72, 0.54], turn: Math.PI / 2, label: 'Sicherungskasten', hint: 'Kasten öffnen', action: 'breaker' });
+    B.props.push({ c: [0.12, 1.52, 18.86], s: [0.25, 0.72, 0.54], turn: Math.PI / 2, label: 'Sicherungskasten', hint: 'Kasten öffnen', action: 'breaker', markPower: true });
   } else if (def.style === 'fjord') {
     S = shell(def, {
       floorMat: mat('floorFjord', { map: TEX.epoxy([w / 3, d / 3]), roughness: .82, vertexColors: true }),
@@ -1122,14 +1137,17 @@ export function buildRoom(def, opt = {}) { // opt.home: Werkstatt nach dem Umzug
       mat('fjordRuecklauf', { color: 0x806854, roughness: .51, metalness: .35 })];
     for (const [i, material] of fjRohre.entries()) {
       const y = 5.2 + i * .83, z = d - .64 - i * .60, x = w - .57 - i * .66;
+      const start = -.045, abzweig = 14.5;
       const f = [], leitungen = [
-        rohrGeo(.23, w - 3.3, (x + 2.73 + i * .66) / 2, y, z, true),
-        rohrGeo(.23, z - 14, x, y, (z + 14) / 2),
+        rohrGeo(.23, x - start, (x + start) / 2, y, z, true),
+        rohrGeo(.23, z - abzweig, x, y, (z + abzweig) / 2),
+        new THREE.SphereGeometry(.23, 12, 8).translate(x, y, z),
       ];
       for (let xx = 4; xx < w - 3; xx += 4) {
         f.push(rohrGeo(.28, .10, xx, y, z, true), boxGeo(.08, .38, d - z, xx, y - .39, (z + d) / 2));
       }
-      for (let zz = 14; zz < d - 2; zz += 4) {
+      f.push(rohrGeo(.28, .10, x, y, abzweig));
+      for (let zz = 18; zz < d - 2; zz += 4) {
         f.push(rohrGeo(.28, .10, x, y, zz), boxGeo(w - x, .37, .08, (x + w) / 2, y - .39, zz));
       }
       for (const zz of [14.5, 21.3]) {
@@ -1175,7 +1193,7 @@ export function buildRoom(def, opt = {}) { // opt.home: Werkstatt nach dem Umzug
     B.doors = [{ c: [0.1, 1.2, 20], s: [0.2, 2.4, 1.2], label: 'Ausgang' }];
     B.spawn = { x: 1.6, z: 20, look: [52, 18] };
     B.props = [{ c: [0.2, 8, 20], s: [0.3, 3.8, 12], label: 'HASHWERK NORD', hint: 'Rangliste', action: 'ranking' }];
-    B.props.push({ c: [0.12, 1.52, 18.79], s: [0.25, 0.72, 0.54], turn: Math.PI / 2, label: 'Sicherungskasten', hint: 'Kasten öffnen', action: 'breaker' });
+    B.props.push({ c: [0.12, 1.52, 18.79], s: [0.25, 0.72, 0.54], turn: Math.PI / 2, label: 'Sicherungskasten', hint: 'Kasten öffnen', action: 'breaker', markPower: true });
   }
   if (modelle.length) {
     // Ein statischer Satz je Raum. Die Vorlage fasst gleiche Materialien zusammen.

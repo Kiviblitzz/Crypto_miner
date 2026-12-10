@@ -2578,7 +2578,7 @@ export class World {
     this.moon.intensity = 0.22 * (1 - THREE.MathUtils.smoothstep(elev, -0.1, 0.1)); this.moon.position.set(def.w / 2 - span * 0.4, span * 2.2, def.d / 2 - span * 1.6); this.moon.target.position.set(def.w / 2, 0, def.d / 2);
     const warm = Math.max(0, 1 - Math.abs(elev) * 3);
     this.sun.color.setRGB(1, 0.92 - warm * 0.25, 0.85 - warm * 0.4);
-    this.hemi.intensity = 0.15 + day * 0.3; this.fill.intensity = 0;
+    this.hemi.intensity = 0.15 + day * 0.3;
     if (day <= 0) this.sun.color.setRGB(0.55, 0.65, 1.0);
     const night = new THREE.Color(0x0b1226), dayc = new THREE.Color(def.style === 'fjord' ? 0x9cc2e6 : 0x8fbbe8), dusk = new THREE.Color(0xe7925a);
     const sky = night.clone().lerp(dayc, Math.min(1, day * 1.6)); sky.lerp(dusk, warm * 0.45 * (elev > -0.3 ? 1 : 0));
@@ -2600,6 +2600,9 @@ export class World {
     // Aufenthaltsort (Raum, Treppenhaus, verstaubter Keller)
     { const a = this.amb; this.hemi.intensity *= a.hemi; this.sun.intensity *= a.sun; this.moon.intensity *= a.moon; this.scene.environmentIntensity *= a.env; }
     const pw = this.pw ?? 1, shut = !!this.room?.windowless && !this.room.openRoof?.visible; // Oberlichter bleiben auch bei Stromausfall hell
+    // Dämmerungslicht für Decke und Wände, die von den nach unten gerichteten Leuchten wenig abbekommen.
+    this.fill.intensity = def.style === 'workshop' ? .22 * sunUp * Math.max(0, 1 - day * 2) * pw : 0;
+    if (def.style === 'basement') this.moon.intensity *= 1 - this.lk.room; // Das Mondlicht hat keine Schattenkarte.
     const dark = (1 - pw) * (shut ? 1 : 1 - Math.min(1, day * 2)); // abends fehlt auch das Streulicht der Lampen; ohne Fenster (Werkstatt, Halle, RZ) auch tagsüber
     this.hemi.intensity *= 1 - 0.7 * dark; this.scene.environmentIntensity *= 1 - 0.7 * dark;
     if (shut) { this.sun.intensity *= 1 - 0.85 * dark; this.moon.intensity *= 1 - 0.85 * dark; } // ohne Schatten (Stufe niedrig) schiene die Sonne sonst durchs Dach

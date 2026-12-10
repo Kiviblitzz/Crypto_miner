@@ -192,7 +192,14 @@ export class Weltbetrieb {
       this.box.rotation.y = p.turn || 0; this.box.scale.setScalar(scale);
       this.box.position.copy(this.boxPos);
       this.box.translateZ(-.07 * scale); this.box.position.y -= .35 * scale;
+      if (p.markPower && !this.powerSign) {
+        this.powerSign = new THREE.Mesh(new THREE.PlaneGeometry(.23, .23),
+          new THREE.MeshBasicMaterial({ map: w.icons.power, alphaTest: .5, toneMapped: false }));
+        this.powerSign.position.set(0, .58, .145);
+        this.boxModel.add(this.powerSign);
+      }
     }
+    if (this.powerSign) this.powerSign.visible = !!this.boxProp?.markPower;
     this.audio?.setRoom(w.def.style);
     this.syncBox(w.game.summary[w.facId]?.circuits || w.game.circuitList(w.facId));
     this.flickerUntil = 0;
