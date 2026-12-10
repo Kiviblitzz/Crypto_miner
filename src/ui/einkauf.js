@@ -64,17 +64,32 @@ const condTxt = (g, x) => {
   return T`Zustand C – defekt, nur reparieren lassen`;
 };
 export function ekUsedView(ui, list, fac) {
-  const g = ui.g, pm = g.parcelMode(), gl = g.glutNow(), offers = g.usedOffers();
-  list.append(h(`<div class="ekbar ek-usedbar">${SVG.used}<span>${T`<b>Gebrauchtmarkt:</b> neue Angebote am ${dateOf(g.usedNext())}`}${gl ? ` · ${T`<b>Schwemme</b> – mehr Angebote, kleine Preise`}` : ''}<br/>${T`A: frisch gewartet · B: läuft · C: defekt – lohnt sich nur, wenn du selbst lötest oder Hashboards reparierst. Das Alter zählt beim Verschleiß mit.`}</span></div>`));
+  const g = ui.g, pm = g.parcelMode(), gl = g.glutNow(), offers = g.usedOffers(), haggle = g.knows('feilschen');
+  const hint = haggle ? `<br/>${T`Handeln geht einmal. Bei Mängeln klappt’s immer.`}` : '';
+  list.append(h(`<div class="ekbar ek-usedbar">${SVG.used}<span>${T`<b>Gebrauchtmarkt:</b> neue Angebote am ${dateOf(g.usedNext())}`}${gl ? ` · ${T`<b>Schwemme</b> – mehr Angebote, kleine Preise`}` : ''}<br/>${T`A: frisch gewartet · B: läuft · C: defekt – lohnt sich nur, wenn du selbst lötest oder Hashboards reparierst. Das Alter zählt beim Verschleiß mit.`}${hint}</span></div>`));
   if (!offers.length) { list.append(h(`<div class="empty">${T`Diese Woche bietet keiner was an.`}</div>`)); return; }
   for (const x of offers) {
     const d = PLACEABLE[x.type]; if (!d) continue;
     const rig = !!x.parts, n = x.parts?.gpus?.length || 0, gpu = x.parts?.gpus?.[0], name = rig ? rigName(x.type, gpu, n) : d.name;
     const net = rig ? g.buildStats({ type: x.type, mobo: x.parts.mobo, cpu: x.parts.cpu, psu: x.parts.psu, gpu, n }, fac, false, g.s.day, g.elecPrice(fac)).net : g.devOffer(d, fac).net;
-    const yrs = Math.max(1, Math.round(x.age / 365)), pct = Math.round((x.price / Math.max(1, x.np)) * 100), full = !x.sold && !g.orderRoomOk(d), why = full ? g.usedWhy(x) : '';
+    const yrs = g.usedRunYears(x), runtime = yrs ? tn(yrs, '1 Jahr gelaufen', '{n} Jahre gelaufen') : T`unter 1 Jahr gelaufen`;
+    const dust = x.dust < 0.2 ? T`wenig` : x.dust < 0.4 ? T`mittel` : T`viel`;
+    const details = T`Zustand ${x.hp} % · Staub: ${dust} · ${runtime} · von ${x.seller}`;
+    const fan = g.canReplaceFan(x) ? ` · <span class="ek-why">${T`Lüfter schleift`}</span>` : '';
+    const pct = Math.round((x.price / Math.max(1, x.np)) * 100), full = !x.sold && !g.orderRoomOk(d), why = full ? g.usedWhy(x) : '';
     const spec = rig ? T`${n}× ${PART[gpu]?.name || ''} · ${fmtWatt(g.buildStats({ type: x.type, mobo: x.parts.mobo, cpu: x.parts.cpu, psu: x.parts.psu, gpu, n }, fac, false).watt)}` : `${fmtHash(d.hash, d.algo)} · ${fmtWatt(d.watt)}`;
     const act = x.sold ? `<div class="ek-sold">${T`Verkauft`}</div>` : full ? `<div class="ek-why">${esc(why)}</div>` : `<button class="btn small primary place" ${x.price > g.s.cash ? 'disabled' : ''}>${pm ? ui.buyLabel(x.price) : `${T`Kaufen`} · ${ui.money(x.price)}`}</button>`; // verkauft oder kein Platz: kein Knopf, sondern der Grund
-    const card = h(`<div class="item ek-used ${x.sold || x.price > g.s.cash ? 'dis' : ''}" data-price="${x.price}" data-oid="${x.oid}" ${x.sold ? 'data-sold="1"' : ''}><div class="t"><span>${esc(name)}<span class="ek-cond c${x.cond}">${x.cond}</span></span><span class="p">${ui.money(x.price)}</span></div><div class="s">${esc(condTxt(g, x))}<br/>${tn(yrs, 'ein Jahr alt', '{n} Jahre alt')} · ${T`${pct} % vom Neupreis (${ui.money(x.np)})`}<br/><span class="rc-dim">${spec}</span>${x.cond === 'C' ? '' : `<br/>≈ ${perDay(net)}${T`/Tag hier`}`}</div><div class="miss"></div>${act}</div>`);
+    const card = h(`<div class="item ek-used ${x.sold || x.price > g.s.cash ? 'dis' : ''}" data-price="${x.price}" data-oid="${x.oid}" ${x.sold ? 'data-sold="1"' : ''}><div class="t"><span>${esc(name)}<span class="ek-cond c${x.cond}">${x.cond}</span></span><span class="p">${ui.money(x.price)}</span></div><div class="s">${esc(condTxt(g, x))}<br/>${esc(details)}${fan}<br/>${T`${pct} % vom Neupreis (${ui.money(x.np)})`}<br/><span class="rc-dim">${spec}</span>${x.cond === 'C' ? '' : `<br/>≈ ${perDay(net)}${T`/Tag hier`}`}</div><div class="miss"></div>${act}</div>`);
+    if (haggle && !x.sold && !x.haggled) {
+      const b = h(`<button class="btn small ek-haggle">${T`Handeln`}</button>`);
+      b.onclick = (ev) => {
+        ev.stopPropagation();
+        const price = x.price, reply = g.usedHaggle(x);
+        if (reply) ui.toast(esc(reply), x.price < price ? 'good' : 'info');
+        ui.build(true);
+      };
+      card.lastElementChild.before(b);
+    }
     try { const url = ui.w.thumbnail(x.type); if (url) card.prepend(h(`<div class="thumb"><img alt="" src="${url}"/></div>`)); } catch (e) { /* ohne Vorschau */ }
     card.onclick = () => {
       if (x.sold || full) return; // der Grund steht schon auf der Karte

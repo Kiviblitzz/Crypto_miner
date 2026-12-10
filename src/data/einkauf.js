@@ -33,7 +33,12 @@ export const MAKER = { gla1: 'Glacier', s1: 'Swarm' }; // Absender der Nachricht
 // min: Geräte, die neu weniger kosten, verkauft keiner gebraucht
 export const USED = {
   from: '2014-03-01', n: [4, 5], age: [365, 1095], rel: 4 * 365, min: 40,
-  cond: { A: { w: 0.3, p: [0.7, 0.8] }, B: { w: 0.45, p: [0.6, 0.7] }, C: { w: 0.25, p: [0.52, 0.56] } },
+  cond: {
+    A: { w: 0.3, p: [0.7, 0.8], hp: [85, 95], dust: [0, 10] },
+    B: { w: 0.45, p: [0.6, 0.7], hp: [35, 80], dust: [20, 60] },
+    C: { w: 0.25, p: [0.52, 0.56], hp: [0, 0], dust: [40, 80] },
+  },
+  sellers: ['Mining-Micha', 'Frau Kowalczyk', 'rig_ralf', 'Kellerkind_88', 'Hashbert', 'Svenja K.', 'BTC_Bernd', 'Gerda (Enkel hilft)', 'Dr. Blockzeit', 'Olli aus Lindental'],
   wreck: 3, floor: 1.04, // floor: nie unter dem Wiederverkaufswert (Händler zahlt die Hälfte vom Neupreis) + 4 %
 };
 // Schwemmen nach Krypto-Wintern und dem Merge (15.09.2022: Ethereum braucht keine Grafikkarten mehr): mehr und billigere Angebote

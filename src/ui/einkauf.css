@@ -28,7 +28,8 @@
 #build .ek-empty { font: 500 12.5px var(--font); color: var(--dim); }
 #build .ek-up-b { flex: none; display: flex; flex-direction: column; gap: 4px; }
 #build .ek-why { color: #ffb36b; }
-#build .ek-used .ek-why, #build .ek-sold { margin-top: auto; padding: 7px 4px 2px; font: 600 12.5px/1.35 var(--font); text-align: center; }
+#build .ek-used > .ek-why, #build .ek-sold { margin-top: auto; padding: 7px 4px 2px; font: 600 12.5px/1.35 var(--font); text-align: center; }
+#build .ek-haggle { align-self: flex-start; }
 #build .ek-sold { color: var(--dim); }
 .ek-note { align-self: center; font: 600 12.5px var(--font); color: var(--dim); }
 /* Mini-Spiel „Bausatz löten“: der Shop geht so lange aus dem Bild (kein Fenster über dem Fenster) */

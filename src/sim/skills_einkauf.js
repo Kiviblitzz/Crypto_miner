@@ -3,7 +3,7 @@
 //   Lager und Logistik (Nr. 19): orderRoom() zählt lagerCap() mit (Kellerabteil + Hochregale) – der Bestand s.unpacked darf über die freien Plätze wachsen.
 //     Ohne Paket-Modus: „Ins Lager“ (lagerBuy) auf vollen Geräte- und Regal-Karten. Gelöscht wird nie etwas: Was nicht passt, wartet im Bestand.
 //   Vorbestellen (Nr. 24): s.ek.pre = [{ id, n, day, due, price, late }] · Listenpreis ohne Graumarkt-Aufschlag, Lieferung nach 45–120 Tagen (einmal +30 mit Nachricht)
-//   Gebrauchtmarkt (Nr. 25): s.ek.used = { wk, list } · jede Woche neue Angebote (fest je Spielstand: s.ek.seed). Gekauftes trägt used: { born, cond } bis zum
+//   Gebrauchtmarkt (Nr. 25): s.ek.used = { wk, list } · jede Woche neue Angebote (fest je Spielstand: s.ek.seed). Gekauftes trägt used: { born, cond, hp, dust } bis zum
 //     Aufstellen (placeStock → usedApply): o.bought = born (Alter zählt in wear), A frisch gewartet, C defekt (o.wreck: ohne Löten/Hashboard-Reparatur teurer, bis repariert).
 //   Serienbau (Nr. 26): s.ek.tpl = [{ type, mobo, cpu, psu, gpu, n }] · bis zu 5 Vorlagen, Bestellung ×n als Bausätze in einem Paket (montieren bleibt Handarbeit)
 //   FPGA-Bausatz (Nr. 22): Bestand-Einträge mit fkit (Bestell-Nummer) und fsave (Ersparnis je Board) – erst nach dem Löten (fkitDone) aufstellbar.
@@ -27,11 +27,19 @@ function rng(seed, k) {
   return () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 }
 
-export function ekEmpty() { return { pre: [], preM: { m: '', n: 0 }, used: { wk: -1, list: [] }, tpl: [], glut: {}, wreck: [], kid: 0, seed: 0 }; }
+// Eigener Wurf je Angebot, damit Geräteauswahl und Wochenpreise dieselben bleiben.
+function usedDetails(seed, wk, oid, cond) {
+  const R = rng(seed ^ Math.imul(oid, 0x85ebca6b), wk);
+  const roll = ([lo, hi]) => lo + Math.floor(R() * (hi - lo + 1));
+  const band = USED.cond[cond] || USED.cond.B;
+  return { hp: roll(band.hp), dust: roll(band.dust) / 100, seller: USED.sellers[Math.floor(R() * USED.sellers.length)] };
+}
+
+export function ekEmpty(seed = 1 + Math.floor(Math.random() * 2e9)) { return { pre: [], preM: { m: '', n: 0 }, used: { wk: -1, list: [] }, tpl: [], glut: {}, wreck: [], kid: 0, seed }; }
 
 // Laden: Standardwerte für alte Stände, Kaputtes aussortieren. Bezahlte Vorbestellungen gehen nie verloren (unbekanntes Gerät: Geld zurück).
 export function migrateEinkauf(s) {
-  const d = ekEmpty(); if (!s.ek || typeof s.ek !== 'object' || Array.isArray(s.ek)) s.ek = d;
+  const d = ekEmpty(s.day || 1); if (!s.ek || typeof s.ek !== 'object' || Array.isArray(s.ek)) s.ek = d;
   const e = s.ek;
   for (const k of Object.keys(d)) if (e[k] == null || typeof e[k] !== typeof d[k] || Array.isArray(e[k]) !== Array.isArray(d[k])) e[k] = d[k];
   const pre = [];
@@ -46,7 +54,12 @@ export function migrateEinkauf(s) {
   e.tpl = e.tpl.filter((c) => c && PLACEABLE[c.type]?.kind === 'rig' && okId(c.mobo) && okId(c.cpu) && okId(c.psu) && okId(c.gpu)).slice(0, SERIE.max).map((c) => ({ type: c.type, mobo: c.mobo || null, cpu: c.cpu || null, psu: c.psu || null, gpu: c.gpu || null, n: Math.max(0, Math.round(+c.n || 0)) }));
   if (!Number.isFinite(e.used.wk) || !Array.isArray(e.used.list) || e.used.list.some((x) => !x || !PLACEABLE[x.type] || (x.parts && !x.parts.gpus))) e.used = d.used; // Angebote sind kein Besitz: im Zweifel neu würfeln
   e.wreck = e.wreck.filter(Number.isFinite);
-  e.kid = Math.max(0, Math.round(+e.kid || 0)); e.seed = Math.max(0, Math.round(+e.seed || 0));
+  e.kid = Math.max(0, Math.round(+e.kid || 0)); e.seed = Math.max(0, Math.round(+e.seed || 0)) || d.seed;
+  for (const x of e.used.list) {
+    if (x.hp != null && x.dust != null && x.seller != null) continue;
+    const details = usedDetails(e.seed, e.used.wk, x.oid, x.cond);
+    x.hp ??= details.hp; x.dust ??= details.dust; x.seller ??= details.seller;
+  }
   return e;
 }
 
@@ -126,7 +139,7 @@ export const EINKAUF_METHODS = {
   usedOffers() { const e = this.ekS(), wk = this.usedWeek(); if (e.used.wk !== wk) e.used = { wk, list: this.usedGen(wk) }; return e.used.list; },
   // Angebote einer Woche: ASIC-Miner und Grafikkarten-Rigs, 1–3 Jahre alt, Zustand A/B/C, Preis als Anteil vom Neupreis
   usedGen(wk) {
-    const s = this.s, e = this.ekS(), day = s.day, live = this.liveSites(); e.seed ||= 1 + Math.floor(Math.random() * 2e9);
+    const s = this.s, e = this.ekS(), day = s.day, live = this.liveSites();
     const R = rng(e.seed, wk), gl = this.glutNow(day), [lo, hi] = gl ? gl.n : USED.n, want = lo + Math.floor(R() * (hi - lo + 1));
     const old = (x) => day - x.releaseDay >= USED.age[0] && day - x.releaseDay <= USED.rel, fits = (d) => live.some((id) => this.placeableAllowed(d, id));
     const devs = PLACEABLES.filter((d) => d.kind === 'device' && !d.hydro && old(d) && !this.skillLock(d) && fits(d) && this.itemPrice(d) >= USED.min);
@@ -142,7 +155,8 @@ export const EINKAUF_METHODS = {
       const age = USED.age[0] + Math.floor(R() * (maxAge - USED.age[0] + 1));
       const np = x.k === 'dev' ? this.itemPrice(PLACEABLE[x.type]) : x.np; // Neupreis heute (bei knappen Minern mit Graumarkt-Aufschlag – der Gebrauchtmarkt zieht mit)
       const price = Math.max(this.usedFloor(x), Math.round(np * (p0 + R() * (p1 - p0)) * (gl ? gl.mul : 1)));
-      out.push({ oid: out.length + 1, k: x.k, type: x.type, parts: x.parts, age, cond, price, np: Math.round(np) });
+      const oid = out.length + 1;
+      out.push({ oid, k: x.k, type: x.type, parts: x.parts, age, cond, price, np: Math.round(np), ...usedDetails(e.seed, wk, oid, cond) });
     }
     return out;
   },
@@ -163,6 +177,26 @@ export const EINKAUF_METHODS = {
   // Untergrenze: immer etwas über dem, was der Händler fürs selbe Gerät zahlt (sonst kaufen und gleich wieder verkaufen = Geld aus dem Nichts, auch zerlegt in Teile)
   usedFloor(x) { return Math.max(1, Math.ceil(this.objectValue(x.k === 'rig' ? { type: x.type, parts: x.parts } : { type: x.type }) * USED.floor)); },
   usedFind(oid) { return this.usedOffers().find((x) => x.oid === oid) || null; },
+  usedRunYears(x) {
+    const release = Math.max(PLACEABLE[x.type].releaseDay, PART[x.parts?.gpus[0]]?.releaseDay ?? 0);
+    const modelDays = this.ekS().used.wk * 7 - release; // am Wochenanfang, damit die Angabe fest bleibt
+    const runDays = x.age * (1 - x.hp / 150); // weniger Verschleiß spricht für weniger Laufzeit
+    return Math.max(0, Math.floor(Math.min(modelDays, runDays) / 365));
+  },
+  usedHaggle(x) {
+    if (!this.knows('feilschen') || !this.knows('gebraucht') || !x || x.sold || x.haggled) return null;
+    const offers = this.usedOffers(), index = offers.indexOf(x);
+    if (index < 0) return null;
+    x.haggled = 1;
+    const flaw = x.cond === 'C' || x.dust >= 0.4 || this.canReplaceFan(x);
+    if (!flaw) {
+      const e = this.ekS(), reply = Math.floor(rng(e.seed ^ x.oid, e.used.wk)() * 3);
+      if (reply === 1) return T`Preis steht.`;
+      if (reply === 2) { offers.splice(index, 1); return T`Dann eben nicht.`; }
+    }
+    x.price = Math.max(this.usedFloor(x), Math.round(x.price * (flaw ? 0.9 : 0.95)));
+    return flaw ? T`Na gut, 10 % runter.` : T`Okay, 5 % runter.`;
+  },
   usedWhy(x) {
     if (!this.knows('gebraucht')) return learnWhy('gebraucht');
     const def = PLACEABLE[x?.type]; if (!def) return T`Angebot ist weg`;
@@ -174,7 +208,7 @@ export const EINKAUF_METHODS = {
   // Kaufen: im Paket-Modus als Paket (morgen vor der Tür), sonst gleich in den Bestand „zum Aufstellen“
   usedBuy(oid) {
     const x = this.usedFind(oid); if (this.usedWhy(x)) return null;
-    const s = this.s, it = { k: 'place', type: x.type, coin: 'auto', used: { born: s.day - x.age, cond: x.cond } };
+    const s = this.s, it = { k: 'place', type: x.type, coin: 'auto', used: { born: s.day - x.age, cond: x.cond, hp: x.hp, dust: x.dust } };
     if (x.parts) { it.parts = copy(x.parts); it.ready = true; }
     x.sold = 1;
     if (this.parcelMode()) this.orderAdd([it], x.price);
@@ -186,6 +220,8 @@ export const EINKAUF_METHODS = {
   usedApply(o, e) {
     const u = e?.used; if (!u) return;
     o.bought = Math.min(Number.isFinite(o.bought) ? o.bought : this.s.day, Number.isFinite(u.born) ? u.born : this.s.day); o.used = COND.includes(u.cond) ? u.cond : 'B';
+    const details = u.hp == null || u.dust == null ? usedDetails(this.ekS().seed, o.bought, 0, o.used) : u; // alter Karton ohne Zustandswerte
+    o.hp = u.hp ?? details.hp; o.dust = u.dust ?? details.dust;
     if (o.used === 'A') o.serv = this.s.day;
     if (o.used === 'C') { o.broken = true; if (o.parts) o.defect = 'loet'; o.wreck = 1; this.ekS().wreck.push(o.uid); }
   },
