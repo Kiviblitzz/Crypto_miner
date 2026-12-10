@@ -63,6 +63,7 @@ export class Game {
       version: 1, opsVersion: 1, inc: [], opsHours: 0.83 * 24, day: START_DAY, frac: 0.83, cash: 300, nextUid: 1,
       wallet: Object.fromEntries(COINS.map((c) => [c.id, { ex: 0, cold: 0 }])),
       autoSell: Object.fromEntries(COINS.map((c) => [c.id, DEFAULT_AUTOSELL])),
+      trades: [],
       payoutCold: false,
       unlocked: ['kinder'], current: 'kinder',
       fac: Object.fromEntries(FACILITIES.map((f) => [f.id, { power: 0, lastw: false, breakers: [], tripped: false, temp: 21, objects: [] }])),
@@ -2622,15 +2623,26 @@ export class Game {
   repayLoan(usd) { usd = Math.min(usd, this.s.loan || 0, Math.max(0, this.s.cash)); if (usd <= 0) return 0; this.s.loan -= usd; this.s.cash -= usd; this.dayUpdate(true); return usd; }
 
   // ---------- Wallet ----------
+  tradeLog(coin, side, n, p, usd, d = this.s.day) {
+    const trades = this.s.trades ||= [];
+    trades.push({ d, coin, side, n, p, usd });
+    if (trades.length > 60) trades.splice(0, trades.length - 60);
+  }
   sell(coin, frac) {
     const w = this.s.wallet[coin]; const n = w.ex * frac; if (n <= 0) return 0;
-    const usd = n * this.price(coin) * (1 - this.tradeFee()); w.ex -= n; this.s.cash += usd; this.s.stats.sold += usd; if (usd >= 1) this.addXp('trade', Math.min(75, Math.max(2, usd / 10))); this.dayUpdate(true); return usd; // EP nach Volumen, nicht pro Klick
+    const p = this.price(coin), usd = n * p * (1 - this.tradeFee());
+    w.ex -= n; this.s.cash += usd; this.s.stats.sold += usd;
+    this.tradeLog(coin, 'sell', n, p, usd);
+    if (usd >= 1) this.addXp('trade', Math.min(75, Math.max(2, usd / 10))); this.dayUpdate(true); return usd; // EP nach Volumen, nicht pro Klick
   }
   buy(coin, usd) {
     if (!this.has('buycoins')) return 0;
     usd = Math.min(+usd || 0, this.s.cash); if (!(usd > 0) || !this.canAfford(usd)) return 0;
     const p = this.price(coin); if (!p) return 0;
-    const fee = this.tradeFee(); this.s.wallet[coin].ex += (usd * (1 - fee)) / p; this.s.cash -= usd; if (usd >= 1) this.addXp('trade', Math.min(50, Math.max(2, usd / 10))); this.dayUpdate(true); return usd;
+    const n = (usd * (1 - this.tradeFee())) / p;
+    this.s.wallet[coin].ex += n; this.s.cash -= usd;
+    this.tradeLog(coin, 'buy', n, p, usd);
+    if (usd >= 1) this.addXp('trade', Math.min(50, Math.max(2, usd / 10))); this.dayUpdate(true); return usd;
   }
   transfer(coin, toCold) {
     const w = this.s.wallet[coin];

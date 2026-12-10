@@ -79,7 +79,10 @@ export function ekUsedView(ui, list, fac) {
     card.onclick = () => {
       if (x.sold || full) return; // der Grund steht schon auf der Karte
       const w = g.usedWhy(g.usedFind(x.oid)); if (w) { ui.toast(`${esc(w)}.`, 'bad'); return; }
-      if (!g.usedBuy(x.oid)) { ui.toast(T`Kaufen ging nicht.`, 'bad'); return; }
+      if (!g.usedBuy(x.oid)) {
+        const why = g.usedWhy?.(g.usedFind(x.oid));
+        ui.toast(why ? `${esc(why)}.` : T`Kaufen ging nicht.`, 'bad'); return;
+      }
       ui.audio?.buy?.();
       if (pm) ui.ordered(T`${name} (gebraucht)`); else ui.toast(T`<b>Gekauft:</b> ${esc(name)} – liegt oben unter „Ausgepackt“, dort aufstellen.`, 'good', 4000);
       ui.build(true);

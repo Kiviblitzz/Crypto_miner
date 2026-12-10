@@ -2,7 +2,7 @@
 // Börse: eine schlichte Seite – großer Kurs, Bestand, echter Kurs-Chart, Verkaufen/Kaufen mit 25 % / 50 % / Alles.
 import { COINS, COIN } from '../data/coins.js';
 import { START_DAY } from '../data/world.js';
-import { toDay } from '../data/history.js';
+import { HALVINGS, toDay } from '../data/history.js';
 import { fmtUSD, fmtCoin, fmtDate, PHONE } from '../sim/game.js';
 import { ChatView, unreadChats } from './chat.js';
 import './market.css';
@@ -236,7 +236,11 @@ export class Market {
   }
   // neue Nachricht (UI, game 'message'): offene Chats auffrischen, sonst nur den Zähler am Reiter
   onMessage() { if (!this.where) return; if (this.tab === 'msgs') this.renderChat(); else this.renderTabs(); }
-  onBill() { if (this.where && this.tab === 'bank') this.renderBank(); else if (this.where) this.renderTabs(); }
+  onBill() {
+    if (!this.where) return;
+    if (this.tab === 'bank') this.renderBank();
+    else { this.renderTabs(); if (this.tab === 'market') this.render(); }
+  }
   read() { this.renderTabs(); this.ui.dock?.(); this.ui.keysHint?.(); this.w.screensDirty = true; }
   // Shop: das Handy (Anlernen ohne Handy, nach Deniz' Tipp) – kommt als Paket, mit dem Aufheben gilt H
   shopExtra(list) {
@@ -313,6 +317,17 @@ export class Market {
     const limTxt = hd.lim > 0 ? ` · davon ${fmtCoin(hd.lim)} in Limit-Order` : '', hasTxt = `${approx(hd.total * p)}${coldTxt}${limTxt}`;
     el.querySelector('.mkp-facts').innerHTML = `<div class="mkp-fact" title="${esc(hasTxt)}"><span>Du hast</span><b>${fmtCoin(hd.total)} ${c.id}</b><small>${hasTxt}</small></div>`
       + `<div class="mkp-fact"><span>${who}</span><b>${r.perDay > 0 ? `≈ ${fmtCoin(r.perDay)} ${c.id}/Tag` : 'gerade nichts'}</b><small>${r.perDay > 0 ? `(${approx(r.perDay * p)})` : c.id === 'BTC' ? 'Läuft er? Schau mal nach.' : `Kein Gerät rechnet an ${esc(c.id)}`}</small></div>`;
+    if (this.bankOk()) {
+      const owed = g.owed(), amount = owed > 0 ? owed : g.billEstimate(), missing = amount - s.cash;
+      const days = g.nextBillDay() - s.day;
+      const when = days <= 0 ? 'heute' : days === 1 ? 'morgen' : `in ${days} Tagen`;
+      const shortage = missing > 0 ? `<em class="mkp-loss">fehlen ~${money(missing)}</em>` : '';
+      el.querySelector('.mkp-facts').append(h(`<div class="mkp-fact mkp-bill${owed > 0 ? ' mkp-loss' : ''}">
+        <span>${owed > 0 ? 'Offene Rechnung' : 'Nächste Abrechnung'}</span>
+        <b>${owed > 0 ? '' : '~'}${fmtUSD(amount)}</b>
+        <small>${owed > 0 ? '' : when} ${shortage}</small>
+      </div>`));
+    }
     this.renderAct(); this.renderMore();
     // Zeiträume: 30 Tage, Alles – ab einem Jahr Spielzeit auch 1 Jahr
     const rng = el.querySelector('.mkp-rng'), opts = [[MONTH, '30 Tage'], ...(s.day - START_DAY > YEAR ? [[YEAR, '1 Jahr']] : []), [ALL, 'Alles']];
@@ -387,6 +402,24 @@ export class Market {
       const row = opt(`<span>Limit-Order: <b>${fmtCoin(l.n)} ${c.id} ab ${fmtUSD(l.p)}</b></span><button>Streichen</button>`, `Wird von selbst verkauft, sobald der Kurs ${fmtUSD(l.p)} erreicht (${this.feePct(true)} Gebühr). Bis dahin liegen die Coins reserviert auf der Börse.`);
       row.querySelector('button').onclick = () => { g.limitCancel(l.id); this.render(); };
     }
+    const recent = (s.trades || []).filter(t => t.coin === c.id).slice(-5).reverse();
+    if (recent.length) {
+      const history = h('<section class="mkp-history"><h3>Letzte Trades</h3></section>');
+      const price = g.price(c.id);
+      for (const t of recent) {
+        const buy = t.side === 'buy', label = buy ? 'Gekauft' : t.side === 'limit' ? 'Limit' : 'Verkauft';
+        const change = t.p > 0 ? (price / t.p - 1) * 100 : null;
+        const benefit = buy ? change : -change;
+        const trend = change == null ? '–' : change === 0 ? '0 %' : pct(change);
+        history.append(h(`<div class="mkp-trade">
+          <time>${fmtDate(t.d)}</time><strong>${label}</strong>
+          <span>${fmtCoin(t.n)} ${c.id} zu ${fmtUSD(t.p)}</span>
+          <b class="${buy ? 'mkp-loss' : 'mkp-gain'}">${buy ? '−' : '+'}${money(t.usd)}</b>
+          <span class="mkp-trend ${benefit > 0 ? 'mkp-gain' : benefit < 0 ? 'mkp-loss' : ''}">seitdem ${trend}</span>
+        </div>`));
+      }
+      box.append(history);
+    }
     box.classList.toggle('hidden', !box.children.length);
   }
   // Limit-Orders gibt es nur mit der Fähigkeit (sim/skills.js); Zielkurs = heutiger Kurs + 5/10/25 %, gerundet
@@ -450,7 +483,10 @@ export class Market {
     const lab = (t) => { const v = log ? Math.pow(10, t) : t; if (v >= 1e6) return fmtUSD(v); const dec = Math.min(6, log ? (v >= 1 ? 0 : decOf(v)) : decOf(this.step)); return `${v.toLocaleString('de-DE', { minimumFractionDigits: dec, maximumFractionDigits: dec })} $`; };
     const padR = Math.round(Math.max(...ticks.map((t) => ctx.measureText(lab(t)).width), 30) + fs * 1.1), PW = W - padL - padR;
     const X = (i) => padL + (i / n) * PW, XD = (d) => padL + ((d - d0) / N) * PW, Y = (v) => yT(tf(v));
-    this.layout = { n, W, H, padL, padR, cols };
+    const trades = (s.trades || []).filter(t => t.coin === c.id && t.d >= d0 && t.d <= d1 && t.p > 0)
+      .map(t => ({ x: XD(t.d), y: Y(t.p), side: t.side, d: t.d }));
+    const halvings = c.id === 'BTC' ? HALVINGS.filter(d => d >= d0 && d <= d1).map(d => ({ x: XD(d), d })) : [];
+    this.layout = { n, W, H, padL, padR, cols, marks: trades, halvings };
     // Raster und Achsen
     ctx.lineWidth = 1; ctx.strokeStyle = 'rgba(255,255,255,.055)'; ctx.fillStyle = 'rgba(232,224,214,.55)'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
     for (const t of ticks) { const y = Math.round(yT(t)) + 0.5; ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(W - padR + fs * 0.3, y); ctx.stroke(); ctx.fillText(lab(t), W - padR + fs * 0.6, y); }
@@ -475,6 +511,12 @@ export class Market {
     } else { ctx.textAlign = 'left'; ctx.fillStyle = 'rgba(232,224,214,.55)'; ctx.fillText(axisDate(d0, N > 200), padL, by); }
     ctx.textAlign = 'right'; ctx.fillStyle = 'rgba(240,181,74,.85)'; ctx.fillText('heute', X(n), by);
     if (log) { ctx.fillStyle = 'rgba(232,224,214,.35)'; ctx.textAlign = 'right'; ctx.fillText('log. Skala', W - padR - fs * 0.4, padT - fs * 0.5); }
+    for (const { x } of halvings) {
+      ctx.strokeStyle = '#a99f93'; ctx.setLineDash([2, 5]); ctx.beginPath();
+      ctx.moveTo(x, padT + small + 3); ctx.lineTo(x, H - padB); ctx.stroke(); ctx.setLineDash([]);
+      ctx.textAlign = 'left'; ctx.fillStyle = '#a99f93';
+      ctx.fillText('Halving', Math.max(padL, Math.min(x + 3, X(n) - ctx.measureText('Halving').width)), padT + small);
+    }
     // Fläche und Linie: je Spalte Eröffnung → Tief/Hoch (in der Reihenfolge der Tage) → Schluss
     const seq = (k) => { const q = [k.o, ...(k.lo[0] <= k.hi[0] ? [k.lo, k.hi] : [k.hi, k.lo]), k.c], out = []; for (const p of q) if (!out.length || out[out.length - 1][0] !== p[0]) out.push(p); return out; };
     const path = () => { ctx.beginPath(); let st = false; cols.forEach((k, i) => { if (!k) return; const x = X(i); for (const [, v] of seq(k)) { const y = Y(v); if (st) ctx.lineTo(x, y); else { ctx.moveTo(x, y); st = true; } } }); };
@@ -491,6 +533,12 @@ export class Market {
     // Marke „heute“
     const lv = cols[n]?.c[1] ?? g.price(c.id, d1); ctx.beginPath(); ctx.arc(X(n), Y(lv), fs * 0.62, 0, 7); ctx.fillStyle = 'rgba(240,181,74,.18)'; ctx.fill();
     ctx.beginPath(); ctx.arc(X(n), Y(lv), fs * 0.28, 0, 7); ctx.fillStyle = LINE; ctx.fill();
+    for (const { x, y, side } of trades) {
+      const r = fs * 0.34, base = y + (side === 'buy' ? 1 : -1) * r * 1.8;
+      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(Math.max(0, x - r), base); ctx.lineTo(x + r, base); ctx.closePath();
+      ctx.fillStyle = side === 'buy' ? '#84ceeb' : '#73d99f'; ctx.fill();
+      ctx.strokeStyle = '#16130f'; ctx.lineWidth = 1; ctx.stroke();
+    }
     // Hover / Touch: echter Tageswert – in breiten Spalten der Tag, dessen Kurs dem Zeiger am nächsten ist (oben das Hoch, unten das Tief)
     const i = this.hov, k = i == null ? null : cols[i];
     if (!k) { tip.classList.add('hidden'); return; }

@@ -23,6 +23,7 @@ const $ = (s) => document.querySelector(s);
 const h = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; };
 const esc = (t) => String(t ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 const safe = (f, d = false) => { try { return f(); } catch (e) { return d; } };
+const keepKeyTogether = (text) => text.replace(/\(<kbd>[^<]*<\/kbd>\)[.!?,;:]?/g, '<span class="tip-key">$&</span>');
 const obj = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
 const FILE = 'tipps';
 const URGENT = new Set(['schalter', 'abschaltung', 'instabil', 'kaputt', 'kreisvoll', 'bremse', 'hitze']); // dürfen kurz nach einem anderen Tipp kommen
@@ -182,7 +183,7 @@ export class Tipps {
     const th = TIPP_THEMEN.find((x) => x[0] === T.thema)?.[1] || '';
     const el = h(`<div id="tipcard" role="status" aria-live="polite" data-tip="${id}">
       <div class="tc-k">${BULB}<span>Tipp${th ? ` · ${esc(th)}` : ''}</span><button class="tc-x" title="Schließen" aria-label="Tipp schließen">✕</button></div>
-      <div class="tc-t">${esc(T.titel)}</div><div class="tc-b">${body}</div>
+      <div class="tc-t">${esc(T.titel)}</div><div class="tc-b">${keepKeyTogether(body)}</div>
       <div class="tc-f">${kbd('tip')} ok<span>Alle Tipps: Pause → Hilfe</span></div></div>`);
     el.querySelector('.tc-x').onclick = (e) => { e.stopPropagation(); this.closeCard(); };
     document.body.append(el);
@@ -244,7 +245,7 @@ export class Tipps {
     for (const [th, label] of TIPP_THEMEN) {
       const list = TIPPS.filter((T) => T.thema === th && t.seen[T.id] != null); if (!list.length) continue;
       const sec = h(`<section class="hl-sec"><h3>${esc(label)}</h3></section>`);
-      for (const T of list) { const txt = safe(() => (T.hilfe || T.text)(c), ''); if (!txt) continue; n++; sec.append(h(`<div class="hl-tip" data-tip="${T.id}"><b>${esc(T.titel)}</b><p>${txt}</p></div>`)); }
+      for (const T of list) { const txt = safe(() => (T.hilfe || T.text)(c), ''); if (!txt) continue; n++; sec.append(h(`<div class="hl-tip" data-tip="${T.id}"><b>${esc(T.titel)}</b><p>${keepKeyTogether(txt)}</p></div>`)); }
       body.append(sec);
     }
     if (!n) body.append(h('<p class="hl-empty">Noch keine Tipps. Die kommen, wenn sie gerade passen – und landen dann hier.</p>'));

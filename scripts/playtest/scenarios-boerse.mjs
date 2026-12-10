@@ -1,7 +1,7 @@
 // Börsen-Szenarien (Runde 2, Fixer „Börse“): Limit-Orders im Vermögen, Börsenpleite, Chart-Spitzen und Achsen, Gebühr und Optionen,
 // dazu die game.js-Funde aus „Bauen & Shop“ (PC ohne System, Kontingent, Sicherung). Format wie scenarios.mjs.
 import { toDay } from '../../src/data/history.js';
-import { fmtCoin } from '../../src/sim/game.js';
+import { fmtCoin, fmtUSD } from '../../src/sim/game.js';
 
 // Abkürzung: Tutorial überspringen, PC läuft (Keller und Einbau über window.__hw)
 const quickStart = async (t) => {
@@ -23,6 +23,81 @@ const chartTexts = (t) => t.hw(() => {
 const openMarket = (t, coin = 'BTC', range = 30) => t.hw(([c, r]) => { const ui = window.__hw.ui; ui.marketCoin = c; ui.range = r; if (!ui.mk.where) ui.mk.openTab('market'); else ui.mk.render(); }, [coin, range]);
 
 export const SCENARIOS_BOERSE = [
+  {
+    name: 'boerse-verlauf', title: 'Verkauf mit Verlauf, Kursmarke, erstem BTC-Halving und nächster Abrechnung',
+    async run(t) {
+      await quickStart(t); await unlockTrading(t, toDay('2013-12-30'));
+      await t.hw(() => {
+        const { game: g } = window.__hw;
+        g.s.wallet.BTC.ex = 2; g.s.frac = 0; g.s.cash = 20;
+        g.s.flags.boughtGpu = 1;
+        const pc = g.findObj(1); pc.parts.gpus.push('rhd5770'); pc.mode = 'on'; pc.coin = 'BTC';
+        g.dayUpdate(true);
+      });
+      await openMarket(t, 'BTC', 99999);
+      const before = await t.hw(() => {
+        const { game: g, ui: { mk } } = window.__hw;
+        return { bill: !!mk.pg.querySelector('.mkp-bill'), history: !!mk.pg.querySelector('.mkp-history'), cash: g.s.cash };
+      });
+      t.check(!before.bill && !before.history, 'Vor der ersten Rechnung und dem ersten Trade sind beide Bereiche ausgeblendet');
+      const buttonsBefore = await t.hw(() => {
+        const { game: g, ui: { mk } } = window.__hw;
+        g.s.stats.bills = 1; g.billAcc().other.staff = 1500; mk.render();
+        const top = mk.pg.querySelector('.mkp-act').getBoundingClientRect().top;
+        mk.pg.querySelector('.mkp-big.sell').click();
+        mk.pg.querySelector('[data-g="k"] [data-v="0.5"]').click();
+        mk.pg.querySelector('.mkp-ok').click();
+        return top;
+      });
+      const r = await t.hw(() => {
+        const { game: g, ui: { mk } } = window.__hw;
+        const sale = g.s.trades.at(-1), mark = mk.layout.marks.find(m => m.side === 'sell' && m.d === sale.d);
+        const rows = [...mk.pg.querySelectorAll('.mkp-trade')];
+        return { amount: g.s.cash, row: rows[0]?.innerText, count: rows.length, mark, halvings: mk.layout.halvings,
+          buttons: mk.pg.querySelector('.mkp-act').getBoundingClientRect().top };
+      });
+      t.check(r.count === 1 && r.row.includes('Verkauft') && r.row.includes('+' + fmtUSD(r.amount - before.cash)), 'Verkaufszeile stimmt mit der Gutschrift überein');
+      t.check(Math.abs(r.buttons - buttonsBefore) < 1, 'Die Handelsknöpfe stehen nach dem ersten Trade auf gleicher Höhe');
+      t.check(Number.isFinite(r.mark?.x) && Number.isFinite(r.mark?.y), 'Dreieck am Verkaufstag im sichtbaren Chart');
+      t.check(r.halvings.some(h => h.d === toDay('2012-11-28')), '„Alles“ zeigt das BTC-Halving vom 28.11.2012');
+      const next = await t.hw(() => {
+        const { game: g, ui: { mk } } = window.__hw;
+        g.s.day++; g.dayUpdate(true); mk.render();
+        const facts = [...mk.pg.querySelectorAll('.mkp-fact')], rects = facts.map(f => f.getBoundingClientRect());
+        const fit = facts.every(f => [...f.children].every(e => e.scrollWidth <= e.clientWidth + 1));
+        const p = g.price('BTC'), sale = g.s.trades.at(-1);
+        return { fit: fit && facts[1].textContent.includes('BTC/Tag') && rects.every((r, i) => !i || (r.top === rects[0].top && r.left >= rects[i - 1].right)),
+          bill: facts[2].innerText, gap: g.billEstimate() - g.s.cash, good: p < sale.p, trend: mk.pg.querySelector('.mkp-trend').className };
+      });
+      t.check(next.fit, 'Bei 1366 × 768 stehen alle drei Felder nebeneinander und ihre Texte passen');
+      t.check(/Nächste Abrechnung/i.test(next.bill) && /morgen/.test(next.bill) && next.bill.includes('fehlen ~' + fmtUSD(next.gap)), 'Abrechnung nennt Termin und fehlendes Bargeld');
+      t.check(next.trend.includes(next.good ? 'mkp-gain' : 'mkp-loss'), 'Kursänderung seit Verkauf aus Sicht des Spielers eingefärbt');
+      await t.hw(() => window.__hw.ui.mk.pg.querySelector('.mkp-history').scrollIntoView({ block: 'nearest' }));
+      await t.shot('nach-verkauf');
+      const painted = await t.hw(() => {
+        const { game: g, world, ui } = window.__hw;
+        for (const msg of g.s.messages) msg.read = true;
+        g.learned('build'); ui.mk.pcTab = 'market';
+        const screen = world.room.screens.find(sc => sc.kind === 'pc' && sc.mesh);
+        screen.sig = ''; world.drawScreens();
+        return screen.drawn?.texts?.join(' ') || '';
+      });
+      t.check(/Nächste Abrechnung/i.test(painted) && /Verkauft/.test(painted), 'Der 3D-Monitor malt Abrechnung und Verkaufszeile');
+      const open = await t.hw(() => {
+        const { game: g, ui: { mk } } = window.__hw;
+        g.s.bills.open = { amt: 1500, fee: 5 }; mk.render();
+        return mk.pg.querySelector('.mkp-bill.mkp-loss')?.innerText;
+      });
+      t.check(/Offene Rechnung/i.test(open) && open.includes('1.505 $'), 'Offene Rechnung zeigt rot den Betrag samt Gebühren');
+      await openMarket(t, 'LTC', 99999);
+      const alt = await t.hw(() => {
+        const { mk } = window.__hw.ui;
+        return !mk.pg.querySelector('.mkp-history') && !mk.layout.marks.length && !mk.layout.halvings.length;
+      });
+      t.check(alt, 'Bei Litecoin fehlen der BTC-Verlauf und die BTC-Marken');
+      t.note('Kontostand, Bestand, Rechnungen und Datum über window.__hw gesetzt. Verkauf über die drei Börsenknöpfe.');
+    },
+  },
   {
     name: 'boerse-limit-vermoegen', title: 'Limit-Order: reservierte Coins zählen weiter zu Vermögen, „Du hast“ und Testhaken',
     async run(t) {

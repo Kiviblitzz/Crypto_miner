@@ -36,6 +36,9 @@
 #build .item.mk-phone .thumb svg { width: 72px; height: 72px; }
 .mkp-in { min-height: 100%; box-sizing: border-box; padding: 1.3em 1.7em 1.4em; }
 .mkp-in .mkp-chart { flex: 1 1 auto; min-height: 12em; }
+.mkb-mk { container-type: size; }
+/* Verlauf wächst nach unten. Kurs und Handel behalten beim ersten Verkauf ihren Platz. */
+.mkb-mk .mkp-chart { flex: none; height: 12em; height: max(12em, 36cqh); }
 
 /* Auf dem Monitor: der Browser ist der Bildschirm (World.monitorPage legt ihn per matrix3d auf die Fläche) */
 #mon3d { position: fixed; inset: 0; z-index: 1; pointer-events: none; overflow: hidden; }
@@ -95,6 +98,12 @@ body.mk-win::before, body.at-monitor::before { display: none !important; } /* di
 .mkp-ch span { font: 600 .78em var(--font); color: var(--mk-dim); margin-left: .5em; }
 .mkp-ch.up { color: var(--mk-up); } .mkp-ch.down { color: var(--mk-down); }
 .mkp-facts { display: grid; grid-template-columns: repeat(2, minmax(10.5em, auto)); gap: .8em; }
+.mkp-facts:has(.mkp-bill) { grid-template-columns: repeat(3, auto); }
+.mkp-fact.mkp-bill > span { white-space: nowrap; }
+.mkp-bill small { display: flex; gap: .4em; }
+.mkp-bill em { font-style: normal; }
+.mkp .mkp-loss, .mkp-bill.mkp-loss > span { color: var(--mk-down); }
+.mkp .mkp-gain { color: var(--mk-up); }
 .mkp-fact { display: flex; flex-direction: column; gap: .15em; padding: .7em 1.1em .75em; border-radius: .9em; background: var(--mk-card); box-shadow: inset 0 0 0 1px var(--mk-line); min-width: 0; }
 .mkp-fact span { font: 700 .74em var(--font); color: var(--mk-dim); text-transform: uppercase; letter-spacing: .09em; }
 .mkp-fact b { font: 600 1.35em/1.15 var(--font-fun); font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -153,6 +162,11 @@ body.mk-win::before, body.at-monitor::before { display: none !important; } /* di
 .mkp-opt label { display: flex; align-items: center; gap: .4em; cursor: pointer; }
 .mkp-opt input[type=checkbox] { accent-color: var(--mk-gold); width: 1.05em; height: 1.05em; margin: 0; }
 .mkp-opt input[type=range] { width: 9em; accent-color: var(--mk-gold); margin: 0; }
+.mkp-history { grid-column: 1 / -1; }
+.mkp-history h3 { margin: .4em 0; font: 600 1.12em var(--font-fun); color: var(--mk-text); }
+.mkp-trade { display: grid; grid-template-columns: 7em 5.5em 1fr auto minmax(9em, auto); align-items: baseline; gap: .7em; padding: .35em 0; border-top: 1px solid var(--mk-line); font-variant-numeric: tabular-nums; }
+.mkp-trade strong { color: var(--mk-text); }
+.mkp-trade b, .mkp-trend { text-align: right; white-space: nowrap; }
 
 
 /* Schmal (Handy, 390 px): Fenster fast bildschirmfüllend, Seiten scrollen */
@@ -165,6 +179,10 @@ body.mk-win::before, body.at-monitor::before { display: none !important; } /* di
   .mkb-win .mkp-top { flex-direction: column; align-items: stretch; gap: .9em; }
   .mkb-win .mkp-px { font-size: 2.9em; }
   .mkb-win .mkp-facts { grid-template-columns: 1fr 1fr; gap: .55em; }
+  .mkb-win .mkp-bill { grid-column: 1 / -1; }
+  .mkb-win .mkp-trade { grid-template-columns: auto 1fr auto; gap: .2em .5em; }
+  .mkb-win .mkp-trade > span:nth-child(3) { grid-column: 1 / 3; grid-row: 2; }
+  .mkb-win .mkp-trend { grid-column: 3; grid-row: 2; }
   .mkb-win .mkp-fact { padding: .6em .8em; }
   .mkb-win .mkp-fact b { font-size: 1.15em; }
   .mkb-win .mkp-in .mkp-chart { flex: none; height: 230px; }

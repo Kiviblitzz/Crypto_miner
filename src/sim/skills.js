@@ -352,7 +352,13 @@ export const SKILL_METHODS = {
   limitCancel(id) { const s = this.s, i = (s.limits || []).findIndex((x) => x.id === id); if (i < 0) return false; const l = s.limits.splice(i, 1)[0]; s.wallet[l.coin].ex += l.n; this.dayUpdate(true); return true; },
   limitDay(day) {
     const s = this.s; if (!s.limits?.length) return;
-    for (const l of [...s.limits]) { const p = this.price(l.coin, day); if (!(p >= l.p)) continue; const usd = l.n * p * (1 - this.tradeFee(true)); s.cash += usd; s.stats.sold += usd; s.limits = s.limits.filter((x) => x !== l); this.addEp('g', 10); this.toast(`Limit-Order ausgeführt: ${l.coin} zu ${p.toLocaleString('de-DE', { maximumFractionDigits: p < 10 ? 2 : 0 })} $ · +${Math.round(usd).toLocaleString('de-DE')} $`, 'good', 6000); }
+    for (const l of [...s.limits]) {
+      const p = this.price(l.coin, day); if (!(p >= l.p)) continue;
+      const usd = l.n * p * (1 - this.tradeFee(true));
+      s.cash += usd; s.stats.sold += usd; s.limits = s.limits.filter((x) => x !== l);
+      this.tradeLog(l.coin, 'limit', l.n, p, usd, day);
+      this.addEp('g', 10); this.toast(`Limit-Order ausgeführt: ${l.coin} zu ${p.toLocaleString('de-DE', { maximumFractionDigits: p < 10 ? 2 : 0 })} $ · +${Math.round(usd).toLocaleString('de-DE')} $`, 'good', 6000);
+    }
   },
   // ---------- Großhändler-Kontakt (Nr. 29): Herr Lindqvist macht befristete Sammelangebote (Ereignis 'lq_offer' in events.js) ----------
   // Sichtbarer Festpreis unter Einzelpreis × Menge, eine Woche gültig; geliefert am nächsten Tag per Spedition: in freie Regale, der Rest in den Bestand.

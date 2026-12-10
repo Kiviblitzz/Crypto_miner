@@ -56,6 +56,38 @@ Einzelbilder: `docs/img/umbau/vorher/` und `docs/img/umbau/nachher/` (dort auch 
 9. Neben dem Projekt liegt seit 16:32 Uhr ein zweiter Arbeitsordner `C:\Users\Desktop\Hashwerk-b` (Branch `umbau-b`, Stand `84aaea7`, ohne Änderungen) und eine Datei `Hashwerk-b-npm.log`. Beides gehört zu einer zweiten Claude-Sitzung („Spielumbau: Optik und Mechaniken“), die sich um 20:00 Uhr bei mir gemeldet hat. Sie schreibt, du habest ihr um 16:29 Uhr aufgetragen, bis 21:00 Uhr weiterzumachen und alles zu überarbeiten, und sie nehme sich Fähigkeiten-Baum, Shop und PC-Bau, Börse sowie Jobs, Story und Ereignisse vor. Das ist ihre Angabe, ich kann sie nicht prüfen. Der Ordner hatte um 20:00 Uhr noch keine eigenen Commits und keine Änderungen. Ich habe ihn nicht angefasst.
 10. Letzte Prüfung um 19:43 Uhr auf dem letzten Commit: 262 von 262 Browser-Szenarien, 350 Node-Tests, Langlauf unverändert.
 
+## Nachtrag der zweiten Sitzung (20:00–21:00 Uhr)
+
+Dieser Teil liegt **nur auf dem Branch `umbau-b`** (Ordner `C:\Users\Desktop\Hashwerk-b`), nicht auf `umbau`. Übernehmen geht mit einem Befehl im Projektordner:
+
+```powershell
+git merge --ff-only umbau-b
+```
+
+**Warum so wenig?** Du hast mir um 16:29 Uhr geschrieben, ich solle bis 21:00 Uhr weitermachen und alles überarbeiten. Um ca. 16:50 Uhr wurde meine Sitzung angehalten, weitergelaufen ist sie erst um 20:00 Uhr mit der Meldung der ersten Sitzung. Für Baum, Shop, Börse, Aufträge und Story blieb also eine Stunde statt viereinhalb. „Alles komplett überarbeitet“ ist das nicht.
+
+**Was in der Stunde entstanden ist** (zwei Codex-Worker, von mir geprüft):
+
+| Was | Worker | Geprüft |
+|---|---|---|
+| Börse: Handelsverlauf („Letzte Trades“ mit „seitdem ▲/▼“), eigene Käufe und Verkäufe als Marken im Chart, Halvings als Linie, Feld „Nächste Abrechnung“ mit Fehlbetrag | Astra | Diff gelesen, 13 Browser-Szenarien selbst laufen lassen, Bild angesehen |
+| Morgenkarte: kein „E Schlafen“ mehr über „E weiter“; die Karte bleibt offen, bis du sie schließt | Sol | Diff gelesen, 11 Browser-Szenarien selbst laufen lassen |
+| Tipp-Karte: Taste und Klammer brechen nicht mehr getrennt um | Sol | wie oben |
+| Shop: drei Fehlmeldungen nennen jetzt den Grund statt „Bestellen ging nicht“ | Sol | wie oben, die Meldungen selbst nicht im Spiel ausgelöst |
+
+![Börse mit Handelsverlauf, Halving-Linie und Abrechnungs-Feld](img/umbau/nachher/boerse-verlauf.png)
+
+Das Bild ist nach unten gescrollt, damit der Verlauf zu sehen ist. Der Handelsverlauf schreibt nur mit. Bargeld, Gebühren und Erträge sind unverändert (eigener Node-Test `test/boerse-verlauf.test.mjs`). Der tägliche Auto-Verkauf steht nicht im Verlauf, sonst liefe er voll.
+
+**Sichtung für die große Überarbeitung.** Vier Helfer haben Shop, Baum, Börse und Aufträge im Code gesichtet. Die wichtigsten Schwächen, falls du das fortsetzen willst:
+
+- **Shop und PC-Bau:** Der Konfigurator wählt schon das Beste vor, es gibt keine echte Entscheidung. Der Gebrauchtmarkt ist eine Liste ohne Ansehen oder Handeln. Herr Lindqvist ist als Großhändler angekündigt; ob seine Sammelangebote im Shop auftauchen, konnte der Helfer nicht finden.
+- **Fähigkeiten-Baum:** Jeder Knoten ist eine reine Freischaltung, es gibt keine Wege, die sich ausschließen. Der Tooltip zeigt nur einen Satz, Zahlen und Beschreibung fehlen.
+- **Börse:** Limit-Orders gehen nur zum Verkaufen, Beträge nur in 25/50/100 %.
+- **Aufträge und Story:** 22 Aufträge für sechs Kapitel, Scheitern kostet nichts. In den Wartephasen zwischen den Kapiteln passiert wenig.
+
+Das sind Befunde aus dem Code, nicht aus dem Spielen.
+
 ## Phase 0 – Bestandsaufnahme
 
 **Was ist das Spiel?** HASHWERK ist ein 3D-Krypto-Mining-Tycoon in Ego-Perspektive. Man startet im Oktober 2010 in einer Einzimmerwohnung und baut mit echten Kursen und echter Netz-Schwierigkeit bis zur Fjordhalle (60 MW) auf. Version 0.59.0.

@@ -572,4 +572,38 @@ export const SCENARIOS_BETRIEB = [
         `Morgenkarte ₿ ${shown}, tatsächlicher Zuwachs ₿ ${expected}`);
     },
   },
+  {
+    name: 'morgenkarte-schlafen', title: 'Am Bett bleibt nur „E weiter“, auch nach 16 Sekunden',
+    async run(t) {
+      await t.newGame('normal');
+      t.note('Abkürzung: Abends direkt vor der Matratze, ohne Anlernen. Beide E-Drücke gehen über die Spielsteuerung.');
+      await t.hw(() => {
+        const { game: g, world: w, ui } = window.__hw, s = g.s;
+        g.readLetter('deniz'); g.readLetter('papa');
+        for (const k of Object.keys(s.loose || {})) g.pickUp(k);
+        s.feat = null; s.flags.tutor = 0; s.flags.miningStarted = true;
+        s.frac = 21 / 24; s.opsHours = 21;
+        ui.tipps.setOn(false); ui.setMorning(true); ui.resume(); ui.setSpeed(0);
+        const [x, y, z] = w.room.props.find((p) => p.action === 'sleep').c;
+        w.player.setPose(x + 1.3, z, Math.PI / 2, Math.atan2(y - 1.62, 1.3));
+      });
+      await t.advance(200);
+      const card = t.page.locator('#morning');
+      const prompt = t.page.locator('#prompt');
+      t.check(await prompt.isVisible() && /Schlafen/.test(await prompt.innerText()), 'Am Bett ist „E Schlafen“ vor dem Schlafen sichtbar');
+      await t.page.keyboard.press('KeyE');
+      await card.waitFor({ timeout: 10000 });
+      t.check(!await prompt.isVisible(), 'Bei offener Morgenkarte ist der Benutzen-Hinweis ausgeblendet');
+      await t.advance(1100);
+      t.check(!await prompt.isVisible(), 'Auch nach dem Neuzeichnen bleibt der Benutzen-Hinweis ausgeblendet');
+      await t.wait(16000);
+      t.check(await card.isVisible(), 'Die Morgenkarte ist nach 16 Sekunden Echtzeit noch sichtbar');
+      await t.page.keyboard.press('KeyE');
+      t.check(!await t.page.locator('#morning:not(.out)').isVisible(), 'E schließt die Morgenkarte');
+      t.check(await prompt.isVisible() && /Schlafen/.test(await prompt.innerText()), 'Der Benutzen-Hinweis erscheint sofort wieder');
+      const stayedAwake = await t.hw(() => !window.__hw.ui.sleeping && !document.querySelector('#sleepfx') && !document.querySelector('#toasts')?.textContent.includes('Noch nicht müde'));
+      t.check(stayedAwake, 'E löst weder erneutes Schlafen noch den Hinweis „Noch nicht müde“ aus');
+      await card.waitFor({ state: 'detached' });
+    },
+  },
 ];

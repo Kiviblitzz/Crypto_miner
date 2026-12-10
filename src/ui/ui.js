@@ -675,7 +675,7 @@ export class UI {
   ordered(what) { this.audio?.buy?.(); this.toast(`<b>Bestellt:</b> ${esc(what)} – kommt morgen früh`, 'good', 4000); this.goals(); }
   orderItem(it) {
     const g = this.g, why = g.orderWhy(it); if (why) { this.toast(`${esc(why)}.`, 'bad'); return false; }
-    if (!g.orderPlace(it.id)) { this.toast('Bestellen ging nicht.', 'bad'); return false; }
+    if (!g.orderPlace(it.id)) { this.toast(`${esc(g.orderWhy(PLACEABLE[it.id]) || 'Bestellen ging nicht')}.`, 'bad'); return false; }
     this.ordered(it.name); return true;
   }
   // Monitor in der Wohnung: Online-Shop oder Börse (die Börse ist der Desktop, oben ein Knopf „Shop“ – Market.atPc)
@@ -823,7 +823,8 @@ export class UI {
   toggleBuild() { (this.mk ||= new Market(this)).openTab('shop'); }
   prompt(aim) {
     const el = $('#prompt');
-    if (!aim || this.w.mode !== 'play') { el.classList.add('hidden'); return; }
+    if (this.w.mode !== 'play') this.morningOff?.(); // Beim Wechsel in den Fenster-Modus räumt World.setMode den Hinweis auf.
+    if (!aim || this.w.mode !== 'play' || this.morningOff) { el.classList.add('hidden'); return; }
     if (aim.keep || aim.prop?.action === 'talk') { el.innerHTML = this.promptLife(aim); el.classList.remove('hidden'); return; }
     let html = '';
     if (aim.letter) {
@@ -902,6 +903,7 @@ export class UI {
   setMorning(on) { if (this.pref) this.pref.morning = !!on; this.savePref?.(); this.psSync(); }
   psSync(open = false) { for (const f of this.psApply || []) f(open); const box = $('#pause .pause-set'); if (box) box.classList.toggle('empty', ![...box.children].some((c) => c.style.display !== 'none')); } // Kurzschalter in der Pause nachziehen (nach Änderung in den Einstellungen); open: Pause geht gerade auf – nur dann darf ein Schalter auch verschwinden (nie unter der Maus weg)
   morningCard(day, mined) {
+    if (this.paused || this.anyPanelOpen() || this.mk?.where) return false;
     const g = this.g, s = g.s, p1 = g.price('BTC') || 0, p0 = g.price('BTC', s.day - 7) || p1, ch = p0 > 0 ? (p1 / p0 - 1) * 100 : 0, L = [];
     if (mined >= 0.00001) L.push(`Nachts geschürft: <b>₿ ${fmtCoin(mined)}</b>${mined * p1 >= 0.005 ? ` <span class="hc-d">(≈ ${fmtUSD(mined * p1)})</span>` : ''}`);
     if (p1 > 0 && (g.has('market') || !s.flags.tutor)) L.push(`Bitcoin ${fmtUSD(p1)} <span class="${ch >= 0 ? 'pos' : 'neg'}">${ch >= 0 ? '▲' : '▼'} ${fmtNum(Math.abs(ch), 1)} %</span>`);
@@ -914,11 +916,18 @@ export class UI {
     const el = h(`<div id="morning" class="hcard" title="Weiter mit ${esc(K('use'))}, Leertaste oder Klick"><div class="hc-k">Guten Morgen · ${esc(day)}</div>${L.slice(0, 3).map((t) => `<div class="hc-l">${t}</div>`).join('')}<div class="hc-x">${kbd('use')} weiter</div></div>`);
     document.body.append(el); const t0 = performance.now();
     const sp0 = s.speed || 0; if (sp0 > 1) this.setSpeed(1); // beim Lesen keine Stunden verlieren: kurz Echtzeit, danach wieder das alte Tempo
-    const off = () => { if (this.morningOff !== off) return; this.morningOff = null; clearTimeout(tm); if (sp0 > 1 && this.g.s === s && s.speed === 1) this.setSpeed(sp0); window.removeEventListener('keydown', onKey, true); window.removeEventListener('pointerdown', onPtr, true); el.classList.add('out'); setTimeout(() => el.remove(), 500); };
+    const off = () => {
+      if (this.morningOff !== off) return;
+      this.morningOff = null;
+      if (sp0 > 1 && this.g.s === s && s.speed === 1) this.setSpeed(sp0);
+      window.removeEventListener('keydown', onKey, true); window.removeEventListener('pointerdown', onPtr, true);
+      el.classList.add('out'); setTimeout(() => el.remove(), 500);
+      if (this.w.mode === 'play') this.prompt(this.w.aim);
+    };
     const onKey = (e) => { if (performance.now() - t0 < 400 || e.repeat) return; if (e.key === 'Escape' || keyIs('use', e) || keyIs('speed', e) || e.code === 'Space') { e.preventDefault(); e.stopImmediatePropagation(); off(); } }; // nur die Karte – kein Pausenmenü, kein Tempo, nichts benutzen
     const onPtr = (e) => { if (performance.now() - t0 < 400 || e.button > 0) return; e.preventDefault(); e.stopImmediatePropagation(); off(); };
-    const tm = setTimeout(off, 14000);
     this.morningOff = off; window.addEventListener('keydown', onKey, true); window.addEventListener('pointerdown', onPtr, true);
+    if (this.w.mode === 'play') this.prompt(this.w.aim);
     return true;
   }
   // Was kann man am Monitor? 'both' (Shop und Börse), 'shop', 'market' oder '' – der Shop nur am PC-Monitor in der Wohnung
@@ -2342,7 +2351,11 @@ export class UI {
     if (pm ? !g.orderRoomOk(PLACEABLE[cfg.type]) : !g.slotOk(fac, PLACEABLE[cfg.type])) { this.toast(pm ? `${esc(g.orderWhy(PLACEABLE[cfg.type]) || 'Kein Platz mehr')}.` : 'Kein Platz mehr – Zeit für einen größeren Standort.', 'bad'); return; }
     if (st.price > g.s.cash) { this.toast(`${this.missText(st.price).replace('\n', ' · ')}.`, 'bad'); return; }
     if (pm) { // Paket-Modus: bestellen statt hinstellen – morgen früh vor der Tür, dann „Ausgepackt“ → Aufstellen
-      if (!g.orderBuild(cfg, fac, ready)) { this.toast('Bestellen ging nicht.', 'bad'); return; }
+      if (!g.orderBuild(cfg, fac, ready)) {
+        const blocked = g.buildBlocked(cfg);
+        const why = blocked ? `${blocked} gibt es nicht mehr zu kaufen` : g.orderWhy(PLACEABLE[cfg.type]);
+        this.toast(`${esc(why || 'Bestellen ging nicht')}.`, 'bad'); return;
+      }
       if (this.modalKind === 'config') this.closeModal();
       this.ordered(`${cfg.type === 'tower' ? (ready ? 'Mining-PC' : 'Mining-PC (Bausatz)') : PLACEABLE[cfg.type].name}${ready ? (cfg.type === 'tower' ? '' : ' (fertig bestückt)') : cfg.type === 'tower' ? '' : ' als Bausatz'}${st.n ? ` mit ${st.n}× ${PART[cfg.gpu]?.name || 'Karte'}` : ''}`, ready ? '' : ' Die Teile kommen mit ins Paket.');
       if (document.body.classList.contains('show-build')) this.build(true); return;
