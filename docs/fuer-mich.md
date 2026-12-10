@@ -53,6 +53,8 @@ Einzelbilder: `docs/img/umbau/vorher/` und `docs/img/umbau/nachher/` (dort auch 
 6. Die dritte Runde des kritischen Spielers (19:25–19:33 Uhr, Endstand) hat 14 Funde gemeldet, keiner schwer, keiner behoben. Die wichtigsten: Auf der Morgenkarte stehen „E weiter“ und „E Schlafen“ übereinander; die Karte schließt nach 14 Sekunden von selbst; in der Werkstatt ist das Rolltor auf Ultra dunkler als auf Hoch; in der Halle verdecken Träger und Kabelschienen zwei Schilder; im Keller und im Fjord enden Rohre offen. Ganzer Bericht: `playtest-out/vertreter-bericht-3.md`, Bilder in `playtest-drive/vertreter3/`.
 7. Für die Desktop-Fassung habe ich die Sicherheitsregel für Inhalte (CSP) in `electron/main.cjs` um genau einen Eintrag erweitert: `'wasm-unsafe-eval'` bei `script-src`. Den braucht der Modell-Entpacker (WebAssembly). Fremde Skripte bleiben gesperrt. Commit `84aaea7`, bitte einmal durchsehen.
 8. Der Keller ist auf Ultra bei Tag kühl und eher dunkel. Das ist Absicht (Stimmung), aber Geschmackssache.
+9. Neben dem Projekt liegt seit 16:32 Uhr ein zweiter Arbeitsordner `C:\Users\Desktop\Hashwerk-b` (Branch `umbau-b`, Stand `84aaea7`, ohne Änderungen) und eine Datei `Hashwerk-b-npm.log`. Beides stammt nicht aus dieser Sitzung, ich habe es nicht angefasst.
+10. Letzte Prüfung um 19:43 Uhr auf dem letzten Commit: 262 von 262 Browser-Szenarien, 350 Node-Tests, Langlauf unverändert.
 
 ## Phase 0 – Bestandsaufnahme
 
