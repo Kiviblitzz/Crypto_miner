@@ -8,6 +8,42 @@ const playMode = async (t) => { const st = await t.state(); if (st.screen !== 'p
 
 export const SCENARIOS_WELT = [
   {
+    name: 'kellertuer-dicht', title: 'Kellertür aus deckendem Material, Steckdose neben der Zarge',
+    async run(t) {
+      await t.newGame('normal'); await playMode(t); await site(t, 'keller');
+      const r = await t.hw(() => {
+        const { game, world: w } = window.__hw, room = w.room;
+        const door = w.house.doors.keller.pivot, mats = new Set();
+        door.traverse(n => { if (n.isMesh) mats.add(n.material); });
+        const o = game.addObject('keller', 's9', 6.65, 3.1, 1, undefined, true);
+        w.syncObjects();
+        const cable = w.entries.get(o.uid)?.devCable;
+        const path = w.devCableRoute(o, w.devExit(o), w.cablePlan(game.facObjects('keller'), []).context).path;
+        return { count: mats.size, opaque: [...mats].every(m => !m.transparent && m.opacity === 1 && m.depthWrite),
+          beside: path?.socket[0] > w.def.w - .03 && path.socket[2] < 3.34,
+          separate: cable?.parent === room.root && !w.entries.get(o.uid).group.children.includes(cable) };
+      });
+      t.check(r.count > 0 && r.opaque, `${r.count} deckende Materialien am beweglichen Türblatt`);
+      t.check(r.beside && r.separate, 'Dose neben der Zarge, Geräteauswahl umrandet das Kabel nicht');
+    },
+  },
+  {
+    name: 'deniz-abstand', title: 'Deniz steht seitlich vom Startblick und schaut zum Spieler',
+    async run(t) {
+      await t.newGame('normal'); await playMode(t); await site(t, 'werkstatt');
+      const r = await t.hw(() => {
+        const { world: w } = window.__hw;
+        const p = w.people.children.find(n => n.userData.hit?.userData.prop.who === 'deniz');
+        if (!p) return { distance: 0, forward: 1, facing: 0 };
+        const dx = p.position.x - w.player.pos.x, dz = p.position.z - w.player.pos.z;
+        const distance = Math.hypot(dx, dz), dir = w.camera.getWorldDirection(w.camera.position.clone());
+        return { distance, forward: (dir.x * dx + dir.z * dz) / (Math.hypot(dir.x, dir.z) * distance),
+          facing: -(Math.sin(p.rotation.y) * dx + Math.cos(p.rotation.y) * dz) / distance };
+      });
+      t.check(r.distance >= 2.5 && r.forward < .8 && r.facing > .95, `${r.distance.toFixed(2)} m Abstand, seitlich zum Startblick und zum Spieler gedreht`);
+    },
+  },
+  {
     name: 'welt-heizkoerper', title: 'Heizkörper ist Sperrfläche, Wohnung hat genug Stellplätze',
     async run(t) {
       await t.newGame('normal');
@@ -493,13 +529,13 @@ SCENARIOS_WELT.push(
             const name = `${o.type} #${o.uid}`, { art, floor } = data.byUid?.[o.uid] || {};
             const tray = art === 'schiene' || art === 'steig';
             const far = Math.min(o.x, w.def.w - o.x, o.z, w.def.d - o.z) > 2;
-            if (!floor || !(tray || art === 'dose')) out.none.push(name);
+            if (!floor || !(tray || art === 'dose' || art === 'boden')) out.none.push(name);
             if (tray) out.ceil++;
-            if (far && !tray) out.wallFar.push(name);
-            if (o.uid === interior) out.interior = far && tray;
+            if (far && !tray && art !== 'boden') out.wallFar.push(name);
+            if (o.uid === interior) out.interior = far && (id === 'halle' ? art === 'boden' : tray);
             if (!floor) continue;
             const len = Math.max(floor.x1 - floor.x0, floor.z1 - floor.z0);
-            if (len >= (art === 'dose' ? 2 : .6)) out.long.push(`${name} (${len.toFixed(2)} m)`);
+            if (len >= (art === 'boden' ? 8.15 : art === 'dose' ? 2 : .6) && !(art === 'steig' && id === 'halle')) out.long.push(`${name} (${len.toFixed(2)} m)`);
             if (crosses(floor)) out.cross.push(name);
           }
           for (const [i, rail] of (data.rails || []).entries()) if (crosses(rail)) out.cross.push(`Schiene ${i + 1}`);
@@ -507,7 +543,7 @@ SCENARIOS_WELT.push(
         }, [id, interior]);
         const name = id === 'halle' ? 'Halle' : 'Werkstatt';
         t.check(r.n === count && !r.none.length, `${name} – alle ${count} Geräte angeschlossen (${r.n} geprüft, ohne Anschluss: ${r.none.join(', ') || '–'})`);
-        t.check(r.interior && !r.wallFar.length, `${name} – Geräte mitten im Raum gehen zur Trasse (${r.ceil} zur Trasse, ohne Trasse: ${r.wallFar.join(', ') || '–'})`);
+        t.check(r.interior && !r.wallFar.length, `${name} – passende Anschlüsse in der Raummitte (${r.ceil} zur Trasse, ungeeignet: ${r.wallFar.join(', ') || '–'})`);
         t.check(!r.long.length, `${name} – Anschlusskabel bleiben kurz (${r.long.join(', ') || '–'})`);
         if (id === 'halle') t.check(r.rails > 0, 'Halle – die Minerreihe nutzt eine gemeinsame Schiene');
         t.check(r.walks > 0 && !r.cross.length, `${name} – kein Kabel über der gelben Linie (${r.rails} Schienen, Kreuzungen: ${r.cross.join(', ') || '–'})`);

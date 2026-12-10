@@ -17,6 +17,52 @@ async function stand(t, site) {
 
 export const SCENARIOS_PROGRESSION = [
   {
+    name: 'shop-kein-sprung', title: 'Bestellen bleibt auch nach zwei Klicks an derselben Stelle',
+    viewport: { width: 1366, height: 768 },
+    async run(t) {
+      await stand(t, 'keller');
+      await t.hw(() => {
+        const { game: g, ui } = window.__hw;
+        g.s.day = Math.round(Date.UTC(2017, 3, 28) / 864e5);
+        g.s.flags.parcels = true;
+        g.dayUpdate(true); ui.openShop();
+      });
+      await t.page.locator('#build .cats').getByRole('button', { name: /Miner/ }).click();
+      const buy = t.page.locator('#build [data-id="s9"]').getByRole('button', { name: /Bestellen/ });
+      await buy.waitFor();
+      await t.wait(300);
+      const first = await buy.boundingBox();
+      const count = () => t.hw(() => window.__hw.game.s.orders.flatMap(o => o.items).filter(i => i.type === 's9').length);
+      const before = await count();
+      for (let i = 1; i <= 2; i++) {
+        await t.page.mouse.click(first.x + first.width / 2, first.y + first.height / 2);
+        const next = await buy.boundingBox();
+        t.check(next && Math.abs(first.x - next.x) <= 2 && Math.abs(first.y - next.y) <= 2, `Position nach Bestellung ${i} weicht höchstens 2 px ab`);
+        t.check(await count() === before + i, `Klick ${i} bestellt denselben Miner`);
+      }
+    },
+  },
+  {
+    name: 'shop-nur-verfuegbar', title: 'Der Shop blendet gesperrte Artikel und leere Kategorien aus',
+    async run(t) {
+      await stand(t, 'halle');
+      await t.hw(() => window.__hw.ui.openShop());
+      const cats = t.page.locator('#build .cats button');
+      t.check(!/Betrieb|Roboter/.test((await cats.allTextContents()).join(' ')), 'Reiter mit ausschließlich gesperrten Artikeln fehlen');
+      for (let i = 0; i < await cats.count(); i++) {
+        await cats.nth(i).click();
+        t.check(!await t.page.locator('#build .item.sk-locked').count(), 'Der Reiter zeigt keine gesperrten Artikel');
+      }
+      await t.hw(() => {
+        const { game: g, ui } = window.__hw;
+        g.givePoints(2); g.startLearn('lastwaechter'); ui.build(true);
+      });
+      await t.page.locator('#build .cats').getByRole('button', { name: /Betrieb/ }).click();
+      t.check(await t.page.locator('#build [data-id="lastwaechter"]').isVisible(), 'Der gelernte Artikel erscheint');
+      t.check(!await t.page.locator('#build .item.sk-locked, #build [data-id="vorhang"]').count(), 'Der Vorhang bleibt verborgen');
+    },
+  },
+  {
     name: 'baum-betrieb', title: 'Der Betrieb im Fähigkeitenbaum bei 1366 × 768',
     viewport: { width: 1366, height: 768 },
     async run(t) {

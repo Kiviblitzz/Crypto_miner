@@ -1,11 +1,20 @@
 import { T } from '../i18n/index.js';
 import { breakerHeat, hoursToTrip } from './stromkreis.js';
-import { hourOffset, heatThrottle, stepThermal, throttleDevice } from './thermik.js';
+import { hourOffset, heatThrottle, stepThermal, throttleDevice, HEAT_LIMIT, HEAT_RESTART } from './thermik.js';
+
+function trimIncidents(s) {
+  let extra = s.inc.length - 20;
+  if (extra <= 0) return;
+  s.inc = s.inc.filter(e => {
+    if (e.open || !extra) return true;
+    extra--; return false;
+  });
+}
 
 export const BETRIEB_METHODS = {
   incidentNeedsHand(e) {
     const f = this.s.fac[e.fac];
-    if (!e.open || !f) return false;
+    if (!e.open || !f || e.kind === 'heatPause') return false;
     if (e.kind === 'breaker') return !(f.lastw || (this.knows('robo_schalter') && this.poweredRobis(e.fac).length));
     if (e.kind === 'dust' && this.knows('robo_putzt') && this.poweredRobis(e.fac).length) return false;
     return true;
@@ -14,33 +23,37 @@ export const BETRIEB_METHODS = {
     for (const e of this.s.inc) {
       if (!e.open) continue;
       const sm = this.summary[e.fac];
+      if (e.kind === 'heatPause') {
+        if (!sm?.heatPaused) this.finishIncident(e.kind, e.fac, null);
+        continue;
+      }
       if (e.kind === 'breaker') {
         if (!sm?.circuits[e.ck]?.tripped) this.finishIncident(e.kind, e.fac, e.ck);
         continue;
       }
       const a = sm?.per.get(e.uid);
+      if (a && e.kind === 'dust' && a.dust < 0.8) this.finishIncident(e.kind, e.fac, e.uid);
       if (!a) {
         const to = this.facOf(e.uid);
         if (to && this.summary[to]) e.fac = to;
         else this.finishIncident(e.kind, e.fac, e.uid);
       }
     }
+    trimIncidents(this.s);
   },
-  startIncident(kind, fac, target) {
+  startIncident(kind, fac, target, count) {
     const s = this.s, box = kind === 'breaker';
     const existing = s.inc.find((v) => v.open && v.fac === fac && v.kind === kind && (v.uid ?? v.ck) === target);
     if (existing) return existing;
     const e = { kind, fac, uid: box ? null : target, ck: box ? target : null, day: s.day, hour: s.opsHours, open: true };
+    if (count != null) e.count = count;
     const counts = s.stats.incidents ||= {};
     counts[kind] = (counts[kind] || 0) + 1;
-    if (s.inc.length >= 20) {
-      const i = s.inc.findIndex((v) => !v.open); s.inc.splice(i < 0 ? 0 : i, 1);
-    }
-    s.inc.push(e); this.emit('incident', e); return e;
+    s.inc.push(e); trimIncidents(s); this.emit('incident', e); return e;
   },
   finishIncident(kind, fac, target) {
     const e = this.s.inc?.find((v) => v.open && v.fac === fac && v.kind === kind && (v.uid ?? v.ck) === target);
-    if (e) { e.open = false; this.emit('incidentDone', e); }
+    if (e) { e.open = false; trimIncidents(this.s); this.emit('incidentDone', e); }
   },
   // Ohne Spieluhr rechnet der Tageslauf mit dem stationären Feld.
   opsStep(hours, steady = this.s.speed == null || this.s.speed >= 3) {
@@ -53,6 +66,10 @@ export const BETRIEB_METHODS = {
       if (rest > 0) this.opsStep(rest, steady);
       hours -= rest; this.advanceDay();
     }
+    if (steady) {
+      const sites = s.unlocked.filter(id => this.summary[id]?.heatPending || this.summary[id]?.heatRestart);
+      if (sites.length) this.refreshOpsSites(sites, null);
+    }
     const end = Math.min(24, (s.opsHours || 0) + hours);
     while (s.opsHours < end - 1e-10) {
       const hour = Math.floor(s.opsHours + 1e-10) + 1;
@@ -62,7 +79,13 @@ export const BETRIEB_METHODS = {
       for (const id of s.unlocked) {
         const f = s.fac[id], sm = this.summary?.[id]; if (!sm) continue;
         // Den Temperaturschutz am selben Spielsekundentakt ablesen, auch in langen Bildern.
-        if (!steady && sm.thermalWatch && !(s.day < s.flags.opsGrace)) dt = Math.min(dt, second - s.opsHours);
+        if (!steady && ((sm.thermalWatch && !(s.day < s.flags.opsGrace)) || sm.heatPending || sm.heatRestart)) dt = Math.min(dt, second - s.opsHours);
+        if (steady && sm.thermalWatch && !(s.day < s.flags.opsGrace)) {
+          for (const o of f.objects) {
+            if (o.hotOff && o.coolHours > 0 && o.coolHours < 2)
+              dt = Math.min(dt, 2 - o.coolHours);
+          }
+        }
         for (const c of sm.circuits) {
           const b = f.breakers[c.i];
           if (b.tripped) {
@@ -102,8 +125,8 @@ export const BETRIEB_METHODS = {
             b.tripped = false; b.h = 0.6; b.away = 0; dirty = true;
             this.finishIncident('breaker', id, c.i);
           }
-        } else if (!grace && !sm.tripped) {
-          b.h = breakerHeat(b.h, c.r, dt);
+        } else if (!grace) {
+          b.h = breakerHeat(b.h, sm.mainTrip ? 0 : c.r, dt);
           if (b.h >= 1) {
             b.tripped = true; b.away = 0; dirty = true;
             log.trip = true; log.trips = (log.trips || 0) + 1; f.lastTrip = s.day;
@@ -159,6 +182,7 @@ export const BETRIEB_METHODS = {
       }
       if (!ramp && dt) sm.temp = sm.tempTarget;
       f.temp = sm.temp;
+      if (!steady && probe && ((sm.heatPending && sm.temp >= HEAT_LIMIT) || (sm.heatRestart && sm.temp <= HEAT_RESTART))) dirty = true;
       if (show && Math.round(sm.temp * 10) !== sm.shownTemp) {
         sm.shownTemp = Math.round(sm.temp * 10); refresh = true;
       }
@@ -178,5 +202,17 @@ export const BETRIEB_METHODS = {
   updateSiteSummary(id, previous) {
     const sm = this.summary[id] = this.facSummary(id, this.s.day, null, previous), f = this.s.fac[id];
     f.temp = sm.temp; f.tripped = sm.tripped;
+    const key = 'heatWait:' + id;
+    if (sm.heatRestart) {
+      const runs = {};
+      for (const [uid, a] of sm.per) for (const u of a.units) {
+        if (!u.heatHeld) continue;
+        const group = u.type || (u.dual ? 'dual' : 'main');
+        (runs[uid] ||= {})[group] = u.idle ? 0 : Math.round((u.n || 1) * (u.part ?? 1));
+      }
+      this.s.flags[key] = runs;
+    } else delete this.s.flags[key];
+    if (!sm.heatPaused || sm.heatStopped) this.finishIncident('heatPause', id, null);
+    if (sm.heatStopped) this.startIncident('heatPause', id, null, sm.heatStopped);
   },
 };

@@ -13,6 +13,7 @@ import { FACILITY } from '../data/world.js';
 import { fmtUSD, fmtHash, fmtWatt, fmtDate } from '../sim/game.js';
 import { playMinigame } from './minigame.js';
 import { keyLabel as K, kbd } from '../keys.js';
+import { uiSkala } from './skala.js';
 
 const h = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; };
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -95,9 +96,9 @@ export function skillsMenu(ui, sel = undefined) {
   const L = (LAYOUT ||= layout());
   const v = (ui.skView ||= { k: 1, tx: null, ty: 0, tip: null, pin: false });
   v.tip = null; v.pin = false; v.userPin = false; v.just = null; v.reveal = sel ? GROUP_OF[sel] || sel : null; v.seen = null;
-  const body = h(`<div class="skt" style="position:relative"><div class="skt-head"></div><div class="skt-view" tabindex="0"><div class="skt-foot">Ziehen = verschieben · Rad oder zwei Finger = zoomen · Symbol ${ui.w?.touchMode ? 'antippen' : 'anklicken'} = Details</div></div><div class="skt-tip hidden" role="dialog" style="flex:none;max-height:45%;overflow:auto"></div></div>`);
+  const body = h(`<div class="skt" style="position:relative"><div class="skt-head"></div><div class="skt-view" tabindex="0"></div><div class="skt-tip hidden" role="dialog" style="flex:none;max-height:45%;overflow:auto"></div><div class="skt-foot">Ziehen zum Verschieben · ${ui.w?.touchMode ? 'Zwei Finger zum Zoomen · Tippen für Details' : 'Mausrad zum Zoomen · Klick für Details'}</div></div>`);
   ui.openModal(body, 'skt-card', 'skills');
-  const view = body.querySelector('.skt-view'), tip = body.querySelector('.skt-tip'), foot = view.querySelector('.skt-foot');
+  const view = body.querySelector('.skt-view'), tip = body.querySelector('.skt-tip'), foot = body.querySelector('.skt-foot');
   const svg = sv('svg', { class: 'skt-svg', width: '100%', height: '100%' }), root = sv('g'); svg.append(root); view.prepend(svg);
   const vw = () => view.clientWidth || 900, vh = () => view.clientHeight || 500;
   const clamp = () => { const k = v.k; v.tx = Math.min(vw() / 2 - L.minX * k, Math.max(vw() / 2 - L.maxX * k, v.tx)); v.ty = Math.min(vh() / 2 - L.minY * k, Math.max(vh() / 2 - L.maxY * k, v.ty)); };
@@ -111,24 +112,29 @@ export function skillsMenu(ui, sel = undefined) {
   const open = Object.values(L.N).filter((n) => F.S[n.id].st === 'open' && F.vis.has(n.id)).sort((a, b) => Math.hypot(a.x - L.N[lastN].x, a.y - L.N[lastN].y) - Math.hypot(b.x - L.N[lastN].x, b.y - L.N[lastN].y))[0];
   const tgt = L.N[v.reveal] || (last && g.s.day - known[last] <= 3 ? L.N[lastN] : open || L.N[lastN]);
   const ext = Math.max(...[...F.vis].map((id) => L.N[id].r)) + 90; v.k = Math.max(vw() < 600 ? 0.62 : 0.74, Math.min(1.05, Math.min(vw(), vh()) / (2 * ext))); // aufgedeckten Teil zeigen, Symbole lesbar
+  v.k *= 1 + 0.2 * Math.max(0, Math.min(1, (window.innerHeight - 768) / (1440 - 768)));
   let cx = tgt.x, cy = tgt.y; // passt der aufgedeckte Teil (Knoten, Äste, Namen) ganz hinein, kommt er in die Mitte – sonst der Zielknoten
   try { const bb = root.getBBox(); if (bb.width * v.k <= vw() - 32) cx = bb.x + bb.width / 2; if (bb.height * v.k <= vh() - 48) cy = bb.y + bb.height / 2; } catch (e) { /* ohne Maße: Zielknoten */ }
   v.tx = vw() / 2 - cx * v.k; v.ty = vh() / 2 - cy * v.k; apply();
   if (L.N[v.reveal]) showTip(ui, v.reveal, true);
   // Ziehen, Pinch, Rad, Tippen (Maus, Touch, Stift); Hover zeigt den Tooltip nur mit der Maus
   const pts = new Map(); let moved = 0, pinch = null;
+  const zoomAmZeiger = (x, y, f) => {
+    const r = view.getBoundingClientRect(), skala = uiSkala();
+    zoomAt((x - r.left) / skala, (y - r.top) / skala, f);
+  };
   view.addEventListener('pointerdown', (e) => { view.setPointerCapture?.(e.pointerId); pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); moved = 0; if (pts.size === 2) { const [a, b] = [...pts.values()]; pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), k: v.k }; } });
   view.addEventListener('pointermove', (e) => {
     const p = pts.get(e.pointerId); if (!p) return; const dx = e.clientX - p.x, dy = e.clientY - p.y; p.x = e.clientX; p.y = e.clientY; moved += Math.abs(dx) + Math.abs(dy);
-    if (pts.size === 1) { v.tx += dx; v.ty += dy; apply(); }
-    else if (pts.size === 2 && pinch) { const [a, b] = [...pts.values()], r = view.getBoundingClientRect(), d = Math.hypot(a.x - b.x, a.y - b.y); zoomAt((a.x + b.x) / 2 - r.left, (a.y + b.y) / 2 - r.top, (pinch.k * (d / pinch.d)) / v.k); }
+    if (pts.size === 1) { v.tx += dx / uiSkala(); v.ty += dy / uiSkala(); apply(); }
+    else if (pts.size === 2 && pinch) { const [a, b] = [...pts.values()], d = Math.hypot(a.x - b.x, a.y - b.y); zoomAmZeiger((a.x + b.x) / 2, (a.y + b.y) / 2, (pinch.k * (d / pinch.d)) / v.k); }
   });
   const up = (e) => {
     if (!pts.has(e.pointerId)) return; const wasTap = pts.size === 1 && moved < 8; pts.delete(e.pointerId); if (pts.size < 2) pinch = null; if (!wasTap) return;
     const el = document.elementFromPoint(e.clientX, e.clientY)?.closest?.('[data-sk]'); if (el) { v.just = null; showTip(ui, el.dataset.sk, true); v.userPin = true; ui.audio?.click?.(); } else hideTip(ui, true); // erneut antippen: Stufen-Knoten zeigt die nächste Stufe
   };
   view.addEventListener('pointerup', up); view.addEventListener('pointercancel', (e) => { pts.delete(e.pointerId); pinch = null; });
-  view.addEventListener('wheel', (e) => { e.preventDefault(); const r = view.getBoundingClientRect(); zoomAt(e.clientX - r.left, e.clientY - r.top, e.deltaY < 0 ? 1.12 : 1 / 1.12); }, { passive: false });
+  view.addEventListener('wheel', (e) => { e.preventDefault(); zoomAmZeiger(e.clientX, e.clientY, e.deltaY < 0 ? 1.12 : 1 / 1.12); }, { passive: false });
   view.addEventListener('keydown', (e) => { const st = { ArrowLeft: [60, 0], ArrowRight: [-60, 0], ArrowUp: [0, 60], ArrowDown: [0, -60] }[e.key]; if (st) { v.tx += st[0]; v.ty += st[1]; apply(); e.preventDefault(); } if (e.key === '+' || e.key === '-') zoomAt(vw() / 2, vh() / 2, e.key === '+' ? 1.15 : 1 / 1.15); const n = e.target.closest?.('[data-sk]'); if (n && (e.key === 'Enter' || e.key === ' ')) { v.just = null; v.userPin = true; showTip(ui, n.dataset.sk, true); e.preventDefault(); } });
   tip.addEventListener('pointerenter', () => clearTimeout(v.hideT)); tip.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') hideTip(ui); });
   const resize = new ResizeObserver(() => { if (!body.isConnected) resize.disconnect(); else apply(); });
@@ -243,7 +249,7 @@ function placeTip(ui, fixiert = false) {
     v.ty = Math.max(pad - t * v.k, Math.min(hoch - pad - b * v.k, v.ty));
     T.apply(false);
   };
-  if (fixiert) insBild(view.clientHeight - fuss);
+  if (fixiert) insBild(view.clientHeight);
   const x = v.tx + n.x * v.k, y = v.ty + n.y * v.k;
   const rect = (m) => ({
     l: v.tx + (m.x - radius) * v.k, r: v.tx + (m.x + radius) * v.k,
@@ -269,7 +275,7 @@ function placeTip(ui, fixiert = false) {
   } else {
     const wechselt = el.style.position !== 'static';
     el.style.position = 'static';
-    if (wechselt) insBild(view.clientHeight - fuss);
+    if (wechselt) insBild(view.clientHeight);
   }
 }
 

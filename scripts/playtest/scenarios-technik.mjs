@@ -278,3 +278,92 @@ export const SCENARIOS_TECHNIK = [
     },
   },
 ];
+
+// Vom Mittelgang nach außen, vier Reihen und ein Gang. Der Eingang bleibt frei.
+export function grossfarmReihen(count, blocked = []) {
+  const spots = [];
+  for (let i = 0; i < 80; i++) {
+    const row = i % 2 ? 40 + (i >> 1) : 39 - (i >> 1), z = .25 + row * .5;
+    if (row % 5 === 4 || Math.abs(z - 20) < .5) continue;
+    for (let x = 3.25; x < 64; x += .5) {
+      if (blocked.some(b => b.x0 < x + .25 && b.x1 > x - .25 && b.z0 < z + .25 && b.z1 > z - .25)) continue;
+      spots.push({ x, z, rot: row % 5 < 2 ? 0 : 2 });
+      if (spots.length === count) return spots;
+    }
+  }
+  throw new Error('Zu wenig freie Stellplätze im Fjord');
+}
+
+SCENARIOS_TECHNIK.push({
+  name: 'tech-grossfarm', title: '3.000 laufende S19 im Fjord, Ansehen und halber Abbau',
+  quality: 'high', viewport: { width: 1366, height: 768 },
+  async run(t) {
+    await t.newGame('normal');
+    const blocked = await t.hw(() => {
+      const { game, ui, world } = window.__hw, s = game.s;
+      s.feat = null; s.flags.tutor = 0; s.flags.miningStarted = true; s.loose = {};
+      s.speed = 0; s.day = Math.floor(Date.UTC(2021, 5, 1) / 86400000); s.frac = .5;
+      s.unlocked.push('fjord'); ui.tipps?.setOn(false); ui.resume(); ui.switchSite('fjord', { quiet: true });
+      return world.room.blocked;
+    });
+    const setup = await t.hw(spots => {
+      const { game, world } = window.__hw, s = game.s;
+      s.fac.fjord.objects = spots.map(p => ({ ...p, uid: s.nextUid++, type: 's19', mode: 'on', coin: 'BTC', hp: 100, dust: 0, bought: s.day }));
+      game.dayUpdate(true);
+      const t0 = performance.now(); world.syncObjects();
+      return { ms: performance.now() - t0, running: [...game.summary.fjord.per.values()].filter(a => a.watt > 0).length };
+    }, grossfarmReihen(3000, blocked));
+    t.check(setup.running === 3000, `${setup.running} S19 ziehen Strom`);
+    const finish = () => t.hw(async () => {
+      const w = window.__hw.world; let worst = 0, frames = 0;
+      while (w.buildQueue?.length || w.cablesLeft || w.farm?.dirty || w.farm?.cablesDirty) {
+        if (++frames > 1200) throw new Error('Aufbau bleibt stehen');
+        await new Promise(requestAnimationFrame);
+        const start = performance.now(); w.pumpBuild(); worst = Math.max(worst, performance.now() - start);
+      }
+      return { frames, worst, drawn: w.objGroup.children.reduce((n, o) => n + (o.isInstancedMesh ? o.count : 1), 0) };
+    });
+    const built = await finish();
+    t.check(built.drawn === 3000, `${built.drawn} Geräte in der Szene`);
+    t.note(`syncObjects ${setup.ms.toFixed(1)} ms, ${built.frames} weitere Bilder, längster Aufbauschritt ${Math.max(setup.ms, built.worst).toFixed(1)} ms`);
+    await t.advance(100);
+    const frame = await t.hw(() => {
+      const w = window.__hw.world, info = w.renderer.info, auto = info.autoReset;
+      w.renderFrame(); let calls = 0, triangles = 0, ms = 0;
+      try {
+        info.autoReset = false; w.shadowDirty = true;
+        for (let i = 0; i < 30; i++) {
+          info.reset(); const start = performance.now(); w.renderFrame(); ms += performance.now() - start;
+          calls = Math.max(calls, info.render.calls); triangles = Math.max(triangles, info.render.triangles);
+        }
+      } finally { info.autoReset = auto; }
+      return { calls, triangles, ms: ms / 30 };
+    });
+    t.check(frame.calls <= 600, `Höchstens 600 Draw-Calls, gemessen ${frame.calls}`);
+    t.check(frame.triangles <= 1500000, `Höchstens 1,5 Mio. Dreiecke, gemessen ${frame.triangles}`);
+    t.note(`renderFrame über 30 Bilder im Mittel ${frame.ms.toFixed(2)} ms (Ziel RX 6800: 12 ms)`);
+    await t.shot('volle-halle');
+    const aim = await t.hw(() => {
+      const { game, world: w } = window.__hw;
+      const o = game.facObjects('fjord').find(o => o.x === 32.25 && o.z === 19.25);
+      const y = w.entries.get(o.uid).group.userData.bbox.getCenter(w.player.pos.clone()).y;
+      w.player.setPose(o.x, 20, 0, Math.atan2(y - 1.62, 20 - o.z));
+      w.updateAim();
+      return { uid: o.uid, hit: w.aim?.uid };
+    });
+    t.check(aim.hit === aim.uid && /Swarm S19 Pro/.test(await t.page.locator('#prompt').innerText()), 'Fadenkreuz zeigt den S19 im Mittelgang');
+    await t.press('KeyE');
+    t.check(await t.hw(id => window.__hw.ui.inspUid === id, aim.uid) && await t.page.locator('#inspector').isVisible(), 'E öffnet genau diesen Miner');
+    await t.press('Escape');
+    await t.hw(() => {
+      const { game, world } = window.__hw;
+      game.s.fac.fjord.objects = game.facObjects('fjord').filter((_, i) => i % 2 === 0);
+      game.dayUpdate(true); world.syncObjects();
+    });
+    const rest = await finish();
+    t.check(rest.drawn === 1500 && await t.hw(() => {
+      const { world, game } = window.__hw;
+      return world.entries.size === 1500 && game.facObjects('fjord').every(o => world.entries.has(o.uid));
+    }), `Nach dem Abbau sind dieselben 1.500 Geräte in Spielstand und Szene (${rest.drawn} gezeichnet)`);
+  },
+});

@@ -1,7 +1,7 @@
 /* Tipps (ui/tipps.js), Hilfe in der Pause, Erklärungen an den HUD-Zahlen, Aufträge (ui/jobs.js) */
 
 /* ---------- Tipp-Karte: unten links über den Standort-Reitern, deckt weder Ziel, Fadenkreuz noch Lektionskarte ---------- */
-#tipcard { position: fixed; left: 28px; bottom: 84px; z-index: 29; width: 340px; max-width: calc(100vw - 56px); padding: 12px 16px 11px; border-radius: var(--r-md);
+#tipcard { position: fixed; left: 28px; bottom: 84px; z-index: 29; width: 340px; max-width: calc(var(--ui-breite, 100vw) - 56px); padding: 12px 16px 11px; border-radius: var(--r-md);
   background: var(--glass-strong); -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur); box-shadow: var(--hl), var(--sh-1);
   color: var(--text); animation: tcin var(--normal) cubic-bezier(.2,.7,.2,1); transition: opacity var(--normal), transform var(--normal); }
 #tipcard.out { opacity: 0; transform: translateY(10px); }
@@ -31,7 +31,7 @@ body.help-open #pause .pause-card { visibility: hidden; }
 
 /* ---------- Hilfe (über der Pause, unter den Einstellungen) ---------- */
 #hilfe { position: fixed; inset: 0; z-index: 54; display: grid; place-items: center; padding: 16px; background: var(--scrim); -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur); }
-#hilfe .hl-card { height: auto; max-height: min(720px, calc(100vh - 32px)); }
+#hilfe .hl-card { height: auto; max-height: min(720px, calc(var(--ui-hoehe, 100vh) - 32px)); }
 #hilfe .hl-body { padding-bottom: 18px; }
 #hilfe .hl-sec h3 { margin: 18px 0 6px; font: 700 12px var(--font); letter-spacing: 1.4px; text-transform: uppercase; color: var(--acc); }
 #hilfe .hl-tip { padding: 10px 14px 11px; margin: 0 0 8px; border-radius: var(--r-md); background: var(--surface-1); box-shadow: inset 0 0 0 1px var(--surface-2); }

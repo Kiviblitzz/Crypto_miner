@@ -38,15 +38,15 @@ test('Zwei Zehnerreihen brauchen zwei Schienen, das Einzelgerät bleibt frei', (
   }
 });
 
-test('Eine Zwölferreihe teilt sich, eine Lücke über 1,3 m trennt', () => {
+test('Eine Zwölferreihe teilt sich ohne Zweierrest, eine Lücke über 1,3 m trennt', () => {
   const runs = plan([...row(12, 4), miner(15.5, 4), miner(16.5, 4)]);
-  assert.deepEqual(runs.map(r => r.taps.size), [10, 2, 2]);
+  assert.deepEqual(runs.map(r => r.taps.size), [9, 3]);
 });
 
 test('Eine gelbe Linie oder ein anderes Gerät trennt auch eine enge Reihe', () => {
   const devices = row(4, 4);
   const obstacle = { x0: 4.4, x1: 4.6, z0: 3.2, z1: 4.2 };
-  assert.deepEqual(plan(devices, [obstacle]).map(r => r.taps.size), [2, 2]);
+  assert.deepEqual(plan(devices, [obstacle]).map(r => r.taps.size), []);
 });
 
 test('Eine Reihe in Geräte-Längsrichtung bekommt eine freie seitliche Schiene', () => {
@@ -68,7 +68,7 @@ test('Beide Lampenscheine bleiben auch aus der Nähe unter 12 Prozent der Bildh�
   assert.ok(height(far) > 0 && height(far) < .12);
 });
 
-test('Halle baut ein Mesh mit drei Steigleitungen und behält die Wanddose', () => {
+test('Halle bündelt Kabel in einem Mesh mit zwei Steigleitungen und zwei Bodenanschlüssen', () => {
   const world = Object.assign(Object.create(World.prototype), {
     facId: 'halle', def: { w: 24, d: 16, h: 7 }, buildQueue: [],
     room: { root: new Group(), blocked: [], trays: [{ z: 5.5, x0: .6, x1: 23.4, y: 3.8 }] },
@@ -79,11 +79,11 @@ test('Halle baut ein Mesh mit drei Steigleitungen und behält die Wanddose', () 
   const mesh = world.devCableMesh;
   assert.deepEqual(world.room.root.children, [mesh]);
   assert.deepEqual(mesh.userData.rowSizes, [10, 10]);
-  assert.equal(mesh.userData.risers, 3);
+  assert.equal(mesh.userData.risers, 2);
   const { byUid, rails } = mesh.userData;
-  assert.deepEqual(Object.values(byUid).map(c => c.art), [...Array(20).fill('schiene'), 'steig', 'dose']);
+  assert.deepEqual(Object.values(byUid).map(c => c.art), [...Array(20).fill('schiene'), 'boden', 'boden']);
   assert.ok(byUid[1].floor.z1 - byUid[1].floor.z0 < .6, 'Der Anschluss an die Schiene bleibt kurz');
-  assert.ok(byUid[21].floor.z1 - byUid[21].floor.z0 < .6, 'Der Weg oben zur Trasse zählt nicht zum Bodenstück');
+  assert.ok(byUid[21].floor.x1 - byUid[21].floor.x0 < 2, 'Der Anschluss zum Bodentank bleibt kurz');
   assert.ok(byUid[22].floor.z0 < .04, 'Die Bodenfläche reicht bis zur Wanddose');
   assert.equal(rails.length, 2);
   assert.ok(rails[0].z1 < 3.75 && rails[0].x1 - rails[0].x0 > 9, 'Die Schiene liegt über die ganze Reihenlänge dahinter');
@@ -117,7 +117,7 @@ test('Zwei ASIC-Reihen im Halbmeter-Raster nutzen den freien Platz zwischen den 
   assert.equal(world.devCableMesh.userData.risers, 2);
 });
 
-test('Ein einzelner Miner steigt vor der gelben Linie zur Trasse auf', () => {
+test('Ein einzelner Miner wird vor der gelben Linie zum Bodentank geführt', () => {
   const group = new Group();
   group.position.set(6, 0, 5);
   group.userData.bbox = new Box3(new Vector3(-.07, 0, -.175), new Vector3(.07, .16, .175));
@@ -127,9 +127,27 @@ test('Ein einzelner Miner steigt vor der gelben Linie zur Trasse auf', () => {
       trays: [{ z: 3.5, x0: .6, x1: 23.4, y: 3.8 }] },
   });
   world.syncDevCables([{ uid: 1, type: 's19', rot: 0, x: 6, z: 5 }]);
-  assert.equal(world.devCableMesh?.userData.risers, 1);
+  assert.equal(world.devCableMesh?.userData.risers, 0);
+  assert.equal(world.devCableMesh?.userData.byUid[1].art, 'boden');
   const p = world.devCableMesh.geometry.attributes.position;
-  for (let i = 0; i < p.count; i++) if (p.getY(i) < 1) assert.ok(p.getZ(i) > 4.75);
+  for (let i = 0; i < p.count; i++) assert.ok(p.getY(i) < 1 && p.getZ(i) > 4.75);
+});
+
+test('Ohne Bodentank oder Dose in Reichweite steigt das Schutzrohr an der Säule auf', () => {
+  const blocked = [9, 15, 21].flatMap(x => [6.5, 11.5, 16.5].map(z => ({ x0: x - .12, x1: x + .12, z0: z - .12, z1: z + .12 })));
+  blocked.push({ x0: 21.5, x1: 22.5, z0: 10.245, z1: 11.245, n: 'an der Säule' });
+  const world = Object.assign(Object.create(World.prototype), {
+    facId: 'halle', def: { w: 40, d: 24, h: 7 }, buildQueue: [],
+    room: { root: new Group(), blocked, trays: [{ z: 10.745, x0: .6, x1: 39.4, y: 3.8 }] },
+  });
+  world.syncDevCables([{ uid: 1, type: 's19', rot: 0, x: 12, z: 11 }]);
+  const mesh = world.devCableMesh;
+  assert.equal(mesh.userData.risers, 1);
+  assert.equal(mesh.userData.byUid[1].art, 'steig');
+  const p = mesh.geometry.attributes.position, xs = [];
+  for (let i = 0; i < p.count; i++) if (p.getY(i) > 1 && p.getY(i) < 3.9) xs.push(p.getX(i));
+  assert.ok(xs.length && Math.min(...xs) > 21.77 && Math.max(...xs) < 21.83);
+  assert.ok(Math.max(...xs) - Math.min(...xs) >= .04);
 });
 
 test('Rahmen, ASIC und Tower steigen auch in einem engen Spalt zur Trasse auf', () => {

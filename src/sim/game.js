@@ -11,11 +11,12 @@ import { BILL_EVENTS, BILL_GRACE, LANDLORD, SUPPLIER, PAPA_LOAN_MSG, PAPA_THANKS
 import { CONTACT, CONTACTS, READY_BY, FEE_TIERS } from '../data/contacts.js';
 import { FUTURE, futureModel, ENDLESS_GOALS, EGOAL, ENDLESS_NEWS } from '../data/endless.js';
 import { BTC_HASH, POWER_HOUSEHOLD, GPU_BOOM, MONOLITH_SHARE, DAG_AET, DAG_AEC, seasonOffset, noise, toDay, BTC_PRICE, curve, HALVINGS, BTC_REWARD } from '../data/history.js';
-import { ZUSTAND_METHODS, conditionStage } from './zustand.js';
+import { ZUSTAND_METHODS, conditionStage, insertMiner } from './zustand.js';
 import { BETRIEB_METHODS } from './betrieb.js';
-import { STROMKREIS_METHODS } from './stromkreis.js';
+import { STROMKREIS_METHODS, loadRatio } from './stromkreis.js';
 import { HYDRO } from '../data/strom.js';
-import { THERMIK_METHODS, inletCell, intakeMap, placementScore, heatThrottle, hourOffset, chipTemp } from './thermik.js';
+import { THERMIK_METHODS, inletCell, intakeMap, placementScore, heatThrottle, hourOffset, chipTemp, HEAT_LIMIT, HEAT_RESTART } from './thermik.js';
+import { T } from '../i18n/index.js';
 import { SKILL_METHODS, migrateSkills, skEmpty } from './skills.js'; // Fähigkeiten 2.0: Handgriffe statt Prozent-Boni
 import { XP_POT, BIOSMOD } from '../data/skills.js';
 import { HOME_EVENTS } from '../data/papa.js';
@@ -45,6 +46,8 @@ export const BUILD_FEE = 0.1; // Montageaufschlag für fertig montierte PCs/Rigs
 const RELEASES = [...PLACEABLES, ...PARTS].filter((it) => it.releaseDay > START_DAY && (it.kind === 'device' || it.kind === 'rig' || it.type));
 const BASE_EFF = Math.min(...PLACEABLES.filter((p) => p.kind === 'device' && p.algo === 'sha256').map((p) => p.watt / (p.hash / 1e12))); // bestes J/TH bei Datenende
 const fmtHashS = (h, a) => fmtHash(h, a);
+// Direkte Betriebsschritte können der Anzeigeuhr voraus sein.
+const minedFraction = s => Math.min(1, Math.max(0, s.frac || 0, (s.opsHours || 0) / 24));
 const curveSolar = curve([['2010-01', 3200], ['2013-01', 1900], ['2016-01', 1500], ['2020-01', 1100], ['2023-01', 1000], ['2026-01', 750]], { log: false });
 function rnd(seed) { const x = Math.sin(seed * 12.9898 + 78.233) * 43758.5453; return x - Math.floor(x); }
 function gauss() { let u = 0, v = 0; while (!u) u = Math.random(); while (!v) v = Math.random(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); }
@@ -419,7 +422,7 @@ export class Game {
     this.tutorTick(); // Anlernen: abgelaufene Lektion beenden, nächste einführen
     this.skDue(); // Fähigkeiten: Grundlagen per Handy, Pflicht-Auswege
   }
-  startMining(uid) { const o = this.findObj(uid); if (!o || (o.parts && !(this.isFirstPc(o) ? this.firstReady(o) : this.pcReady(o)))) return false; o.mode = 'auto'; const first = !this.s.flags.miningStarted; this.learned('pcbuild'); if (first) { this.s.mineDay0 = this.s.day; this.s.mineFrac0 = this.s.frac || 0; } this.s.flags.miningStarted = true; this.s.flags.seenPc = true; if (first) this.addXp('mining', 40); if (first && this.s.letters) this.pcIdea(); /* Anlernen ohne Handy: Deniz schreibt am PC, sobald er läuft */ this.checkGoals(); this.dayUpdate(true); this.emit('objects', this.facOf(uid)); return true; }
+  startMining(uid) { const o = this.findObj(uid); if (!o || (o.parts && !(this.isFirstPc(o) ? this.firstReady(o) : this.pcReady(o)))) return false; o.mode = 'auto'; const first = !this.s.flags.miningStarted; this.learned('pcbuild'); if (first) { this.s.mineDay0 = this.s.day; this.s.mineFrac0 = minedFraction(this.s); } this.s.flags.miningStarted = true; this.s.flags.seenPc = true; if (first) this.addXp('mining', 40); if (first && this.s.letters) this.pcIdea(); /* Anlernen ohne Handy: Deniz schreibt am PC, sobald er läuft */ this.checkGoals(); this.dayUpdate(true); this.emit('objects', this.facOf(uid)); return true; }
   // Zentraler Geld-Check: nur kaufen, was wirklich bezahlt werden kann (kein Kauf bei Minus-Konto)
   canAfford(usd) { return Number.isFinite(usd) && usd >= 0 && Number.isFinite(this.s.cash) && this.s.cash >= usd; }
   addObject(facId, type, x, z, rot, parts, free = false) {
@@ -512,8 +515,8 @@ export class Game {
     const def = PLACEABLE[o.type];
     let v = this.itemPrice(def) * 0.5;
     if (o.parts) for (const pid of this.partIds(o)) v += this.itemPrice(PART[pid]) * 0.5 * (pid === o.parts.psu ? this.psuCount(o) : 1); // Doppel-Netzteil zählt doppelt
-    if (o.items) for (const it of o.items) v += this.itemPrice(PLACEABLE[it.id]) * (it.b ? 0.2 : 0.5);
     if (o.broken) v *= 0.4;
+    if (o.items) for (const it of o.items) v += this.itemPrice(PLACEABLE[it.id]) * (it.b ? 0.2 : 0.5);
     return Math.round(v);
   }
   // Verkaufen erlaubt? Den ersten PC in der Wohnung braucht man in Kapitel 1 noch (sonst Sackgasse) – weitere Mining-PCs schon
@@ -523,7 +526,7 @@ export class Game {
   // ---------- Fähigkeiten: lernen durch Tun ----------
   // Alte Schlüssel (hw, mining, trade) → Erfahrungstöpfe Werkstatt, Rechner, Geschäft (Ereignisse, Bonusziele, Fundstücke rufen weiter addXp)
   addXp(k, n, quiet = false) { return this.addEp(XP_POT[k] || k, n, quiet); }
-  creditPending(coin, n) { const s = this.s; if (!(n > 0)) return; s.wallet[coin].ex += n; const n0 = s.accr?.day === s.day && s.accr.coin === coin ? s.accr.n || 0 : 0; s.accr = { day: s.day, f: s.frac, coin, n: n0 + n }; } // n: heute schon gutgeschrieben
+  creditPending(coin, n) { const s = this.s; if (!(n > 0)) return; s.wallet[coin].ex += n; const n0 = s.accr?.day === s.day && s.accr.coin === coin ? s.accr.n || 0 : 0; s.accr = { day: s.day, f: minedFraction(s), coin, n: n0 + n }; } // n: heute schon gutgeschrieben
   // ---------- Ertrag und Strom des laufenden Tages (abschnittsweise, s.mineAcc = { day, f, n: {Coin: Menge}, e: {Standort: [Kosten, kWh, Preis]} }) ----------
   // Coins pro Tag je Coin bei der aktuellen Leistung – wie die Gutschrift in advanceDay (Netzwerte des Folgetags, eigener Anteil von gestern); dazu je Standort kWh pro Tag und Preis
   coinRates() { return this.dayRates().r; }
@@ -548,8 +551,12 @@ export class Game {
   mineMark(old, frac) {
     const s = this.s; if ((!s.flags?.miningStarted && frac == null) || this.advancing) return;
     const nw = this.dayRates(), diff = (x, y) => { for (const k of new Set([...Object.keys(x), ...Object.keys(y)])) { const a = x[k] || 0, b = y[k] || 0; if (Math.abs(a - b) > 1e-9 * Math.max(a, b)) return true; } return false; };
-    if (!diff(old.r, nw.r) && !diff({ ...old.so, $m: old.m || 0 }, { ...nw.so, $m: nw.m || 0 }) && !diff(Object.fromEntries(Object.entries(old.e).map(([k, v]) => [k, v[0] * v[1]])), Object.fromEntries(Object.entries(nw.e).map(([k, v]) => [k, v[0] * v[1]])))) return;
-    const f = Math.min(1, Math.max(0, frac ?? s.frac ?? 0)), acc = s.mineAcc?.day === s.day ? s.mineAcc : (s.mineAcc = { day: s.day, f: 0, n: {}, e: {} });
+    const powerChanged = Object.keys({ ...old.e, ...nw.e }).some(id => {
+      const [kwh, price] = old.e[id] || [0, 0], [next, tariff] = nw.e[id] || [0, 0];
+      return kwh !== next || (kwh > 0 && price !== tariff);
+    });
+    if (!powerChanged && !diff(old.r, nw.r) && !diff({ ...old.so, $m: old.m || 0 }, { ...nw.so, $m: nw.m || 0 })) return;
+    const f = frac == null ? minedFraction(s) : Math.min(1, Math.max(0, frac)), acc = s.mineAcc?.day === s.day ? s.mineAcc : (s.mineAcc = { day: s.day, f: 0, n: {}, e: {} });
     const from = Math.max(s.mineDay0 === s.day ? s.mineFrac0 || 0 : 0, acc.f), k = f - from; acc.e ||= {};
     if (k > 0) {
       for (const [c, v] of Object.entries(old.r)) if (v > 0) acc.n[c] = (acc.n[c] || 0) + v * k;
@@ -562,7 +569,7 @@ export class Game {
   // Heute schon geschürft, aber noch nicht gutgeschrieben: behaltener Anteil (nach Auto-Verkauf), ohne vorab Gutgeschriebenes (creditPending) – für die Anzeige am Bestand
   pendingToday(coin = 'BTC') {
     const s = this.s; if (!s.flags?.miningStarted) return 0;
-    const acc = s.mineAcc?.day === s.day ? s.mineAcc : null, f0 = s.mineDay0 === s.day ? s.mineFrac0 || 0 : 0, f = Math.min(1, Math.max(0, s.frac || 0)), pre = s.accr?.day === s.day && (s.accr.coin || 'BTC') === coin ? s.accr : null;
+    const acc = s.mineAcc?.day === s.day ? s.mineAcc : null, f0 = s.mineDay0 === s.day ? s.mineFrac0 || 0 : 0, f = minedFraction(s), pre = s.accr?.day === s.day && (s.accr.coin || 'BTC') === coin ? s.accr : null;
     const dr = this.dayRates(), rate = Math.max(0, (dr.r[coin] || 0) - (dr.so?.[coin] || 0)), keep = 1 - (s.autoSell?.[coin] || 0); // Solo zählt erst, wenn ein Block gefunden ist
     if (pre && pre.n == null) return rate * keep * Math.max(0, f - Math.max(f0, acc?.f || 0, pre.f || 0)); // vorab gutgeschrieben in alten Ständen: nur ab dann
     const mined = (acc?.n[coin] || 0) + rate * Math.max(0, f - Math.max(f0, acc?.f || 0));
@@ -969,7 +976,7 @@ export class Game {
     n = Math.min(n, this.stockLeft(dev), def.slots - o.items.length); // Kontingent, freie Plätze
     let k = n; while (k > 0 && !this.canAfford(p0 * k)) k--;
     const price = p0;
-    while (added < k) { o.items.push({ id: devId, b: 0 }); this.s.cash -= price; this.s.stats.spentHW += price; added++; }
+    while (added < k) { insertMiner(o, devId); this.s.cash -= price; this.s.stats.spentHW += price; added++; }
     this.stockUse(dev, added);
     if (added) { if (dev.look !== 'fpga' && dev.look !== 'usb') this.s.flags.boughtAsic = true; this.addXp('hw', 2 * added, true); this.dayUpdate(true); this.capWarn(this.facOf(uid)); this.emit('objects', this.facOf(uid)); }
     return added;
@@ -1131,7 +1138,7 @@ export class Game {
   parcelLabel(items) {
     const n = items.reduce((a, it) => a + (it.k === 'place' ? 1 : it.n || 1), 0), it = items[0];
     const ek = this.ekLabel(items); if (ek) return ek; // FPGA-Bausatz (src/sim/skills_einkauf.js)
-    if (n !== 1 || !it) return `${n} Teile`;
+    if (n !== 1 || !it) return `${n} ${items.some((x) => x.k === 'place' || x.k === 'dev') ? 'Sachen' : 'Teile'}`; // Geräte sind keine „Teile“
     if (it.k === 'phone') return 'Handy';
     if (it.k === 'part') return { gpu: 'Grafikkarte', cpu: 'Prozessor', mobo: 'Mainboard', psu: 'Netzteil' }[PART[it.id]?.type] || 'Teil';
     const d = PLACEABLE[it.k === 'dev' ? it.id : it.type]; if (!d) return 'Paket';
@@ -1157,7 +1164,7 @@ export class Game {
       if (it.k === 'part' && PART[it.id]) { this.bagAdd(it.id, it.n); this.freshAdd(it.id, it.n); res.parts += it.n; res.names.push(`${it.n > 1 ? it.n + '× ' : ''}${PART[it.id].name}`); }
       else if (it.k === 'dev' && PLACEABLE[it.id]) {
         const h = this.findObj(it.holder), hd = h && PLACEABLE[h.type]; let n = it.n;
-        if (h?.items && hd?.kind === 'holder') { while (n > 0 && h.items.length < hd.slots) { h.items.push({ id: it.id, b: 0 }); n--; } facs.add(this.facOf(h.uid)); }
+        if (h?.items && hd?.kind === 'holder') { while (n > 0 && h.items.length < hd.slots) { insertMiner(h, it.id); n--; } facs.add(this.facOf(h.uid)); }
         res.dev += it.n - n; for (; n > 0; n--) { this.stockAdd({ type: it.id }); res.place++; } // Regal weg oder voll: einzeln aufstellen
         const d = PLACEABLE[it.id]; if (d.look !== 'fpga' && d.look !== 'usb') s.flags.boughtAsic = true; res.names.push(`${it.n}× ${d.name}`);
       } else if (it.k === 'place' && PLACEABLE[it.type]) { const { k, ...e } = it; this.stockAdd(e); res.place++; res.names.push(this.stockName(e)); }
@@ -1299,7 +1306,7 @@ export class Game {
         const w = d.watt * n * ap, water = def.selfCooled || d.hydro;
         const draw = w * (water ? HYDRO.pump : 1), heat = w * (water ? HYDRO.heat : 1);
         r.watt += draw; r.heat += heat;
-        r.units.push({ hash: { [d.algo]: d.hash * n * ah }, vram: d.vram || 99, w, draw, heat, n });
+        r.units.push({ type: id, hash: { [d.algo]: d.hash * n * ah }, vram: d.vram || 99, w, draw, heat, n });
       }
       if (broken) { r.status = broken === o.items.length ? 'broken' : 'partial'; r.note = `${broken} ${broken === 1 ? 'Gerät' : 'Geräte'} defekt`; }
       if (!o.items.length) { r.status = 'empty'; r.note = 'Leer – Geräte einsetzen'; }
@@ -1353,7 +1360,12 @@ export class Game {
       const a = note ? { watt: 0, cool: 0, heat: 0, units: [], status: 'off', note } : this.analyze(o, day, elecP, facId);
       a.ck = ck; per.set(o.uid, a);
     }
-    this.autoLimit(facId, per, elecP, day, f.lastw ? circuits : null);
+    const prev = previous?.[facId];
+    const realtime = this.s.speed != null && this.s.speed <= 2;
+    // Beim Laden startet das Feld im Gleichgewicht. Eine laufende Wiederanlaufsperre bleibt wirksam.
+    const savedRuns = realtime && previous && !prev && this.s.flags['heatWait:' + facId];
+    const planBefore = savedRuns ? { savedRuns } : realtime ? prev : null;
+    const auto = this.autoLimit(facId, per, elecP, day, f.lastw ? circuits : null, planBefore);
     this.dualPause(per); // Dual-Mining: Zweit-Coin nur, solange die Karten laufen (src/sim/skills_geraete.js)
     for (const o of f.objects) {
       const a = per.get(o.uid);
@@ -1369,16 +1381,16 @@ export class Game {
     const capKw = fd.power[f.power].kw * this.fx('cap', facId);
     const ambient = 21 + fd.ambient + seasonOffset(day) * (fd.style === 'basement' ? 0.4 : 1);
     for (const a of per.values()) circuits[a.ck].watt += a.watt;
-    for (const c of circuits) c.r = c.watt / c.cap;
+    for (const c of circuits) c.r = loadRatio(c.watt, c.cap);
     if (f.lastw) {
       const more = this.shedLoads(per, circuits);
       if (more.size) return this.facSummary(facId, day, new Set([...(shed || []), ...more]), previous);
     }
-    const mainTrip = watt / 1000 > capKw && !(day < this.s.flags.opsGrace);
+    const mainTrip = loadRatio(watt, capKw * 1000) > 1 && !(day < this.s.flags.opsGrace);
     const tripped = mainTrip || circuits.every((c) => c.tripped);
     if (tripped) for (const a of per.values()) a.heat = 0;
     const fieldTarget = this.fieldFor(facId, per, roomCool * mul + add, mul);
-    const prev = previous?.[facId], field = prev?.field ?? fieldTarget, airAmbient = prev?.ambient ?? ambient;
+    const field = prev?.field ?? fieldTarget, airAmbient = prev?.ambient ?? ambient;
     const offset = previous && this.s.speed <= 2 ? hourOffset(this.s.opsHours) : 0;
     let sameTarget = prev?.fieldTarget === fieldTarget && prev.ambientTarget === ambient;
     let sumT = 0, powerT = 0, tMax = airAmbient, thermalWatch = false;
@@ -1414,13 +1426,12 @@ export class Game {
     }
     const tempTarget = powerT ? sumT / powerT : ambient, throttle = this.fx('hash', facId);
     return { watt, heat: tripped ? 0 : heat, cool, rev, per, capKw, tripped, mainTrip, temp: prev?.temp ?? tempTarget,
-      tempTarget, tMax, thermalWatch, ambient: airAmbient, ambientTarget: ambient, field, fieldTarget,
+      tempTarget, tMax, thermalWatch, ...auto, ambient: airAmbient, ambientTarget: ambient, field, fieldTarget,
       fieldStart: sameTarget ? prev.fieldStart : field.dT, fieldRest: sameTarget ? prev.fieldRest : prev ? 1 : 0,
       circuits, lastw: !!f.lastw, throttle, elec: elecP, hashByAlgo };
   }
-  // Auto-Betrieb: nur so viele Geräte hochfahren, wie Anschluss und Kühlung hergeben – rentabelste zuerst,
-  // Drosselung durch Hitze zählt mit. Der Rest pausiert ('full' = Anschluss voll, sonst zu heiß).
-  autoLimit(facId, per, elec, day, circuits = null) {
+  // Erst den rentablen Dauerbetrieb planen. In Echtzeit darf der Raum bis zur Drosselgrenze aufheizen.
+  autoLimit(facId, per, elec, day, circuits = null, prev = null) {
     const f = this.s.fac[facId], fd = FACILITY[facId];
     const capW = fd.power[f.power].kw * this.fx('cap', facId) * 1000, cool0 = fd.baseCool * this.fx('cool', facId), fxh = this.fx('hash', facId);
     const ambient = 21 + fd.ambient + seasonOffset(day) * (fd.style === 'basement' ? 0.4 : 1);
@@ -1433,38 +1444,82 @@ export class Game {
       for (const u of a.units) {
         if (!auto || u.idle) { R += u.rev; continue; }
         const we = u.draw, he = u.heat;
-        cand.push({ a, u, we, he, n: u.n || 1, rev: u.rev, cost: (we / 1000) * 24 * elec }); aw -= we; ah -= he;
+        cand.push({ uid: o.uid, a, u, we, he, n: u.n || 1, rev: u.rev, cost: (we / 1000) * 24 * elec }); aw -= we; ah -= he;
       }
       W += Math.max(0, aw); H += Math.max(0, ah); if (loads) loads[a.ck].watt += Math.max(0, aw);
     }
-    if (!cand.length) return;
+    const auto = { heatPauseSoon: 0, heatPaused: 0, heatPending: false, heatRestart: false, heatStopped: 0 };
+    if (!cand.length) return auto;
     const util = (h) => (coolCap ? Math.min(1, Math.max(0.05, (h - fd.baseCool * 0.6) / coolCap)) : 0);
-    const thr = (h) => { const t = ambient + 12 * ((h + coolW * util(h)) / Math.max(1, cool0 + coolCap)); return t > 38 ? Math.max(0.35, 1 - (t - 38) * 0.05) : 1; };
+    const thr = (h) => heatThrottle(ambient + 12 * ((h + coolW * util(h)) / Math.max(1, cool0 + coolCap)));
     cand.sort((x, y) => (y.rev - y.cost) / (y.we || 1) - (x.rev - x.cost) / (x.we || 1));
     let t0 = thr(H);
-    for (const c of cand) {
-      // Wie viele Geräte der Einheit dürfen laufen? (Regal/Container: auch nur ein Teil)
-      const duty = util(H + c.he), ck = c.a.ck;
+    const fits = (c, n) => {
+      const duty = util(H + c.he * (n / c.n)), ck = c.a.ck;
       let room = capW - W - coolW * duty;
       if (loads) room = Math.min(room, 1.13 * circuits[ck].cap - loads[ck].watt - loads[ck].coolW * duty);
-      const jmax = c.we <= room ? c.n : c.n > 1 ? Math.floor((c.n * Math.max(0, room)) / c.we) : 0;
+      if (!c.we) return room >= 0 ? n : 0;
+      return Math.min(n, Math.floor(loadRatio(c.n * Math.max(0, room), c.we)));
+    };
+    const reserve = (c, n) => {
+      const k = n / c.n;
+      W += c.we * k; H += c.he * k;
+      if (loads) loads[c.a.ck].watt += c.we * k;
+    };
+    for (const c of cand) {
+      const jmax = fits(c, c.n);
       const gain = (j) => { const kk = j / c.n; return (R + c.rev * kk) * thr(H + c.he * kk) * fxh - c.cost * kk - R * t0 * fxh; };
       let j = jmax;
       if (j > 0 && gain(j) < 0) { let best = 0; j = 0; for (let i = 1; i < jmax; i++) { const gi = gain(i); if (gi > best) { best = gi; j = i; } } }
       // Grund: Anschluss voll, echte Hitze – oder lohnt es sich gerade gar nicht (Ereignis drosselt die Hashrate: 'event', sonst 'loss')
-      const k = j / c.n, why = j < jmax ? (c.rev * fxh <= c.cost ? (fxh < 1 ? 'event' : 'loss') : 'heat') : jmax < c.n ? 'full' : '';
-      if (k > 0) { if (loads) loads[ck].watt += c.we * k; W += c.we * k; H += c.he * k; R += c.rev * k; t0 = thr(H); }
+      c.why = j < jmax ? (c.rev * fxh <= c.cost ? (fxh < 1 ? 'event' : 'loss') : 'heat') : jmax < c.n ? 'full' : '';
+      c.plan = j; c.max = jmax;
+      if (j > 0) { reserve(c, j); R += c.rev * (j / c.n); t0 = thr(H); }
+    }
+    // Die geplanten Geräte haben ihren Strom schon reserviert. Nur freie Leistung zum Anheizen nutzen.
+    for (const c of cand) {
+      const { a, u, plan } = c;
+      let run = plan, eligible = plan, why = c.why;
+      if (why === 'heat') {
+        const extra = prev?.per ? fits(c, c.max - plan) : c.max - plan;
+        eligible += extra;
+        if (prev?.temp < HEAT_LIMIT) run = eligible;
+      }
+      const old = prev?.per?.get(c.uid)?.units.find(v => v.type === u.type && v.dual === u.dual);
+      const wasRunning = !old || old.idle ? 0 : Math.round((old.n || 1) * (old.part ?? 1));
+      if (old?.heatHeld) {
+        // Im Regal warten nur die zuvor wegen Hitze pausierten Einschübe auf die Freigabe.
+        const ready = Math.max(wasRunning, eligible - old.heatHeld);
+        run = Math.min(run, prev.temp > HEAT_RESTART ? ready : Math.max(ready, plan));
+      }
+      const saved = prev?.savedRuns?.[c.uid]?.[u.type || (u.dual ? 'dual' : 'main')];
+      if (Number.isInteger(saved) && saved >= 0) run = Math.min(run, saved);
+      if (run !== plan) reserve(c, run - plan);
+      if (run > plan) {
+        auto.heatPending = true;
+        if (!u.dual) { a.willPause = true; auto.heatPauseSoon += run - plan; }
+      }
+      if (run < plan) auto.heatRestart = true;
+      if (run < eligible) {
+        why = 'heat'; u.heatHeld = eligible - run;
+        if (!u.dual) { // Der Zweit-Coin läuft auf derselben Hardware.
+          auto.heatPaused += u.heatHeld;
+          if (prev?.temp >= HEAT_LIMIT && !prev.tripped && wasRunning > run) auto.heatStopped += Math.min(wasRunning - run, u.heatHeld);
+        }
+      } else if (why === 'heat') why = 'full';
+      const k = run / c.n;
       if (k >= 1) continue;
-      const a = c.a, u = c.u; a.watt = Math.max(0, a.watt - c.we * (1 - k)); a.heat = Math.max(0, a.heat - c.he * (1 - k));
+      a.watt = Math.max(0, a.watt - c.we * (1 - k)); a.heat = Math.max(0, a.heat - c.he * (1 - k));
       if (k > 0) { u.rev *= k; u.h *= k; u.part = k; } else { u.idle = true; u.potential = u.rev; u.rev = 0; u.h = 0; }
       a.limit = a.limit === 'full' ? 'full' : why;
     }
-    const NOTE = { full: ['Pausiert: Anschluss voll', 'Teilweise pausiert: Anschluss voll'], heat: ['Pausiert: zu heiß, Drosselung frisst den Ertrag', 'Teilweise pausiert: zu heiß'], event: ['Gedrosselt: ein Ereignis bremst die Hashrate', 'Teilweise gedrosselt: Ereignis'], loss: ['Pausiert: kaum rentabel', 'Teilweise pausiert: kaum rentabel'] };
+    const NOTE = { full: ['Pausiert: Anschluss voll', 'Teilweise pausiert: Anschluss voll'], heat: [T`Pausiert: Raum zu heiß`, T`Teilweise pausiert: Raum zu heiß`], event: ['Gedrosselt: ein Ereignis bremst die Hashrate', 'Teilweise gedrosselt: Ereignis'], loss: ['Pausiert: kaum rentabel', 'Teilweise pausiert: kaum rentabel'] };
     for (const a of per.values()) {
       if (!a.limit) continue; const t = NOTE[a.limit] || NOTE.heat;
       if (a.units.every((u) => u.idle) && (a.status === 'ok' || a.status === 'partial')) { a.status = a.limit === 'full' ? 'full' : 'idle'; a.note = t[0]; }
       else if (!a.note) a.note = t[1];
     }
+    return auto;
   }
   // Warnung beim Kauf: Volllast (alle Geräte an) übersteigt den Anschluss
   capWarn(facId) {
@@ -1472,7 +1527,7 @@ export class Game {
     let w = 0;
     for (const o of f.objects) { const a = sm.per.get(o.uid), def = PLACEABLE[o.type]; if (!a) continue; if (def.kind === 'cooling') { w += a.status === 'off' ? 0 : def.watt; continue; } w += a.watt; for (const u of a.units) if (u.idle || u.part) w += u.draw * (u.idle ? 1 : 1 - u.part); }
     const cap = fd.power[f.power].kw * this.fx('cap', facId) * 1000; this.capWarned ||= {};
-    if (w <= cap) { delete this.capWarned[facId]; return; }
+    if (loadRatio(w, cap) <= 1) { delete this.capWarned[facId]; return; }
     if (this.capWarned[facId] && w < this.capWarned[facId] * 1.5) return; // erst bei deutlich mehr Last erneut warnen
     this.capWarned[facId] = w;
     this.toast(`Volllast ${fmtWatt(w)} – mehr als der Anschluss (${fmtWatt(cap)})`, 'info', 6000);
@@ -1524,6 +1579,8 @@ export class Game {
   advanceDay() {
     const s = this.s, rest = 24 - s.opsHours, keepHeat = s.speed <= 2 && rest < 1e-9;
     this.opsStep(rest, !keepHeat); s.opsHours = 0;
+    // Leistung, Tarife und Ereignisse gehören zum beendeten Tag. Netz und Ausschüttung zum Zahltag.
+    const betrieb = this.summary, revFaktor = this.fx('rev');
     this.advancing = true; // Tageswechsel: keine Abschnitte merken (mineMark), frac gehört hier noch zum alten Tag
     s.day++;
     if (s.day > LAST_DATA_DAY) this.endlessStep();
@@ -1535,18 +1592,17 @@ export class Game {
     // Vorab gutgeschrieben wurde nur der behaltene Anteil eines Coins (s.accr.coin) – Auto-Verkauf und andere Coins laufen voll weiter
     const accrC = s.accr?.day === D ? s.accr.coin || 'BTC' : null, keepK = (c) => (c === accrC && startK > 0 ? Math.max(0, 1 - Math.max(f0, s.accr.f || 0)) / startK : 1);
     let elecCost = 0; const elecBy = {}; // Strom je Standort: läuft über den Monat auf, abgebucht wird am 1. (issueBill)
-    const netOwn = {}, perH = {}, coinPerH = (c) => (perH[c] ??= COIN[c].emission(day) * this.fx('rev') / (this.netHashPay(c, day) + (s.lastNet[c] || 0))); // je Coin einmal pro Tag
+    const netOwn = {}, perH = {}, coinPerH = (c) => (perH[c] ??= COIN[c].emission(day) * revFaktor / (this.netHashPay(c, day) + (s.lastNet[c] || 0))); // je Coin einmal pro Tag
     const soloE = {}; let rentUSD = 0; // Solo-Coins (werden gewürfelt) und Miete in $ (src/sim/skills_geraete.js)
     for (const id of s.unlocked) {
-      const f = s.fac[id], sm = this.facSummary(id, day, null, null);
+      const f = s.fac[id], sm = betrieb[id];
       const wasTripped = f.mainTrip;
       f.tripped = sm.tripped; f.mainTrip = sm.mainTrip; f.temp = sm.temp;
       if (sm.mainTrip && !wasTripped) { this.toast(`Sicherung raus! ${(sm.watt / 1000).toFixed(1)} von ${sm.capKw} kW`, 'bad', 9000); s.flags.everTripped = true; }
       if (!sm.mainTrip && wasTripped) this.toast(`Strom in „${FACILITY[id].name}“ wieder da`, 'good');
       if (sm.tripped) continue;
       const kwh = Math.max(0, (sm.watt / 1000) * 24 - this.solarKwh(id, day)) * segK, ec = kwh * sm.elec; elecCost += ec; elecBy[id] = [ec, kwh, sm.elec]; // segK: ab der letzten Änderung (mineMark)
-      for (const o of f.objects) {
-        const a = sm.per.get(o.uid);
+      for (const a of sm.per.values()) {
         for (const u of a.units) {
           if (u.rent) { rentUSD += this.rentRate(u, day) * sm.throttle * segK; continue; } // Vermieten: Geld statt Coins
           if (!u.coin || !u.rev) continue;

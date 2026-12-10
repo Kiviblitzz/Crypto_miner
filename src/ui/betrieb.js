@@ -13,11 +13,13 @@ const grace = (g) => g.s.flags?.opsGrace > g.s.day;
 const pct = (v) => T`${num(v * 100)} %`;
 const boxLabel = (id) => T`Sicherungskasten · ${FACILITY[id].short}`;
 const isDevice = (o) => ['rig', 'device', 'holder'].includes(PLACEABLE[o.type]?.kind);
-const alarmKind = { main: 'trip', breaker: 'trip', hot: 'heat', unstable: 'fan', fan: 'fan', dust: 'dust' };
+const HEAT_OFF = 46; // Hitzeschutz in src/sim/betrieb.js (opsStep).
+const alarmKind = { main: 'trip', breaker: 'trip', hot: 'heat', heatPause: 'heat', heating: 'heat', unstable: 'fan', fan: 'fan', dust: 'dust' };
 const priority = Object.keys(alarmKind);
 const boxAlarm = (e) => e.kind === 'main' || e.kind === 'breaker';
 const mainTripText = () => T`Hauptsicherung raus`;
 const switchTripText = (name) => T`Schalter ${name} raus`;
+const circuitTone = (sm, c) => sm.mainTrip || c.tripped || c.r >= 1.13 ? 'bad' : c.r >= 1 ? 'warn' : 'ok';
 export function powerOutText(sm, ck) {
   if (sm?.mainTrip) return mainTripText();
   const c = ck == null ? (sm?.tripped && sm.circuits.find((c) => c.tripped)) : sm?.circuits[ck];
@@ -26,17 +28,46 @@ export function powerOutText(sm, ck) {
 
 export function circuitLoad(sm) {
   if (sm.circuits.length < 2) return '';
+  const trip = sm.circuits.find((c) => c.tripped);
+  if (trip) return `<span class="cp circuit-load bad">${esc(switchTripText(trip.name))}</span>`;
   const c = sm.circuits.reduce((a, b) => b.r > a.r ? b : a);
-  const tone = sm.mainTrip || sm.circuits.some((c) => c.tripped) || c.r >= 1.13 ? 'bad' : c.r >= 1 ? 'warn' : 'ok';
+  if (c.r < 0.5) return '';
+  const tone = circuitTone(sm, c);
   return `<span class="cp circuit-load ${tone}">${esc(T`Kreis ${c.name} ${pct(c.r)}`)}</span>`;
 }
 
 function incidents(g) {
-  return (g.s.inc || []).filter((e) => e.open && alarmKind[e.kind] && g.s.unlocked.includes(e.fac) &&
-    (boxAlarm(e) || g.facOf(e.uid) === e.fac));
+  const all = (g.s.inc || []).filter((e) => e.open && alarmKind[e.kind] && g.s.unlocked.includes(e.fac) &&
+    (boxAlarm(e) || e.kind === 'heatPause' || g.facOf(e.uid) === e.fac));
+  for (const fac of g.s.unlocked) {
+    if (g.summary[fac]?.mainTrip) all.push({ kind: 'main', fac, open: true, day: g.s.day, hour: g.s.opsHours });
+  }
+  return all;
+}
+
+function heatWarnings(g) {
+  const warnings = [];
+  for (const fac of g.s.unlocked) {
+    const sm = g.summary[fac];
+    const soon = sm?.heatPauseSoon || 0;
+    if (!soon && !(sm?.temp < HEAT_OFF && sm.tempTarget > HEAT_OFF)) continue;
+    let uid, hottest = -Infinity;
+    for (const [id, a] of sm.per) {
+      if ((!soon || a.willPause) && a.watt > 0 && a.units.length && a.tDev > hottest) { uid = id; hottest = a.tDev; }
+    }
+    if (uid != null) warnings.push({ kind: 'heating', fac, uid, open: true, day: g.s.day, hour: g.s.opsHours, target: sm.tempTarget, soon });
+  }
+  return warnings;
 }
 
 function incidentText(g, e) {
+  const site = FACILITY[e.fac].short;
+  if (e.kind === 'heating') {
+    if (e.soon === 1) return T`${site} wird zu heiß · 1 Gerät pausiert bald`;
+    if (e.soon) return T`${site} wird zu heiß · ${num(e.soon)} Geräte pausieren bald`;
+    return T`${site} heizt auf ${num(e.target)} °C`;
+  }
+  if (e.kind === 'heatPause') return e.count === 1 ? T`${site} zu heiß · 1 Gerät pausiert` : T`${site} zu heiß · ${num(e.count)} Geräte pausiert`;
   const o = e.uid == null ? null : g.findObj(e.uid), d = PLACEABLE[o?.type];
   const name = d?.short || d?.name || T`Gerät`;
   switch (e.kind) {
@@ -54,15 +85,14 @@ function incidentText(g, e) {
 
 export function initBetrieb(ui) {
   const g = ui.g, top = document.getElementById('top'), notices = document.getElementById('notices');
-  const cards = document.getElementById('notice-cards'), toasts = document.getElementById('toasts');
+  const cards = document.getElementById('notice-cards');
   const position = () => {
     const root = document.documentElement;
     root.style.setProperty('--notice-top', `${Math.ceil(top.getBoundingClientRect().bottom + 8)}px`);
     root.style.setProperty('--notice-height', `${Math.ceil(notices.offsetHeight)}px`);
-    root.style.setProperty('--toast-height', `${Math.ceil(toasts.offsetHeight)}px`);
   };
   const resize = new ResizeObserver(position);
-  for (const node of [top, notices, toasts]) resize.observe(node);
+  for (const node of [top, notices]) resize.observe(node);
   // Die Lernkarte wird vom Fähigkeiten-Baum am body angehängt.
   new MutationObserver((changes) => {
     for (const change of changes) for (const node of change.addedNodes) {
@@ -85,13 +115,11 @@ export function initBetrieb(ui) {
   g.on('incidentDone', update);
 }
 
-export function showBrakeAlarm(ui, e) {
-  const g = ui.g;
-  if (grace(g) || !alarmKind[e.kind] || !document.getElementById('notices').checkVisibility() ||
+function pinBrakeAlarm(ui, e) {
+  if (grace(ui.g) || !alarmKind[e.kind] || !document.getElementById('notices').checkVisibility() ||
       ui.w.cine || ui.sleeping || ui.paused || ui.modalKind || ui.mk?.where) return false;
-  const pin = { e, state: g.s };
+  const pin = { e, state: ui.g.s };
   ui.brakeAlarm = pin;
-  ui.sites();
   setTimeout(() => {
     if (ui.brakeAlarm !== pin) return;
     ui.brakeAlarm = null;
@@ -100,35 +128,68 @@ export function showBrakeAlarm(ui, e) {
   return true;
 }
 
+export function showBrakeAlarm(ui, e) {
+  if (!pinBrakeAlarm(ui, e)) return false;
+  ui.sites();
+  return true;
+}
+
 export function updateBetriebHUD(ui, sites) {
-  const g = ui.g, alarm = document.getElementById('alarm');
-  const all = incidents(g);
-  for (const fac of g.s.unlocked) {
-    if (g.summary[fac]?.mainTrip) all.push({ kind: 'main', fac, open: true, day: g.s.day, hour: g.s.opsHours });
-  }
+  const all = incidents(ui.g);
   for (const site of sites.querySelectorAll('.site[data-fac]')) {
     const id = site.dataset.fac;
     betriebSite(ui, site, id, all.filter((e) => e.fac === id));
   }
-  const open = grace(g) ? [] : all.map((e) => ({ e, hand: g.incidentNeedsHand(e) }));
+  updateBetriebAlarm(ui, all);
+}
+
+export function updateBetriebAlarm(ui, all = incidents(ui.g)) {
+  const g = ui.g, s = g.s, alarm = document.getElementById('alarm');
+  const warnings = grace(g) ? [] : heatWarnings(g);
+  const hereWarning = warnings.find((e) => e.fac === s.current);
+  const activePin = () => ui.brakeAlarm?.state === s ? ui.brakeAlarm.e : null;
+  const pin = activePin();
+  if ((!pin || pin.fac !== s.current || pin.kind === 'heating') &&
+      hereWarning && !hereWarning.soon && s.speed > 3 && !s.flags.noBrake && g.incidentNeedsHand(hereWarning)) {
+    // Wie bei echten Vorfällen: denselben Bremsgrund erst nach sechs Spielstunden wieder zulassen.
+    if (ui.heatBrake?.state !== s) ui.heatBrake = { state: s, times: new Map() };
+    const hour = s.day * 24 + s.opsHours, times = ui.heatBrake.times;
+    if (hour - (times.get(s.current) ?? -Infinity) >= 6 && pinBrakeAlarm(ui, hereWarning)) {
+      times.set(s.current, hour);
+      ui.setSpeed(3);
+    }
+  }
+  const open = grace(g) ? [] : [...all, ...warnings].map((e) => ({ e, hand: !e.soon && g.incidentNeedsHand(e) }));
   open.sort((a, b) => Number(b.hand) - Number(a.hand) || priority.indexOf(a.e.kind) - priority.indexOf(b.e.kind) ||
     Number(b.e.fac === g.s.current) - Number(a.e.fac === g.s.current) || b.e.day - a.e.day || b.e.hour - a.e.hour);
-  const pin = ui.brakeAlarm?.state === g.s && ui.brakeAlarm.e;
-  const pinned = pin && pin.fac === g.s.current;
-  const first = pinned ? { e: pin, hand: true } : open[0];
+  const reason = activePin();
+  const pinned = reason?.fac === s.current ? (reason.kind === 'heating' ? hereWarning : reason) : null;
+  if (reason?.kind === 'heating' && !warnings.some((e) => e.fac === reason.fac)) ui.brakeAlarm = null;
+  const first = pinned ? { e: pinned, hand: true } : open[0];
   alarm.classList.toggle('hidden', !first);
   if (!first) { alarm.replaceChildren(); return; }
   const { e, hand } = first, here = e.fac === g.s.current;
   const more = open.length - Number(open.some((item) => item.e === e));
-  const text = `<span class="alarm-icon" aria-hidden="true">!</span><span class="alarm-text">${esc(incidentText(g, e))}</span><span class="alarm-place"> · ${esc(FACILITY[e.fac].short)}</span>${more > 0 ? `<b>${esc(T`+${num(more)}`)}</b>` : ''}`;
+  const heatPause = e.kind === 'heatPause';
+  const place = e.kind === 'heating' || heatPause ? '' : `<span class="alarm-place"> · ${esc(FACILITY[e.fac].short)}</span>`;
+  const text = `<span class="alarm-icon" aria-hidden="true">!</span><span class="alarm-text">${esc(incidentText(g, e))}</span>${place}${more > 0 ? `<b>${esc(T`+${num(more)}`)}</b>` : ''}`;
   alarm.classList.toggle('bad', hand); alarm.classList.toggle('warn', !hand);
-  const markup = here || boxAlarm(e) ? `<button type="button">${text}</button>` : `<span class="alarm-info">${text}</span>`;
+  const markup = here || heatPause || boxAlarm(e) ? `<button type="button">${text}</button>` : `<span class="alarm-info">${text}</span>`;
   if (alarm.dataset.content !== markup || !alarm.firstChild) { alarm.innerHTML = markup; alarm.dataset.content = markup; }
   const b = alarm.querySelector('button');
   if (b) b.onclick = () => {
-    if ((!boxAlarm(e) && e.fac !== g.s.current) || (!pinned && !e.open)) return;
+    if ((!boxAlarm(e) && !heatPause && e.fac !== g.s.current) || (!pinned && !e.open)) return;
     if (ui.mk?.where || document.body.classList.contains('show-build')) ui.resume();
     if (boxAlarm(e)) openBreakerBox(ui, e.fac);
+    else if (heatPause) {
+      const paused = [...(g.summary[e.fac]?.per || [])].find(([, a]) => a.units.some((u) => u.heatHeld > 0));
+      if (!paused) return;
+      if (e.fac !== g.s.current) {
+        // Wie beim entfernten Sicherungskasten: Gerät vom Standort aus ansehen.
+        ui.closeModal();
+        ui.inspect(paused[0]);
+      } else ui.openInspector(paused[0]);
+    }
     else if (g.facOf(e.uid) === e.fac) ui.openInspector(e.uid);
   };
 }
@@ -170,7 +231,7 @@ export function openBreakerBox(ui, facId) {
   let mainHtml, listHtml;
   const draw = () => {
     const sm = g.summary[facId] ?? g.facSummary(facId), f = g.s.fac[facId], cap = sm.capKw * 1000;
-    const mainState = sm.mainTrip ? mainTripText() : T`Hauptanschluss · an`;
+    const mainState = sm.mainTrip ? mainTripText() : T`Hauptsicherung · an`;
     const mainHelp = sm.mainTrip ? `<div>${esc(T`Geräte ausschalten oder drosseln. Der Strom kommt von selbst zurück.`)}</div>` : '';
     const nextMain = `<div class="breaker ${sm.mainTrip ? 'tripped' : 'on'}"><div class="breaker-data">
       <div class="betrieb-line"><b>${esc(mainState)}</b><span>${watts(sm.watt, cap)}</span></div>
@@ -216,9 +277,44 @@ export function openBreakerBox(ui, facId) {
   }, 1000);
 }
 
-function meter(label, value, ratio, tone, note = '') {
-  return `<div class="meter ${tone}"><span>${esc(label)}</span><b>${esc(value)}</b><div class="bar" style="--p:${ratio}" aria-hidden="true"></div>${note ? `<small>${esc(note)}</small>` : ''}</div>`;
+function temperatureText(now, target, hotTarget, decimals, currentTone = '') {
+  const trend = Math.abs(target - now) > 1.5;
+  const current = esc(num(now, trend ? 0 : decimals));
+  if (!trend) return `<span class="${currentTone}">${current} °C</span>`;
+  return `<span class="${currentTone}"><span class="temp-now">${current}</span> °C</span> <span class="temp-arrow${hotTarget > HEAT_OFF ? ' hot' : ''}">${target > now ? '↑' : '↓'}</span> <span class="temp-target">${esc(num(target))}</span>`;
 }
+
+export function siteTemperatureText(sm) {
+  return temperatureText(sm.temp, sm.tempTarget, sm.tempTarget, 0, tempTone(sm.temp));
+}
+
+function meter(label, valueHtml, ratio, tone, note = '', valueClass = '') {
+  return `<div class="meter ${tone}"><span>${esc(label)}</span><b class="${valueClass}">${valueHtml}</b><div class="bar" style="--p:${ratio}" aria-hidden="true"></div>${note ? `<small>${esc(note)}</small>` : ''}</div>`;
+}
+
+function inletText(a) {
+  return temperatureText(a.tIn, a.tInTarget, a.tDevTarget, 1, tempTone(a.tIn));
+}
+
+export function refreshTemperatures(ui) {
+  for (const row of document.querySelectorAll('#sites .site[data-fac] .site-temp')) {
+    const sm = ui.g.summary[row.closest('.site').dataset.fac];
+    if (!sm) continue;
+    const text = siteTemperatureText(sm);
+    if (row.innerHTML !== text) row.innerHTML = text;
+  }
+  const inlet = document.querySelector('#inspector .inlet-temp');
+  if (!inlet || !ui.inspUid) return;
+  const a = ui.g.summary[ui.g.facOf(ui.inspUid)]?.per.get(ui.inspUid);
+  if (!Number.isFinite(a?.tIn)) return;
+  const text = inletText(a);
+  if (inlet.innerHTML !== text) inlet.innerHTML = text;
+  inlet.nextElementSibling.style.setProperty('--p', a.tIn / HEAT_OFF);
+  const tone = `meter inlet ${tempTone(a.tIn)}`;
+  if (inlet.parentElement.className !== tone) inlet.parentElement.className = tone;
+}
+
+const tempTone = (t) => t < 30 ? 'temp-neutral' : t <= 38 ? 'temp-warm' : 'temp-hot';
 
 export function betriebInspect(ui, o, facId, sm, a) {
   const stats = document.getElementById('insp-stats');
@@ -234,9 +330,10 @@ export function betriebInspect(ui, o, facId, sm, a) {
   const canClean = needsCleaning(o), canSwap = g.knows('lueftertausch');
   const fanLabel = !broken && g.canReplaceFan(o) ? (canSwap ? T`Lüfter tauschen` : T`Lüfterservice · ${num(g.repairCost(o))} $`) : '';
   const panel = h(`<section class="betrieb-inspect">
-    <div class="betrieb-meters">${meter(T`Einlass`, T`${num(tIn, 1)} °C`, tIn / 46, tIn <= 27 ? 'ok' : tIn <= 32 ? 'warn' : 'bad')}${meter(T`Staub`, pct(dust), dust, dust >= 0.8 ? 'bad' : dust > 0.15 ? 'warn' : 'ok')}${meter(T`Zustand`, pct(hp / 100), hp / 100, tone, label)}</div>
-    ${sm.circuits.length > 1 ? `<div class="betrieb-line"><span>${esc(c.tripped ? switchTripText(c.name) : T`Kreis ${c.name} · ${pct(c.r)}`)}</span>${targets.length ? `<button class="btn small" data-umstecken aria-expanded="${expanded}">${esc(T`Umstecken`)}</button>` : ''}</div>` : ''}
-    ${targets.length ? `<div class="betrieb-actions${expanded ? '' : ' hidden'}" data-kreise>${targets.map((n) => `<button class="btn small" data-ck="${n.i}">${esc(n.tripped ? switchTripText(n.name) : T`Kreis ${n.name} · ${pct(n.r)}`)}</button>`).join('')}</div>` : ''}
+    <div class="betrieb-meters">${meter(T`Einlass`, inletText(a), tIn / HEAT_OFF, `inlet ${tempTone(tIn)}`, '', 'inlet-temp')}${meter(T`Staub`, esc(pct(dust)), dust, dust >= 0.8 ? 'bad' : dust > 0.15 ? 'warn' : 'ok')}${meter(T`Zustand`, esc(pct(hp / 100)), hp / 100, tone, label)}</div>
+    ${a.willPause ? `<div class="heat-pause-soon">${esc(T`Pausiert bald: Raum wird zu heiß`)}</div>` : ''}
+    ${sm.circuits.length > 1 ? `<div class="betrieb-line"><span class="inspect-circuit ${circuitTone(sm, c)}">${esc(c.tripped ? switchTripText(c.name) : T`Kreis ${c.name} · ${pct(c.r)}`)}</span>${targets.length ? `<button class="btn small" data-umstecken aria-expanded="${expanded}">${esc(T`Umstecken`)}</button>` : ''}</div>` : ''}
+    ${targets.length ? `<div class="betrieb-actions${expanded ? '' : ' hidden'}" data-kreise>${targets.map((n) => `<button class="btn small" data-ck="${n.i}">${esc(n.tripped ? T`Kreis ${n.name} (Schalter raus)` : T`Kreis ${n.name} · ${pct(n.r)}`)}</button>`).join('')}</div>` : ''}
     ${sm.tripped || c.tripped ? `<button class="btn small" data-kasten>${esc(T`Sicherungskasten`)}</button>` : ''}
     <div class="betrieb-actions">${canClean ? `<button class="btn small" data-clean>${esc(T`Sauber machen`)}</button>` : ''}${fanLabel ? `<button class="btn small" data-fan>${esc(fanLabel)}</button>` : ''}</div></section>`);
   stats.after(panel);

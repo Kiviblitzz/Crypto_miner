@@ -8,6 +8,7 @@
 import { TIPPS, TIPP, TIPP_PRIO, TIPP_THEMEN } from '../data/tipps.js';
 import { kbd, is as keyIs, keyLabel, ACTION } from '../keys.js';
 import { fmtUSD, fmtNum, fmtCoin, fmtHash, fmtDate } from '../sim/game.js';
+import { uiSkala } from './skala.js';
 import { FACILITY, START_DAY } from '../data/world.js';
 import { PLACEABLE } from '../data/hardware.js';
 import { carryKg } from '../world/betrieb3d.js';
@@ -123,7 +124,7 @@ export class Tipps {
       waitParcel: !!s.orders?.length && !s.parcels?.length, waitDate: !!$('#goals .goal.wait'),
       night: !(ui.tooEarly?.() ?? true), bedHere: !!bed, bett: bed?.label || 'Bett',
       did, load, broken, robi, jobs: jobList(g),
-      kreise, kreisvoll, geraete, offen: (kind) => !!s.inc?.some((e) => e.open && e.fac === id && e.kind === kind),
+      kreise, kreisvoll, geraete, heatPauseSoon: sm?.heatPauseSoon, offen: (kind) => !!s.inc?.some((e) => e.open && e.fac === id && e.kind === kind),
       einlassMax, gedrosselt, staubMax, stufenZustand, umgesteckt, gewartet, unten, tragbar, taste, datum: fmtDate,
       fee: safe(() => g.tradeFee(), 0) || 0,
       drop: p0 > 0 ? Math.max(0, 1 - p1 / p0) : 0, held: (safe(() => g.coinsHeld('BTC'), 0) || 0) * p1,
@@ -273,9 +274,12 @@ function hudTips(ui) {
     if (!box) { box = h('<div id="hudtip" class="hidden" role="tooltip"></div>'); document.body.append(box); }
     if (box._h !== html) { box.innerHTML = html; box._h = html; }
     box.classList.remove('hidden');
-    const r = cur.getBoundingClientRect(), bw = box.offsetWidth, bh = box.offsetHeight;
-    let x = r.left, y = r.bottom + 10; if (x + bw > innerWidth - 10) x = Math.max(10, r.right - bw); if (y + bh > innerHeight - 10) y = Math.max(10, r.top - bh - 10);
-    box.style.left = `${Math.round(x)}px`; box.style.top = `${Math.round(y)}px`;
+    const r = cur.getBoundingClientRect(), scale = uiSkala(), pad = 10 * scale;
+    const bw = box.offsetWidth * scale, bh = box.offsetHeight * scale;
+    let x = r.left, y = r.bottom + pad;
+    if (x + bw > innerWidth - pad) x = Math.max(pad, Math.min(r.right, innerWidth - pad) - bw);
+    if (y + bh > innerHeight - pad) y = Math.max(pad, r.top - bh - pad);
+    box.style.left = `${x / scale}px`; box.style.top = `${y / scale}px`;
   };
   document.addEventListener('mouseover', (e) => {
     const el = e.target?.closest?.('#st-cash, #st-profit, #st-wallet, #st-btc, #st-nw, #st-hash, #date');

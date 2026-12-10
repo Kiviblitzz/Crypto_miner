@@ -12,6 +12,7 @@ import { FACILITY, UPGRADES } from '../data/world.js';
 import { toDay } from '../data/history.js';
 import { keyLabel as K } from '../keys.js'; // Tasten in Texten nach der Belegung (Einstellungen)
 import { EVENT } from '../data/events.js';
+import { insertMiner } from './zustand.js';
 
 const costOf = (id) => SKILL[id]?.learn.find((w) => w.via === 'pts')?.n || 0;
 const isRig = (o) => PLACEABLE[o?.type]?.kind === 'rig' && !!o.parts;
@@ -391,7 +392,7 @@ export const SKILL_METHODS = {
     for (const dv of L.filter((x) => x.day <= day)) {
       const d = PLACEABLE[dv.id]; if (!d) continue; let n = dv.n, inH = 0; const facs = new Set();
       const sites = [dv.fac, ...s.unlocked.filter((id) => id !== dv.fac).sort((a, b) => FACILITY[b].tier - FACILITY[a].tier)].filter((id) => s.fac[id] && !s.fac[id].mothball);
-      for (const id of sites) { for (const o of s.fac[id].objects) { const hd = PLACEABLE[o.type]; if (hd?.kind !== 'holder' || !o.items) continue; while (n > 0 && o.items.length < hd.slots) { o.items.push({ id: dv.id, b: 0 }); n--; inH++; facs.add(id); } if (!n) break; } if (!n) break; }
+      for (const id of sites) { for (const o of s.fac[id].objects) { const hd = PLACEABLE[o.type]; if (hd?.kind !== 'holder' || !o.items) continue; while (n > 0 && o.items.length < hd.slots) { insertMiner(o, dv.id); n--; inH++; facs.add(id); } if (!n) break; } if (!n) break; }
       for (let i = 0; i < n; i++) this.stockAdd({ type: dv.id });
       s.flags.boughtAsic = true;
       this.contactMsg('lindqvist', `Die Spedition war da: ${dv.n}× ${d.name}${inH ? ` – ${inH === dv.n ? 'alle' : inH} direkt in freie Regale` : ''}${n ? `${inH ? ', ' : ' – '}${n} zum Aufstellen im Bestand (${K('build')})` : ''}. Tack för affären!`);

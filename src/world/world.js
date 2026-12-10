@@ -14,6 +14,7 @@ import { setupSun, shadowQuality, updateShadows, deviceShadows, createLamps, ass
 import { GradeShader, LOOK, skyFragment, protectScreen, DirectGrade } from './gfx/post.js';
 import { setTextureQuality } from './gfx/pbr.js';
 import { farQuality } from './gfx/lod.js';
+import { FarmInstanzen, batchDevice, farmOverview } from './instanzen.js';
 import { SMAAPass } from 'three/examples/jsm/postprocessing/SMAAPass.js';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
@@ -81,6 +82,14 @@ function clearCable(a, b, rects, bounds, margin, own) {
     && !rects.some(r => r !== own && x0 < r.x1 && x1 > r.x0 && z0 < r.z1 && z1 > r.z0);
 }
 
+function clearFloorCable(a, b, route, context, margin) {
+  if (Math.abs(a[0] - b[0]) + Math.abs(a[2] - b[2]) < 1e-5) return true;
+  const start = a[0] === route.f[0] && a[2] === route.f[2];
+  // Am Kabelausgang darf der Kanal am Gehäuse ansetzen. Zur Front darf er nicht durch den Miner laufen.
+  if (start && route.toL(b)[2] > route.toL(a)[2] + 1e-5) return false;
+  return clearCable(a, b, context.obstacles, context.bounds, margin, start ? route.rect : undefined);
+}
+
 // Erst quer zur Gerätefront gruppieren. Für Reihen in Längsrichtung liegt die Schiene seitlich.
 export function planCableRows(devices, rects, bounds) {
   const rows = [], used = new Set(), coord = ['x', '', 'z'];
@@ -118,13 +127,17 @@ export function planCableRows(devices, rects, bounds) {
       for (let j = 0; j < line.length;) {
         let last = j + 1;
         while (last < Math.min(line.length, j + 10) && line[last].o[key] - line[last - 1].o[key] <= 1.31) last++;
+        if (last === j + 10 && line[last] && line[last].o[key] - line[last - 1].o[key] <= 1.31) {
+          if (!line[last + 1] || line[last + 1].o[key] - line[last].o[key] > 1.31) last -= 2;
+          else if (!line[last + 2] || line[last + 2].o[key] - line[last + 1].o[key] > 1.31) last--;
+        }
         let row;
-        while (last > j + 1 && !(row = makeRow(line.slice(j, last), axis, rot))) last--;
+        while (last >= j + 3 && !(row = makeRow(line.slice(j, last), axis, rot))) last--;
         if (row) {
           rows.push(row);
           for (const d of row.taps.keys()) used.add(d);
         }
-        j = last;
+        j = row ? last : j + 1;
       }
     }
   }
@@ -277,7 +290,7 @@ export class World {
     this.quality = q; this.warmRoom = true;
     const r = this.renderer, hi = q === 'high', lo = q === 'low';
     setTextureQuality(q); shadowQuality(this);
-    for (const e of this.entries?.values() || []) farQuality(e.group,lo);
+    for (const e of (this.farm?.details || this.entries)?.values() || []) farQuality(e.group,lo);
     for (const stash of Object.values(this.entryStash || {})) for (const e of stash.values()) farQuality(e.group,lo);
     r.shadowMap.enabled = !lo; r.shadowMap.type = hi ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
     this.pixelBase = Math.min(window.devicePixelRatio, hi ? 1.5 : 1) * (lo ? 0.7 : 1);
@@ -363,7 +376,14 @@ export class World {
     if (this.fpsMon) this.fpsMon.skipUntil = t0 + 2500; // Shader übersetzen und Aufbau verfälschen die Messung
     this.cancelPlacement(); this.select(null); this.onHover?.(null);
     this.clearCableBatch();
-    if (this.room) { this.scene.remove(this.room.root); this.scene.remove(this.outside); if (!this.room.cached) { disposeTree(this.room.root); disposeTree(this.outside); } }
+    this.farm?.dispose(); this.farm = null; this.buildQueue = []; this.cablesLeft = false;
+    if (this.room) {
+      this.scene.remove(this.room.root, this.outside);
+      if (!this.room.cached) {
+        disposeTree(this.room.root);
+        if (this.outside !== this.fjordOutside) disposeTree(this.outside);
+      }
+    }
     // Geräte: Wohnung und Keller behalten ihre Modelle (Wechsel auf der Treppe baut nichts neu), sonst freigeben
     const prevFac = this.facId; this.entryStash ||= {};
     if (HOUSE_OFF[prevFac] && HOUSE_OFF[id]) { for (const e of this.entries.values()) this.objGroup.remove(e.group); this.entryStash[prevFac] = this.entries; this.entries = new Map(); }
@@ -464,7 +484,10 @@ export class World {
       glow.name = 'Lampenschein'; glow.scale.set(.30, .30, 1);
       glow.raycast = () => {}; bulb.add(glow); return glow;
     });
-    built = { room, outside: buildOutside(room.outside, def, off) };
+    // Das feste Fjordpanorama behält sein Vertexfarben-Material auch zwischen Besuchen.
+    const outside = (id === 'fjord' && this.fjordOutside) || buildOutside(room.outside, def, off);
+    if (id === 'fjord') this.fjordOutside = outside;
+    built = { room, outside };
     if (ck) {
       room.cached = true; this.roomCache.set(ck, built);
       const sk = id + (dusty ? '' : ':dusty'), stale = this.roomCache.get(sk); // anderer Zustand desselben Kellers (z. B. nach dem Ausräumen): freigeben
@@ -488,6 +511,27 @@ export class World {
     return { group: g, key: this.objKey(o), sprite: sp, obj: o };
   }
   dropStash() { for (const [k, m] of Object.entries(this.entryStash || {})) { for (const e of m.values()) disposeTree(e.group); delete this.entryStash[k]; } }
+  compileRoom(root) {
+    const r = this.renderer, oldTarget = r.getRenderTarget(), low = this.quality === 'low';
+    const geo = new THREE.BufferGeometry(), lod = lodMat();
+    // compile braucht keine Dreiecke. Die Instanzfarbe schaltet den Shader für die Betriebsleuchte ein.
+    const batch = new THREE.InstancedMesh(geo, low ? lod : [lod, this.outline.depthMaterial], 1);
+    batch.setColorAt(0, new THREE.Color());
+    // Beim Anvisieren trägt das Einzelmodell die Kontur. Die übrigen Geräte füllen deren Tiefenpuffer.
+    batch.add(new THREE.Mesh(geo, low ? lod : [lod, this.outline.depthMaterial, this.outline.prepareMaskMaterial]));
+    root.add(batch);
+    try {
+      r.setRenderTarget(low ? null : this.composer.readBuffer);
+      r.compile(root, this.camera, this.scene);
+      if (this.fjordOutside && this.outside === this.fjordOutside && root !== this.scene) {
+        r.compile(this.outside, this.camera, this.scene);
+      }
+      if (low) {
+        // Die Raumaufnahme nutzt auch auf „niedrig“ ein lineares Zwischenziel.
+        r.setRenderTarget(this.probes.cube); r.compile(batch, this.camera, this.scene);
+      }
+    } finally { root.remove(batch); r.setRenderTarget(oldTarget); }
+  }
   // Andere Hälfte des Hauses vorbereiten: Raum bauen, Geräte modellieren, Shader übersetzen (gleiche Lichtzahl) –
   // so ruckelt der Wechsel mitten auf der Treppe später nicht
   prewarmHouse() {
@@ -506,8 +550,7 @@ export class World {
     // dazu einmal komplett rendern (Schattenkarte, Leuchtrand der Teile, Umgebungsverdeckung)
     const r = this.renderer, prevRT = r.getRenderTarget(), glow = { on: this.glow.enabled, sel: this.glow.selectedObjects };
     try {
-      if (this.quality !== 'low') r.setRenderTarget(this.composer.readBuffer);
-      r.compile(this.scene, this.camera); r.setRenderTarget(prevRT);
+      this.compileRoom(this.scene);
       this.glow.enabled = true; this.glow.selectedObjects = [built.room.root];
       if (this.quality === 'low') { r.render(this.scene, this.camera); this.directGrade.render(r); } else this.composer.render();
     } catch (e) { /* nur Vorwärmen */ }
@@ -834,6 +877,18 @@ export class World {
   // volle Hallen frieren beim Betreten sonst über eine Sekunde ein. Nächste Geräte zuerst.
   syncObjects(budget = Infinity) {
     const objs = this.game.facObjects(this.facId);
+    if (objs.length > 256 && !this.hoff) {
+      const deadline = performance.now() + Math.min(budget, 6);
+      this.farm ||= new FarmInstanzen(this);
+      this.queueFarm(objs);
+      this.pumpFarm(Math.max(0, deadline - performance.now()));
+      return;
+    }
+    if (this.farm) {
+      this.farm.dispose(); this.farm = null; this.clearCableBatch();
+      if (this.selected && !objs.some(o => o.uid === this.selected)) this.select(null);
+      budget = Math.min(budget, 6);
+    }
     const seen = new Set(), t0 = performance.now(), p = this.player.pos;
     const order = budget < Infinity ? objs.map((o) => [o, (o.x - p.x) ** 2 + (o.z - p.z) ** 2]).sort((a, b) => a[1] - b[1]).map((a) => a[0]) : objs;
     this.buildQueue = [];
@@ -858,7 +913,86 @@ export class World {
     this.updateStatus(); this.syncPeople(); if (this.ghostSpec && !this.ghost?.parent?.parent) this.applyGhost();
   }
   // Nachbauen, was syncObjects aus Zeitgründen liegen gelassen hat (pro Bild ein paar Millisekunden)
-  pumpBuild() { if (this.buildQueue?.length || this.cablesLeft) this.syncObjects(8); }
+  pumpBuild() {
+    if (this.farm) this.pumpFarm(5);
+    else if (this.buildQueue?.length || this.cablesLeft) this.syncObjects(8);
+  }
+  queueFarm(objs) {
+    const farm = this.farm, p = this.camera.position, seen = new Set(), counts = new Map(), queue = [], near = [];
+    const keys = objs.map(o => this.objKey(o));
+    for (const key of keys) counts.set(key, (counts.get(key) || 0) + 1);
+    for (let i = 0; i < objs.length; i++) {
+      const o = objs[i], key = keys[i], batch = batchDevice(o, counts.get(key));
+      const e = this.entries.get(o.uid), record = farm.records.get(o.uid);
+      seen.add(o.uid);
+      if (e && (e.key === '__anim' && this.install?.uid === o.uid ||
+          e.key === key && batch === !!record && e.group.position.x === o.x && e.group.position.z === o.z &&
+          e.group.rotation.y === -(o.rot || 0) * Math.PI / 2)) {
+        e.obj = o; if (record) record.obj = o;
+        continue;
+      }
+      const list = (o.x - p.x) ** 2 + (o.z - p.z) ** 2 < 64 ? near : queue;
+      list.push({ o, key, batch });
+    }
+    queue.push(...near);
+    for (const uid of this.entries.keys()) if (!seen.has(uid)) queue.push({ uid });
+    this.buildQueue = queue;
+    if (queue.length) farm.cablesDirty = true;
+    farm.statusPending = true;
+  }
+  pumpFarm(ms) {
+    const farm = this.farm, queue = this.buildQueue, deadline = performance.now() + ms;
+    while (queue.length && performance.now() < deadline) {
+      const { o, key, uid, batch } = queue.pop(), id = o?.uid ?? uid;
+      let e = this.entries.get(id);
+      const record = farm.records.get(id);
+      if (record) {
+        farm.remove(record); e = null;
+      } else if (e && (!o || batch || e.key !== key)) {
+        e.group.removeFromParent(); disposeTree(e.group); this.entries.delete(id); farm.details.delete(id); e = null;
+      }
+      if (!o) { if (this.selected === id) this.select(null); continue; }
+      if (batch) {
+        farm.add(o, key);
+        if (id === this.selected || id === this.placing?.moveUid) this.detailFor(id).group.visible = id !== this.placing?.moveUid;
+        continue;
+      }
+      if (!e) {
+        e = this.makeEntry(o); this.objGroup.add(e.group); this.entries.set(id, e); farm.details.set(id, e);
+        if (o.type === 'robi') { e.bot = buildRobiBot(); e.bot.position.x = .24; e.bot.traverse(m => { m.userData.uid = id; }); e.group.add(e.bot); }
+      }
+      e.obj = o; e.group.position.set(o.x, 0, o.z); e.group.rotation.y = -(o.rot || 0) * Math.PI / 2;
+      e.group.visible = this.placing?.moveUid !== id;
+    }
+    this.updateFarmDetails(deadline);
+    if (queue.length) return;
+    if (farm.statusPending) {
+      farm.statusPending = false; this.updateStatus();
+      if (this.ghostSpec && !this.ghost?.parent?.parent) this.applyGhost();
+    }
+    if (this.empire) return;
+    const p = this.camera.position;
+    if (farm.cablesDirty || !farm.cableAnchor || farm.cableAnchor.distanceToSquared(p) > 2.25) {
+      farm.cablesDirty = false; (farm.cableAnchor ||= new THREE.Vector3()).copy(p);
+      // Auch die nächste Reihe sperrt den Kabelweg, selbst wenn ihre dünnen Kabel schon ausgeblendet sind.
+      const trays = this.room.trays?.length;
+      const objects = [...this.nearObjects(p.x, p.z, trays ? 8 : 14)];
+      const order = [...this.nearObjects(p.x, p.z, 5)].filter(o => trays || farm.details.has(o.uid));
+      farm.cablePlan = this.cablePlan(objects, order);
+      this.cablesLeft = true;
+    }
+    if (this.cablesLeft) this.pumpCables(farm.cablePlan, Math.max(0, deadline - performance.now()));
+  }
+  updateFarmDetails(deadline) {
+    const farm = this.farm;
+    if (!farm || this.empire) return;
+    farm.update(deadline);
+    if (!farm.detailsChanged) return;
+    farm.detailsChanged = false; this.shadowDirty = true;
+    if (!this.room.trays?.length) farm.cablesDirty = true;
+    const sm = this.game.summary[this.facId];
+    if (sm) this.updateDetailStatus(sm);
+  }
   // Netzkabel vom Start-PC (Netzteil hinten) zur Steckdosenleiste unterm Schreibtisch: nur mit Netzteil und solange der Turm
   // nahe am Tisch steht und mit der Rückseite dorthin zeigt (sonst lieber kein Kabel als eins quer durch den Raum)
   syncPcCable(objs) {
@@ -874,12 +1008,10 @@ export class World {
     for (let i = 1; i <= 3; i++) { const t = i / 4, q = [f[0] + dx * t, 0.006, f[2] + dz * t]; if (objs.some((u) => u !== o && (() => { const r = this.rectOf(u); return q[0] > r.x0 && q[0] < r.x1 && q[2] > r.z0 && q[2] < r.z1; })())) return; floor.push(q); }
     const world = [...floor, v, [p[0] - 0.035, 0.006, 0.13], [p[0] - 0.004, 0.03, 0.1], [p[0], 0.056, 0.082], [p[0], 0.054, p[2] + 0.011]];
     const pts = [...local, ...world.map(toL)].map((q) => new THREE.Vector3(...q)), curve = new THREE.CatmullRomCurve3(pts);
-    const geo = mergeGeometries([new THREE.TubeGeometry(curve, Math.min(120, Math.ceil(curve.getLength() / 0.02)), 0.0035, 5), new THREE.BoxGeometry(0.026, 0.018, 0.024).translate(0.05, 0.071, -0.248), new THREE.BoxGeometry(0.026, 0.026, 0.03).translate(...toL([p[0], p[1] + 0.013, p[2]]))]);
+    const geo = mergeGeometries([new THREE.TubeGeometry(curve, Math.min(100, Math.ceil(curve.getLength() / 0.04)), 0.0065, 8), new THREE.BoxGeometry(0.026, 0.018, 0.024).translate(0.05, 0.071, -0.248), new THREE.BoxGeometry(0.026, 0.026, 0.03).translate(...toL([p[0], p[1] + 0.013, p[2]]))]);
     const m = new THREE.Mesh(geo, M.cable()); m.raycast = () => {}; m.receiveShadow = true; e.group.add(m); this.pcCable = m; // beide Stecker gehören zum Kabel
   }
-  // Stromkabel frei stehender Geräte (Miner, Rigs mit Netzteil, Kühlung): hinten raus. Ist eine Wand nah (≤ 1,6 m in Hallen mit Kabeltrasse),
-  // läuft es gerade dorthin in eine Steckdose; sonst hoch in die Kabeltrasse unter der Decke statt quer über den Boden. Bodenkabel laufen nie
-  // unter Geräten, Möbeln, durch Türen oder über Laufwege (room.walkways, z. B. die gelbe Linie in der Werkstatt)
+  // Stromkabel frei stehender Geräte treten hinten aus. Laufwege und Türbereiche bleiben frei.
   devExit(o) {
     const def = PLACEABLE[o.type]; if (!def) return null;
     if (def.kind === 'device') return DEV_EXIT[def.look] ? { pts: DEV_EXIT[def.look] } : null;
@@ -894,14 +1026,22 @@ export class World {
     return null;
   }
   syncDevCables(objs, budget = Infinity, order = objs) {
-    const key = this.facId + '|' + objs.map(o => `${o.uid}:${o.type}:${o.x}:${o.z}:${o.rot}:${o.parts?.psu ? 1 : 0}`).join(',');
+    this.pumpCables(this.cablePlan(objs, order), budget);
+  }
+  cablePlan(objs, order) {
+    let key = this.facId + '|' + objs.map(o => `${o.uid}:${o.type}:${o.x}:${o.z}:${o.rot}:${o.parts?.psu ? 1 : 0}`).join(',');
+    if (this.farm) key += '|' + order.map(o => o.uid).join(',');
     const trays = this.room.trays;
     const rects = new Map(objs.map(o => [o, this.rectOf(o)]));
     const blocked = this.room.blocked.filter(b => !b.walk), walks = this.room.walkways || [];
     const context = { trays, rects, blocked, walks, bounds: { x0: 0, x1: this.def.w, z0: 0, z1: this.def.d } };
+    if (!trays?.length) context.obstacles = [...rects.values(), ...blocked, ...walks, ...(this.room.cableBlocked || [])];
+    return { key, order, context };
+  }
+  pumpCables({ key, order, context }, budget) {
     const t0 = performance.now();
     this.cablesLeft = false;
-    if (trays?.length) {
+    if (context.trays?.length) {
       this.syncCableBatch(key, order, context, t0 + budget);
       return;
     }
@@ -911,22 +1051,34 @@ export class World {
       const ex0 = this.devExit(o);
       const needsCable = ex0 && this.pcCable?.parent !== e.group;
       if (needsCable && performance.now() - t0 > budget) { this.cablesLeft = true; break; }
-      if (e.devCable) { e.group.remove(e.devCable); e.devCable.geometry.dispose(); e.devCable = null; }
+      if (e.devCable) e.detachCable();
       e.devCableKey = key;
       if (!needsCable) continue;
       const route = this.devCableRoute(o, ex0, context);
       const { all, sock } = this.devCableParts(route, null, context);
       const mesh = this.cableMesh(all);
-      if (mesh) { mesh.userData.sock = sock; e.group.add(mesh); e.devCable = mesh; }
+      if (mesh) {
+        mesh.userData.sock = sock;
+        mesh.applyMatrix4(route.matrix);
+        this.room.root.add(mesh); e.devCable = mesh;
+        const group = e.group;
+        e.detachCable = () => {
+          group.removeEventListener('removed', e.detachCable);
+          mesh.removeFromParent(); mesh.geometry.dispose(); e.devCable = null; e.devCableKey = null;
+        };
+        group.addEventListener('removed', e.detachCable);
+        e.devCableKey = key;
+      }
     }
   }
 
-  clearCableBatch() {
-    if (this.devCableMesh) {
+  clearCableBatch(keepMesh = false) {
+    if (this.devCableMesh && !keepMesh) {
       this.devCableMesh.removeFromParent();
-      this.devCableMesh.geometry.dispose();
+      disposeTree(this.devCableMesh);
       this.devCableMesh = null;
     }
+    for (const mesh of this.cableBatch?.segments || []) disposeTree(mesh);
     for (const [g] of this.cableBatch?.parts || []) g.dispose();
     this.cableBatch = null;
   }
@@ -934,7 +1086,7 @@ export class World {
   syncCableBatch(key, order, context, deadline) {
     const omit = this.placing?.moveUid, install = this.install?.uid;
     key += `|${omit ?? ''}|${install ?? ''}`;
-    if (this.cableBatch?.key !== key) this.clearCableBatch();
+    if (this.cableBatch?.key !== key) this.clearCableBatch(!!this.farm && !omit && !install);
     if (this.cableBatch?.done || this.buildQueue.length) return;
     if (performance.now() > deadline) { this.cablesLeft = true; return; }
     if (!this.cableBatch) {
@@ -943,8 +1095,16 @@ export class World {
     }
     const batch = this.cableBatch;
     while (performance.now() < deadline) {
-      if (!batch.steps.next().done) continue;
-      const mesh = this.devCableMesh = this.cableMesh(batch.parts);
+      const done = batch.steps.next().done;
+      if (this.farm && batch.parts.length && (done || batch.parts.length >= 24)) {
+        (batch.segments ||= []).push(this.cableMesh(batch.parts));
+        batch.parts = [];
+      }
+      if (!done) continue;
+      let mesh = this.cableMesh(batch.parts);
+      if (batch.segments) { mesh = new THREE.Group().add(...batch.segments); batch.segments = null; }
+      if (this.devCableMesh) { this.devCableMesh.removeFromParent(); disposeTree(this.devCableMesh); }
+      this.devCableMesh = mesh;
       batch.parts = []; batch.steps = null; batch.done = true;
       if (mesh) {
         mesh.name = 'Gerätekabel';
@@ -990,7 +1150,7 @@ export class World {
         const { min, max } = rail.boundingBox;
         batch.rails.push({ x0: min.x, x1: max.x, z0: min.z, z1: max.z });
         batch.parts.push([rail, M.steel()]);
-        batch.parts.push(...this.trayRiser(end, .015, context.trays));
+        batch.parts.push(...this.trayRiser(end, .022, context.trays));
         batch.risers++;
         batch.rowSizes.push(connections.size);
         for (const [route, tap] of connections) taps.set(route, tap);
@@ -999,9 +1159,9 @@ export class World {
     }
     for (const route of routes) {
       const tap = taps.get(route);
-      const { all, riser, sock } = this.devCableParts(route, tap, context);
-      const art = riser ? 'steig' : tap ? 'schiene' : !route.exitClear ? null
-        : this.room.raisedFloor ? 'boden' : sock ? 'dose' : null;
+      const { all, riser, sock, art: kind } = this.devCableParts(route, tap, context);
+      const art = kind || (riser ? 'steig' : tap ? 'schiene' : !route.exitClear ? null
+        : this.room.raisedFloor ? 'boden' : sock ? 'dose' : null);
       const floor = { x0: Infinity, x1: -Infinity, z0: Infinity, z1: -Infinity };
       for (const [g, material] of all) {
         g.applyMatrix4(route.matrix);
@@ -1029,50 +1189,120 @@ export class World {
   }
 
   devCableRoute(o, ex0, context) {
-    const { w: W, d: D } = this.def, doors = this.room.doors || [];
-    const { trays, rects, bodyRects, blocked, walks, obstacles, bounds } = context;
-    const MAXF = trays?.length ? 1.6 : 8;
-    const inR = (r, x, z, m = .02) => x > r.x0 + m && x < r.x1 - m && z > r.z0 + m && z < r.z1 - m;
+    const { trays, rects, bodyRects, obstacles, bounds } = context;
     const ex = ex0.pts;
     const a = -(o.rot || 0) * Math.PI / 2, c = Math.cos(a), sn = Math.sin(a);
-    const toW = ([x, y, z]) => [o.x + x * c + z * sn, y, o.z - x * sn + z * c], toL = ([x, y, z]) => { const dx = x - o.x, dz = z - o.z; return [dx * c - dz * sn, y, dx * sn + dz * c]; };
-    const f = toW(ex.at(-1)), back = [-sn, -c], rect = (bodyRects || rects).get(o);
-    const walls = [[0, -1, 0, f[0]], [0, 1, 0, W - f[0]], [1, 0, -1, f[2]], [1, 0, 1, D - f[2]]] // [Achse (0 = x), dx, dz, Abstand]
-      .filter((w) => w[3] < MAXF && back[0] * w[1] + back[1] * w[2] > -0.3).sort((p, q) => p[3] - q[3]);
-    let path = null;
-    for (const [ax, dx, dz, dist] of this.room.raisedFloor ? [] : walls) { // Doppelboden (RZ): Strom kommt von unten, siehe unten
-      const end = ax === 0 ? [dx < 0 ? 0.03 : W - 0.03, f[2]] : [f[0], dz < 0 ? 0.03 : D - 0.03];
-      if (doors.some((d) => Math.abs(end[0] - d.c[0]) < d.s[0] / 2 + 0.15 && Math.abs(end[1] - d.c[2]) < d.s[2] / 2 + 0.15)) continue;
-      if (obstacles && !clearCable(f, [end[0], .006, end[1]], obstacles, bounds, .008, rect)) continue;
-      const x0 = Math.min(f[0], end[0]), x1 = Math.max(f[0], end[0]), z0 = Math.min(f[2], end[1]), z1 = Math.max(f[2], end[1]), hit = (r) => r.x1 >= x0 && r.x0 <= x1 && r.z1 >= z0 && r.z0 <= z1;
-      if (walks.some(hit)) continue; // nicht über den Laufweg
-      const nr = [...rects].filter(([u, r]) => u !== o && hit(r)).map(([, r]) => r), nb = blocked.filter(hit); // nur was am Weg liegt (volle Hallen: sonst Hunderte Geräte je Messpunkt)
-      const n = Math.max(2, Math.ceil(dist / 0.1)), pts = []; let ok = true;
-      for (let i = 1; i <= n && ok; i++) { const t = i / n, x = f[0] + (end[0] - f[0]) * t, z = f[2] + (end[1] - f[2]) * t; if (nr.some((r) => inR(r, x, z)) || nb.some((b) => inR(b, x, z, 0))) ok = false; pts.push([x, 0.006, z]); }
-      if (!ok) continue;
-      const wx = ax === 0 ? (dx < 0 ? 0.016 : W - 0.016) : end[0], wz = ax === 0 ? end[1] : (dz < 0 ? 0.016 : D - 0.016);
-      path = { ax, dx, dz, pts: [...pts.slice(0, -1), [end[0], 0.006, end[1]], [ax === 0 ? (end[0] + wx) / 2 : wx, 0.03, ax === 0 ? wz : (end[1] + wz) / 2], [wx, 0.1, wz], [wx, 0.27, wz]], wx, wz };
-      break;
-    }
-
+    const toW = ([x, y, z]) => [o.x + x * c + z * sn, y, o.z - x * sn + z * c];
+    const toL = ([x, y, z]) => { const dx = x - o.x, dz = z - o.z; return [dx * c - dz * sn, y, dx * sn + dz * c]; };
+    const f = toW(ex.at(-1)), rect = (bodyRects || rects).get(o);
     const matrix = new THREE.Matrix4().makeRotationY(a).setPosition(o.x, 0, o.z);
     const points = ex.map(toW);
     const stop = obstacles ? points.slice(1).findIndex((p, i) => !clearCable(points[i], p, obstacles, bounds, .005, rect)) : -1;
-    return { o, ex0, f, toW, toL, rect, matrix, path, exitClear: stop < 0, points, stop };
+    const route = { o, ex0, f, toW, toL, rect, matrix, path: null, exitClear: stop < 0, points, stop };
+    if (route.exitClear && !this.room.raisedFloor && this.def.h < 5) {
+      route.path = this.wallCable(route, context, trays?.length ? 1.6 : 8);
+    }
+    return route;
+  }
+
+  wallCable(route, context, limit, margin = .009) {
+    const { f } = route;
+    const { w, d } = this.def;
+    const doors = this.room.doors || [];
+    const walls = [[0, 0, 1, d], [0, w, -1, d], [2, 0, 1, w], [2, d, -1, w]];
+    walls.sort(([a, x], [b, z]) => Math.abs(f[a] - x) - Math.abs(f[b] - z));
+    let best = null;
+    for (const [axis, wall, inward, length] of walls) {
+      const along = 2 - axis;
+      const atWall = [...f];
+      atWall[axis] = wall + inward * .04;
+      const targets = this.room.cableOutlets?.filter(p => p[axis] === wall) || [];
+      const slot = Math.floor(f[along] / 1.6) * 1.6 + .8;
+      const coords = targets.length ? targets.map(p => p[along])
+        : [slot, slot - 1.6, slot + 1.6].map(v => THREE.MathUtils.clamp(v, .16, length - .16));
+      coords.sort((a, b) => Math.abs(a - f[along]) - Math.abs(b - f[along]));
+      for (const v of coords) {
+        const end = [...atWall]; end[along] = v;
+        const span = Math.abs(f[axis] - atWall[axis]) + Math.abs(v - f[along]);
+        if (span > limit || best && span >= best.span || doors.some(({ c, s }) => Math.abs(end[0] - c[0]) < s[0] / 2 + .19 && Math.abs(end[2] - c[2]) < s[2] / 2 + .19)) continue;
+        if (!clearFloorCable(f, atWall, route, context, margin) || !clearFloorCable(atWall, end, route, context, margin)) continue;
+        const socket = [...end]; socket[axis] = wall + inward * .013; socket[1] = .3;
+        best = { pts: [atWall, end], socket, axis, span };
+        if (margin < .03) return best;
+      }
+    }
+    return best;
+  }
+
+  hallCable(route, context) {
+    const { f } = route, { bounds, obstacles, blocked, trays } = context;
+    const wall = this.wallCable(route, context, 8, .03);
+    let path = wall;
+    let fallback;
+    // Die Stellplatzsperre reicht weiter als der Stahlpfosten, damit man daran vorbeikommt.
+    const cols = blocked.filter(b => b.n === 'an der Säule' || this.facId === 'fjord'
+      && b.x1 - b.x0 === 1 && b.z1 - b.z0 === .5 && (b.z0 === bounds.z0 || b.z1 === bounds.z1));
+    const clear = (a, b) => clearFloorCable(a, b, route, context, .03);
+    const elbow = end => {
+      const a = [f[0], .006, end[2]], b = [end[0], .006, f[2]];
+      return clear(f, a) && clear(a, end) ? a : clear(f, b) && clear(b, end) ? b : null;
+    };
+    for (const col of cols) {
+      const x = (col.x0 + col.x1) / 2, z = (col.z0 + col.z1) / 2;
+      const faces = this.facId === 'fjord' ? [[2, z < this.def.d / 2 ? 1 : -1]] : [[0, 1], [0, -1], [2, 1], [2, -1]];
+      for (const [axis, dir] of faces) {
+        const face = [x, .006, z]; face[axis] = col[(axis === 0 ? 'x' : 'z') + (dir > 0 ? '1' : '0')] + dir * .04;
+        const inset = this.facId === 'fjord' ? .316 : .34;
+        const span = Math.abs(f[0] - face[0]) + Math.abs(f[2] - face[2]) + inset;
+        const corner = elbow(face);
+        if (!corner) continue;
+        const foot = [...face]; foot[axis] -= dir * inset;
+        const socket = [...foot]; socket[axis] -= dir * .012; socket[1] = .3;
+        const via = { pts: [corner, face, foot], socket, axis, span, foot };
+        if (span <= 8 && (!path || span < path.span)) path = via;
+        if (!fallback || span < fallback.span) fallback = via;
+      }
+    }
+    // Bodentanks liegen in den freien Feldern zwischen den gelben Linien.
+    const dz = this.facId === 'halle' ? 5 : 4, offset = this.facId === 'halle' ? 1.5 : 2;
+    const gx = Math.floor(f[0] / 6) * 6 + 3, gz = Math.round((f[2] - offset) / dz) * dz + offset;
+    for (const x of [gx, gx - 6, gx + 6]) for (const z of [gz, gz - dz, gz + dz]) {
+      const tank = [x, .006, z], span = Math.abs(x - f[0]) + Math.abs(z - f[2]);
+      if (span > 8 || path && span >= path.span || !clearCable(tank, tank, obstacles, bounds, .09)) continue;
+      const corner = elbow(tank);
+      if (corner) path = { pts: [corner, tank], tank, span };
+    }
+    if (!path) {
+      if (!fallback) return null;
+      const { pts, foot } = fallback;
+      return { pts, riser: this.trayRiser(foot, .022, trays) };
+    }
+    return path;
   }
 
   devCableParts(route, tap, context) {
-    const { o, ex0, f, toW, toL, rect, matrix, path, exitClear } = route;
-    const { trays, bounds, obstacles } = context, { w: W, d: D, h: H } = this.def;
-    const ex = ex0.pts;
+    const { o, ex0, toW, toL, rect, matrix, exitClear } = route;
+    const { trays, bounds, obstacles } = context, H = this.def.h;
+    const hall = H >= 5 && trays?.length && !this.room.raisedFloor;
+    let ex = ex0.pts, f = route.f;
+    if (hall && !tap) {
+      let end = exitClear ? ex.length - 1 : route.stop;
+      while (end >= 0 && !clearCable(route.points[end], route.points[end], obstacles, bounds, .03, rect)) end--;
+      if (end >= 0 && end < ex.length - 1) {
+        const [x, , z] = ex[end];
+        ex = [...ex.slice(0, end + 1), [x, .006, z]];
+        f = toW(ex.at(-1));
+      }
+    }
+    const path = hall && (exitClear || ex !== ex0.pts) && !tap ? this.hallCable({ ...route, f }, context) : route.path;
     const geos = [], parts = [], local = ex.map((q) => new THREE.Vector3(...q));
     const inv = matrix.clone().invert();
     let riser = 0;
     const tightExit = trays?.length && !this.room.raisedFloor && !tap && !path
       && !clearCable(f, f, obstacles, bounds, .012, rect);
-    if (!exitClear || tightExit) {
+    if (!exitClear && !path || tightExit) {
       // Im engen Spalt direkt aufsteigen, bei Bedarf schon am Stecker.
-      if (this.room.raisedFloor) return { all: [], riser };
+      if (this.room.raisedFloor || hall || !trays?.length) return { all: [], riser };
       const radius = .0045;
       for (let i = exitClear ? route.points.length - 1 : route.stop; i >= 0; i--) {
         const base = route.points[i];
@@ -1096,14 +1326,36 @@ export class World {
       curve.add(new THREE.QuadraticBezierCurve3(local[1], local[2], p));
       geos.push(new THREE.TubeGeometry(curve, 12, .004, 5));
     } else if (path) {
-      const pts = [...local, ...path.pts.map((q) => new THREE.Vector3(...toL(q)))], curve = new THREE.CatmullRomCurve3(pts, false, 'centripetal');
-      geos.push(new THREE.TubeGeometry(curve, Math.min(200, Math.ceil(curve.getLength() / 0.03)), 0.004, 5).deleteAttribute('uv'));
-      const out = [path.ax === 0 ? -path.dx : 0, 0, path.ax === 0 ? 0 : -path.dz]; // zeigt von der Wand in den Raum
-      const sock = new THREE.BoxGeometry(path.ax === 0 ? 0.014 : 0.08, 0.08, path.ax === 0 ? 0.08 : 0.014), plug = new THREE.BoxGeometry(path.ax === 0 ? 0.026 : 0.034, 0.036, path.ax === 0 ? 0.034 : 0.026);
-      const wallX = path.ax === 0 ? (path.dx < 0 ? 0 : W) : path.wx, wallZ = path.ax === 0 ? path.wz : (path.dz < 0 ? 0 : D);
-      sock.translate(wallX + out[0] * 0.007, 0.3, wallZ + out[2] * 0.007); plug.translate(wallX + out[0] * 0.026, 0.29, wallZ + out[2] * 0.026);
-      sock.applyMatrix4(inv); plug.applyMatrix4(inv); sock.deleteAttribute('uv'); plug.deleteAttribute('uv');
-      geos.push(plug); parts.push([sock, M.white()]);
+      const { pts, socket, axis, tank } = path;
+      if (hall) {
+        const lead = new THREE.CatmullRomCurve3(local, false, 'centripetal');
+        geos.push(new THREE.TubeGeometry(lead, 12, .0065, 8));
+        let a = f, segment = 0;
+        for (const b of pts) {
+          const dx = Math.abs(b[0] - a[0]), dz = Math.abs(b[2] - a[2]);
+          if (dx + dz > .001) {
+            const h = .016 + segment++ * .0004;
+            const channel = new THREE.BoxGeometry(dx + .06, h, dz + .06).translate((a[0] + b[0]) / 2, h / 2, (a[2] + b[2]) / 2);
+            geos.push(channel.applyMatrix4(inv));
+          }
+          a = b;
+        }
+        if (tank) parts.push([new THREE.BoxGeometry(.16, .025, .14).translate(tank[0], .013, tank[2]).applyMatrix4(inv), M.darkMetal()]);
+        if (path.riser) { riser = 1; parts.push(...path.riser.map(([g, m]) => [g.applyMatrix4(inv), m])); }
+      } else {
+        const tail = [...pts, [socket[0], .035, socket[2]], [socket[0], .13, socket[2]], [socket[0], .27, socket[2]]];
+        local.at(-1).y = .009;
+        const curve = new THREE.CatmullRomCurve3([...local, ...tail.map(([x, y, z]) => new THREE.Vector3(...toL([x, Math.max(.009, y), z])))], false, 'centripetal');
+        geos.push(new THREE.TubeGeometry(curve, Math.min(100, Math.ceil(curve.getLength() / .055)), .0065, 8));
+      }
+      if (socket) {
+        const sock = new THREE.BoxGeometry(axis === 0 ? .022 : .08, .08, axis === 0 ? .08 : .022);
+        parts.push([sock.translate(...socket).applyMatrix4(inv), M.white()]);
+        if (hall) {
+          const end = pts.at(-1), drop = new THREE.BoxGeometry(.045, .28, .045).translate(end[0], .14, end[2]);
+          geos.push(drop.applyMatrix4(inv));
+        }
+      }
     } else if (this.room.raisedFloor) { // RZ: durch eine Kabeldurchführung direkt hinterm Gerät in den Doppelboden (wie in echten Rechenzentren)
       const [x, , z] = ex.at(-1), drop = toW([x, -.02, z - .07]);
       const dz = clearCable(f, drop, obstacles, bounds, .06, rect) ? .07 : 0;
@@ -1112,7 +1364,7 @@ export class World {
       if (dz || clearCable(f, f, obstacles, bounds, .06, rect)) {
         parts.push([new THREE.BoxGeometry(0.12, 0.008, 0.07).translate(x, 0.004, z - dz).deleteAttribute('uv'), M.black()]); // Bürstenleiste im Bodenfeld
       }
-    } else if (trays?.length) { // hoch in die nächste Trasse: hinterm Gerät senkrecht nach oben, unter der Decke hinüber, in die Wanne
+    } else if (trays?.length && !hall) { // Kurze Steigleitung unter der Werkstattdecke
       riser = 1;
       const t = trays.reduce((b, q) => (Math.abs(q.z - f[2]) < Math.abs(b.z - f[2]) ? q : b));
       const p1 = ex[1], zb = ex[ex.length - 1][2], j = ((o.uid * 7919) % 9) * 0.011; // kleiner Versatz: parallele Kabel liegen nicht ineinander
@@ -1128,10 +1380,12 @@ export class World {
       const box = new THREE.BoxGeometry(0.1, 0.05, 0.07).translate(last[0] + 0.1, t.y + 0.035, last[2] + 0.05).applyMatrix4(inv).deleteAttribute('uv'); // Steckdose auf der Trasse
       parts.push([box, M.white()]);
     } else { // keine freie Wand: Kabel endet als Rolle hinter dem Gerät
-      const [x, , z] = ex[ex.length - 1], curve = new THREE.CatmullRomCurve3([...local, new THREE.Vector3(x, 0.006, z - 0.12)]);
-      geos.push(new THREE.TubeGeometry(curve, 24, 0.004, 5).deleteAttribute('uv'), new THREE.TorusGeometry(0.06, 0.006, 5, 18).rotateX(Math.PI / 2).translate(x, 0.008, z - 0.18).deleteAttribute('uv'));
+      local.at(-1).y = .009;
+      const [x, , z] = ex.at(-1), curve = new THREE.CatmullRomCurve3([...local, new THREE.Vector3(x, .009, z - .12)]);
+      geos.push(new THREE.TubeGeometry(curve, 24, .0065, 8), new THREE.TorusGeometry(.06, .0065, 8, 18).rotateX(Math.PI / 2).translate(x, .009, z - .18));
     }
-    return { all: [...geos.map(g => [g, M.cable()]), ...parts], sock: parts.length > 0, riser };
+    return { all: [...geos.map(g => [g, M.cable()]), ...parts], sock: !!path?.socket || parts.length > 0, riser,
+      art: hall && path && !riser ? 'boden' : null };
   }
 
   trayRiser(base, radius, trays) {
@@ -1139,7 +1393,7 @@ export class World {
     const tray = trays.reduce((a, b) => Math.abs(z - a.z) <= Math.abs(z - b.z) ? a : b);
     const runY = Math.min(this.def.h - .06, tray.y + .16);
     const tx = THREE.MathUtils.clamp(x, tray.x0 + .08, tray.x1 - .08);
-    const points = [base, [x, runY, z], [tx, runY, tray.z], [tx, tray.y + .02, tray.z]];
+    const points = [base, [x, runY, z], [tx, runY, z], [tx, runY, tray.z], [tx, tray.y + .02, tray.z]];
     const cable = [], up = new THREE.Vector3(0, 1, 0);
     for (let i = 1; i < points.length; i++) {
       const a = new THREE.Vector3(...points[i - 1]), b = new THREE.Vector3(...points[i]);
@@ -1147,16 +1401,28 @@ export class World {
       if (length < 1e-4) continue;
       const q = new THREE.Quaternion().setFromUnitVectors(up, axis.normalize());
       const m = new THREE.Matrix4().makeRotationFromQuaternion(q).setPosition(a.lerp(b, .5));
-      cable.push([new THREE.CylinderGeometry(radius, radius, length + radius, 6).applyMatrix4(m), M.cable()]);
+      cable.push([new THREE.CylinderGeometry(radius, radius, length + radius, 8).applyMatrix4(m), M.cable()]);
     }
     return cable;
   }
   updateStatus() {
     const sm = this.game.summary[this.facId]; if (!sm) return;
+    this.farm?.status(sm);
+    this.updateDetailStatus(sm);
+    if (this.selected) this.refreshSelBox();
+    this.syncPeople();
+    if (this.heatMode) this.updateHeat();
+    this.updateSolar(); this.updateSeason();
+    this.syncParcels();
+    const now = performance.now(); if (now - (this._thumbAt || 0) > 2500) { this._thumbAt = now; this.prepThumbs(); }
+  }
+  updateDetailStatus(sm) {
     // Große Hallen: ein Symbol je 2,5-m-Feld, am Gerät mit dem schlimmsten Zustand (sonst schwebt über vollen Rack-Reihen eine Wolke aus Symbolen)
     const PRI = { power: 5, broken: 4, warn: 3, empty: 2, sleep: 1 }, cells = this.def.w * this.def.d > 150 ? new Map() : null;
     this.betrieb.syncBox(sm.circuits); this.betrieb.updateHotLights(sm);
-    for (const [uid, e] of this.entries) {
+    const details = this.farm?.details || this.entries;
+    this.runningDevice = false;
+    for (const [uid, e] of details) {
       const a = sm.per.get(uid); const def = PLACEABLE[e.obj.type];
       let icon = null;
       if (sm.tripped && def.kind !== 'decor') icon = 'power';
@@ -1167,6 +1433,7 @@ export class World {
       else if (a?.status === 'off' && e.obj.parts && !this.game.pcReady(e.obj)) icon = 'empty';
       else if (a?.status === 'idle' || a?.status === 'full' || a?.status === 'off') icon = 'sleep';
       e.running = !sm.tripped && a && a.watt > 0;
+      if (e.running) this.runningDevice = true;
       this.betrieb.status(e, a, sm);
       let show = !!icon && this.mode !== 'title' && !(this.focus && this.focusUid === uid);
       if (show && cells) { const k = Math.floor(e.obj.x / 2.5) + ',' + Math.floor(e.obj.z / 2.5), c = cells.get(k); if (!c || PRI[icon] > c.p) { if (c) c.e.statusVisible = false; cells.set(k, { e, p: PRI[icon] }); } else show = false; }
@@ -1175,18 +1442,14 @@ export class World {
     }
     this.betrieb.updateMarkers();
     // Glimmen in laufenden Tower-PCs (fester Pool, keine neuen Lichter pro Gerät)
-    { let i = 0; for (const e of this.entries.values()) { if (i >= this.towerLights.length) break; if (e.obj.type !== 'tower' || !e.running) continue; const l = this.towerLights[i++]; l.position.set(e.group.position.x, 0.34, e.group.position.z); l.intensity = 0.35; } for (; i < this.towerLights.length; i++) this.towerLights[i].intensity = 0; }
-    if (this.selected) this.refreshSelBox();
-    this.syncPeople();
-    if (this.heatMode) this.updateHeat();
-    this.updateSolar(); this.updateSeason();
-    this.syncParcels();
-    const now = performance.now(); if (now - (this._thumbAt || 0) > 2500) { this._thumbAt = now; this.prepThumbs(); } // Shop-Vorschaubilder im Leerlauf
+    { let i = 0; for (const e of details.values()) { if (i >= this.towerLights.length) break; if (e.obj.type !== 'tower' || !e.running) continue; const l = this.towerLights[i++]; l.position.set(e.group.position.x, 0.34, e.group.position.z); l.intensity = 0.35; } for (; i < this.towerLights.length; i++) this.towerLights[i].intensity = 0; }
   }
 
   // ---------- Auswahl ----------
   // Nahansicht beim PC-Zusammenbau: Kamera fährt an die Glasseite des Gehäuses
   focusObject(uid) {
+    if (this.farm && uid !== this.focusUid) this.farm.dirty = true;
+    this.detailFor(uid);
     const e = uid && (uid === 'papa' ? this.papaEntry : this.entries.get(uid)); // 'papa': Papas Miner auf der Werkbank (world/papa.js)
     this.focusUid = e ? uid : null;
     this.room?.root.traverse((m) => { if (m.userData.focusHide) m.visible = !e; });
@@ -1202,6 +1465,7 @@ export class World {
   }
   // Einbau-Animation: das neue Teil gleitet von der offenen Seite ins Gehäuse und rastet ein
   animateInstall(uid, type) {
+    this.detailFor(uid);
     const e = this.entries.get(uid), o = e?.obj; if (!e || !o?.parts) return;
     const p = o.parts, without = { ...p, gpus: [...(p.gpus || [])] };
     if (type === 'gpu') without.gpus.pop(); else without[type] = null;
@@ -1394,6 +1658,8 @@ export class World {
   }
   monitorPage(el, tick) { (this.monOverlay ||= new MonitorOverlay(this)).attach(el, tick); }
   select(uid) {
+    if (this.farm && uid !== this.selected) this.farm.dirty = true;
+    this.detailFor(uid);
     this.selected = uid; this.refreshSelBox();
     this.onSelect?.(uid);
   }
@@ -1416,6 +1682,7 @@ export class World {
   // ---------- Bauen ----------
   startPlacement(type, moveUid = null, template = null) {
     this.cancelPlacement();
+    this.detailFor(moveUid);
     const def = PLACEABLE[type];
     const src = moveUid ? this.game.findObj(moveUid) : template ? template : { type, parts: def.kind === 'rig' ? { mobo: null, cpu: null, psu: null, gpus: [] } : undefined, items: def.kind === 'holder' ? [] : undefined };
     const model = objectModel(src), ghost = this.betrieb.makeGhost(model); disposeTree(model);
@@ -1443,6 +1710,7 @@ export class World {
       this.betrieb.updateMarkers();
     }
     const old = this.placing; this.placing = null; this.betrieb.endPlacement(old);
+    if (this.farm && old.moveUid) this.farm.dirty = true;
     this.gridHelper.visible = false; this.footprint.visible = false;
     this.setPlaceWhy(null);
     this.onPlacing?.(false);
@@ -1457,7 +1725,7 @@ export class World {
     const r = { x0: x - w / 2, x1: x + w / 2, z0: z - d / 2, z1: z + d / 2 };
     if (r.x0 < -e || r.z0 < -e || r.x1 > this.def.w + e || r.z1 > this.def.d + e) return 'Hier nicht';
     const hit = (a) => a.x0 < r.x1 - e && a.x1 > r.x0 + e && a.z0 < r.z1 - e && a.z1 > r.z0 + e;
-    for (const o of this.game.facObjects(this.facId)) if (o.uid !== ignoreUid && hit(this.rectOf(o))) return 'Belegt';
+    if (this.deviceObstacle(x, z, Math.hypot(w, d) / 2, hit, ignoreUid)) return 'Belegt';
     const b = this.room.blocked.find(hit); if (b) return b.n && !b.walk ? 'Zu nah ' + b.n : 'Kein Stellplatz';
     if (this.drops.size && this.dropRects().some((q) => Math.abs(q.y) < 0.3 && hit(q))) return 'Da steht ein Karton'; // abgestellter Karton (Paket tragen)
     if (!this.placing?.template?.stock && this.game.crateRects?.(this.facId).some(hit)) return 'Zu nah an den Umzugskisten'; // Umzugskisten stehen im Weg (beim Auspacken nicht)
@@ -1528,7 +1796,7 @@ export class World {
     const hitRect = (a) => { const cx = Math.max(a.x0, Math.min(x, a.x1)), cz = Math.max(a.z0, Math.min(z, a.z1)); return (x - cx) ** 2 + (z - cz) ** 2 < r * r; };
     if (Math.abs(py) < 1.2) {
       if (this.room.blocked.some((a) => !a.walk && hitRect(a))) return true; // walk: nur Stellplatz-Sperre (z. B. NOC-Glasraum im RZ), begehbar
-      for (const o of this.game.facObjects(this.facId)) if (hitRect(this.rectOf(o))) return true;
+      if (this.deviceObstacle(x, z, r, hitRect)) return true;
     }
     if (this.hsolid) {
       const y0 = py + 0.3, y1 = py + 1.75, o = this.hoff;
@@ -1598,6 +1866,7 @@ export class World {
   updateAim() {
     if (this.aimLockUntil && this.t < this.aimLockUntil) { if (this.aim) { this.aim = null; this.onAim?.(null); } return; }
     if (this.placing) { if (this.aim) { this.aim = null; this.onAim?.(null); } this.selBox.visible = false; this.outline.selectedObjects = []; return; }
+    this.updateFarmDetails();
     this.camera.updateMatrixWorld(); this.raycaster.setFromCamera(crosshair, this.camera);
     this.raycaster.far = this.reach() + 1.5;
     const hits = this.raycaster.intersectObjects([...this.aimObjects(), ...this.doorGroup.children, ...(this.looseGroup?.children || []), this.room.root, ...(this.hoff && this.house ? this.house.aimables : []), ...(this.drops.size ? [this.dropGroup] : [])], true);
@@ -1628,16 +1897,36 @@ export class World {
     }
     const akey = (a) => (a ? a.uid || (a.loose && 'loose:' + a.loose) || (a.keep && 'keep:' + a.keep) || (a.letter && 'letter:' + a.letter) || (a.parcel != null && 'parcel:' + a.parcel) || (a.door || a.prop)?.label : null), key = akey(aim), prev = akey(this.aim);
     this.aim = aim;
+    if (this.farm && key !== prev) this.farm.dirty = true;
     if (key !== prev) this.onAim?.(aim);
-    const e = (aim?.uid || aim?.unpackUid) && this.entries.get(aim.uid || aim.unpackUid), lp = aim?.loose && this.looseItems?.[aim.loose], pid = aim?.parcel ?? aim?.swap, pp = pid != null && this.parcelGroup(pid);
+    const e = this.detailFor(aim?.uid || aim?.unpackUid), lp = aim?.loose && this.looseItems?.[aim.loose], pid = aim?.parcel ?? aim?.swap, pp = pid != null && this.parcelGroup(pid);
     this.outline.selectedObjects = e ? [e.group] : lp ? [lp] : pp ? [pp] : [];
     if (aim?.keep && this.keepItems?.[aim.keep]) this.outline.selectedObjects = [this.keepItems[aim.keep]]; else if (aim?.letter && this.letterItems?.[aim.letter]) this.outline.selectedObjects = [this.letterItems[aim.letter]]; else if (aim?.prop?.npc) this.outline.selectedObjects = [aim.prop.npc];
     if (!this.selected) this.selBox.visible = false;
   }
+  detailFor(uid) {
+    const record = uid && this.farm?.records.get(uid);
+    return record ? this.farm.promote(record) : this.entries.get(uid);
+  }
+  *nearObjects(x, z, radius) {
+    for (const e of this.farm.around(x, z, radius)) yield e.obj;
+    for (const [uid, e] of this.farm.details) {
+      if (this.farm.records.has(uid)) continue;
+      const o = e.obj, r = radius + Math.hypot(...PLACEABLE[o.type].size) / 2;
+      if ((o.x - x) ** 2 + (o.z - z) ** 2 <= r * r) yield o;
+    }
+  }
+  deviceObstacle(x, z, radius, hit, ignoreUid) {
+    const objects = this.farm && !this.buildQueue.length ? this.nearObjects(x, z, radius) : this.game.facObjects(this.facId);
+    for (const o of objects) if (o.uid !== ignoreUid && hit(this.rectOf(o))) return true;
+    return false;
+  }
   // Geräte in Reichweite des Zielstrahls, je Gerät nur die gerade sichtbare LOD-Stufe (statt alle drei Stufen aller Geräte)
   aimObjects() {
     const out = [], cp = this.camera.position, far = this.raycaster.far;
+    if (this.farm) for (const e of this.farm.around(cp.x, cp.z, far)) if (!e.detail) out.push(e.group);
     for (const g of this.objGroup.children) {
+      if (g.isInstancedMesh) continue;
       const u = g.userData; if (u.rad == null) { const bb = u.bbox; u.rad = bb ? bb.min.distanceTo(bb.max) / 2 + bb.getCenter(tmpV).length() : 4; }
       const dx = g.position.x - cp.x, dz = g.position.z - cp.z, r = far + u.rad; if (dx * dx + dz * dz > r * r) continue;
       if (!g.isLOD) { out.push(g); continue; }
@@ -1657,7 +1946,7 @@ export class World {
     const sm = this.game.summary[this.facId]; if (!sm || sm.tripped) return;
     this.popups ||= [];
     const cand = [];
-    for (const [uid, e] of this.entries) { const a = sm.per.get(uid); if (!a || !a.units.length) continue; const rev = a.units.reduce((x, u) => x + u.rev, 0) * sm.throttle; const u0 = a.units.find((u) => u.coin && u.rev > 0); if (rev > 0.01) cand.push([e, rev, u0]); }
+    for (const [uid, e] of this.farm?.details || this.entries) { const a = sm.per.get(uid); if (!a || !a.units.length) continue; const rev = a.units.reduce((x, u) => x + u.rev, 0) * sm.throttle; const u0 = a.units.find((u) => u.coin && u.rev > 0); if (rev > 0.01) cand.push([e, rev, u0]); }
     cand.sort(() => Math.random() - 0.5);
     for (const [e, rev, u0] of cand.slice(0, 6)) {
       let p = this.popups.find((q) => !q.visible);
@@ -1897,7 +2186,9 @@ export class World {
       for (const wl of room.walls) wl.group.visible = wl.name === 'back' || wl.name === 'left';
       if (room.ceil) room.ceil.visible = false; // von oben: Decke weg, sonst sieht man nichts vom Inneren
       room.root.position.set(x, 0, -def.d / 2); g.add(room.root);
-      for (const o of this.game.facObjects(id)) { const m = objectModel(o); m.position.set(x + o.x, 0, -def.d / 2 + o.z); m.rotation.y = -o.rot * Math.PI / 2; g.add(m); }
+      const objects = this.game.facObjects(id);
+      if (objects.length > 256) farmOverview(room.root, objects, o => this.objKey(o), this.game.summary[id]);
+      else for (const o of objects) { const m = objectModel(o); m.position.set(x + o.x, 0, -def.d / 2 + o.z); m.rotation.y = -o.rot * Math.PI / 2; g.add(m); }
       // Schild
       const c = document.createElement('canvas'); c.width = 512; c.height = 128; const cx = c.getContext('2d');
       cx.fillStyle = 'rgba(38,28,22,0.88)'; cx.beginPath(); cx.roundRect(4, 4, 504, 120, 28); cx.fill(); cx.fillStyle = '#ffc23a'; cx.textAlign = 'center'; { let fs = 54; do cx.font = `700 ${fs}px Fredoka, Nunito, sans-serif`; while (cx.measureText(def.name).width > 470 && (fs -= 2) > 26); } cx.fillText(def.name, 256, 62); // lange Namen („Werkstatt hinterm Laden“) passen aufs Schild
@@ -1950,7 +2241,7 @@ export class World {
     return x >= r && x <= this.def.w - r && z >= r && z <= this.def.d - r
       && !this.room.blocked.some(a => !a.walk && hit(a))
       && !this.room.figureBlocked.some(hit)
-      && !this.game.facObjects(this.facId).some(o => hit(this.rectOf(o)))
+      && !this.deviceObstacle(x, z, r * Math.SQRT2, hit)
       && !this.game.crateRects?.(this.facId).some(hit);
   }
   randomFloorPoint() {
@@ -1967,7 +2258,7 @@ export class World {
       const gr = g.createRadialGradient(32, 32, 2, 32, 32, 30); gr.addColorStop(0, 'rgba(80,80,80,0.9)'); gr.addColorStop(1, 'rgba(80,80,80,0)'); g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
       this.smokeTex = new THREE.CanvasTexture(c);
     }
-    for (const e of this.entries.values()) {
+    for (const e of (this.farm?.details || this.entries).values()) {
       if (e.sprite.visible && e.sprite.material.map === this.icons.broken && Math.random() < dt * 3 && this.smoke.length < 60) {
         const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.smokeTex, transparent: true, depthWrite: false, opacity: 0.7 }));
         const bb = e.group.userData.bbox; sp.position.set(e.group.position.x + (Math.random() - 0.5) * 0.2, (bb ? bb.max.y : 0.5) * 0.8, e.group.position.z + (Math.random() - 0.5) * 0.2);
@@ -1986,7 +2277,7 @@ export class World {
   roboJob(fac, bot, target) { if (fac !== this.facId) return; const e = this.entries.get(bot); if (!e?.bot || !this.entries.get(target)) return; (e.botQ ||= []); if (e.botQ.length < 3) e.botQ.push(target); }
   // Fahrt: raus aus der Garage, zum Gerät, kurz arbeiten, zurück (kein Teleport; Phase 2: Weg um Hindernisse herum)
   updateRobots(dt) {
-    for (const e of this.entries.values()) {
+    for (const e of (this.farm?.details || this.entries).values()) {
       if (!e.bot) continue; const b = e.bot;
       if (!e.botJob && e.botQ?.length) { const t = this.entries.get(e.botQ.shift()); if (t) { const v = new THREE.Vector3(t.group.position.x, 0, t.group.position.z); e.group.updateMatrixWorld(true); e.group.worldToLocal(v); v.y = 0; const home = new THREE.Vector3(0.24, 0, 0), d = v.clone().sub(home); const len = d.length(); if (len > 0.6) v.copy(home).addScaledVector(d, (len - 0.5) / len); e.botJob = { ph: 'out', home, to: v, t: 0 }; } }
       const j = e.botJob; if (!j) continue;
@@ -2063,7 +2354,7 @@ export class World {
     this.updateKeep(dt); updatePapa(this, dt);
     // Lüfter & LEDs
     const fanSpeed = 28 * dt;
-    for (const e of this.entries.values()) {
+    for (const e of (this.farm?.details || this.entries).values()) {
       const lv = e.group.isLOD ? e.group.getCurrentLevel() : 0; // LOD-Stufe aus dem letzten Bild (0 = nah)
       if (!e.group.userData.fans.length) continue;
       const def = PLACEABLE[e.obj.type];
@@ -2078,7 +2369,7 @@ export class World {
     const blink = (Math.sin(this.t * 7) > 0.2) ? 3.5 : 0.6, blink2 = (Math.sin(this.t * 5.3 + 1) > -0.3) ? 3 : 0.4;
     if (this.betrieb.hotLed) this.betrieb.hotLed.emissiveIntensity = blink;
     const pw = this.pw ?? 1; M.ledGreen().emissiveIntensity = blink * pw; M.ledGreen2().emissiveIntensity = blink2 * pw; M.ledAmber().emissiveIntensity = blink2 * 0.9 * pw;
-    M.rgb().emissive.setHSL(0.07 + 0.05 * Math.sin(this.t * 0.6), 0.95, 0.55); { let on = false; for (const e of this.entries.values()) if (e.running) { on = true; break; } const tgt = (on && this.mode !== 'title' ? 2.2 : this.mode === 'title' ? 0.6 : 0.15) * pw; M.rgb().emissiveIntensity += (tgt - M.rgb().emissiveIntensity) * Math.min(1, dt * 3); }
+    M.rgb().emissive.setHSL(0.07 + 0.05 * Math.sin(this.t * 0.6), 0.95, 0.55); { const tgt = (this.runningDevice && this.mode !== 'title' ? 2.2 : this.mode === 'title' ? 0.6 : 0.15) * pw; M.rgb().emissiveIntensity += (tgt - M.rgb().emissiveIntensity) * Math.min(1, dt * 3); }
     if (this.skipRender) return; // Tests (advanceTime): Zwischenschritte ohne Bild
     // Rendern: ist das Fenster nicht aktiv (z. B. der Chat daneben), reichen wenige Bilder pro Sekunde; hinter Menüs reichen 30
     const now = performance.now(); this.fpsTick(now);
@@ -2103,22 +2394,19 @@ export class World {
     }
   }
   renderFrame() {
+    this.updateFarmDetails();
     this.updateBulbGlows();
     this.vmCam.position.copy(this.camera.position); this.vmCam.quaternion.copy(this.camera.quaternion);
-    deviceShadows(this); updateShadows(this);
+    deviceShadows(this.farm ? { quality: this.quality, camera: this.camera, entries: this.farm.details } : this); updateShadows(this);
     this.probes.update(this);
     if (this.warmRoom && this.scene.environment && !this.empire) {
-      const r = this.renderer, oldTarget = r.getRenderTarget();
-      try {
-        if (this.quality !== 'low') r.setRenderTarget(this.composer.readBuffer);
-        r.compile(this.room.root, this.camera, this.scene);
-      } finally { r.setRenderTarget(oldTarget); }
+      this.compileRoom(this.room.root);
       this.room.warmQuality = this.quality; this.warmRoom = false;
     }
-    for (const e of this.entries.values()) if (e.devCable && e.group.isLOD) {
-      // Auch beim ersten Bild nach einem Standortwechsel die 4-mm-Kabel in der Ferne ausblenden.
+    for (const e of (this.farm?.details || this.entries).values()) if (e.devCable && e.group.isLOD) {
+      // Dünne Gerätekabel auch im ersten Bild nach dem Wechsel nur in der Nähe zeigen.
       const far = e.group.levels[2].distance * this.camera.zoom;
-      e.devCable.visible = this.camera.position.distanceToSquared(e.group.position) < far * far;
+      e.devCable.visible = e.group.visible && this.camera.position.distanceToSquared(e.group.position) < far * far;
     }
     const r = this.renderer, low = this.quality === 'low', pass = low ? this.directGrade.pass : this.grade;
     const monitor = this.focusK > 0 && !!(this.fc?.page || this.fc?.seat);

@@ -31,11 +31,25 @@ export function furniture(type) {
         if (/^hand_m(?:_lod[12])?$/.test(node.name)) node.rotateZ(-Math.PI / 3);
       });
     } else if (type === 'ceiling_lamp' || type === 'lamp_highbay') {
+      let kabel;
       asset.traverse(node => {
-        if (node.isMesh && /^led_bulb/.test(node.name)) {
-          node.material = type === 'ceiling_lamp' ? M.lampShade() : M.tube();
+        if (!node.isMesh) return;
+        if (/^led_bulb/.test(node.name)) node.material = type === 'ceiling_lamp' ? M.lampShade() : M.tube();
+        if (type !== 'lamp_highbay') return;
+        if (node.material === M.rubber()) kabel = node;
+        if (node.material === M.steel()) {
+          // Der Export fasst Deckenteller, Pendel und Kühlrippen zusammen.
+          const geo = node.geometry.clone(), p = geo.attributes.position;
+          for (let i = 0; i < p.count; i++) {
+            const x = p.getX(i), z = p.getZ(i);
+            if (Math.hypot(x, z) < .02) p.setXYZ(i, x * 2.5, p.getY(i), z * 2);
+          }
+          geo.computeBoundingBox();
+          geo.computeBoundingSphere();
+          node.geometry = geo;
         }
       });
+      kabel?.removeFromParent();
     }
     return g;
   }
@@ -57,7 +71,7 @@ export function furniture(type) {
       roughness: .5, metalness: .6, side: THREE.DoubleSide });
     plane(g, 3, 3.201, shutter, 0, 3.201 / 2, .248);
   } else if (type === 'lamp_highbay') {
-    cyl(g, .018, .018, 1.09, M.steel(), 0, -.545, 0, 10);
+    box(g, .06, 1.09, .048, M.steel(), 0, -1.09, 0, 0, 0);
     cyl(g, .11, .225, .3, M.darkMetal(), 0, -1.24, 0, 16);
     cyl(g, .2, .2, .03, M.tube(), 0, -1.39, 0, 16);
   } else if (type === 'bed') {

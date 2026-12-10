@@ -19,6 +19,7 @@ const MODELS = {
   betrieb: { lastwaechter: 'load_guard', vorhang: 'aisle_curtain' },
   furniture: {
     ...Object.fromEntries(ROOM_FURNITURE.map(type => [type, type])),
+    fjord_panorama: 'fjord_panorama',
     desk: 'desk', chair: 'chair_office', bed: 'bed', wardrobe: 'wardrobe', desklamp: 'desk_lamp',
     radiator: 'radiator', kitchenette: 'kitchenette', movingboxes: 'box_cardboard', openbox: 'box_cardboard_open',
     workbench: 'workbench', shelf_cellar: 'shelf_cellar', keyboard_mouse: 'keyboard_mouse',

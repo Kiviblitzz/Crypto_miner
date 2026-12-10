@@ -6,6 +6,12 @@ import { chipTemp } from './thermik.js';
 const isDevice = (o) => ['rig', 'device', 'holder'].includes(PLACEABLE[o?.type]?.kind);
 export const needsCleaning = (o, limit = 0.15) => isDevice(o) && (o.dust > limit || !!o.items?.some(it => it.dust > limit));
 const dustGain = (factor, mul, days) => 0.004 * factor * mul * days;
+export function insertMiner(holder, id) {
+  // Gleich staubige Einschübe teilen sich bisher den Regalwert.
+  if (holder.dust > 0 && holder.items[0]?.dust == null)
+    for (const it of holder.items) it.dust = holder.dust;
+  holder.items.push({ id, b: 0 });
+}
 export const conditionStage = (hp, broken) => broken || hp <= 0 ? 'broken' : hp < 20 ? 'unstable' : hp < 40 ? 'fan' : 'ok';
 export function conditionAfter(o, temp, dustFactor, mul, days) {
   const dust = Math.min(1, (o.dust ?? 0) + dustGain(dustFactor, mul, days));
@@ -15,7 +21,7 @@ export function conditionAfter(o, temp, dustFactor, mul, days) {
 export const ZUSTAND_METHODS = {
   migrateOps(s) {
     const old = !s.opsVersion;
-    s.inc = Array.isArray(s.inc) ? s.inc.filter((e) => e && FACILITY[e.fac]).slice(-20) : [];
+    s.inc = Array.isArray(s.inc) ? s.inc.filter((e) => e && FACILITY[e.fac]) : [];
     s.opsHours = Math.max(0, Math.min(24, Number.isFinite(s.opsHours) ? s.opsHours : (s.frac || 0) * 24));
     const init = (o) => {
       if (!isDevice(o)) return;

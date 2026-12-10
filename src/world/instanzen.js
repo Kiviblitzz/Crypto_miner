@@ -1,0 +1,204 @@
+import { Color, DynamicDrawUsage, InstancedMesh, Matrix4, Mesh, Sphere, Vector3 } from 'three';
+import { farmModel, lodMat, disposeTree, objectModel, rackStates, updateRackLights } from './models.js';
+import { PLACEABLE } from '../data/hardware.js';
+
+const CELL = 8;
+const DETAIL = 3.2, INDIVIDUAL = 4.1, HYSTERESIS = .6;
+const kinds = new Set(['device', 'rig', 'holder', 'cooling']);
+export const batchDevice = (o, count) => count >= 8 && kinds.has(PLACEABLE[o.type]?.kind);
+const colors = Object.fromEntries(Object.entries({
+  on: 0x3ddc84, off: 0x13181a, broken: 0xff2444, hot: 0xff841a, idle: 0xffc53d,
+}).map(([key, hex]) => [key, new Color(hex)]));
+
+function state(o, a, sm) {
+  if (o.broken || a?.status === 'broken' || a?.status === 'partial') return 'broken';
+  if (sm?.tripped || sm?.circuits[a?.ck]?.tripped || o.mode === 'off') return 'off';
+  if (o.hotOff || a?.tDev >= 46) return 'hot';
+  if (a?.status === 'off') return 'off';
+  return a && (!a.watt || a.status === 'idle' || a.status === 'full') ? 'idle' : 'on';
+}
+
+const rackColor = new Color();
+const powerCut = (a, sm) => !!(sm?.tripped || sm?.circuits?.[a?.ck]?.tripped);
+function displayState(o, a, sm) {
+  if (o.type !== 'rack') return state(o, a, sm);
+  const slots = rackStates(o, a, powerCut(a, sm));
+  return slots.reduce((bits, value, i) => bits | value << (2 * i), 0);
+}
+function displayColor(s) {
+  if (typeof s !== 'number') return colors[s];
+  // Zwei Bits je Einschub passen als 24-Bit-Ganzzahl exakt in einen Float.
+  const anyRunning = (s & ~(s >>> 1) & 0x555555) !== 0;
+  return rackColor.setRGB(s, Number(anyRunning), 0);
+}
+
+// Auf der Übersicht ist der ganze Raum im Bild. Eine Fernstufe je Bauform reicht dort aus.
+export function farmOverview(parent, objects, keyOf, sm) {
+  const variants = new Map(), matrix = new Matrix4();
+  for (const o of objects) {
+    const key = keyOf(o);
+    if (!variants.has(key)) variants.set(key, []);
+    variants.get(key).push(o);
+  }
+  for (const list of variants.values()) {
+    if (batchDevice(list[0], list.length)) {
+      const { mid, far } = farmModel(list[0]); mid.dispose();
+      far.userData.shared = false; // gehört allein dieser Kartenansicht
+      const mesh = new InstancedMesh(far, lodMat(), list.length);
+      list.forEach((o, i) => {
+        mesh.setMatrixAt(i, matrix.makeRotationY(-(o.rot || 0) * Math.PI / 2).setPosition(o.x, 0, o.z));
+        mesh.setColorAt(i, displayColor(displayState(o, sm?.per.get(o.uid), sm)));
+      });
+      parent.add(mesh);
+    } else for (const o of list) {
+      const model = objectModel(o);
+      if (o.type === 'rack') {
+        const a = sm?.per.get(o.uid);
+        updateRackLights(model, o, a, powerCut(a, sm));
+      }
+      model.position.set(o.x, 0, o.z); model.rotation.y = -(o.rot || 0) * Math.PI / 2; parent.add(model);
+    }
+  }
+}
+
+// Die ersten mesh.count Plätze sind dicht belegt. Nahmodelle haben keinen Platz im Instanzpuffer.
+function write(e) {
+  const mesh = e.batch.mesh;
+  mesh.setMatrixAt(e.slot, e.group.matrix);
+  mesh.setColorAt(e.slot, displayColor(e.state));
+  mesh.instanceMatrix.needsUpdate = mesh.instanceColor.needsUpdate = true;
+}
+
+function insert(e) {
+  const b = e.batch;
+  if (!b.mesh || b.mesh.count === b.mesh.instanceMatrix.count) {
+    const old = b.mesh, mesh = b.mesh = new InstancedMesh(old?.geometry || b.model.far, lodMat(), old ? old.count * 2 : 16);
+    mesh.name = 'Gerätereihe'; mesh.count = b.slots.length;
+    mesh.instanceMatrix.setUsage(DynamicDrawUsage);
+    mesh.setColorAt(0, colors.on); mesh.instanceColor.setUsage(DynamicDrawUsage);
+    mesh.receiveShadow = true; mesh.boundingSphere = b.sphere;
+    if (old) {
+      mesh.instanceMatrix.array.set(old.instanceMatrix.array); mesh.instanceColor.array.set(old.instanceColor.array);
+      old.removeFromParent(); old.dispose();
+    }
+    b.parent.add(mesh);
+  }
+  e.slot = b.slots.length; b.slots.push(e); b.mesh.count++; b.mesh.visible = true; write(e);
+}
+
+function take(e) {
+  if (e.slot < 0) return;
+  const b = e.batch, last = b.slots.pop();
+  if (last !== e) { last.slot = e.slot; b.slots[last.slot] = last; write(last); }
+  e.slot = -1; b.mesh.visible = --b.mesh.count > 0;
+}
+
+export class FarmInstanzen {
+  constructor(w) {
+    this.w = w;
+    this.models = new Map(); this.batches = new Map(); this.records = new Map();
+    this.details = new Map(w.entries);
+    this.last = new Vector3(Infinity, Infinity, Infinity);
+    this.dirty = true;
+  }
+  add(o, key) {
+    let model = this.models.get(key);
+    if (!model) {
+      model = farmModel(o); model.uses = 0;
+      model.radius = Math.max(Math.hypot(...PLACEABLE[o.type].size) / 2,
+        model.bbox.min.distanceTo(model.bbox.max) / 2 + model.bbox.getCenter(new Vector3()).length());
+      this.models.set(key, model);
+    }
+    const x = Math.floor(o.x / CELL), z = Math.floor(o.z / CELL), id = x + '/' + z + '/' + key;
+    let b = this.batches.get(id);
+    if (!b) {
+      const center = new Vector3((x + .5) * CELL, 0, (z + .5) * CELL);
+      b = { id, x, z, center, model, members: new Set(), slots: [], parent: this.w.objGroup,
+        sphere: new Sphere(center, CELL * Math.SQRT1_2 + model.radius) };
+      this.batches.set(id, b);
+    }
+    // Abseits des Szenenbaums: präzise Treffer mit der eigenen UID, auch vor der ersten Nahstufe.
+    const group = new Mesh(model.mid, lodMat());
+    group.userData = { uid: o.uid, bbox: model.bbox, asset: model.asset };
+    group.position.set(o.x, 0, o.z); group.rotation.y = -(o.rot || 0) * Math.PI / 2; group.updateMatrixWorld();
+    const sm = this.w.game.summary[this.w.facId];
+    const e = { obj: o, key, group, batch: b, slot: -1, state: displayState(o, sm?.per.get(o.uid), sm) };
+    this.records.set(o.uid, e); this.w.entries.set(o.uid, e);
+    model.uses++; b.members.add(e); insert(e); this.dirty = true;
+  }
+  promote(e) {
+    if (e.detail) return e.detail;
+    const w = this.w, d = e.detail = w.makeEntry(e.obj);
+    if (d.group.rackLamps) {
+      const sm = w.game.summary[w.facId], a = sm?.per.get(d.obj.uid);
+      updateRackLights(d.group, d.obj, a, powerCut(a, sm));
+    }
+    take(e); w.objGroup.add(d.group); d.group.updateMatrixWorld(true);
+    if (d.group.isLOD) {
+      const mid = d.group.levels[1];
+      mid.distance = Math.min(mid.distance, DETAIL + e.batch.model.radius);
+      mid.hysteresis = .08;
+      w.camera.updateMatrixWorld(); d.group.update(w.camera);
+    }
+    w.entries.set(e.obj.uid, d); this.details.set(e.obj.uid, d);
+    this.detailsChanged = true;
+    return d;
+  }
+  dropDetail(e) {
+    const d = e.detail;
+    d.group.removeFromParent(); disposeTree(d.group); e.detail = null;
+    this.details.delete(e.obj.uid); this.detailsChanged = true;
+  }
+  remove(e) {
+    const b = e.batch;
+    if (e.detail) this.dropDetail(e); else take(e);
+    this.records.delete(e.obj.uid); this.w.entries.delete(e.obj.uid); b.members.delete(e);
+    if (!b.members.size) { b.mesh.removeFromParent(); b.mesh.dispose(); this.batches.delete(b.id); }
+    if (!--b.model.uses) { b.model.mid.dispose(); b.model.far.dispose(); this.models.delete(e.key); }
+  }
+  dispose() {
+    for (const e of this.records.values()) this.remove(e);
+  }
+  status(sm) {
+    for (const e of this.records.values()) {
+      const a = sm.per.get(e.obj.uid), s = displayState(e.obj, a, sm);
+      if (e.state === s) continue;
+      e.state = s;
+      if (e.detail?.group.rackLamps) updateRackLights(e.detail.group, e.obj, a, powerCut(a, sm));
+      if (e.slot < 0) continue;
+      e.batch.mesh.setColorAt(e.slot, displayColor(s)); e.batch.mesh.instanceColor.needsUpdate = true;
+    }
+  }
+  *around(x, z, radius) {
+    for (const b of this.batches.values()) {
+      const r = radius + b.model.radius;
+      if (Math.abs(b.center.x - x) > CELL / 2 + r || Math.abs(b.center.z - z) > CELL / 2 + r) continue;
+      for (const e of b.members) if ((e.obj.x - x) ** 2 + (e.obj.z - z) ** 2 <= r * r) yield e;
+    }
+  }
+  update(deadline = performance.now() + 4) {
+    const w = this.w, p = w.camera.position;
+    if (!this.dirty && this.last.distanceToSquared(p) < .20 ** 2) return;
+    if (performance.now() >= deadline) { this.dirty = true; return; }
+    this.last.copy(p); this.dirty = false;
+    for (const [uid] of this.details) {
+      const e = this.records.get(uid);
+      if (!e || uid === w.aim?.uid || uid === w.selected || uid === w.placing?.moveUid || uid === w.install?.uid || uid === w.focusUid) continue;
+      if (p.distanceTo(e.group.position) < INDIVIDUAL + HYSTERESIS + e.batch.model.radius) continue;
+      if (performance.now() >= deadline) { this.dirty = true; return; }
+      this.dropDetail(e); w.entries.set(uid, e); insert(e);
+    }
+    for (const b of this.batches.values()) {
+      const mid = b.mesh.geometry === b.model.mid;
+      const r = (mid ? 9 : 7) + b.model.radius;
+      const dx = Math.max(0, Math.abs(b.center.x - p.x) - CELL / 2);
+      const dz = Math.max(0, Math.abs(b.center.z - p.z) - CELL / 2);
+      b.mesh.geometry = dx * dx + dz * dz + p.y * p.y < r * r ? b.model.mid : b.model.far;
+    }
+    for (const e of this.around(p.x, p.z, INDIVIDUAL)) {
+      if (e.detail || p.distanceTo(e.group.position) > INDIVIDUAL + e.batch.model.radius) continue;
+      if (performance.now() > deadline) { this.dirty = true; break; }
+      this.promote(e);
+    }
+  }
+}

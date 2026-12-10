@@ -5,7 +5,7 @@ import { BufferAttribute, BufferGeometry, Vector3 } from 'three';
 const proxies = new WeakMap(), originals = new WeakMap();
 const size = new Vector3();
 
-function cluster(geo, cells) {
+function cluster(geo, cells, limit) {
   const p = geo.attributes.position, ix = geo.index, box = geo.boundingBox;
   const cell = new Int32Array(p.count), representative = new Map(), kept = [], faces = new Set();
   const n = cells + 1;
@@ -25,7 +25,7 @@ function cluster(geo, cells) {
     const key = u<v && u<w ? [u,v,w].join('/') : v<w ? [v,w,u].join('/') : [w,u,v].join('/');
     if (faces.has(key)) continue;
     faces.add(key); kept.push(a,b,c);
-    if (kept.length > 1800) return null;
+    if (kept.length > limit * 3) return null;
   }
   if (!kept.length) return null;
   const out = new BufferGeometry();
@@ -42,15 +42,20 @@ function cluster(geo, cells) {
   return out;
 }
 
-function lowGeometry(geo) {
-  if (proxies.has(geo)) return proxies.get(geo);
+export function compactGeometry(geo, limit) {
+  if ((geo.index || geo.attributes.position).count <= limit * 3) return geo;
   if (!geo.boundingBox) geo.computeBoundingBox();
   geo.boundingBox.getSize(size);
-  let result = geo;
-  for (const density of [18,12,8,6,4,3,2,1]) {
-    const proxy = cluster(geo,density);
-    if (proxy) { result = proxy; break; }
+  for (const density of (limit <= 160 ? [6,4,3,2,1] : [18,12,8,6,4,3,2,1])) {
+    const proxy = cluster(geo,density,limit);
+    if (proxy) return proxy;
   }
+  return geo;
+}
+
+function lowGeometry(geo) {
+  if (proxies.has(geo)) return proxies.get(geo);
+  const result = compactGeometry(geo,600);
   proxies.set(geo,result);
   if (result !== geo) {
     originals.set(result,geo);

@@ -7,7 +7,7 @@ Erzeugt mit `node scripts/assets/manifest.mjs`.
 | `ac_mobile` | `ac_mobile.py` | 4364 / 1732 / 428 | 150.464 B | selbst erstellt, CC0 | [`tools/blender/models/ac_mobile.py`](../tools/blender/models/ac_mobile.py) |
 | `ac_split` | `ac_split.py` | 1144 / 932 / 292 | 87.456 B | selbst erstellt, CC0 | [`tools/blender/models/ac_split.py`](../tools/blender/models/ac_split.py) |
 | `air_can` | `air_can.py` | 1288 / 676 / 338 | 67.972 B | selbst erstellt, CC0 | [`tools/blender/models/air_can.py`](../tools/blender/models/air_can.py) |
-| `aisle_curtain` | `aisle_curtain.py` | 3448 / 1208 / 412 | 144.072 B | selbst erstellt, CC0 | [`tools/blender/models/aisle_curtain.py`](../tools/blender/models/aisle_curtain.py) |
+| `aisle_curtain` | `aisle_curtain.py` | 3448 / 1208 / 412 | 141.016 B | selbst erstellt, CC0 | [`tools/blender/models/aisle_curtain.py`](../tools/blender/models/aisle_curtain.py) |
 | `aquarium` | `aquarium.py` | 4808 / 1618 / 276 | 214.924 B | selbst erstellt, CC0 | [`tools/blender/models/aquarium.py`](../tools/blender/models/aquarium.py) |
 | `arcade` | `arcade.py` | 1542 / 1086 / 462 | 110.856 B | selbst erstellt, CC0 | [`tools/blender/models/arcade.py`](../tools/blender/models/arcade.py) |
 | `asic_hydro` | `asic_hydro.py` | 1856 / 1372 / 372 | 111.908 B | selbst erstellt, CC0 | [`tools/blender/models/asic_hydro.py`](../tools/blender/models/asic_hydro.py) |
@@ -41,6 +41,7 @@ Erzeugt mit `node scripts/assets/manifest.mjs`.
 | `fan_industrial` | `fan_industrial.py` | 4380 / 1740 / 360 | 166.216 B | selbst erstellt, CC0 | [`tools/blender/models/fan_industrial.py`](../tools/blender/models/fan_industrial.py) |
 | `fan_stand` | `fan_stand.py` | 5752 / 1632 / 392 | 195.232 B | selbst erstellt, CC0 | [`tools/blender/models/fan_stand.py`](../tools/blender/models/fan_stand.py) |
 | `fire_extinguisher` | `fire_extinguisher.py` | 1172 / 624 / 336 | 68.008 B | selbst erstellt, CC0 | [`tools/blender/models/fire_extinguisher.py`](../tools/blender/models/fire_extinguisher.py) |
+| `fjord_panorama` | `fjord_panorama.py` | 5254 / 2064 / 552 | 296.500 B | selbst erstellt, CC0 | [`tools/blender/models/fjord_panorama.py`](../tools/blender/models/fjord_panorama.py) |
 | `floor_lamp` | `floor_lamp.py` | 1776 / 1052 / 500 | 83.188 B | selbst erstellt, CC0 | [`tools/blender/models/floor_lamp.py`](../tools/blender/models/floor_lamp.py) |
 | `fpga_board` | `fpga_board.py` | 2688 / 1728 / 480 | 158.428 B | selbst erstellt, CC0 | [`tools/blender/models/fpga_board.py`](../tools/blender/models/fpga_board.py) |
 | `fridge_drinks` | `fridge_drinks.py` | 7600 / 2272 / 468 | 228.108 B | selbst erstellt, CC0 | [`tools/blender/models/fridge_drinks.py`](../tools/blender/models/fridge_drinks.py) |
@@ -52,7 +53,7 @@ Erzeugt mit `node scripts/assets/manifest.mjs`.
 | `kitchenette` | `kitchenette.py` | 3438 / 1238 / 570 | 136.960 B | selbst erstellt, CC0 | [`tools/blender/models/kitchenette.py`](../tools/blender/models/kitchenette.py) |
 | `ladder` | `ladder.py` | 1848 / 536 / 324 | 85.728 B | selbst erstellt, CC0 | [`tools/blender/models/ladder.py`](../tools/blender/models/ladder.py) |
 | `lamp_highbay` | `lamp_highbay.py` | 1800 / 876 / 372 | 78.832 B | selbst erstellt, CC0 | [`tools/blender/models/lamp_highbay.py`](../tools/blender/models/lamp_highbay.py) |
-| `load_guard` | `load_guard.py` | 1190 / 816 / 368 | 99.304 B | selbst erstellt, CC0 | [`tools/blender/models/load_guard.py`](../tools/blender/models/load_guard.py) |
+| `load_guard` | `load_guard.py` | 1502 / 1092 / 548 | 121.616 B | selbst erstellt, CC0 | [`tools/blender/models/load_guard.py`](../tools/blender/models/load_guard.py) |
 | `locker` | `locker.py` | 1728 / 488 / 240 | 109.940 B | selbst erstellt, CC0 | [`tools/blender/models/locker.py`](../tools/blender/models/locker.py) |
 | `mainboard_atx` | `mainboard_atx.py` | 4752 / 3100 / 584 | 222.916 B | selbst erstellt, CC0 | [`tools/blender/models/mainboard_atx.py`](../tools/blender/models/mainboard_atx.py) |
 | `monitor_lcd` | `monitor_lcd.py` | 862 / 452 / 108 | 45.716 B | selbst erstellt, CC0 | [`tools/blender/models/monitor_lcd.py`](../tools/blender/models/monitor_lcd.py) |
@@ -61,7 +62,7 @@ Erzeugt mit `node scripts/assets/manifest.mjs`.
 | `pallet_jack` | `pallet_jack.py` | 1588 / 768 / 428 | 116.256 B | selbst erstellt, CC0 | [`tools/blender/models/pallet_jack.py`](../tools/blender/models/pallet_jack.py) |
 | `parts_drawers` | `parts_drawers.py` | 6616 / 3496 / 588 | 241.904 B | selbst erstellt, CC0 | [`tools/blender/models/parts_drawers.py`](../tools/blender/models/parts_drawers.py) |
 | `pc_tower` | `pc_tower.py` | 5036 / 2176 / 536 | 219.072 B | selbst erstellt, CC0 | [`tools/blender/models/pc_tower.py`](../tools/blender/models/pc_tower.py) |
-| `person` | `person.py` | 4886 / 1908 / 594 | 207.836 B | selbst erstellt, CC0 | [`tools/blender/models/person.py`](../tools/blender/models/person.py) |
+| `person` | `person.py` | 5984 / 1908 / 594 | 229.128 B | selbst erstellt, CC0 | [`tools/blender/models/person.py`](../tools/blender/models/person.py) |
 | `pipe_valve` | `pipe_valve.py` | 3040 / 1252 / 560 | 136.088 B | selbst erstellt, CC0 | [`tools/blender/models/pipe_valve.py`](../tools/blender/models/pipe_valve.py) |
 | `pizza_boxes` | `pizza_boxes.py` | 796 / 620 / 156 | 77.020 B | selbst erstellt, CC0 | [`tools/blender/models/pizza_boxes.py`](../tools/blender/models/pizza_boxes.py) |
 | `plant` | `plant.py` | 3048 / 910 / 552 | 109.528 B | selbst erstellt, CC0 | [`tools/blender/models/plant.py`](../tools/blender/models/plant.py) |

@@ -3,8 +3,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { clone as cloneSkeleton } from 'three/examples/jsm/utils/SkeletonUtils.js';
 
-const urls = import.meta.glob('../assets/models/*.glb', { eager: true, query: '?url', import: 'default' });
-const entries = Object.entries(urls).map(([path, url]) => [path.split('/').pop().slice(0, -4), url]);
+const urls = typeof window === 'undefined' ? {} : import.meta.glob('../assets/models/*.glb', { eager: true, query: '?url', import: 'default' });
 const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 const scenes = new Map();
 const clips = new Map();
@@ -49,7 +48,8 @@ function modelMaterial(original) {
   return materials.get(name);
 }
 
-export async function preloadAssets(onProgress) {
+export async function preloadAssets(onProgress, files = urls) {
+  const entries = Object.entries(files).map(([path, url]) => [path.split('/').pop().slice(0, -4), url]);
   let loaded = 0;
   if (!entries.length) onProgress?.(0, 0);
   await Promise.all(entries.map(async ([name, url]) => {

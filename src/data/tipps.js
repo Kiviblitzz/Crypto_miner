@@ -63,7 +63,7 @@ export const TIPPS = [
     halten: 20,
     kennt: (c) => (c.s.stats?.sold || 0) > 0,
     text: (c) => c.lossShown || c.hilfe
-      ? T`Oben links stehen Dollar, darunter in Rot dein Minus pro Tag. Deine Coins (₿) verkaufst du an der Börse (${c.k('market')}).`
+      ? T`Unterm Kontostand stehen die Tageskosten. Deine Coins (₿) verkaufst du an der Börse (${c.k('market')}).`
       : T`Oben links stehen Dollar und deine Coins (₿). Coins verkaufst du an der Börse (${c.k('market')}).`,
   },
   {
@@ -140,6 +140,14 @@ export const TIPPS = [
     hilfe: (c) => TIPP.einlass.text(c),
   },
   {
+    id: 'hitzepause', thema: 'strom', titel: T`Hitzepause`,
+    wann: (c) => c.heatPauseSoon > 0 || !!c.offen?.('heatPause'),
+    halten: 4,
+    kennt: unbekannt,
+    text: () => T`Kühl oder lüfte den Raum. Du kannst die Geräte auch verteilen.`,
+    hilfe: (c) => TIPP.hitzepause.text(c),
+  },
+  {
     id: 'abschaltung', thema: 'strom', titel: T`Wegen Hitze aus`,
     wann: (c) => !!c.offen?.('hot'),
     halten: 1,
@@ -200,7 +208,8 @@ export const TIPPS = [
     wann: (c) => (c.s.unlocked?.length || 0) >= 2 && c.mining && c.lesson !== 'map',
     halten: 20,
     kennt: (c) => (c.s.unlocked?.length || 0) >= 3,
-    text: (c) => `Jeder Standort hat eigene Miete, eigenen Strom und eigene Hitze. Ein Gerät ziehst du über sein Fenster um (anschauen, ${c.k('use')}).${c.has('map') ? ` Alle Standorte auf einen Blick: ${c.k('map')}.` : ''}`,
+    text: (c) => c.has('map') ? T`Standorte findest du auf der Karte (${c.k('map')}). Geräte ziehst du im Gerätefenster um.` :
+      T`Miete und Strom hängen vom Standort ab. Geräte ziehst du im Gerätefenster um.`,
   },
   {
     id: 'auftraege', thema: 'orte', titel: 'Aufträge',
@@ -245,4 +254,4 @@ export const TIPPS = [
 ];
 export const TIPP = Object.fromEntries(TIPPS.map((t) => [t.id, t]));
 // Reihenfolge, wenn mehrere gleichzeitig passen: Dringendes zuerst
-export const TIPP_PRIO = ['schalter', 'abschaltung', 'instabil', 'kaputt', 'kreisvoll', 'bremse', 'schonfrist', 'einlass', 'hitze', 'luefter', 'staub', 'kreise', 'anschluss', 'auftraege', 'vorspulen', 'nacht', 'abrechnung', 'kurs', 'zahlen', 'gebuehr', 'punkte', 'standorte', 'robi', 'fenster', 'ducken', 'tragen'];
+export const TIPP_PRIO = ['schalter', 'abschaltung', 'instabil', 'kaputt', 'kreisvoll', 'bremse', 'schonfrist', 'hitzepause', 'einlass', 'hitze', 'luefter', 'staub', 'kreise', 'anschluss', 'auftraege', 'vorspulen', 'nacht', 'abrechnung', 'kurs', 'zahlen', 'gebuehr', 'punkte', 'standorte', 'robi', 'fenster', 'ducken', 'tragen'];

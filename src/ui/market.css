@@ -48,7 +48,7 @@ body.at-monitor #toasts { left: 50% !important; right: auto !important; transfor
 
 /* Als Fenster: unter Kontostand und Datum, darunter abgedunkelt; der PC-Konfigurator (#modal) darf darüber */
 #mkwin { position: fixed; inset: 0; z-index: 29; background: rgba(4, 5, 8, .5); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); animation: fadeIn .18s ease-out; }
-#mkwin .mkw-card { position: absolute; top: var(--mk-top, 96px); bottom: 18px; left: 50%; transform: translateX(-50%); width: min(1120px, calc(100vw - 36px)); border-radius: 22px; overflow: hidden;
+#mkwin .mkw-card { position: absolute; top: var(--ui-markt-top, var(--mk-top, 96px)); bottom: 18px; left: 50%; transform: translateX(-50%); width: min(1120px, calc(100% - 36px)); border-radius: 22px; overflow: hidden;
   box-shadow: 0 30px 80px rgba(0, 0, 0, .55), inset 0 0 0 1px rgba(255, 255, 255, .05); }
 #mkwin .mkb { height: 100%; }
 body.mk-win #top { z-index: 32; }
@@ -157,7 +157,7 @@ body.mk-win::before, body.at-monitor::before { display: none !important; } /* di
 
 /* Schmal (Handy, 390 px): Fenster fast bildschirmfüllend, Seiten scrollen */
 @media (max-width: 640px) {
-  #mkwin .mkw-card { top: var(--mk-top, 64px); bottom: 8px; width: calc(100vw - 16px); border-radius: 18px; }
+  #mkwin .mkw-card { top: var(--ui-markt-top, var(--mk-top, 64px)); bottom: 8px; width: calc(100% - 16px); border-radius: 18px; }
   .mkb-win { font-size: 15px; }
   .mkb-tab { padding: .6em .9em .65em .8em; }
   .mkb-tab kbd { display: none; }

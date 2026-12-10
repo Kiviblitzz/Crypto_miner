@@ -23,7 +23,7 @@ test('Staubtipp erklärt Handarbeit und ganzes Rack je nach Druckluft-Fähigkeit
   }
 });
 
-const kurzeTipps = new Set([...ids, 'zahlen', 'anschluss',
+const kurzeTipps = new Set([...ids, 'zahlen', 'anschluss', 'standorte',
   ...TIPPS.filter(t => t.thema === 'strom' || t.thema === 'betrieb').map(t => t.id)]);
 for (const id of kurzeTipps) {
   test(`Betriebstipp ${id} hat alle Felder und kurze Texte`, () => {
@@ -90,4 +90,10 @@ test('Tragen bleibt ohne belegte Aktion aus Karte und Hilfe', () => {
   assert.equal(TIPP.tragen.text(ohneTaste), '');
   assert.equal(TIPP.tragen.hilfe(ohneTaste), '');
   assert.equal(TIPP.tragen.wann({ ...c, lesson: 'speed2' }), false);
+});
+
+test('Standort-Tipp bleibt auch mit freier Karte kurz', () => {
+  const text = TIPP.standorte.text({ ...c, has: (aktion) => aktion === 'map' }).replace(/<[^>]*>/g, '');
+  assert.ok(text.length <= 105, text);
+  assert.match(text, /map/);
 });

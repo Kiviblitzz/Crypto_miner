@@ -239,7 +239,7 @@ export const SCENARIOS_STROM = [
 
       await ready(t);
       const shop0 = await t.hw((day) => { const { game: g, ui } = window.__hw, s = g.s; s.day = day; s.flags.papa1 = 1; s.cash = 5000; delete s.sk.known.abluft; g.dayUpdate(true); ui.toggleBuild(); ui.cat = 'cool'; ui.build(true); const c = [...document.querySelectorAll('#build .item')].find((e) => /Fensterabluft/.test(e.textContent)); return c ? { text: c.textContent.replace(/\s+/g, ' '), locked: c.classList.contains('sk-locked') } : null; }, toDay('2011-05-01'));
-      t.check(!!shop0 && shop0.locked && /Erst lernen: Luftstrom und Fensterabluft/.test(shop0.text), `Shop ohne Fähigkeit: „${shop0?.text.slice(0, 120)}“`);
+      t.check(!shop0, `Shop ohne Fähigkeit: Fensterabluft ausgeblendet („${shop0?.text?.slice(0, 80) ?? ''}“)`); // Gesperrtes wird ausgeblendet (Brief 37a)
       await escRule(t, 'Shop (Fensterabluft gesperrt)');
       const shop1 = await t.hw((day) => { const { game: g, ui } = window.__hw; g.s.sk.known.abluft = day; ui.toggleBuild(); ui.cat = 'cool'; ui.build(true); const c = document.querySelector('#build .item[data-id="winvent"]'); return c ? { text: c.textContent.replace(/\s+/g, ' '), dis: c.classList.contains('dis') } : null; }, toDay('2011-05-01'));
       t.check(!!shop1 && /nur direkt vor einem Fenster/.test(shop1.text) && !shop1.dis, `Shop mit Fähigkeit: „${shop1?.text.slice(0, 120)}“`);

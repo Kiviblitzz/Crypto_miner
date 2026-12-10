@@ -57,6 +57,7 @@ Technik:
 | Blender 5.3.1 | winget `BlenderFoundation.Blender` | wartet auf deine Admin-Bestätigung |
 | `bpy` 5.3.1 (Blender als Python-Modul) | PyPI, Blender Foundation | installiert in `tools/blender/.venv` (nicht im Git), GLB-Export geprüft |
 | Python 3.13 | uv | für `bpy` |
+| Electron-Programmdatei | npm-Paket `electron` (stand schon in `package.json`), lädt beim ersten Start von GitHub nach | nachgeladen beim Desktop-Test um 15:35 Uhr, liegt in `node_modules` |
 | Blender-MCP: `mcp-for-blender` 2.5.2 | PyPI (Repo ahujasid/blender-mcp) | Server in `.mcp.json` eingetragen und Start geprüft; Add-on wartet auf Blender |
 
 **So schaltest du Blender und den MCP-Server ein (nur du kannst das):**
@@ -90,7 +91,7 @@ tools\blender\.venv\Scripts\python.exe tools\blender\build.py --all
 
 **Schnellere Tests.** Mit `PLAYTEST_GPU=1` laufen die Browser-Tests auf der echten Grafikkarte statt auf Software-Rendering. Der volle Lauf dauert damit rund 8 Minuten statt über einer Stunde. Ohne die Variable bleibt alles wie vorher.
 
-**Welle 1** (jeder Worker an eigenen Dateien, Stand 14:50 Uhr):
+**Welle 1** (jeder Worker an eigenen Dateien, Stand 16:45 Uhr):
 
 | Brief | Worker | Stand |
 |---|---|---|
@@ -120,9 +121,19 @@ tools\blender\.venv\Scripts\python.exe tools\blender\build.py --all
 | 20 Thermik spürbarer (Aufstellen, Vorhang, Abluft) | Astra | fertig, geprüft: Warmgang bringt 6–10 K, vier Vorhänge 4,7 K; Langlauf ohne Befund |
 | 21/22 Vier rote Szenarien nach dem Einrichten | Sol | fertig, geprüft: alle wieder grün |
 | 23–26 Funde des kritischen Spielers (15 Stück: Strom-Anzeige, Alarm, Geräte-Fenster, Baum, Tipps, Fjord-Dach, Vorhang, Überlappungen, Hitze-Rand) | Sol | fertig, geprüft: 60 Browser-Tests grün, Bilder angesehen |
-| 27 Wärme-Trägheit (Raum heizt über Minuten auf) | Astra | läuft |
+| 27 Wärme-Trägheit (Raum heizt über Minuten auf) | Astra | fertig, geprüft: 214 Node-Tests grün, Langlauf unverändert |
 | 28 Ladeanzeige beim Start | Sol | fertig, geprüft: 4 Browser-Tests grün |
-| 29 Kabel in großen Räumen, Fjord-Drähte, Startblick | Sol | läuft |
+| 29/30 Kabel in großen Räumen, Fjord-Drähte, Startblick | Sol | fertig, geprüft: 13 Browser-Tests grün, Bilder angesehen |
+| 31 Große Farmen flüssig (gleiche Geräte werden gemeinsam gezeichnet) | Astra | fertig, geprüft: 3.000 Miner im Fjord 2,3 ms je Bild statt 40,9 ms |
+| 31b Shader der neuen Zeichenart vorwärmen | Astra | läuft |
+| 32 Temperatur mit Richtung („28 °C ↑“) | Sol | fertig, geprüft: 13 Browser-Tests grün |
+| 33 Fjord-Panorama vor den Fenstern (neues Modell) | Sol | fertig, geprüft: 7 Browser-Tests grün, Bild angesehen |
+| 34 Börsen-Fenster springt nicht mehr | Sol | fertig, geprüft: 6 Browser-Tests grün |
+| 35 Trassen hängen an Profilen statt an Fäden, Fjord-Boden | Sol | fertig, geprüft: 11 Browser-Tests grün |
+| 36 Auto-Betrieb: Geräte laufen erst an, Pause erst bei echten 38 °C | Astra | fertig, geprüft: 239 Node-Tests grün, Langlauf unverändert |
+| 37a Funde der zweiten Spielrunde (Überlast-Warnung beim Aufstellen, HUD oben links, Geräte-Fenster, Shop) | Sol | fertig, geprüft: 30 von 32 Browser-Tests grün, Rest in Brief 38 |
+| 37b Anzeige wächst mit der Auflösung (1080p ×1,4, 1440p ×1,9, Regler in den Einstellungen) | Sol | fertig, geprüft: 4 Browser-Tests grün, Bilder angesehen |
+| 38 Hitze-Pause melden, Wärmebild mit festen Farben, Abzeichen, große Auflösung | Sol | läuft |
 
 **Balance.** Die erste Fassung der neuen Simulation war viel zu hart: Der vorsichtige Test-Spieler kam nie in die Halle und endete mit Schulden. Ursache: Die Planung pausierte PCs wegen Hitze, die das Wärmefeld gar nicht anzeigte. Nach der Korrektur (Brief 01b) liegt der Langlauf wieder auf dem alten Niveau:
 
@@ -135,15 +146,22 @@ tools\blender\.venv\Scripts\python.exe tools\blender\build.py --all
 
 **Eigene Sichtung des Renderings (hohe Stufe, echte Grafikkarte).** Werkstatt, Halle und Keller sehen deutlich besser aus als vorher. Mängel, die gerade behoben werden (Brief 02b): Wohnung am Tag zu dunkel, Rauschmuster auf Blech und Alu der neuen Modelle, Metall zu dunkel.
 
-**Modelle.** 89 GLB-Dateien, zusammen rund 13 MB (Budget 25 MB), jede mit drei Detailstufen. Liste mit Dreiecken und Lizenz: `docs/assets.md`. Bilder: `docs/img/umbau/modelle/`.
+**Modelle.** 90 GLB-Dateien, zusammen rund 13 MB (Budget 25 MB), jede mit drei Detailstufen. Liste mit Dreiecken und Lizenz: `docs/assets.md`. Bilder: `docs/img/umbau/modelle/`.
 
-**Commits.** `ddcf75c` Zwischenstand Welle 1, `0980007` Welle 2, `caeb9d1` Feinschliff nach den Spieler-Funden (alle nicht gepusht).
+**Commits.** `ddcf75c` Zwischenstand Welle 1, `0980007` Welle 2, `caeb9d1` Feinschliff nach den Spieler-Funden, `84aaea7` Feinschliff 2 (alle nicht gepusht).
 
 **Kritischer Spieler (14:40–14:53 Uhr).** Ein eigener Test-Spieler hat den Stand durchgespielt und 15 Funde gemeldet (Bericht: `playtest-out/vertreter-bericht.md`). Zwei waren wichtig (Knopf „Verkaufen“ abgeschnitten, zwei Fähigkeiten ohne Symbol), der Rest mittel bis klein. Alle 15 sind vergeben, 14 sind behoben und geprüft, „Wärme springt“ läuft noch.
 
 **Desktop-Fassung (Electron), 15:35 Uhr.** Startet auf der RX 6800 in 2560×1440, Titelbild mit den neuen Modellen, keine Konsolenfehler. Dabei gefunden und behoben: Die Sicherheitsrichtlinie in `electron/main.cjs` hat das Entpacken der neuen Modelle blockiert (WebAssembly). Ich habe `script-src` um `'wasm-unsafe-eval'` ergänzt. Das erlaubt nur WebAssembly, kein `eval` von JavaScript. Bitte einmal drüberschauen, weil es eine Sicherheitseinstellung ist. Neuer Rauchtest: `npx vite build`, dann `node scripts/playtest/electron-rauch.mjs`.
 
 **Voller Testlauf 14:37 Uhr.** 214 von 218 Browser-Szenarien grün, 177 Node-Tests grün. Die vier roten sind inzwischen behoben. Balance auch auf „entspannt“ und „schwer“ mit vier Test-Spielern geprüft: Kapiteltermine wenige Tage neben dem alten Spiel.
+
+
+**Voller Testlauf 16:00 Uhr.** 235 von 236 Browser-Szenarien grün. Das eine rote (Börsen-Fenster sprang) ist behoben.
+
+**Große Farmen (16:35 Uhr, RX 6800, hohe Stufe).** Vorher brauchte der Fjord mit 3.000 Minern 40,9 ms je Bild (rund 22 Bilder je Sekunde) und 2.939 Draw-Calls. Jetzt 2,3 ms. In der Nähe bleibt jedes Gerät ein Einzelmodell mit Lüfter und Leuchten, in der Ferne zeichnet das Spiel gleiche Geräte gemeinsam. Eigene Messung um 16:55 Uhr mit 7.200 Minern (mehr, als der Standort fasst): 4–5 ms je Bild, rund 500 Draw-Calls, 0,6 Mio Dreiecke. Das Budget (1.000 Draw-Calls, 1,5 Mio Dreiecke) hält.
+
+**Kritischer Spieler, Runde 2 (16:10 Uhr).** Die Funde der ersten Runde sind behoben. 12 neue Funde (Bericht: `playtest-out/vertreter-bericht-2.md`), zwei davon wichtig: Miner schliefen im kalten Keller sofort mit „zu heiß“ ein, und beim Aufstellen warnte nichts vor Überlast. Beide sind behoben (Briefs 36 und 37a). Noch offen aus dieser Runde: Regal zeigt zwei Geräte bei acht Inhalt, Kellertür halb durchsichtig, keine Lichter im Rack des Rechenzentrums, Deniz steht beim Ankommen direkt vor der Kamera.
 
 ## Offene Fragen
 

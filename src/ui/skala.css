@@ -1,0 +1,64 @@
+:root {
+  --ui-skala: 1;
+  --ui-breite: calc(100vw / var(--ui-skala));
+  --ui-hoehe: calc(100dvh / var(--ui-skala));
+}
+
+/* Das HUD besteht aus einzelnen Ebenen. Der Shop hängt den Katalog bei Bedarf um. */
+:root[data-ui-skaliert] #hud > :not(#objmark, #touchpad),
+:root[data-ui-skaliert] #hud::before { zoom: var(--ui-skala); }
+:root[data-ui-skaliert] :is(#touchpad > *, #objmark .om-in, #msgmark svg) { zoom: var(--ui-skala); }
+:root[data-ui-skaliert] body > :is(
+  #laden, #splash, #pause, #modal, #settings, #mkwin, #hilfe,
+  #tut, #featcards, #tipcard, #pausetag, #xpbox, #lvup, #milestone,
+  #svicon, #mg, #sleepfx, #crash, #gfxlost, #bootfail, .sv-back, .hcard,
+  #tip, #hudtip, .heat-scale
+) { zoom: var(--ui-skala); }
+[data-ui-skaliert] #hudtip { max-width: min(300px, calc(var(--ui-breite) - 20px)); }
+[data-ui-skaliert] #knob { zoom: calc(1 / var(--ui-skala)); inset: 50% auto auto 50%; translate: -50% -50%; width: calc(50px * var(--ui-skala)); height: calc(50px * var(--ui-skala)); }
+
+/* Bildschirmmaße aus Betrieb und Shop in lokale Maße zurückrechnen. */
+[data-ui-skaliert] #notices {
+  top: calc((var(--notice-top, 120px) - 8px) / var(--ui-skala) + 8px);
+  max-width: calc(var(--ui-breite) - 32px);
+}
+[data-ui-skaliert] body.mk-win {
+  --ui-markt-top: max(56px, calc((var(--mk-top, 96px) - 12px) / var(--ui-skala) + 12px));
+  --shop-card-top: calc(var(--ui-markt-top) + 38px + 72px + 8px);
+}
+[data-ui-skaliert] body.mk-win:not(.at-monitor) #toasts { max-width: min(520px, calc(var(--ui-breite) - 36px)); }
+
+/* Fensterhöhe und -breite begrenzen, damit Pixelwerte und Schrifthöhen mitwachsen können. */
+[data-ui-skaliert] #modal { grid-template: minmax(0, 1fr) / minmax(0, 1fr); overflow: auto; }
+[data-ui-skaliert] #modal .modal-card { max-width: 100%; max-height: 100%; }
+[data-ui-skaliert] #modal .skt-card { height: min(900px, 100%); }
+[data-ui-skaliert] #modal :is(.logbook-card, .modal-card:has(.phone)) { height: min(780px, 100%); }
+[data-ui-skaliert] body[data-modal="skills"] #top .stat { visibility: hidden; }
+[data-ui-skaliert] #mg .mg-card { max-width: calc(var(--ui-breite) - 24px); max-height: calc(var(--ui-hoehe) - 24px); overflow: auto; }
+[data-ui-skaliert] #inspector { max-width: calc(var(--ui-breite) - 40px); max-height: calc(var(--ui-hoehe) - 164px); }
+[data-ui-skaliert] #goals { max-width: min(760px, calc(var(--ui-breite) - 56px)) !important; }
+[data-ui-skaliert] body[data-mode="ui"] #dock {
+  max-width: min(calc(var(--ui-breite) - 28px), max(280px, calc(var(--ui-breite) - 2 * 340px)));
+  overflow-x: auto;
+}
+[data-ui-skaliert] body[data-mode="ui"]:has(#modal:not(.hidden)) #dock {
+  max-width: min(calc(var(--ui-breite) - 28px), max(280px, calc(var(--ui-breite) - 2 * 250px)));
+}
+[data-ui-skaliert] body[data-modal="skills"] #dock { max-width: calc(var(--ui-breite) - 28px); }
+[data-ui-skaliert] #tut { max-width: min(640px, calc(var(--ui-breite) - 32px)); }
+[data-ui-skaliert] .hcard { min-width: min(300px, calc(var(--ui-breite) - 40px)); max-width: min(560px, calc(var(--ui-breite) - 40px)); }
+[data-ui-skaliert] #laden > div { max-width: calc(var(--ui-breite) - 32px); }
+[data-ui-skaliert] :is(#splash, #pause) { align-items: safe center; overflow: auto; }
+[data-ui-skaliert] #splash .splash-inner { margin-left: max(calc(var(--ui-breite) * .07), 16px); max-width: 85%; }
+[data-ui-skaliert] #splash :is(.logo-wrap, .splash-btns .btn) { max-width: 100%; }
+[data-ui-skaliert] #pause .pause-card { margin-left: max(calc(var(--ui-breite) * .06), 16px); width: min(364px, calc(var(--ui-breite) - 32px)); }
+
+@media (max-width: 1050px) {
+  [data-ui-skaliert] body[data-mode="play"]:not(.mk-win, .at-monitor):has(#notices :is(#alarm:not(.hidden), #lvup, #milestone)) #toasts {
+    top: calc((var(--notice-top) - 8px) / var(--ui-skala) + var(--notice-height) + 16px) !important;
+  }
+}
+@media (max-width: 720px) {
+  [data-ui-skaliert] #inspector { max-height: min(52%, calc(var(--ui-hoehe) - 130px)); }
+  [data-ui-skaliert] #toasts { width: calc(var(--ui-breite) - 20px); }
+}

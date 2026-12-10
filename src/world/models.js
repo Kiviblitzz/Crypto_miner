@@ -9,6 +9,7 @@ import { PLACEABLE, PART } from '../data/hardware.js';
 import { stromModel } from './models_strom.js'; // Fensterabluft und Trockenkühler (Fähigkeiten Nr. 8 und 39)
 import { assetScene, hasAsset, setMaterialResolver } from './assets.js';
 import { assetFor, RIG_MOUNTS, RACK_SCALE } from './modelmap.js';
+import { compactGeometry } from './gfx/lod.js';
 
 // Detailstufe beim Bauen (lo = Fernansicht: einfache Quader, keine Schrauben)
 export const Q = { lo: false, mid: false };
@@ -645,9 +646,45 @@ export function buildDevice(look, parent = new THREE.Group()) {
 }
 
 // ---------- Halter ----------
+const SHELF_LEVELS = [.13, .70, 1.27, 1.84];
+const shelfX = i => i % 2 ? .232 : -.232;
+
+function shelfContent(root, items) {
+  const { x, z } = new THREE.Box3().setFromObject(root, true).getSize(new THREE.Vector3());
+  const [w, d] = PLACEABLE.shelf.size;
+  root.scale.x *= w / x; root.scale.z *= d / z;
+  items.slice(0, PLACEABLE.shelf.slots).forEach((it, i) => {
+    const look = PLACEABLE[it.id]?.look;
+    if (!look) return;
+    const slot = new THREE.Group(); slot.userData = { shelfSlot: i, mount: true };
+    slot.position.set(shelfX(i), SHELF_LEVELS[Math.floor(i / 2)], 0);
+    const miner = buildDevice(look, slot);
+    const size = new THREE.Box3().setFromObject(miner, true).getSize(new THREE.Vector3());
+    miner.scale.multiplyScalar(Math.min(1, .41 / size.x, .405 / size.z));
+    root.add(slot);
+  });
+  return root;
+}
+
+function rackDark(root) {
+  root.traverse(n => {
+    if (n.isMesh && (n.userData.led || n.material?.emissive?.getHex())) {
+      n.material = M.black(); delete n.userData.led;
+    }
+  });
+}
+
+function rackMiner(look, slot) {
+  const miner = buildDevice(look, slot);
+  miner.scale.multiplyScalar(RACK_SCALE[look] ?? 1);
+  rackDark(miner);
+  return miner;
+}
+
 function glbHolder(type, items) {
   const asset = glbModel('holder', type);
   if (!asset) return null;
+  if (type === 'shelf') return shelfContent(asset, items);
   if (type === 'container') {
     const hydro = asset.getObjectByName('hydro');
     if (!items.some(it => PLACEABLE[it.id]?.hydro)) hydro?.removeFromParent();
@@ -655,12 +692,11 @@ function glbHolder(type, items) {
     box(asset, 10.98, .06, .02, items.length ? M.ledGreen() : M.ledAmber(), 0, 2.65, 1.47);
     return asset;
   }
+  rackDark(asset);
   for (const [i, item] of items.entries()) {
     const look = PLACEABLE[item.id]?.look, slot = asset.getObjectByName('slot_' + i);
-    const device = look && glbModel('device', null, look);
-    if (!slot || !device) return null;
-    if (type === 'rack') device.scale.setScalar(RACK_SCALE[look] ?? 1);
-    slot.add(device);
+    if (!slot || !look) return null;
+    rackMiner(look, slot);
   }
   return fitsFootprint(new THREE.Box3().setFromObject(asset, true), PLACEABLE[type].size) ? asset : null;
 }
@@ -670,12 +706,11 @@ export function buildHolder(type, items = []) {
   if (asset) return asset;
   const root = new THREE.Group();
   if (type === 'shelf') {
-    const W = 0.96, D = 0.46, H = 1.8, up = X.blueUp();
+    const W = 0.96, D = 0.46, H = 2, up = X.blueUp();
     for (const x of [-W / 2, W / 2]) for (const z of [-D / 2, D / 2]) { box(root, 0.032, H, 0.032, up, x, 0, z); if (!Q.lo) box(root, 0.05, 0.008, 0.05, M.darkMetal(), x, 0, z); }
-    const levels = [0.08, 0.52, 0.96, 1.4];
-    for (const y of levels) { box(root, W, 0.022, D, mat('shelfBoard', { color: 0xc8b896, roughness: 0.8 }), 0, y, 0); box(root, W + 0.03, 0.04, 0.012, X.orange(), 0, y - 0.015, D / 2 + 0.012); box(root, W + 0.03, 0.04, 0.012, X.orange(), 0, y - 0.015, -D / 2 - 0.012); }
+    for (const top of SHELF_LEVELS) { const y = top - .022; box(root, W, 0.022, D, mat('shelfBoard', { color: 0xc8b896, roughness: 0.8 }), 0, y, 0); box(root, W + 0.03, 0.04, 0.012, X.orange(), 0, y - 0.015, D / 2 + 0.012); box(root, W + 0.03, 0.04, 0.012, X.orange(), 0, y - 0.015, -D / 2 - 0.012); }
     if (!Q.lo) { rod(root, [-W / 2, 0.1, -D / 2], [W / 2, 1.38, -D / 2], 0.004, M.steel()); rod(root, [W / 2, 0.1, -D / 2], [-W / 2, 1.38, -D / 2], 0.004, M.steel()); }
-    items.forEach((it, i) => { const d = PLACEABLE[it.id]; const lv = Math.floor(i / 2), side = i % 2; const m = buildDevice(d.look, root); m.position.set(side ? 0.24 : -0.24, levels[lv] + 0.022, 0); });
+    return shelfContent(root, items);
   } else if (type === 'rack') {
     // Offenes Mining-Rack: Pfosten mit Lochraster, Böden, PDU, Switch, Kabel
     const W = 0.62, D = 1.1, H = 2.0, rk = X.rack();
@@ -684,26 +719,20 @@ export function buildHolder(type, items = []) {
     box(root, W, 0.03, D, rk, 0, H - 0.03, 0);
     for (const x of [-W / 2 + 0.018, W / 2 - 0.018]) for (const z of [-D / 2 + 0.02, D / 2 - 0.02]) { box(root, 0.036, H, 0.04, rk, x, 0, z); boxC(root, 0.002, H - 0.12, 0.022, M.perforated(), x + (x > 0 ? -0.019 : 0.019), H / 2, z, 0); }
     for (const x of [-W / 2 + 0.018, W / 2 - 0.018]) for (const y of [0.4, 1.2]) box(root, 0.03, 0.03, D - 0.06, rk, x, y, 0);
-    const levels = [0.12, 0.6, 1.08, 1.56];
-    for (const y of levels) { box(root, W - 0.05, 0.012, D - 0.05, M.perforated(), 0, y - 0.012, 0); box(root, W - 0.04, 0.03, 0.02, rk, 0, y - 0.03, D / 2 - 0.03); }
+    const levels = Array.from({ length: 12 }, (_, i) => .166 + i * .145);
+    for (const y of levels) box(root, W - 0.05, 0.012, D - 0.05, rk, 0, y - 0.015, 0);
+    for (const x of [-.22, -.11, 0, .11, .22]) box(root, .014, 1.91, .016, rk, x, .06, .48);
+    for (let i = 0; i < 13; i++) box(root, .54, .011, .018, rk, 0, .085 + i * .145, .48);
     // Switch oben
     box(root, W - 0.08, 0.044, 0.3, X.caseBlack(), 0, H - 0.075, -0.33);
-    if (!Q.lo) for (let i = 0; i < 12; i++) { box(root, 0.014, 0.012, 0.004, M.black(), -0.2 + i * 0.036, H - 0.06, -0.482); box(root, 0.004, 0.003, 0.002, i % 3 ? M.ledGreen() : M.ledAmber(), -0.2 + i * 0.036, H - 0.045, -0.484); }
+    if (!Q.lo) for (let i = 0; i < 12; i++) box(root, 0.014, 0.012, 0.004, M.black(), -0.2 + i * 0.036, H - 0.06, -0.482);
     // PDU an der Rückseite
     box(root, 0.06, H - 0.3, 0.05, X.caseBlack(), W / 2 - 0.07, 0.15, -D / 2 + 0.06);
     if (!Q.lo) for (let i = 0; i < 12; i++) box(root, 0.04, 0.03, 0.004, M.black(), W / 2 - 0.07, 0.25 + i * 0.13, -D / 2 + 0.086);
-    box(root, 0.04, 0.02, 0.004, M.ledBlue(), W / 2 - 0.07, 0.18, -D / 2 + 0.086);
-    items.forEach((it, i) => {
-      const d = PLACEABLE[it.id]; const lv = Math.floor(i / 3), col = i % 3; if (lv > 3) return;
-      const m = buildDevice(d.look, root); const x = -0.18 + col * 0.18;
-      if (d.look === 'hydro') m.position.set(0, levels[lv] + col * 0.12, 0); else m.position.set(x, levels[lv], 0);
-      box(root, 0.025, 0.012, 0.006, i % 2 ? M.ledGreen() : M.ledGreen2(), x, levels[lv] - 0.024, D / 2 - 0.018);
-      if (!Q.lo && d.look !== 'hydro') {
-        tube(root, [[x, levels[lv] + 0.15, -0.21], [x + 0.03, levels[lv] + 0.2, -0.32], [W / 2 - 0.1, levels[lv] + 0.12, -D / 2 + 0.12], [W / 2 - 0.07, 0.26 + ((lv * 3 + col) % 12) * 0.13, -D / 2 + 0.09]], 0.005, M.black(), 14, 5);
-        tube(root, [[x + 0.02, levels[lv] + 0.18, -0.21], [x * 0.8, levels[lv] + 0.26, -0.4], [-0.2 + ((lv * 3 + col) % 12) * 0.036, H - 0.25, -0.5], [-0.2 + ((lv * 3 + col) % 12) * 0.036, H - 0.055, -0.49]], 0.0025, (lv + col) % 2 ? M.cableBlue() : M.cableYellow(), 16, 5);
-      }
+    items.slice(0, levels.length).forEach((it, i) => {
+      const look = PLACEABLE[it.id]?.look;
+      if (look) rackMiner(look, root).position.set(0, levels[i], -.1);
     });
-    if (items.length) box(root, 0.08, 0.03, 0.006, M.ledBlue(), 0.2, H - 0.25, D / 2 + 0.012);
   } else if (type === 'container') {
     const L = 12.2, W = 2.44, H = 2.9;
     const shell = mat('containerShell', { color: 0x2f6f73, roughness: 0.55, metalness: 0.5 });
@@ -968,13 +997,33 @@ export function lodMat() {
   m.name = 'lodVC'; m.userData.shared = true;
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uPower = LOD_U.power;
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 emis;\nattribute vec2 rm;\nvarying vec3 vEmis;\nvarying vec2 vRm;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvEmis = emis; vRm = rm;');
+    // Bei Geräteinstanzen trägt instanceColor nur die Betriebsfarbe der Leuchtflächen.
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 emis;\nattribute vec2 rm;\nvarying vec3 vEmis;\nvarying vec2 vRm;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+      vEmis = emis; vRm = rm;
+      #ifdef USE_INSTANCING_COLOR
+        vColor.xyz = color.rgb;
+        if (emis.r < 0.0) {
+          float slot = -emis.r - 1.0;
+          float state = mod(floor(instanceColor.r / exp2(slot * 2.0)), 4.0);
+          vEmis = vec3(0.0);
+          if (slot == 12.0) vEmis = vec3(.013, .045, .18) * instanceColor.g;
+          else if (state == 1.0) vEmis = vec3(.14, 2.3, .64);
+          else if (state == 2.0) vEmis = vec3(2.8, 1.53, .13);
+          else if (state == 3.0) vEmis = vec3(2.8, .21, .22);
+          vColor.xyz = color.rgb + vEmis * .13;
+        } else if (dot(emis, emis) > 0.001) {
+          vColor.xyz = instanceColor * 0.4;
+          vEmis = instanceColor * 2.8;
+        }
+      #endif
+    `);
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uPower;\nvarying vec3 vEmis;\nvarying vec2 vRm;')
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = vRm.x;')
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = vRm.y;')
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance = vEmis * uPower;');
   };
-  m.customProgramCacheKey = () => 'lodVC1';
+  m.customProgramCacheKey = () => 'lodVC2';
   return (_lodMat = m);
 }
 // Durchschnittsfarbe einer Canvas-Textur (linear), einmal je Textur
@@ -1001,8 +1050,8 @@ function mergeable(m, far) {
 function paint(g, m) {
   const n = g.attributes.position.count, col = new Float32Array(n * 3), em = new Float32Array(n * 3), rm = new Float32Array(n * 2);
   const c = m.color.clone(); if (m.map) c.multiply(texAvg(m.map));
-  const e = m.emissive.clone().multiplyScalar(m.emissiveIntensity ?? 1); if (m.emissiveMap) e.multiply(texAvg(m.emissiveMap));
-  for (let i = 0; i < n; i++) { col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b; em[i * 3] = e.r; em[i * 3 + 1] = e.g; em[i * 3 + 2] = e.b; rm[i * 2] = m.roughness; rm[i * 2 + 1] = m.metalness; }
+  const e = m.emissive?.clone().multiplyScalar(m.emissiveIntensity ?? 1) || new THREE.Color(0); if (m.emissiveMap) e.multiply(texAvg(m.emissiveMap));
+  for (let i = 0; i < n; i++) { col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b; em[i * 3] = e.r; em[i * 3 + 1] = e.g; em[i * 3 + 2] = e.b; rm[i * 2] = m.roughness ?? .6; rm[i * 2 + 1] = m.metalness ?? 0; }
   g.deleteAttribute('uv');
   g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.setAttribute('emis', new THREE.BufferAttribute(em, 3)); g.setAttribute('rm', new THREE.BufferAttribute(rm, 2));
 }
@@ -1258,7 +1307,126 @@ function modelSpec(o) {
   if (def.kind === 'cooling') return stromModel(o, def) || { key: `cool:${o.type}`, build: () => buildCooling(o.type) }; // Fensterabluft, Trockenkühler: src/world/models_strom.js
   return { key: `decor:${o.type}`, build: () => buildDecor(o.type) };
 }
-export function objectModel(o) { const sp = modelSpec(o); return instance(sp.key, sp.build, sp.opt); }
+const rackEmission = [[0, 0, 0], [.14, 2.3, .64], [2.8, 1.53, .13], [2.8, .21, .22], [.013, .045, .18]];
+const RACK_SLOTS = PLACEABLE.rack.slots;
+
+export function rackStates(o, a, noPower = false, signal = M.ledGreen()) {
+  const states = (o.items || []).slice(0, RACK_SLOTS);
+  const running = a && new Map((a.units || []).filter(u => !u.dual).map(u => [u.type, u.idle ? 0 : Math.round((u.n ?? 1) * (u.part ?? 1))]));
+  return states.map(it => {
+    if (noPower || o.mode === 'off' || a?.status === 'off' && !o.hotOff || signal === M.black()) return 0;
+    if (o.broken || it.b) return 3;
+    if (o.hotOff || a && !a.watt || signal !== M.ledGreen()) return 2;
+    if (!a) return 1;
+    const n = running.get(it.id) || 0;
+    if (n > 0) running.set(it.id, n - 1);
+    return n > 0 ? 1 : 2;
+  });
+}
+
+function rackLampGeometry(count, glb) {
+  const [x, z] = glb ? [-.16, .65] : [-.266, .534];
+  const parts = Array.from({ length: count }, (_, i) => [
+    new THREE.BoxGeometry(.024, .012, .008).translate(x, .205 + i * .145, z), M.black(),
+  ]);
+  parts.push([new THREE.BoxGeometry(.014, 1.67, .10).translate(-.218, 1.02, .27), M.black()]);
+  const geo = vcGeometry(parts);
+  for (const [g] of parts) g.dispose();
+  const em = geo.attributes.emis;
+  for (let i = 0; i < em.count; i++) {
+    // Ein Würfel hat 24 Vertices. Negative Werte markieren den Einschub für die Instanzfarbe.
+    const slot = Math.floor(i / 24);
+    em.setX(i, slot < count ? -slot - 1 : -RACK_SLOTS - 1);
+  }
+  return geo;
+}
+
+let rackLampMat;
+export function updateRackLights(group, o, a, noPower) {
+  const lamps = group.rackLamps;
+  if (!lamps) return;
+  if (a || noPower !== undefined) lamps.rackStatusBound = true;
+  const states = rackStates(o, a, noPower, a ? M.ledGreen() : lamps.rackSignal.material);
+  const key = states.join('');
+  if (key === lamps.userData.key) return;
+  lamps.userData.key = key;
+  const em = lamps.geometry.attributes.emis, glow = states.includes(1) ? 4 : 0;
+  for (let i = 0; i < em.count; i++) em.setXYZ(i, ...rackEmission[states[Math.floor(i / 24)] ?? glow]);
+  em.needsUpdate = true;
+}
+
+export function objectModel(o) {
+  const sp = modelSpec(o), group = instance(sp.key, sp.build, sp.opt);
+  if (o.type === 'rack' && o.items?.length) {
+    if (!rackLampMat) {
+      const base = lodMat();
+      rackLampMat = base.clone(); rackLampMat.name = 'Rackleuchten'; rackLampMat.userData.shared = true;
+      rackLampMat.onBeforeCompile = base.onBeforeCompile; rackLampMat.customProgramCacheKey = base.customProgramCacheKey;
+    }
+    const lamps = new THREE.Mesh(rackLampGeometry(Math.min(o.items.length, RACK_SLOTS), group.userData.asset === 'rack_19'), rackLampMat);
+    lamps.name = 'Rackleuchten'; lamps.raycast = () => {};
+    // Das Betriebsmodell schaltet dieses Material wie die übrigen Status-LEDs.
+    const signal = new THREE.Mesh(new THREE.BufferGeometry(), M.ledGreen());
+    signal.visible = false; lamps.add(signal); lamps.rackSignal = signal;
+    group.rackLamps = lamps; group.add(lamps);
+    lamps.onBeforeRender = () => { if (!lamps.rackStatusBound) updateRackLights(group, o); };
+    updateRackLights(group, o);
+  }
+  return group;
+}
+
+// Eine bestückte Fernvorlage je Bauform. Auch nach dem Verdichten bleibt eine Statusleuchte sichtbar.
+export function farmModel(o) {
+  const shelf = o.type === 'shelf', rack = o.type === 'rack';
+  const spec = modelSpec(shelf ? { ...o, items: [] } : o);
+  const cached = templates.get(spec.key)?.lo;
+  let template = cached;
+  if (!template) {
+    try { Q.lo = true; template = bake(spec.build(), 'lo'); } finally { Q.lo = false; }
+  }
+  const opaque = template.meshes.filter(({ mat }) => mat.visible && (!mat.transparent || mat.opacity >= .5));
+  const parts = (opaque.length ? opaque : template.meshes).map(({ geom, mat }) => {
+    if (mat === lodMat()) return cached ? geom.clone() : geom;
+    return vcGeometry([[geom, mat]]);
+  });
+  const base = parts.length === 1 ? parts[0] : mergeGeometries(parts, false);
+  const { bbox } = template, size = bbox.getSize(new THREE.Vector3());
+  const width = Math.min(.20, size.x * .64), depth = Math.min(.06, size.z * .24);
+  let lit;
+  if (rack && o.items?.length) lit = rackLampGeometry(Math.min(o.items.length, RACK_SLOTS), template.asset === 'rack_19');
+  else if (shelf && o.items?.length) {
+    const contents = spec.build();
+    shelfContent(contents, o.items);
+    contents.updateMatrixWorld(true);
+    const parts = contents.children.filter(n => n.userData.shelfSlot != null).map(slot => {
+      const bounds = new THREE.Box3().setFromObject(slot, true), size = bounds.getSize(new THREE.Vector3());
+      return [new THREE.BoxGeometry(size.x, size.y, size.z).translate(...bounds.getCenter(new THREE.Vector3())), M.aluDark()];
+    });
+    if (parts.length) lit = vcGeometry(parts);
+    for (const [g] of parts) g.dispose();
+  } else if (!rack && !shelf) {
+    const lamp = new THREE.BoxGeometry(width, Math.min(.034, size.y * .16), depth)
+      .translate((bbox.min.x + bbox.max.x) / 2, bbox.max.y, bbox.max.z - depth * .45);
+    lit = vcGeometry([[lamp, M.ledGreen()]]);
+    lit.attributes.emis.array.fill(1);
+    lamp.dispose();
+  }
+  // Körper und Leuchte brauchen fürs Zusammenfügen dieselbe Indexierung.
+  const light = lit?.toNonIndexed();
+  const level = limit => {
+    const reduced = compactGeometry(base, limit);
+    const body = reduced.index ? reduced.toNonIndexed() : reduced;
+    const out = light ? mergeGeometries([body, light], false) : body.clone();
+    out.computeBoundingSphere(); out.userData.shared = true;
+    if (body !== base) body.dispose();
+    if (reduced !== body && reduced !== base) reduced.dispose();
+    return out;
+  };
+  const mid = level(240), far = level(36);
+  const owned = cached ? [] : template.meshes.map(m => m.geom);
+  for (const g of new Set([base, lit, light, ...parts, ...owned])) g?.dispose();
+  return { mid, far, bbox, asset: template.asset };
+}
 // Nur die Nahstufe, ohne LOD und ohne neue Vorlage (Vorschaubilder im Shop): vorhandene Vorlage weiterbenutzen, sonst einfach bauen
 export function previewModel(o) {
   const sp = modelSpec(o), t = templates.get(sp.key);

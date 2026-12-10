@@ -102,6 +102,17 @@ Weitere Grenzen:
 - GLB je Modell ≤ 400 kB (Figuren ≤ 1,5 MB), alle Modelle zusammen ≤ 25 MB.
 - Dreiecke je Modell: Hardware in der Hand ≤ 15.000, Gerät LOD0 ≤ 20.000, LOD1 ≤ 4.000, LOD2 ≤ 600, Möbel ≤ 8.000, Figur ≤ 25.000.
 - Standortwechsel ohne Ruckler über 50 ms, Ladezeit bis zum Titel ≤ 5 s.
-- Auf dem Entwicklungsrechner (RX 6800) muss „hoch“ überall über 120 fps liegen.
+- Auf dem Entwicklungsrechner (RX 6800) gilt für die bisherigen Referenzszenen auf „hoch“ das Ziel von über 120 fps.
+
+Für den Fjord mit laufenden S19 in Reihen gelten auf der RX 6800 bei 1366 × 768 und Stufe „hoch“ diese Grenzen. Die Kamera steht am Eingang. Draw-Calls und Dreiecke zählen für das teuerste vollständige Bild einschließlich Schatten, Händen und Nachbearbeitung.
+
+| Geräte | Draw-Calls | Dreiecke | Mittlere Zeit in `world.renderFrame()` |
+|---:|---:|---:|---:|
+| 3.000 | ≤ 600 | ≤ 1,5 Mio. | ≤ 12 ms |
+| 7.200 | ≤ 900 | ≤ 1,5 Mio. | ≤ 16 ms |
+
+Der Aufbau von 3.000 Geräten verteilt sich auf Bilder mit höchstens 50 ms Aufbauzeit je Bild. Das Szenario `tech-grossfarm` misst 30 Bilder bei 3.000 Geräten. Der Node-Test `test/instanzen.test.mjs` zählt den Farbpass der Geräte für alle vier Farmgrößen.
+
+Ab 257 Geräten werden mindestens acht Geräte gleicher Bauform und Bestückung in 8 × 8 m großen Feldern gemeinsam gezeichnet. In Griffweite bleiben die bewegten Originalmodelle und ihre Schatten. Beim Entfernen folgen die mittlere Modellstufe und dann verdichtete Fernstufen mit einer Statusleuchte je Gerät. Für den Rückweg gelten versetzte Schaltschwellen. Dünne Anschlusskabel und Abluftpfeile werden in der Nähe gezeichnet.
 
 Gemessen wird nach jeder Etappe: Draw-Calls und Dreiecke über `renderer.info` (Playwright-Szenarien in `scripts/playtest/scenarios-technik.mjs`), Bildrate auf echter Grafikkarte.

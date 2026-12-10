@@ -112,7 +112,7 @@ export const SCENARIOS_WELTBETRIEB = [
         const g = window.__hw.game;
         g.findObj(uid).mode = 'off'; g.refreshOpsSites(['keller']);
       }, uid);
-      await main.getByText('Hauptanschluss · an', { exact: true }).waitFor({ state: 'visible', timeout: 5000 });
+      await main.getByText('Hauptsicherung · an', { exact: true }).waitFor({ state: 'visible', timeout: 5000 });
       t.check((await circuits.allTextContents()).join(', ') === 'A · an, B · an', 'Nach Abschalten sind Hauptanschluss und beide Kreise wieder an');
     } },
   { name: 'waermebild-feld', title: 'Die Bodentextur ist am Auslass des laufenden Towers wärmer',
@@ -140,11 +140,45 @@ export const SCENARIOS_WELTBETRIEB = [
       t.check(result?.size && result.watt > 0 && result.arrows > 0, 'Wärmefeld und Abluftpfeil im aktiven Raum');
       t.check(result && result.out > result.inlet, 'Abluft wärmer als Ansaugseite in der gerenderten Textur');
     } },
+  { name: 'waermebild-feste-farben', title: 'Dieselbe Temperatur hat in Keller und Halle dieselbe Farbe',
+    async run(t) {
+      await cellar(t);
+      const sample = fac => t.hw(fac => {
+        const { game: g, world: w, ui } = window.__hw;
+        if (w.facId !== fac) {
+          if (!g.s.unlocked.includes(fac)) g.s.unlocked.push(fac);
+          g.dayUpdate(true); ui.switchSite(fac, { quiet: true });
+        }
+        // Eine Zelle auf 28 °C setzen. Der Rest des echten Feldes bleibt je Standort verschieden.
+        const field = g.thermalField(fac), dT = field.dT.slice(), thermalField = g.thermalField;
+        dT[0] = 28 - g.summary[fac].ambient;
+        g.thermalField = () => ({ ...field, dT });
+        try {
+          w.heatMode = true; w.betrieb.nextHeat = 0; w.betrieb.updateHeat();
+          return Array.from(w.betrieb.floor.material.map.image.data.slice(0, 3));
+        } finally { g.thermalField = thermalField; }
+      }, fac);
+      const keller = await sample('keller'), halle = await sample('halle');
+      t.check(keller.every((value, i) => Math.abs(value - halle[i]) <= 3), `28 °C in Keller (${keller}) und Halle (${halle})`);
+      t.check(halle[1] > halle[0] && halle[0] > halle[2], '28 °C ist grün-gelb');
+      const legend = t.page.locator('.heat-scale');
+      t.check(await legend.isVisible() && (await legend.locator('.heat-track > span:not(.heat-extreme)').allTextContents()).join(', ') === '20 °C, 28 °C, 35 °C, 42 °C',
+        'Legende zeigt alle vier Festwerte');
+      t.check(await legend.locator('.heat-extreme').count() === 2, 'Legende markiert Minimum und Maximum');
+      await t.hw(() => window.__hw.ui.openShop());
+      const tablet = t.page.locator('#build');
+      t.check(await tablet.isVisible(), 'Bau-Tablet ist geöffnet');
+      const a = await tablet.boundingBox(), b = await legend.boundingBox();
+      t.check(!b || !!a && (a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y),
+        'Wärmelegende schneidet das Bau-Tablet nicht');
+    } },
   { name: 'waermebild-skala', title: 'Warmer Keller zeigt Temperaturunterschiede und freie Schilder',
     async run(t) {
       await cellar(t);
       await t.hw(() => {
         const { game: g, world: w } = window.__hw;
+        // Die kältesten Zellen bleiben unter dem oberen Festwert von 42 °C.
+        g.s.mods.push({ key: 'cool', fac: 'keller', mult: 1.4, until: g.s.day + 1 });
         for (const [x, type, mode] of [[2.25, 's17', 'on'], [4.75, 's17', 'on'], [3.5, 's3', 'off']]) {
           const o = g.addObject('keller', type, x, 2.25, 0, null, true);
           o.mode = mode;
@@ -159,7 +193,7 @@ export const SCENARIOS_WELTBETRIEB = [
         const rgb = b.floor.material.map.image.data, m = cam.matrixWorld.clone(), v = cam.position.clone();
         let min = Infinity, max = -Infinity;
         for (let i = 0; i < rgb.length; i += 4) {
-          const contrast = rgb[i] - rgb[i + 2];
+          const contrast = rgb[i + 1];
           min = Math.min(min, contrast); max = Math.max(max, contrast);
         }
         const rect = (pos, width, height) => {
@@ -203,12 +237,13 @@ export const SCENARIOS_WELTBETRIEB = [
           blocked: labels.some(a => bubbles.some(b => overlaps(a, b))),
           blockedByArrow: labels.some(a => arrows.some(b => overlaps(a, b))) };
       });
-      t.check(result.temp > 38 && result.warmest > 100, 'Warmer Raum hat deutlich verschiedene Farben im Bodenraster');
+      t.check(result.temp > 38 && result.warmest >= 35, 'Warmer Raum zeigt orange und rote Zellen');
       t.check(result.arrows === 2, 'Nur die zwei laufenden Geräte zeigen Abluft');
       t.check(result.labels >= 2 && result.bubbles >= 1 && result.markers && result.wouldOverlap && !result.blocked, 'Sichtbare Temperatur-Schilder und Statusblasen haben getrennte Bildschirmrechtecke');
       t.check(!result.blockedByArrow, 'Temperatur-Schilder lassen die Abluftpfeile frei');
       const scale = t.page.locator('.heat-scale');
-      t.check(await scale.isVisible() && new Set(await scale.locator('span').allTextContents()).size === 2, 'Skala zeigt die beiden Ecktemperaturen');
+      const extrema = await scale.locator('.heat-extreme').allTextContents();
+      t.check(await scale.isVisible() && extrema.length === 2 && extrema.every(s => /\d.*°C/.test(s)), 'Skala zeigt die beiden Ecktemperaturen');
       await t.shot('warmer-keller');
       const heat = await t.hw(() => {
         const { game: g, ui } = window.__hw, room = g.summary.keller, saved = room.temp;
@@ -274,6 +309,39 @@ export const SCENARIOS_WELTBETRIEB = [
       }), 'Taschenlampe ist in der Wohnung aus');
     },
   },
+  { name: 'abzeichen-arten', title: 'Blitz, Zz und Schild unterscheiden den Grund für Stillstand',
+    async run(t) {
+      await cellar(t);
+      const result = await t.hw(() => {
+        const { game: g, world: w } = window.__hw, f = g.s.fac.keller;
+        g.s.speed = 3;
+        const add = (type, x, mode) => { const o = g.addObject('keller', type, x, 2.25, 0, null, true); o.mode = mode; return o; };
+        const miners = [1.25, 2.25, 3.25].map(x => add('s9', x, 'on'));
+        const reads = () => {
+          g.refreshOpsSites(['keller'], null); w.syncObjects();
+          return miners.map(o => {
+            const sprite = w.entries.get(o.uid)?.sprite;
+            return sprite?.visible && Object.keys(w.icons).find(key => w.icons[key] === sprite.material.map);
+          });
+        };
+        g.refreshOpsSites(['keller']);
+        f.breakers[0].tripped = true;
+        const noPower = reads();
+        f.breakers[0].tripped = false;
+        for (const o of miners) o.mode = 'auto';
+        const autoPause = reads();
+        for (const o of miners) o.mode = 'on';
+        add('lastwaechter', 5.25, 'on');
+        const guarded = reads();
+        miners.forEach(o => { o.mode = 'off'; });
+        const manual = reads();
+        return { noPower, autoPause, guarded, manual };
+      });
+      t.check(result.noPower.every(kind => kind === 'power'), 'Kreis ohne Strom zeigt den Blitz');
+      t.check(result.autoPause.includes('sleep'), 'Auto-Pause zeigt Zz');
+      t.check(result.guarded.includes('shield') && !result.guarded.includes('sleep'), 'Lastwächter zeigt das eigene Schild');
+      t.check(result.manual.every(kind => !kind), 'Von Hand ausgeschaltet zeigt kein Zz');
+    } },
   { name: 'abzeichen-eins', title: 'Ein heißes, pausiertes Gerät zeigt genau ein kleines Abzeichen',
     async run(t) {
       await cellar(t); const uid = await tower(t);

@@ -172,7 +172,7 @@ export const PLACEABLES = [
   { id: 'vorhang', kind: 'betrieb', cat: 'betrieb', skill: 'kaltgang', name: text`Kaltgang-Vorhang`, release: '2000-01', price: 90, size: [1, 0.1], minTier: 3, desc: text`Hält warme Abluft aus dem Kaltgang.` },
 
   // Roboter (Fähigkeiten Nr. 46–48): Ladestation mit Robi – braucht Platz und Strom, kein Gehalt. Module im Inspektor (Game.roboMod)
-  { id: 'robi', kind: 'robot', cat: 'robo', skill: 'robo_usb', name: 'Robi mit Ladestation', release: '2014-01', price: 6000, watt: 120, size: [1.0, 0.5], minTier: 2, desc: 'Fährt zu neuen Rigs und steckt den USB-Stick mit dem Mining-Image ein. Jede Ladestation versorgt ihren Standort – in großen Hallen einfach mehrere aufstellen. Nachrüstbar: Greifarm (Teile tauschen), Lötkopf (löten). Kein Gehalt, nur Material.' },
+  { id: 'robi', kind: 'robot', cat: 'robo', skill: 'robo_usb', name: 'Robi mit Ladestation', release: '2014-01', price: 6000, watt: 120, size: [1.0, 0.5], minTier: 2, desc: text`Installiert das Mining-Image auf neuen Rigs am Standort. Greifarm und Lötkopf sind nachrüstbar.` },
 
   // Deko
   { id: 'plant', kind: 'decor', cat: 'decor', name: 'Zimmerpflanze', release: '2000-01', price: 25, size: [0.5, 0.5], minTier: 0 },

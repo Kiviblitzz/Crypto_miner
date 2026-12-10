@@ -55,7 +55,8 @@ export function intakeMap(f, objects) {
   return risk;
 }
 export const inletCell = (f, o) => face(f, o, 1);
-export const heatThrottle = (t) => Math.max(0.35, 1 - 0.05 * Math.max(0, t - 38));
+export const HEAT_LIMIT = 38, HEAT_RESTART = HEAT_LIMIT - 3;
+export const heatThrottle = (t) => Math.max(0.35, 1 - 0.05 * Math.max(0, t - HEAT_LIMIT));
 export const chipTemp = (inlet, dust, hp) => inlet + 6 * dust ** 2 + (hp < 40 ? 3 : 0);
 
 const ROOM_MINUTES = [8, 10, 15, 20, 25, 30], DEVICE_MINUTES = 2;

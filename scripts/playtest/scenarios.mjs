@@ -41,6 +41,7 @@ import { SCENARIOS_MODELLE } from './scenarios-modelle.mjs';
 import { SCENARIOS_BETRIEB } from './scenarios-betrieb.mjs';
 import { SCENARIOS_TIPPS_BETRIEB } from './scenarios-tipps-betrieb.mjs';
 import { SCENARIOS_PROGRESSION } from './scenarios-progression.mjs';
+import { SCENARIOS_SKALA } from './scenarios-skala.mjs';
 import { SCENARIOS_EINKAUF } from './scenarios-einkauf.mjs'; // Lager, Vorbestellen, Gebrauchtmarkt, Serienbau, FPGA-Bausatz
 import { SCENARIOS_PRUEFER6B } from './scenarios-pruefer6b.mjs'; // Funde des Code-Prüfers nach Runde 6b
 
@@ -458,6 +459,7 @@ export const SCENARIOS = [
   ...SCENARIOS_BETRIEB,
   ...SCENARIOS_TIPPS_BETRIEB,
   ...SCENARIOS_PROGRESSION,
+  ...SCENARIOS_SKALA,
   ...SCENARIOS_EINKAUF,
   ...SCENARIOS_PRUEFER6B,
 ];

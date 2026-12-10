@@ -2,6 +2,12 @@ import { FACILITY } from '../data/world.js';
 import { PLACEABLE } from '../data/hardware.js';
 import { T } from '../i18n/index.js';
 
+// Rechenfehler von wenigen Maschinen-Epsilon an glatten Prozentgrenzen ausgleichen.
+export function loadRatio(load, cap) {
+  const r = load / cap, rounded = Math.round(r * 100) / 100;
+  return Math.abs(r - rounded) <= 4 * Number.EPSILON * Math.abs(r) ? rounded : r;
+}
+
 export function hoursToTrip(h, r) {
   if (r <= 1.13) return Infinity;
   if (r > 2) return 0;
@@ -42,7 +48,7 @@ export const STROMKREIS_METHODS = {
   placeInfo(id, type, x, z, rot = 0) {
     const d = PLACEABLE[type], sm = this.summary?.[id] ?? this.facSummary(id);
     const ck = this.circuitOf({ x, z, rot }, id), c = sm.circuits[ck];
-    return { ck, r: (c.watt + (d?.watt || 0)) / c.cap };
+    return { ck, r: loadRatio(c.watt + (d?.watt || 0), c.cap) };
   },
   resetBreaker(id, i) {
     const b = this.s.fac[id]?.breakers?.[i]; if (!b?.tripped) return false;
@@ -65,7 +71,7 @@ export const STROMKREIS_METHODS = {
       const loads = [...per.entries()].filter(([, a]) => a.ck === c.i && a.watt > 0)
         .sort(([, a], [, b]) => Number(!!a.cool) - Number(!!b.cool) || b.watt - a.watt);
       for (const [uid, a] of loads) {
-        shed.add(uid); watt -= a.watt; if (watt <= c.cap) break;
+        shed.add(uid); watt -= a.watt; if (loadRatio(watt, c.cap) <= 1) break;
       }
     }
     return shed;

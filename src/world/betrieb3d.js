@@ -5,6 +5,7 @@ import { PLACEABLE } from '../data/hardware.js';
 import { needsCleaning } from '../sim/zustand.js';
 import { T, num } from '../i18n/index.js';
 import { dusty, M } from './materials.js';
+import { updateRackLights } from './models.js';
 import { kbd, keyLabel } from '../keys.js';
 
 const hardware = kind => kind === 'rig' || kind === 'device' || kind === 'holder';
@@ -12,6 +13,8 @@ const FRONT_X = [0, -1, 0, 1], FRONT_Z = [1, 0, -1, 0];
 const SURFACE = { bedroom: 'wood', basement: 'concrete', workshop: 'concrete', warehouse: 'concrete', datacenter: 'tile', fjord: 'concrete' };
 const NO_SOURCES = [];
 const TEMP_W = .54, TEMP_H = .20, MARKER_SIZE = .28;
+const HEAT_COLORS = [[20, 43, 108, 255], [28, 185, 214, 64], [35, 255, 138, 31], [42, 255, 59, 31]];
+const heatPosition = t => Math.max(0, Math.min(1, (t - HEAT_COLORS[0][0]) / (HEAT_COLORS.at(-1)[0] - HEAT_COLORS[0][0])));
 
 export function holdAction(aim, o, circuits = []) {
   if (aim?.prop?.action === 'breaker') {
@@ -45,18 +48,31 @@ function sourceKind(d) {
   if (d.kind === 'cooling') return /fan|vent/.test(d.id) ? 'fan' : 'ac';
   return 'rig';
 }
-export function writeHeatPixels(field, pixels) {
+export function writeHeatPixels(field, pixels, ambient = 0) {
   let min = Infinity, max = -Infinity;
-  for (const t of field) { min = Math.min(min, t); max = Math.max(max, t); }
-  const span = Math.max(4, max - min), start = (min + max - span) / 2;
   for (let i = 0; i < field.length; ++i) {
-    const k = 2 * (field[i] - start) / span, j = i * 4;
-    pixels[j] = Math.round(43 + 212 * Math.min(1, k));
-    pixels[j + 1] = Math.round(k <= 1 ? 108 + 89 * k : 197 - 138 * (k - 1));
-    pixels[j + 2] = Math.round(k <= 1 ? 255 - 194 * k : 61 - 30 * (k - 1));
+    const t = ambient + field[i], j = i * 4;
+    min = Math.min(min, t); max = Math.max(max, t);
+    const k = t <= HEAT_COLORS[1][0] ? 0 : t <= HEAT_COLORS[2][0] ? 1 : 2;
+    const a = HEAT_COLORS[k], b = HEAT_COLORS[k + 1];
+    const f = Math.max(0, Math.min(1, (t - a[0]) / (b[0] - a[0])));
+    for (let c = 1; c <= 3; c++) pixels[j + c - 1] = Math.round(a[c] + (b[c] - a[c]) * f);
     pixels[j + 3] = 255;
   }
   return { min, max };
+}
+
+function shieldTexture() {
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const g = c.getContext('2d');
+  g.beginPath(); g.arc(64, 64, 43, 0, Math.PI * 2);
+  g.fillStyle = '#957342'; g.fill(); g.strokeStyle = '#302415'; g.lineWidth = 5; g.stroke();
+  g.beginPath(); g.moveTo(64, 37); g.lineTo(85, 44); g.lineTo(83, 64);
+  g.quadraticCurveTo(82, 81, 64, 92); g.quadraticCurveTo(46, 81, 45, 64);
+  g.lineTo(43, 44); g.closePath();
+  g.fillStyle = '#fff8ec'; g.fill(); g.stroke();
+  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.userData.shared = true;
+  return tex;
 }
 
 function floor(map, opacity) {
@@ -212,7 +228,8 @@ export class Weltbetrieb {
       const carry = ' · ' + kbd('carry') + ' Tragen', stats = html.indexOf('<div');
       html = stats < 0 ? html + carry : html.slice(0, stats) + carry + html.slice(stats);
     }
-    return html;
+    const o = this.w.farm && this.w.entries.get(aim?.uid)?.obj;
+    return o ? PLACEABLE[o.type].name + ' · ' + html : html;
   }
   beginHold(aim) {
     if (this.hold) return true;
@@ -294,13 +311,14 @@ export class Weltbetrieb {
   }
   updateMarkers() {
     const w = this.w, p = this.pose, m = this.markers;
+    const sm = w.game.summary[w.facId];
     const devices = new Set(), breakers = [];
     for (const e of w.game.s.inc) {
       if (!e.open || e.fac !== w.facId) continue;
       if (e.kind === 'breaker' && this.boxProp) breakers.push(e);
       else if (e.uid != null) devices.add(e.uid);
     }
-    if (this.boxProp && w.game.summary[w.facId]?.mainTrip) breakers.unshift({ ck: null });
+    if (this.boxProp && sm?.mainTrip) breakers.unshift({ ck: null });
     let i = 0;
     p.rotation.set(0, 0, 0); p.scale.setScalar(1);
     for (const e of breakers) {
@@ -310,22 +328,49 @@ export class Weltbetrieb {
       else { p.position.x += (e.ck % 4) * .17; p.position.y += .48 + Math.floor(e.ck / 4) * .18; }
       p.updateMatrix(); m.setMatrixAt(i++, p.matrix);
     }
-    for (const [uid, entry] of w.entries) {
-      const show = w.mode !== 'title' && !(w.focus && w.focusUid === uid) && entry.group?.visible;
-      const incident = show && devices.has(uid) && i < m.instanceMatrix.count;
-      if (entry.sprite) entry.sprite.visible = !!show && !incident && !!entry.statusVisible;
-      if (!incident) continue;
+    const mark = entry => {
       p.position.copy(entry.group.position);
       p.position.y += (entry.group.userData.bbox?.max.y ?? .5) + .23;
       p.updateMatrix(); m.setMatrixAt(i++, p.matrix);
+    };
+    for (const [uid, entry] of w.farm?.details || w.entries) {
+      const show = w.mode !== 'title' && !(w.focus && w.focusUid === uid) && entry.group?.visible;
+      const incident = show && devices.has(uid) && i < m.instanceMatrix.count;
+      if (entry.sprite) this.updateBadge(entry, sm, !!show && !incident);
+      if (incident) mark(entry);
+    }
+    if (w.farm && w.mode !== 'title') for (const uid of devices) {
+      if (i === m.instanceMatrix.count) break;
+      const e = w.farm.records.get(uid);
+      if (e && !e.detail && !(w.focus && w.focusUid === uid)) mark(e);
     }
     m.count = i; m.instanceMatrix.needsUpdate = true;
+  }
+  updateBadge(entry, sm, show) {
+    const w = this.w, { obj, sprite } = entry, a = sm?.per.get(obj.uid);
+    sprite.visible = false;
+    if (!show) return;
+    const def = PLACEABLE[obj.type];
+    const out = def.kind !== 'decor' && (sm?.tripped || sm?.circuits[a?.ck]?.tripped);
+    const shed = a?.note === T`Lastwächter pausiert`;
+    const paused = a?.status === 'idle' || a?.status === 'full' || a?.units?.some(u => u.heatHeld > 0);
+    const kind = out ? 'power' : shed ? 'shield' : paused ? 'sleep' : null;
+    if (kind) {
+      if (kind === 'shield') w.icons.shield ||= shieldTexture();
+      const material = w.statusMaterial(kind);
+      // Die Verteilung der Welt für bereits gleichartige Statusblasen beibehalten.
+      sprite.material = material;
+      sprite.position.y = (entry.group.userData.bbox?.max.y ?? 1) + (obj.type === 'tower' ? .1 : .22);
+      sprite.visible = !!entry.statusVisible || kind === 'sleep' && a.watt > 0;
+    } else {
+      sprite.visible = !!entry.statusVisible && ![w.icons.power, w.icons.sleep, w.icons.shield].includes(sprite.material.map);
+    }
   }
   sizeBadges(cam) {
     cam.updateMatrixWorld();
     const point = this.markerPoint, matrix = this.markerMatrix, m = this.markers;
     const maxHeight = .12 / cam.projectionMatrix.elements[5];
-    for (const { group, sprite } of this.w.entries.values()) {
+    for (const { group, sprite } of (this.w.farm?.details || this.w.entries).values()) {
       if (!group?.visible || !sprite?.visible) continue;
       sprite.getWorldPosition(point).applyMatrix4(cam.matrixWorldInverse);
       sprite.scale.setScalar(Math.min(.2, maxHeight * Math.max(0, -point.z)));
@@ -342,13 +387,13 @@ export class Weltbetrieb {
   updateHotLights(sm) {
     let n = 0;
     const w = this.w, p = this.pose;
-    if (!sm.tripped) for (const e of w.entries.values()) {
+    if (!sm.tripped) for (const e of (w.farm?.details || w.entries).values()) {
       const o = e.obj;
       if (!o.hotOff || !e.group.visible || sm.circuits[sm.per.get(o.uid)?.ck]?.tripped) continue;
       if (!this.hotLights || this.hotLights.instanceMatrix.count <= n) {
         const old = this.hotLights;
         this.hotGeometry ||= new THREE.SphereGeometry(.014, 8, 6);
-        this.hotLights = instances(this.hotGeometry, this.hotMaterial(), Math.max(16, w.entries.size));
+        this.hotLights = instances(this.hotGeometry, this.hotMaterial(), Math.max(16, (w.farm?.details || w.entries).size));
         if (old) { this.hotLights.instanceMatrix.array.set(old.instanceMatrix.array); this.root.remove(old); old.dispose(); }
         this.root.add(this.hotLights);
       }
@@ -370,7 +415,8 @@ export class Weltbetrieb {
     if (!this.audio) return;
     if (!sm) { if (this.sources.length) { this.sources.length = 0; this.audio.setSources(NO_SOURCES); } return; }
     let i = 0;
-    for (const o of w.game.s.fac[w.facId].objects) {
+    const objects = w.farm ? w.nearObjects(w.camera.position.x, w.camera.position.z, 12) : w.game.s.fac[w.facId].objects;
+    for (const o of objects) {
       const d = PLACEABLE[o.type], a = sm.per.get(o.uid);
       if (!a || d.id === 'vorhang' || (d.kind === 'decor' && !d.watt)) continue;
       const src = this.sources[i] ||= {}; ++i;
@@ -424,14 +470,15 @@ export class Weltbetrieb {
       t.minFilter = t.magFilter = THREE.LinearFilter; t.colorSpace = THREE.SRGBColorSpace;
       mesh.material.map = t; mesh.material.needsUpdate = true;
     }
-    if (this.heatField !== f) {
+    if (this.heatField !== f || this.heatAmbient !== sm.ambient) {
       this.heatField = f;
-      this.heatRange = writeHeatPixels(f.dT, mesh.material.map.image.data); mesh.material.map.needsUpdate = true;
+      this.heatAmbient = sm.ambient;
+      this.heatRange = writeHeatPixels(f.dT, mesh.material.map.image.data, sm.ambient); mesh.material.map.needsUpdate = true;
       mesh.scale.set(f.nx * f.cell, 1, f.nz * f.cell);
       mesh.position.set(f.ox + mesh.scale.x / 2, .016, f.oz + mesh.scale.z / 2);
     }
-    this.updateHeatScale(sm.ambient);
-    const objects = w.game.s.fac[w.facId].objects;
+    this.updateHeatScale();
+    const objects = w.farm ? Array.from(w.farm.details.values(), e => e.obj) : w.game.s.fac[w.facId].objects;
     if (!this.exhaust || this.exhaust.instanceMatrix.count < objects.length) {
       if (this.exhaust) { this.heat.remove(this.exhaust); this.exhaust.dispose(); }
       this.flowMat ||= new THREE.MeshBasicMaterial({ color: 0xff613c, toneMapped: false });
@@ -470,37 +517,35 @@ export class Weltbetrieb {
     }
     if (dirty) this.temps.material.map.needsUpdate = true;
   }
-  updateHeatScale(ambient) {
+  updateHeatScale() {
     if (typeof document === 'undefined') return;
     if (!this.heatScale) {
       this.heatScale = document.createElement('div'); this.heatScale.className = 'heat-scale';
-      Object.assign(this.heatScale.style, {
-        left: '50%', right: 'auto', bottom: '26px', transform: 'translateX(-50%)',
-        width: 'min(292px, 30vw)', padding: '9px 12px', fontSize: '15px',
-        lineHeight: '1.2', background: 'rgba(18,20,24,.92)', flexWrap: 'wrap', gap: '5px 12px',
-      });
       const title = document.createElement('strong');
       title.textContent = T`Bodentemperatur`;
-      title.style.order = '-2';
-      const bar = document.createElement('div');
-      bar.style.cssText = 'height:8px;border-radius:4px;order:-1';
-      title.style.width = bar.style.width = '100%';
-      this.heatScale.append(title, document.createElement('span'), document.createElement('span'), bar);
+      const track = document.createElement('div'); track.className = 'heat-track';
+      for (const [t] of HEAT_COLORS) {
+        const label = document.createElement('span');
+        label.style.left = `${100 * heatPosition(t)}%`;
+        label.textContent = `${num(t)} °C`;
+        track.append(label);
+      }
+      const bar = document.createElement('div'); bar.className = 'heat-bar';
+      bar.style.background = `linear-gradient(90deg, ${HEAT_COLORS.map(([t, r, g, b]) =>
+        `rgb(${r}, ${g}, ${b}) ${100 * heatPosition(t)}%`).join(', ')})`;
+      this.heatExtrema = ['min', 'max'].map(key => {
+        const mark = document.createElement('span'); mark.className = `heat-extreme heat-${key}`;
+        return mark;
+      });
+      track.append(bar, ...this.heatExtrema);
+      this.heatScale.append(title, track);
       document.body.append(this.heatScale);
     }
-    const { min, max } = this.heatRange;
-    if (this.scaleRange !== this.heatRange) {
-      this.scaleRange = this.heatRange;
-      const span = max - min;
-      const half = span > 0 ? 50 * Math.max(4, span) / span : 50;
-      this.heatScale.lastElementChild.style.background = span
-        ? `linear-gradient(90deg, #2b6cff ${50 - half}%, #ffc53d, #ff3b1f ${50 + half}%)`
-        : '#ffc53d';
-    }
-    const [, cold, warm] = this.heatScale.children;
-    const lo = T`Min. ${num(ambient + min, 1)} °C`, hi = T`Max. ${num(ambient + max, 1)} °C`;
-    if (cold.textContent !== lo) cold.textContent = lo;
-    if (warm.textContent !== hi) warm.textContent = hi;
+    if (this.scaleRange === this.heatRange) return;
+    this.scaleRange = this.heatRange;
+    const { min, max } = this.heatRange, [cold, warm] = this.heatExtrema;
+    cold.style.left = `${100 * heatPosition(min)}%`; cold.textContent = T`Min. ${num(min, 1)} °C`;
+    warm.style.left = `${100 * heatPosition(max)}%`; warm.textContent = T`Max. ${num(max, 1)} °C`;
   }
   layoutTemps(cam) {
     const p = this.pose, v = this.heatPoint ||= new THREE.Vector3(), m = this.heatMatrix ||= new THREE.Matrix4();
@@ -516,7 +561,7 @@ export class Weltbetrieb {
       b.left = (v.x - width / 2) / z; b.right = (v.x + width / 2) / z;
       b.bottom = (v.y - height / 2) / z; b.top = (v.y + height / 2) / z;
     };
-    for (const { group, sprite } of this.w.entries.values()) {
+    for (const { group, sprite } of (this.w.farm?.details || this.w.entries).values()) {
       if (!group.visible || !sprite?.visible) continue;
       sprite.updateWorldMatrix(true, false);
       const width = v.setFromMatrixColumn(sprite.matrixWorld, 0).length();
@@ -669,8 +714,10 @@ export class Weltbetrieb {
   status(e, a, sm) {
     if (!a) return;
     const off = sm.tripped || sm.circuits[a.ck]?.tripped, hot = !!e.obj.hotOff;
-    const led = off ? 'dark' : hot ? 'hot' : a.status === 'idle' || a.status === 'full' ? 'amber' : 'on';
+    const stopped = this.w.farm && (e.obj.mode === 'off' || a.status === 'off' && !hot);
+    const led = off || stopped ? 'dark' : hot ? 'hot' : a.status === 'idle' || a.status === 'full' ? 'amber' : 'on';
     this.appearance(e, led);
+    updateRackLights(e.group, e.obj, a, off); // Leuchte je Einschub im Rack
   }
   appearance(e, led) {
     const off = led === 'dark', hot = led === 'hot';

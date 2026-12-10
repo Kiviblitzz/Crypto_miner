@@ -25,7 +25,127 @@ async function keller(t, trip = false) {
 const alarm = (t) => t.page.locator('#alarm');
 const box = (t) => t.page.locator('#modal .breakerbox');
 
+async function kalterKeller(t) {
+  const { uid } = await keller(t);
+  await t.hw(() => {
+    const { game: g, ui } = window.__hw, s = g.s, f = s.fac.keller;
+    f.power = 1;
+    f.objects.filter((o) => o.type === 's9').forEach((o, i) => {
+      Object.assign(o, { x: 1.25 + 2 * i, z: 2.25, mode: 'off', dust: 0, hp: 100 });
+    });
+    s.mods.push({ key: 'cool', fac: 'keller', mult: 0.8, until: s.day + 1 });
+    s.opsHours = 12; s.frac = 0.5;
+    ui.resume();
+    g.dayUpdate(true, false);
+  });
+  return uid;
+}
+
+const s9Schalten = (t, mode) => t.hw((mode) => {
+  const g = window.__hw.game;
+  for (const o of g.s.fac.keller.objects) if (o.type === 's9') o.mode = mode;
+  g.dayUpdate(true);
+}, mode);
+
 export const SCENARIOS_BETRIEB = [
+  {
+    name: 'hud-oben-ruhig', title: 'Tageskosten bleiben eine halbe Spielstunde ruhig',
+    viewport: { width: 1366, height: 768 },
+    async run(t) {
+      await keller(t);
+      const read = () => t.hw(() => {
+        const stats = [...document.querySelectorAll('#top .stats > .stat')].filter(el => el.checkVisibility());
+        const bottom = Math.max(...stats.map(el => el.getBoundingClientRect().bottom));
+        const row = document.querySelector('#st-profit'), value = row.querySelector('.v');
+        return { rows: stats.map(el => el.id), gap: document.querySelector('#goals').getBoundingClientRect().top - bottom,
+          value: value?.textContent.trim(), text: row.innerText,
+          oneLine: row.querySelector('.cost-row')?.getClientRects().length === 1 &&
+            Math.abs(row.querySelector('.cost-label').getBoundingClientRect().top -
+              (row.querySelector('.bill-due')?.getBoundingClientRect().top ?? -100)) < 2 };
+      });
+      await t.hw(() => {
+        const { game: g, ui } = window.__hw;
+        g.s.day = Math.round(Date.UTC(2017, 3, 28) / 864e5);
+        g.s.frac = 7 / 24; g.s.opsHours = 7;
+        g.dayUpdate(true); ui.resume(); ui.top(); ui.goals();
+      });
+      const before = await read();
+      t.check(/^st-cash st-profit( st-wallet)?$/.test(before.rows.join(' ')) && before.gap >= 10, `Höchstens drei Zeilen mit mindestens 10 px Abstand zum Ziel (${before.rows.join(' ')} · ${before.gap} px)`);
+      t.check(before.oneLine && /Miete \+ Strom.*Abrechnung in 3 Tagen/.test(before.text) && /^−?[\d.]+ \$$/.test(before.value), 'Gerundete Kosten und Abrechnung stehen in einer Zeile');
+      await t.hw(() => {
+        const { game: g, ui } = window.__hw;
+        g.s.frac += 0.5 / 24; g.s.opsHours += 0.5;
+        g.facObjects('keller').find(o => o.type === 's9').mode = 'off';
+        g.dayUpdate(true); ui.top();
+      });
+      t.check((await read()).value === before.value, 'Die halbe Spielstunde und der Lastwechsel ändern die Tageszahl nicht');
+      await t.hw(() => {
+        const { game: g, ui } = window.__hw;
+        g.s.frac += 0.5 / 24; g.s.opsHours += 0.5; ui.top();
+      });
+      t.check((await read()).value !== before.value, 'Mit der nächsten Spielstunde wird die Last übernommen');
+    },
+  },
+  {
+    name: 'aufstellen-ueberlast', title: 'Aufstellen warnt vor Überlast und nennt eine freie Zone',
+    viewport: { width: 1366, height: 768 },
+    async run(t) {
+      await keller(t);
+      await t.hw(() => {
+        const { game: g, ui } = window.__hw;
+        g.removeObject(g.facObjects('keller').filter(o => o.type === 's9').at(-1).uid);
+        ui.resume();
+      });
+      const pose = (type, x) => t.hw(({ type, x }) => {
+        const { world: w } = window.__hw;
+        w.player.setPose(x, 3.65, 0, -.76);
+        w.scene.updateMatrixWorld(true);
+        if (w.placing?.type !== type) w.startPlacement(type);
+      }, { type, x });
+      const hint = t.page.locator('#hint');
+      await pose('s9', 2.25); await t.advance(100);
+      t.check(/^Kreis A überlastet.*Zone B/.test(await hint.innerText()), 'Kreis A warnt vorne und nennt Zone B');
+      t.check(await hint.locator('.hint-why').count() === 1, 'Überlast ist als Warnung markiert');
+      const oneLine = () => hint.evaluate(el => {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        const rects = [...range.getClientRects()];
+        return rects.length > 0 && Math.max(...rects.map(r => r.bottom)) - Math.min(...rects.map(r => r.top)) < 22
+          && el.getBoundingClientRect().right <= innerWidth && el.scrollWidth <= el.clientWidth;
+      });
+      t.check(await oneLine(), 'Warnung passt in eine Zeile');
+      await pose('s9', 5.25); await t.advance(100);
+      t.check(/^Kreis B \d+ % · Klick setzen · R drehen$/.test(await hint.innerText()), 'Zone B zeigt ihre Last und die zwei Tasten');
+      await t.press('KeyX');
+      await pose('vorhang', 5.25); await t.advance(100);
+      t.check(!/Kreis/.test(await hint.innerText()) && await oneLine(), 'Vorhang braucht keinen Stromkreis');
+    },
+  },
+  {
+    name: 'inspektor-alles-sichtbar', title: 'Alle Bedienelemente passen bei 1366 × 768 in den Inspektor',
+    viewport: { width: 1366, height: 768 },
+    async run(t) {
+      const { uid } = await keller(t);
+      await t.hw(uid => window.__hw.ui.openInspector(uid), uid);
+      const panel = t.page.locator('#inspector');
+      await panel.getByRole('button', { name: 'Umstecken', exact: true }).waitFor();
+      await t.wait(300);
+      const clipped = () => panel.evaluate(el => {
+        const inside = el.getBoundingClientRect();
+        return [...el.querySelectorAll('button, select')].filter(b => b.getClientRects().length).filter(b => {
+          const r = b.getBoundingClientRect();
+          return r.top < inside.top || r.bottom > inside.bottom || r.left < inside.left || r.right > inside.right ||
+            ![r.top + 2, r.bottom - 2].every(y => b.contains(document.elementFromPoint(r.left + r.width / 2, y)));
+        }).map(b => b.textContent.trim());
+      });
+      t.check((await panel.locator('select').count()) >= 1, 'Coin-Auswahl vorhanden');
+      const before = await clipped();
+      t.check(!before.length, `Vor Umstecken verdeckt: ${before.join(', ') || 'nichts'}`);
+      await panel.getByRole('button', { name: 'Umstecken', exact: true }).click();
+      const after = await clipped();
+      t.check(!after.length, `Nach Umstecken verdeckt: ${after.join(', ') || 'nichts'}`);
+    },
+  },
   {
     name: 'alarm-schalter', title: 'Gefallener Schalter meldet sich im HUD und lässt sich zurücklegen',
     async run(t) {
@@ -115,28 +235,37 @@ export const SCENARIOS_BETRIEB = [
   {
     name: 'hud-kreis-warnung', title: 'Strom im HUD warnt vor dem vollsten Kreis',
     async run(t) {
-      const { r } = await keller(t);
+      const { uid, r } = await keller(t);
       await t.hw(() => window.__hw.ui.resume());
       const load = t.page.locator('#sites .on .cp.circuit-load');
       t.check(Math.round(r * 100) === 141, 'Drei S9 lasten Kreis A zu 141 % aus');
       t.check(await load.isVisible() && (await load.innerText()).includes('Kreis A 141 %'), 'HUD nennt Kreis A und seine Last');
       t.check(await load.count() === 1 && await load.evaluate((el) => el.classList.contains('bad')), 'Bei 141 % ist die Anzeige rot');
-      for (const [ratio, tone] of [[1.13, 'bad'], [1.12, 'warn'], [1, 'warn'], [0.99, 'ok']]) {
+      await t.hw((uid) => window.__hw.ui.openInspector(uid), uid);
+      const kreis = t.page.locator('#inspector .inspect-circuit');
+      for (const [ratio, tone] of [[1.13, 'bad'], [1.12, 'warn'], [1, 'warn'], [0.99, 'ok'], [0.5, 'ok'], [0.49, null]]) {
         await t.hw((ratio) => {
           const { game: g, ui } = window.__hw;
           g.summary.keller.circuits[0].r = ratio;
-          ui.sites();
+          ui.sites(); ui.inspectStats();
         }, ratio);
-        t.check(await load.count() === 1 && await load.evaluate((el, tone) => el.classList.contains(tone), tone), `Bei ${ratio * 100} % hat die Anzeige die Klasse „${tone}“`);
+        if (tone) t.check(await load.count() === 1 && await load.evaluate((el, tone) => el.classList.contains(tone), tone), `Bei ${ratio * 100} % hat die Anzeige die Klasse „${tone}“`);
+        else t.check(await load.count() === 0, 'Unter 50 % steht kein Kreis im HUD');
+        const color = (loc) => loc.evaluate(el => getComputedStyle(el).color);
+        if (tone === 'warn' || tone === 'bad')
+          t.check(await color(kreis) === await color(load), `Bei ${Math.round(ratio * 100)} % hat das Gerätefenster dieselbe Warnfarbe wie das HUD`);
+        else t.check(await kreis.evaluate(el => el.classList.contains('ok')), 'Die Kreiszeile im Gerätefenster ist neutral');
       }
+      await t.hw(() => window.__hw.ui.resume());
       await t.hw(() => {
         const { game: g, ui } = window.__hw;
         const c = g.summary.keller.circuits[0];
         g.s.fac.keller.breakers[0].tripped = true;
         c.r = 0; c.tripped = true;
+        g.summary.keller.circuits[1].r = 0.47;
         ui.sites();
       });
-      t.check(await load.count() === 1 && await load.evaluate((el) => el.classList.contains('bad')), 'Bei gefallenem Schalter bleibt die Anzeige rot');
+      t.check(await load.innerText() === 'Schalter A raus' && await load.evaluate(el => el.classList.contains('bad')), 'Der gefallene Schalter A steht in Rot im HUD');
       await t.page.locator('#sites .on button').filter({ hasText: 'Schalter A raus' }).click();
       await box(t).getByRole('button', { name: 'Schalter rein' }).click();
       t.check((await box(t).innerText()).includes('Noch zu viel Last. Fällt gleich wieder.'), 'Der Kasten warnt nach dem Zurücklegen vor der verbliebenen Überlast');
@@ -251,8 +380,8 @@ export const SCENARIOS_BETRIEB = [
     async run(t) {
       const { uid } = await keller(t);
       await t.hw((uid) => window.__hw.ui.openInspector(uid), uid);
-      const panel = t.page.locator('#inspector'), off = panel.getByRole('button', { name: 'Ausschalten', exact: true });
-      t.check(await off.isVisible(), 'Das laufende Gerät hat einen Knopf zum Ausschalten');
+      const panel = t.page.locator('#inspector'), off = panel.getByRole('button', { name: 'Aus', exact: true });
+      t.check(await off.isVisible(), 'Das laufende Gerät lässt sich auf Aus stellen');
       if (!await off.isVisible()) return;
       await off.click();
       const state = () => t.hw((uid) => {
@@ -261,9 +390,151 @@ export const SCENARIOS_BETRIEB = [
       }, uid);
       const stopped = await state();
       t.check(stopped.mode === 'off' && stopped.watt === 0, 'Das Gerät ist aus und zieht keinen Strom');
-      await panel.getByRole('button', { name: 'Einschalten', exact: true }).click();
+      await panel.getByRole('button', { name: 'Immer an', exact: true }).click();
       const running = await state();
       t.check(running.mode === 'on' && running.watt > 0, 'Das Gerät läuft wieder');
+    },
+  },
+  {
+    name: 'hud-temp-richtung', title: 'Standort zeigt Aufheizen und Abkühlen mit ruhigen Ziffern',
+    async run(t) {
+      await kalterKeller(t);
+      const read = () => t.hw(() => {
+        const sm = window.__hw.game.summary.keller;
+        const row = document.querySelector('#sites .on .site-temp');
+        return { text: row.innerText, now: Math.round(sm.temp), target: Math.round(sm.tempTarget),
+          width: row.getBoundingClientRect().width, hot: !!row.querySelector('.temp-arrow.hot') };
+      });
+      t.check(/^[\d−-]+ °C$/.test((await read()).text), 'Im Gleichgewicht steht nur die Ist-Temperatur');
+      await t.hw(() => window.__hw.ui.setSpeed(2));
+      await s9Schalten(t, 'on');
+      await t.advance(1000 / 3); // 20 Spielsekunden bei 60×
+      await t.wait(250);
+      const first = await read();
+      t.check(first.text === `${first.now} °C ↑ ${first.target}` && first.hot, 'Nach 20 Spielsekunden steht das heiße Ziel rechts vom Aufwärtspfeil');
+      await t.advance(1500); // Erst genug Restwärme für mehr als 1,5 K Abstand sammeln.
+      await t.wait(250);
+      const second = await read();
+      t.check(second.now > first.now && second.text === `${second.now} °C ↑ ${second.target}` &&
+        Math.abs(second.width - first.width) < 0.5, 'Die Ziffern ändern sich, die Breite bleibt gleich');
+      await s9Schalten(t, 'off');
+      await t.advance(1000 / 3);
+      await t.wait(250);
+      const cooling = await read();
+      t.check(cooling.text === `${cooling.now} °C ↓ ${cooling.target}` && !cooling.hot, 'Beim Abkühlen zeigt der neutrale Pfeil nach unten');
+      t.check(!await t.page.locator('#sites .on .circuit-load').count(), 'Ohne Last steht kein Kreis im HUD');
+      t.check(await t.hw(() => {
+        const cash = document.querySelector('#st-cash'), value = cash.querySelector('.cv');
+        return getComputedStyle(cash).backgroundColor === 'rgba(0, 0, 0, 0)' &&
+          getComputedStyle(value).backgroundColor !== 'rgba(0, 0, 0, 0)';
+      }), 'Nur die Kontozahl trägt den dunklen Hintergrund');
+    },
+  },
+  {
+    name: 'alarm-hitzepause', title: 'Vier S9 heizen kalt an und pausieren bei 38 °C',
+    async run(t) {
+      await kalterKeller(t);
+      const setup = await t.hw(() => {
+        const { game: g, world: w, ui } = window.__hw, s = g.s, f = s.fac.keller;
+        s.day = Math.round(Date.UTC(2017, 3, 28) / 864e5);
+        s.opsHours = 7; s.frac = 7 / 24;
+        s.mods = s.mods.filter(m => m.key !== 'cool' || m.fac !== 'keller');
+        g.refreshOpsSites(['keller'], null);
+        const cold = g.summary.keller.temp;
+        ui.setSpeed(2);
+        for (const [i, x] of [1.25, 2.25, 3.25, 5.25].entries()) {
+          const o = f.objects[i] || g.addObject('keller', 's9', x, 2.25, 0, null, true);
+          Object.assign(o, { x, mode: 'auto' });
+        }
+        g.refreshOpsSites(['keller']); w.syncObjects();
+        const sm = g.summary.keller;
+        const target = sm.tempTarget;
+        sm.tempTarget = 44; ui.sites();
+        const warningBelow46 = document.querySelector('#alarm').innerText.includes('2 Geräte pausieren bald');
+        sm.tempTarget = target; ui.sites();
+        return { cold, running: [...sm.per.values()].filter(a => a.watt > 0).length,
+          uid: [...sm.per].find(([, a]) => a.willPause)?.[0], warningBelow46 };
+      });
+      const line = alarm(t).getByRole('button');
+      t.check(setup.cold < 20 && setup.running === 4 && !!setup.uid, 'Im kalten Keller laufen alle vier S9');
+      t.check(setup.warningBelow46, 'Hitzepause wird auch unter der Abschaltschwelle von 46 °C angekündigt');
+      t.check(await line.isVisible() && (await line.innerText()).includes('Keller wird zu heiß · 2 Geräte pausieren bald'), 'Alarmzeile warnt vor zwei Hitzepausen');
+      await t.hw((uid) => window.__hw.ui.openInspector(uid), setup.uid);
+      t.check(await t.page.locator('#inspector .heat-pause-soon').innerText() === 'Pausiert bald: Raum wird zu heiß', 'Gerätefenster zeigt die Vorwarnung');
+      const stopped = await t.hw(() => {
+        const { game: g, world: w, ui } = window.__hw;
+        ui.resume();
+        let threshold;
+        g.on('incident', (e) => { if (e.kind === 'heatPause') threshold = g.summary.keller.temp; });
+        for (let i = 0; i < 60 && threshold == null; i++) g.opsStep(1 / 60);
+        w.updateStatus(); ui.sites();
+        const sm = g.summary.keller, uids = [...sm.per].filter(([, a]) => a.units.some(u => u.heatHeld > 0)).map(([uid]) => uid);
+        return { threshold, uids, badges: uids.filter(uid => {
+          const sprite = w.entries.get(uid)?.sprite;
+          return sprite?.visible && sprite.material.map === w.icons.sleep;
+        }).length };
+      });
+      t.check(stopped.threshold >= 38 && stopped.threshold < 38.05 && stopped.uids.length === 2, 'Zwei Geräte pausieren beim Erreichen von 38 °C');
+      t.check(stopped.badges === 2, 'Beide pausierten Geräte zeigen Zz');
+      t.check(await line.isVisible() && (await line.innerText()).includes('Keller zu heiß · 2 Geräte pausiert'), 'Alarmzeile meldet die beiden Hitzepausen');
+      if (await line.isVisible()) await line.click();
+      t.check(stopped.uids.includes(await t.hw(() => window.__hw.ui.inspUid)), 'Alarm öffnet ein pausiertes Gerät');
+    },
+  },
+  {
+    name: 'alarm-heizt-auf', title: 'Hitzealarm warnt vor der Abschaltung und bremst auf Wunsch',
+    async run(t) {
+      await kalterKeller(t);
+      await s9Schalten(t, 'on');
+      const state = await t.hw(() => {
+        const g = window.__hw.game, sm = g.summary.keller;
+        const devices = [...sm.per].filter(([, a]) => a.watt > 0 && a.units.length);
+        const [uid] = devices.reduce((a, b) => b[1].tDev > a[1].tDev ? b : a);
+        return { uid, target: Math.round(sm.tempTarget), running: devices.length === 3 && !g.s.inc.some((e) => e.kind === 'hot') };
+      });
+      const line = alarm(t).getByRole('button');
+      t.check(state.running && await line.isVisible() && (await line.innerText()).replace(/\s+/g, ' ') === `! Keller heizt auf ${state.target} °C`, 'Eine Warnung, während alle drei S9 noch laufen');
+      const speeds = await t.hw(() => {
+        const { game: g, ui } = window.__hw, s = g.s;
+        s.flags.noBrake = true; ui.setSpeed(5);
+        const off = s.speed;
+        s.flags.noBrake = false; ui.setSpeed(5);
+        const on = s.speed;
+        ui.setSpeed(5);
+        const repeat = s.speed;
+        ui.setSpeed(0);
+        return { off, on, repeat };
+      });
+      t.check(speeds.off === 5 && speeds.on === 3 && speeds.repeat === 5, 'Die Warnung beachtet die Einstellung und die Sperre gegen Wiederholungen');
+      if (await line.isVisible()) await line.click();
+      t.check(await t.hw(() => window.__hw.ui.inspUid) === state.uid, 'Der Alarm öffnet das heißeste laufende Gerät');
+      await s9Schalten(t, 'off');
+      t.check(!await alarm(t).isVisible(), 'Nach dem Ausschalten verschwindet auch eine angeheftete Warnung');
+    },
+  },
+  {
+    name: 'inspektor-temp-richtung', title: 'Inspektor zeigt die Richtung am Einlass',
+    async run(t) {
+      const uid = await kalterKeller(t);
+      await t.hw((uid) => window.__hw.ui.openInspector(uid), uid);
+      const read = () => t.hw((uid) => {
+        const a = window.__hw.game.summary.keller.per.get(uid);
+        const meter = document.querySelector('#inspector .betrieb-meters .meter');
+        const text = meter.innerText.replace(/\s+/g, ' ');
+        return { text, now: Math.round(a.tIn), target: Math.round(a.tInTarget),
+          fits: meter.querySelector('b').scrollWidth <= meter.clientWidth };
+      }, uid);
+      const stable = await read();
+      t.check(!/[↑↓]/.test(stable.text), 'Im Gleichgewicht bleibt der Pfeil aus');
+      await t.hw(() => window.__hw.ui.setSpeed(2));
+      await s9Schalten(t, 'on');
+      await t.advance(6000);
+      await t.wait(250);
+      const heat = await read();
+      t.check(heat.text === `Einlass ${heat.now} °C ↑ ${heat.target}` && heat.fits, 'Einlass und Ziel passen in dieselbe Temperaturzeile');
+      await s9Schalten(t, 'off');
+      const cool = await read();
+      t.check(cool.text === `Einlass ${cool.now} °C ↓ ${cool.target}` && cool.fits, 'Am ausgeschalteten Gerät bleibt der fallende Einlass sichtbar');
     },
   },
 ];

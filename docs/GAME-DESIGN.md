@@ -60,6 +60,10 @@ Im Gleichgewicht gilt bei jeder Aufstellung `ΔT_Raum = 12 × Wärme / Kühlung`
 
 Nach zwölf Raumzeitkonstanten gilt das Gleichgewicht exakt. Ab Stundentempo sowie bei einem übersprungenen Tagesrest gilt es schon im ersten Schritt. Läuft die Uhr bei 1× oder 60× über Mitternacht, bleibt die Wärme erhalten. Beim Laden und beim ersten Aufbau eines Standorts startet die Thermik am Gleichgewicht.
 
+**Auto-Betrieb.** Bei 1× und 60× dürfen rentable Auto-Geräte die freie Anschlussleistung zum Anheizen nutzen. Erreicht die gemessene Standorttemperatur 38 °C, pausieren die vom Gleichgewichtsplan vorgesehenen Geräte. Ein so pausiertes Gerät läuft erst wieder an, wenn der Plan es freigibt und der Raum auf höchstens 35 °C abgekühlt ist. „Immer an“ bleibt von der Leistungsplanung ausgenommen. Ab Stundentempo und beim Tagesvorspulen gilt der Gleichgewichtsplan sofort.
+
+Während des Anheizens kennzeichnet `per.get(uid).willPause` betroffene Geräte. `summary[id].heatPauseSoon` zählt die bevorstehenden Pausen, bei Regalen jeden Einschub einzeln. Der Standortvorfall `heatPause` meldet mit `fac` und `count`, wie viele laufende Geräte bei diesem Eingriff pausiert haben.
+
 **Geräte.** Ein laufender Miner saugt vorn an und bläst hinten aus. Seine Front folgt `rot`. Der Luftstrom `F = Abwärme / 12 K` trägt die angesaugte Wärme vom Einlass zum Auslass. In niedrigen Räumen mischt der Auslass die nächsten zwei Zellen mit.
 
 **Halle, RZ und Fjord.** Am Boden mischt sich die Luft schwächer. Der Abluftstrahl trägt Wärme in Blasrichtung bis zum nächsten Hindernis oder rund 1,5 m weit (auf Rasterzellen aufgerundet). Hat er freie Bahn, gehen drei Viertel seiner Abwärme in die durchmischte Luft über den Geräten. Trifft er vorher auf ein Hindernis, bleibt die Wärme im Gang. Durch Lücken an den Rackseiten kann sie zum Einlass zurückströmen. Jedes Vorhangsegment sperrt die Rasterkanten auf seinem Meter Reihenlänge.
@@ -94,7 +98,7 @@ Nach zwölf Raumzeitkonstanten gilt das Gleichgewicht exakt. Ab Stundentempo sow
 
 | Standort | Stufe 1 | Stufe 2 | Stufe 3 |
 |---|---|---|---|
-| Wohnung | 1 | 2 | – |
+| Wohnung | 1 | 1 | – |
 | Keller | 2 | 3 | 6 |
 | Werkstatt | 4 | 6 | 8 |
 | Halle | 8 | 10 | 12 |
@@ -124,7 +128,7 @@ Jeder Kreis trägt `Anschluss / Kreise × 1,25`. Die Summe der Kreise liegt also
 
 Jedes Gerät hat `dust` (0–1) und `hp` (0–100).
 
-**Staub.** Wächst je Betriebstag um `0,004 × Standortfaktor` (Wohnung 1,0 · Keller 1,4 · Werkstatt 1,2 · Halle 0,8 · RZ 0,25 · Fjord 0,15). Wirkung: bis +6 K auf `tDev`, sichtbar am Modell, hörbar. Putzen (`cleanDevice`): mit Druckluft, E halten. Ein Rack wird als Ganzes geputzt. Ab der Werkstatt putzt Robi.
+**Staub.** Wächst je Betriebstag um `0,004 × Standortfaktor` (Wohnung 1,0 · Keller 1,4 · Werkstatt 1,2 · Halle 0,8 · RZ 0,25 · Fjord 0,15). Wirkung: bis +6 K auf `tDev`, sichtbar am Modell, hörbar. Zum Putzen (`cleanDevice`) E halten. Von Hand wird der staubigste Einschub sauber, mit der Fähigkeit „Druckluft“ das ganze Rack. Ab der Werkstatt kann Robi das Putzen lernen.
 
 **Zustand.** Sinkt je Tag um:
 - 0,02 fürs Alter,

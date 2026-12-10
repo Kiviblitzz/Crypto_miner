@@ -474,7 +474,7 @@ export const SCENARIOS_MODELLE = [
     },
   },
   {
-    name: 'kabel-reihen', title: 'Zwei Minerreihen und ein Einzelgerät teilen sich drei Steigleitungen', quality: 'medium',
+    name: 'kabel-reihen', title: 'Zwei Minerreihen teilen sich zwei Steigleitungen, der einzelne S19 nutzt den Boden', quality: 'medium',
     async run(t) {
       await t.newGame('normal');
       const result = await t.hw(() => {
@@ -495,13 +495,100 @@ export const SCENARIOS_MODELLE = [
         const old = mesh.onBeforeRender;
         mesh.onBeforeRender = () => { draws++; };
         try { w.renderer.render(w.scene, w.camera); } finally { mesh.onBeforeRender = old; }
-        return { risers: mesh.userData.risers, rows: mesh.userData.rowSizes, draws };
+        return { risers: mesh.userData.risers, rows: mesh.userData.rowSizes, draws, einzel: mesh.userData.byUid[s.fac.halle.objects.at(-1).uid]?.art };
       });
       t.check(result.rows?.join(',') === '10,10', `Zwei Schienen mit je zehn Anschlüssen (${result.rows?.join(', ') || '–'})`);
-      t.check(result.risers === 3, `Zwei Steigleitungen für die Reihen, eine für den einzelnen S19 (${result.risers})`);
+      t.check(result.risers === 2 && result.einzel === 'boden', `Zwei Steigleitungen (${result.risers}), Einzelanschluss am Boden (${result.einzel})`);
       t.check(result.draws === 1, `Gerätekabel in einem Draw-Call (${result.draws})`);
       await t.page.waitForFunction(() => Number(getComputedStyle(document.getElementById('fade')).opacity) < .02);
       await t.shot('halle');
+    },
+  },
+  {
+    name: 'kabel-einzeln', title: 'Ein S19 in der Hallenmitte bekommt einen flachen Bodenanschluss', quality: 'medium',
+    async run(t) {
+      await t.newGame('normal');
+      const { art, top } = await t.hw(() => {
+        const { game, ui, world: w } = window.__hw;
+        game.s.unlocked.push('halle'); ui.resume(); ui.switchSite('halle', { quiet: true });
+        const o = game.addObject('halle', 's19', 12.5, 7.25, 0, undefined, true);
+        w.syncObjects();
+        w.player.setPose(13.45, 9.6, 0, -.2); w.player.lookAtPoint(12.25, 6.8); w.player.apply();
+        const mesh = w.devCableMesh, pos = mesh?.geometry?.attributes.position;
+        let top = 0;
+        if (pos) for (let i = 0; i < pos.count; i++) top = Math.max(top, pos.getY(i));
+        return { art: mesh?.userData.byUid[o.uid]?.art, top };
+      });
+      t.check(art === 'boden' && top > 0 && top < 1, `Einzelanschluss am Boden, höchster Vertex ${top.toFixed(2)} m`);
+      await t.page.waitForFunction(() => Number(getComputedStyle(document.getElementById('fade')).opacity) < .02);
+      await t.shot('s19-am-boden');
+    },
+  },
+  {
+    name: 'rack-lichter', title: 'Status-Leuchten im RZ gehen beim Ausschalten aus', quality: 'medium',
+    async run(t) {
+      await t.newGame('normal');
+      const uids = await t.hw(() => {
+        const { game, ui, world: w } = window.__hw, s = game.s;
+        s.unlocked.push('rz'); s.feat = null; s.flags.miningStarted = true;
+        s.fac.rz.objects = Array.from({ length: 8 }, (_, i) => ({
+          uid: s.nextUid++, type: 'rack', x: 14.5 + i % 4 * 1.5, z: 8.5 + Math.floor(i / 4) * 3,
+          rot: 0, mode: 'on', coin: 'auto', bought: s.day, items: Array.from({ length: 12 }, () => ({ id: 's19', b: 0 })),
+        }));
+        game.dayUpdate(true); ui.resume(); ui.switchSite('rz', { quiet: true });
+        w.syncObjects(); w.player.setPose(14.75, 15, 0, -.05);
+        w.player.lookAtPoint(16.5, 8.5); w.player.apply();
+        return s.fac.rz.objects.map(o => o.uid);
+      });
+      const count = () => t.hw(ids => {
+        const { game, world: w } = window.__hw;
+        let green = 0, blue = 0, total = 0;
+        for (const id of ids) {
+          const lamps = w.entries.get(id)?.group.getObjectByName('Rackleuchten');
+          const em = lamps?.geometry.attributes.emis;
+          if (!em) continue;
+          for (let i = 0; i < em.count; i += 24) {
+            if (em.getY(i) > 2) green++;
+            if (em.getZ(i) > em.getY(i)) blue++;
+            if (em.getX(i) || em.getY(i) || em.getZ(i)) total++;
+          }
+        }
+        return { green, blue, total, watt: game.summary.rz.watt };
+      }, uids);
+      await t.page.waitForFunction(() => Number(getComputedStyle(document.getElementById('fade')).opacity) < .02);
+      await t.advance(16);
+      await t.shot('rack-an');
+      const on = await count();
+      t.check(on.watt > 0 && on.green === 96 && on.blue === 8, `${on.green} grüne Einschübe und ${on.blue} blaue Innenflächen bei ${Math.round(on.watt)} W`);
+      await t.hw(() => {
+        const { game, world: w } = window.__hw;
+        for (const o of game.facObjects('rz')) o.mode = 'off';
+        game.dayUpdate(true); w.updateStatus();
+      });
+      await t.advance(16);
+      await t.shot('rack-aus');
+      const off = await count();
+      t.check(off.total === 0, `${off.total} leuchtende Flächen nach dem Ausschalten`);
+    },
+  },
+  {
+    name: 'regal-inhalt', title: 'Ein voll bestücktes Regal zeigt acht Geräte', quality: 'medium',
+    async run(t) {
+      await t.newGame('normal');
+      const r = await t.hw(() => {
+        const { game, ui, world: w } = window.__hw;
+        game.s.unlocked.push('halle'); ui.resume(); ui.switchSite('halle', { quiet: true });
+        const o = game.addObject('halle', 'shelf', 11, 6.5, 0, undefined, true);
+        o.items = Array.from({ length: 8 }, () => ({ id: 's19', b: 0 })); w.syncObjects();
+        const g = w.entries.get(o.uid).group, bbox = g.userData.bbox, slots = new Set();
+        g.levels[0].object.traverse(n => { if (n.userData.shelfSlot != null) slots.add(n.userData.shelfSlot); });
+        w.player.setPose(11, 9, 0, -.12);
+        return { slots: slots.size, width: bbox.max.x - bbox.min.x, depth: bbox.max.z - bbox.min.z };
+      });
+      t.check(r.slots === 8, `${r.slots} bestückte Plätze im Modell`);
+      t.check(Math.abs(r.width - 1) < .001 && Math.abs(r.depth - .5) < .001, `Stellfläche ${r.width.toFixed(2)} × ${r.depth.toFixed(2)} m`);
+      await t.page.waitForFunction(() => Number(getComputedStyle(document.getElementById('fade')).opacity) < .02);
+      await t.shot('regal-voll');
     },
   },
   {
@@ -538,6 +625,158 @@ export const SCENARIOS_MODELLE = [
         if (id === 'werkstatt') t.check(seen.includes('Werkbank'), 'Werkbank im Startblick');
         if (id === 'rz') t.check(seen.includes('NOC-Wand'), 'NOC-Wand im Startblick');
         await t.page.waitForFunction(() => Number(getComputedStyle(document.getElementById('fade')).opacity) < .02);
+        await t.shot(id);
+      }
+    },
+  },
+  {
+    name: 'fjord-panorama', title: 'Fjord durch die Glasfront am Tag und in der Nacht', quality: 'high',
+    viewport: { width: 1440, height: 810 },
+    async run(t) {
+      const aufstellen = async () => {
+        await t.newGame('normal');
+        await t.hw(() => {
+          const { game, ui, world } = window.__hw;
+          if (!game.s.unlocked.includes('fjord')) game.s.unlocked.push('fjord');
+          ui.resume();
+          ui.switchSite('fjord', { quiet: true });
+          game.s.speed = 0;
+          game.s.frac = world.visFrac = .5;
+          world.player.setPose(30.3, 24, -.22, .085);
+        });
+        await t.advance(100);
+        await t.page.waitForFunction(() => Number(getComputedStyle(document.getElementById('fade')).opacity) < .02);
+      };
+      const messen = frac => t.hw(frac => {
+        const { game, world: w } = window.__hw;
+        game.s.frac = w.visFrac = frac;
+        w.updateDaylight(frac);
+        const panorama = w.outside.children.find(o => o.userData.asset === 'fjord_panorama');
+        const land = panorama?.getObjectByName('fjord_panorama');
+        const lampen = panorama?.getObjectByName('led_fjord');
+        const info = w.renderer.info, auto = info.autoReset;
+        w.renderFrame();
+        try {
+          info.autoReset = false;
+          w.shadowDirty = true;
+          let calls = 0;
+          const frames = Math.max(1, w.shadowOrder?.length ?? 0);
+          for (let i = 0; i < frames; i++) {
+            info.reset();
+            w.renderFrame();
+            calls = Math.max(calls, info.render.calls);
+          }
+          return {
+            asset: panorama?.userData.asset, calls, licht: lampen?.material.emissiveIntensity,
+            farben: !!land?.material.vertexColors && land.geometry.hasAttribute('color'),
+            kegel: w.outside.children.filter(o => o.geometry?.type === 'ConeGeometry').length,
+          };
+        } finally { info.autoReset = auto; }
+      }, frac);
+
+      await aufstellen();
+      const tag = await messen(.5);
+      t.check(tag.asset === 'fjord_panorama' && tag.farben && tag.kegel === 0, 'GLB mit Vertex-Farben wird angezeigt');
+      await t.shot('tag');
+      const nacht = await messen(.97);
+      t.check(tag.licht === 0 && nacht.licht > 1, 'Hütten und Staumauer leuchten nachts');
+      await t.shot('nacht');
+
+      // Dieselbe Halle und dieselbe Kamera mit der alten Kulisse messen.
+      let blockiert = 0;
+      await t.page.route(/\/fjord_panorama(?:-[^/]+)?\.glb(?:\?.*)?$/, route => {
+        blockiert++;
+        return route.fulfill({ contentType: 'application/octet-stream', body: '' });
+      });
+      await t.reload();
+      await aufstellen();
+      const altTag = await messen(.5), altNacht = await messen(.97);
+      t.check(blockiert > 0 && !altTag.asset && altTag.kegel === 37, 'Bei Ladefehler ist die alte Kegelkulisse sichtbar');
+      const delta = Math.max(tag.calls - altTag.calls, nacht.calls - altNacht.calls);
+      t.check(tag.calls > 0 && nacht.calls > 0 && altTag.calls > 0 && altNacht.calls > 0 && delta <= 6,
+        `Draw-Calls Tag ${tag.calls}/${altTag.calls}, Nacht ${nacht.calls}/${altNacht.calls} (GLB/Rückfall, höchstens +6)`);
+    },
+  },
+  {
+    name: 'trassen-haenger', title: 'Kräftige Trassenhalter und freie Sicht unter den Decken', quality: 'high',
+    viewport: { width: 1440, height: 810 },
+    async run(t) {
+      await t.newGame('normal');
+      const blicke = {
+        halle: [5, 2, 20, 12, .23],
+        rz: [13, 6, 32, 19, .16],
+        fjord: [12, 14, 43, 2, .14],
+        werkstatt: [8.2, 1.6, 1.5, 6, .24],
+      };
+      // Statische Draw-Calls des alten Raums pro LOD, ohne Sichtfilter oder Nachbearbeitung.
+      const vorher = { halle: [189, 81, 76], rz: [126, 96, 90], fjord: [153, 87, 85], werkstatt: [109, 58, 49] };
+      for (const [id, blick] of Object.entries(blicke)) {
+        await t.hw(({ id, blick }) => {
+          const { game, ui, world } = window.__hw;
+          if (!game.s.unlocked.includes(id)) game.s.unlocked.push(id);
+          ui.resume();
+          ui.switchSite(id, { quiet: true });
+          game.s.speed = 0;
+          game.s.frac = world.visFrac = .5;
+          const [x, z, tx, tz, pitch] = blick;
+          world.player.setPose(x, z, 0, pitch);
+          world.player.lookAtPoint(tx, tz);
+          world.player.apply();
+        }, { id, blick });
+        await t.advance(100);
+        await t.page.waitForFunction(() => Number(getComputedStyle(document.getElementById('fade')).opacity) < .02);
+        const messung = await t.hw(() => {
+          const w = window.__hw.world, info = w.renderer.info, auto = info.autoReset;
+          const teile = [], halter = [];
+          let alteStangen = 0;
+          w.room.root.traverse(node => {
+            if (node.userData.haengeteile) teile.push(...node.userData.haengeteile);
+            if (node.userData.trassenhalter) halter.push(...node.userData.trassenhalter);
+            if (node.material?.name === 'trayRod') alteStangen++;
+          });
+          const statisch = (node, lod) => {
+            if (node === w.devCableMesh) return 0;
+            if (node.isLOD) return statisch(node.levels[lod].object, lod);
+            const draws = node.isMesh || node.isPoints || node.isLine || node.isSprite ? 1 : 0;
+            return node.children.reduce((sum, child) => sum + statisch(child, lod), draws);
+          };
+          let calls = 0;
+          try {
+            info.autoReset = false;
+            w.shadowDirty = true;
+            w.shadowReset = false;
+            w.shadowCursor = 0;
+            for (let i = 0; i < Math.max(1, w.shadowOrder?.length ?? 0); i++) {
+              info.reset();
+              w.renderFrame();
+              calls = Math.max(calls, info.render.calls);
+            }
+          } finally { info.autoReset = auto; }
+          const floor = w.room.root.children[0];
+          return {
+            teile, halter, alteStangen, calls, lodCalls: [0, 1, 2].map(lod => statisch(w.room.root, lod)),
+            floor: floor.material.map.userData.surface, fahrspuren: floor.geometry.userData.fahrspuren,
+            farben: floor.geometry.hasAttribute('color') && floor.material.vertexColors,
+          };
+        });
+        const duenn = messung.teile.filter(t => t.oben > 4 && t.laenge > 1 && t.breite < .03);
+        t.check(messung.teile.length > 0 && !messung.alteStangen && !duenn.length,
+          `${id} · ${messung.teile.length} vermessene Teile, ${duenn.length} zu dünn, ${messung.alteStangen} alte Stangen-Meshes`);
+        const distanzen = messung.halter.flatMap(reihe => reihe.slice(1).map((teil, i) => teil.x - reihe[i].x));
+        const konsolen = messung.halter.flat().filter(teil => teil.art === 'Konsole').length;
+        const max = Math.max(...distanzen);
+        t.check(distanzen.length > 0 && max <= 6.00001 && konsolen > 0,
+          `${id} · Abstand bis ${max.toFixed(2)} m, ${konsolen} Konsolen`);
+        if (id === 'halle' || id === 'fjord') {
+          const pendel = messung.teile.filter(t => t.art === 'Lampenpendel');
+          t.check(pendel.length > 0 && pendel.every(t => t.breite >= .03 && t.laenge > .25),
+            `${id} · ${pendel.length} Lampenpendel mit mindestens 30 mm Breite`);
+        }
+        if (id === 'fjord') t.check(messung.floor === 'epoxy' && messung.farben && messung.fahrspuren?.join() === '4,12,20,28,36',
+          'Fjord · Hallenboden mit feiner Körnung, Fugen und fünf Fahrspuren');
+        t.check(messung.calls > 0 && messung.lodCalls.every((calls, lod) => calls <= vorher[id][lod]),
+          `${id} · statische Draw-Calls je LOD ${messung.lodCalls.join('/')} (vorher ${vorher[id].join('/')})`);
+        t.note(`${id} · ${messung.calls} Draw-Calls`);
         await t.shot(id);
       }
     },

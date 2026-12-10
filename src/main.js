@@ -17,6 +17,7 @@ import { platform } from './platform.js';
 import { load as loadSettings } from './prefs.js';
 import { actionOf, is as keyIs, keyLabel } from './keys.js';
 import { initSettings } from './ui/settings.js';
+import { ladeSkala, aktualisiereSkala } from './ui/skala.js';
 import { installTestHooks } from './testhooks.js';
 
 const SEC_PER_DAY = [Infinity, 86400, 1440, 24, 4, 0.5, 0.12]; // 1 = Echtzeit, 2 = 1 Min/s, 3 = 1 Std/s, 4 = 6 Std/s, 5 = 2 Tage/s, 6 = 8 Tage/s
@@ -42,6 +43,8 @@ gfx.install();
 // Spielstände (src/sim/saves.js): Plätze, Autosaves, Prüfsumme; alter Einzelstand wird beim ersten Start übernommen
 const store = new SaveStore(); store.migrateLegacy();
 loadSettings(); // Einstellungen und Tastenbelegung vor der Welt (alte Schalter werden einmalig übernommen)
+ladeSkala();
+window.addEventListener('resize', aktualisiereSkala);
 const game = new Game(); game.store = store;
 const laden = document.getElementById('laden');
 const ladebalken = laden.querySelector('progress'), ladeprozent = laden.querySelector('span');

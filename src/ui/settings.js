@@ -7,6 +7,7 @@ import { platform } from '../platform.js';
 import * as P from '../prefs.js';
 import * as KEYS from '../keys.js';
 import { T } from '../i18n/index.js';
+import { eingestellteSkala, setzeSkala, skalaStufen } from './skala.js';
 import './settings.css';
 
 const h = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; };
@@ -104,6 +105,11 @@ export function initSettings({ world, ui, audio }) {
     body.append(row('Bildrate begrenzen', 'Höchstens so viele Bilder pro Sekunde', seg(P.FPS_STEPS.map((n) => [n, n ? String(n) : 'Aus']), s.fps, (n) => { P.set({ fps: n }); world.setFpsLimit?.(n); render(); }, 'Bildrate')));
     const fs = platform.isFullscreen();
     body.append(row('Vollbild', '', toggle(fs, (on) => { platform.setFullscreen(on); P.set({ fullscreen: on }); setTimeout(render, 250); })));
+    const groesse = 'Größe der Anzeige', stufe = eingestellteSkala();
+    const skala = h(`<select class="set-sel set-skala" aria-label="${groesse}"><option value="">Automatisch</option>${skalaStufen.map((v) => `<option value="${v}">${v} %</option>`).join('')}</select>`);
+    skala.value = stufe ?? '';
+    skala.onchange = () => setzeSkala(Number(skala.value));
+    body.append(row(groesse, 'Automatisch passt die Anzeige an die Fensterhöhe an.', skala));
     body.append(row('Bildschärfe', 'Weniger = flüssiger', seg(P.SCALE_STEPS.map((v) => [v, pct(v)]), s.scale, (v) => { P.set({ scale: v }); world.setRenderScale?.(v); render(); }, 'Bildschärfe')));
     if (platform.canResize()) {
       const sizes = (platform.displaySizes() || []).filter((x) => Array.isArray(x) && x.length === 2), cur = fs && s.win ? s.win : [window.innerWidth, window.innerHeight];

@@ -53,7 +53,7 @@ export const PAPA_METHODS = {
       shifted++;
     }
     for (const o of [...s.fac.kinder.objects]) { this.crate(o, 'kinder'); crates++; }
-    s.fac.kinder.objects = []; delete s.fac.kinder.cut;
+    s.fac.kinder.objects = []; s.fac.kinder.breakers = []; delete s.fac.kinder.cut;
     H.crates = crates; H.shifted = shifted;
     const boy = !s.keep?.gameboy && !!pickKeepsake(this, 'gameboy'); // lag noch unterm Bett: Papa hat ihn beim Packen gefunden
     if (s.current === 'kinder') s.current = 'werkstatt';
@@ -151,6 +151,10 @@ export const PAPA_METHODS = {
     if (P?.st) P.at = Number.isFinite(P.at) ? P.at : s.day;
     if (s.home && typeof s.home !== 'object') s.home = null;
     if (s.home?.out && !s.unlocked?.includes('werkstatt')) s.home = null; // ohne Werkstatt kein Umzug
-    if (s.home?.out) { if (s.current === 'kinder') s.current = 'werkstatt'; if (!Number.isFinite(s.home.rentEnd)) s.home.rentEnd = s.home.out; }
+    if (s.home?.out) {
+      s.fac.kinder.breakers = [];
+      if (s.current === 'kinder') s.current = 'werkstatt';
+      if (!Number.isFinite(s.home.rentEnd)) s.home.rentEnd = s.home.out;
+    }
   },
 };

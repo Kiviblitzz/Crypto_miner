@@ -49,13 +49,16 @@ test('Traglast unterscheidet bestückte Geräte und ortsfeste Hardware', () => {
   for (const type of ['shelf', 'rack', 'crac', 'container']) assert.equal(carryKg({ type }), 0);
 });
 
-test('Wärmetextur spreizt ein warmes Feld und dämpft kleine Unterschiede', () => {
-  const pixels = new Uint8Array(12);
-  assert.deepEqual(writeHeatPixels([22, 18, 26], pixels), { min: 18, max: 26 });
-  assert.deepEqual([...pixels], [255, 197, 61, 255, 43, 108, 255, 255, 255, 59, 31, 255]);
-  writeHeatPixels([22, 22.1, 22.2], pixels);
-  assert.ok(Math.abs(pixels[0] - pixels[8]) < 30);
-  assert.ok(Math.abs(pixels[2] - pixels[10]) < 30);
+test('Wärmetextur verwendet feste Celsius-Farben mit fließenden Übergängen', () => {
+  const pixels = new Uint8Array(24);
+  assert.deepEqual(writeHeatPixels([18, 20, 24, 28, 35, 46], pixels), { min: 18, max: 46 });
+  assert.deepEqual([...pixels], [
+    43, 108, 255, 255, 43, 108, 255, 255, 114, 161, 160, 255,
+    185, 214, 64, 255, 255, 138, 31, 255, 255, 59, 31, 255,
+  ]);
+  const zweiterRaum = new Uint8Array(12);
+  writeHeatPixels([7, 4, 17], zweiterRaum, 21);
+  assert.deepEqual(zweiterRaum.slice(0, 4), pixels.slice(12, 16));
 });
 
 test('Abschaltung hat Vorrang vor kratzendem Lüfter und Staub', () => {

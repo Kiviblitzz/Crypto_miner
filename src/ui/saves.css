@@ -1,7 +1,7 @@
 /* Spielstände (src/ui/saves.js) und Fehlerfenster (src/ui/crash.js) – im Stil der Pause-Karte */
 .sv-back { position: fixed; inset: 0; z-index: 45; display: grid; place-items: center; padding: 16px; background: var(--scrim); backdrop-filter: var(--blur); }
 .sv-back.sv-ask { z-index: 46; background: var(--scrim); }
-.sv-card { width: min(560px, 100%); max-height: min(660px, calc(100vh - 32px)); overflow: auto; background: var(--glass-strong); border-radius: var(--r-lg); padding: 20px 22px 18px; box-shadow: var(--hl), var(--sh-2); color: var(--text); font-family: var(--font); animation: svIn .18s cubic-bezier(.2,.7,.2,1); }
+.sv-card { width: min(560px, 100%); max-height: min(660px, calc(var(--ui-hoehe, 100vh) - 32px)); overflow: auto; background: var(--glass-strong); border-radius: var(--r-lg); padding: 20px 22px 18px; box-shadow: var(--hl), var(--sh-2); color: var(--text); font-family: var(--font); animation: svIn .18s cubic-bezier(.2,.7,.2,1); }
 @keyframes svIn { from { transform: translateY(8px) scale(.98); opacity: 0; } to { transform: none; opacity: 1; } }
 .sv-h { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
 .sv-h h3, .sv-ask h3 { margin: 0; flex: 1; font: 600 24px/1.15 var(--font-fun); color: var(--text); }

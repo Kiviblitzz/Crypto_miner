@@ -234,10 +234,33 @@ export function syncPeople(w) {
   if (w.people.userData.me) want += 1;
   while (w.people.children.length > want) { const ch = w.people.children; let i = ch.length - 1; while (i >= 0 && ch[i].userData.static) i--; if (i < 0) break; disposePerson(ch[i]); }
   while (w.people.children.length < want) {
-    const pt = w.randomFloorPoint(); if (!pt) break;
     const first = !w.people.children.some((c) => !c.userData.static);
+    const spawn = first && tier === 2 ? w.player.pos : null;
+    let pt;
+    if (spawn) {
+      const { x, z } = spawn, { x: dx, z: dz } = w.player.forward();
+      const safe = p => {
+        const px = p.x - x, pz = p.z - z, len = Math.hypot(px, pz);
+        return len >= 2.5 && (dx * px + dz * pz) / len < .8;
+      };
+      for (const [px, pz] of [[6.5, 4.6], [8.2, 5.2], [4.5, 6.5], [2, 6]]) {
+        if (!w.personSpace(px, pz)) continue;
+        pt = new THREE.Vector3(px, 0, pz);
+        if (safe(pt)) break;
+        pt = null;
+      }
+      for (let i = 0; !pt && i < 12; i++) {
+        const q = w.randomFloorPoint();
+        if (q && safe(q)) pt = q;
+      }
+    } else pt = w.randomFloorPoint();
+    if (!pt) break;
     const p = first ? w.makePerson(0x2e6fd6, false, 0xc89a72) : w.makePerson(0xff8a00, tier >= 3);
     talkHit(p, first ? 'deniz' : 'tech');
+    if (spawn) {
+      p.rotation.y = Math.atan2(spawn.x - pt.x, spawn.z - pt.z);
+      p.userData.wait = 4;
+    }
     p.position.copy(pt); w.people.add(p);
   }
 }

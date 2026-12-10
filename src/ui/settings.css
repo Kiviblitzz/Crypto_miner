@@ -1,7 +1,7 @@
 /* Einstellungsmenü (ui/settings.js): Glaskarte, Reiter, Schalter und Regler */
 #settings { position: fixed; inset: 0; z-index: 55; /* über Pause, Titelbild und Spielstand-Liste, unter dem Fehlerfenster (crash.js) */ display: grid; place-items: center; padding: 16px; background: var(--scrim); -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur); }
 body.settings-open #pause .pause-card, body.settings-open #splash .splash-inner { visibility: hidden; }
-.set-card { width: min(720px, 100%); height: min(680px, calc(100vh - 32px)); max-height: min(780px, calc(100vh - 32px)); /* feste Höhe: Reiterleiste springt nicht je Reiter */ display: flex; flex-direction: column; overflow: hidden; color: var(--text); font-family: var(--font);
+.set-card { width: min(720px, 100%); height: min(680px, calc(var(--ui-hoehe, 100vh) - 32px)); max-height: min(780px, calc(var(--ui-hoehe, 100vh) - 32px)); /* feste Höhe: Reiterleiste springt nicht je Reiter */ display: flex; flex-direction: column; overflow: hidden; color: var(--text); font-family: var(--font);
   background: var(--glass-strong); border-radius: var(--r-lg); box-shadow: var(--hl), var(--sh-2); }
 .set-head { display: flex; align-items: center; justify-content: space-between; padding: 22px 26px 6px; }
 .set-head h2 { margin: 0; font: 600 26px/1.1 var(--font-fun); letter-spacing: .2px; }
@@ -81,4 +81,15 @@ body.settings-open #pause .pause-card, body.settings-open #splash .splash-inner 
   .set-c { width: 100%; }
   .set-sl { width: 100%; }
   .set-key { grid-template-columns: 1fr 86px 86px; }
+}
+/* Auch bei 200 % im kleinen Fenster bleibt der Regler erreichbar. */
+[data-ui-skaliert] #settings { align-items: safe center; overflow: auto; container-type: inline-size; }
+[data-ui-skaliert] #settings .set-card { min-height: 320px; }
+@container (max-width: 560px) {
+  [data-ui-skaliert] .set-tabs { overflow-x: auto; }
+  [data-ui-skaliert] .set-tab { flex: none; }
+  [data-ui-skaliert] .set-row { flex-wrap: wrap; }
+  [data-ui-skaliert] .set-l { flex-basis: 100%; }
+  [data-ui-skaliert] .set-c, [data-ui-skaliert] .set-sl { max-width: 100%; }
+  [data-ui-skaliert] .set-seg { flex-wrap: wrap; }
 }
