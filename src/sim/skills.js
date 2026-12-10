@@ -229,7 +229,7 @@ export const SKILL_METHODS = {
   },
   repairBrokenN(o) { return o.items ? o.items.filter((it) => it.b && chipOk(it.id)).length : o.broken ? 1 : 0; },
   repairRoutineOk(o) { const k = this.repairSelfOk(o); return !!k && this.knows(REPAIR[k].sk) && (this.s.sk?.reps?.[k] || 0) >= REPAIR.routine; },
-  repairFix(o, all = false) { if (o.items) { for (const it of o.items) if (it.b && chipOk(it.id)) { it.b = 0; if (!all) break; } } else { o.broken = false; delete o.defect; } },
+  repairFix(o, all = false) { if (o.items) { for (const it of o.items) if (it.b && chipOk(it.id)) { it.b = 0; delete it.fa; delete it.far; if (!all) break; } } else { o.broken = false; delete o.defect; delete o.wreck; delete o.fa; delete o.far; } }, // wreck: C-Ware vom Gebrauchtmarkt, fa/far: alte Sensor-Vorwarnung
   // res = Ergebnis des Mini-Spiels { ok, clean } oder { ok: true, routine: true } (Routine: im Regal gleich alle Plätze)
   repairSelf(uid, res = {}) {
     const o = this.findObj(uid), k = this.repairSelfOk(o); if (!o || !k || !res.ok) return false;

@@ -21,6 +21,9 @@ import { keyLabel as K, keyHtml as KH, kbd, keyFor, is as keyIs } from '../keys.
 import { get as getPrefs, save as savePrefs } from '../prefs.js';
 import { Tipps } from './tipps.js'; // Tipps beim ersten Mal, Hilfe in der Pause, Erklärungen an den HUD-Zahlen
 import { jobRows, jobsPane, jobList } from './jobs.js'; // Aufträge (game.jobs): Zeilen unterm Ziel, Logbuch-Reiter
+import { geraeteSecs, geraeteStats, lentSec, stockFrom } from './geraete.js'; // Pool/Solo, Vermieten, Dual-Mining, Heizungs-Miner
+import { stromRows, stromSec, stromCool, stromHydro, stromInsp, stromBadge } from './strom.js'; // Stromtarif, Elektrik mit Opa, Sensoren, Fensterabluft, Hydro-Kühlkreislauf
+import { ekTop, ekCat, ekUsedOk, ekUsedView, ekDevRow, ekTplBox, ekCfgSave, ekLastBuild, ekStockCard } from './einkauf.js'; // Lager, Vorbestellen, Gebrauchtmarkt, Serie, FPGA-Bausatz
 
 const $ = (s) => document.querySelector(s);
 const h = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; };
@@ -210,7 +213,7 @@ export class UI {
     const cash = this.g.s.cash, ex = this.g.has('market') ? this.g.exchangeValue() : 0; let again = false;
     for (const card of document.querySelectorAll('#build .item[data-price]')) {
       const p = +card.dataset.price, fp = +(card.dataset.fp || p), short = p > cash; const off = !!(card.dataset.hydro || card.dataset.sold || card.dataset.full); card.classList.toggle('dis', short || off); const pb = card.querySelector('.place'); if (pb) pb.disabled = short || off;
-      const m = card.querySelector('.miss'); if (m) { const t = card.dataset.full ? 'Kein Platz mehr – Zeit für einen größeren Standort' : fp > cash ? (card.dataset.save ? this.saveText(fp, ex) : this.missText(fp, ex)) : ''; if (m.textContent !== t) m.textContent = t; } // fp: voller Rig („Dir fehlen …“), p: kleinster Einstieg
+      const m = card.querySelector('.miss'); if (m) { const t = card.dataset.full ? (card.dataset.lager ? '' : 'Kein Platz mehr – Zeit für einen größeren Standort') : fp > cash ? (card.dataset.save ? this.saveText(fp, ex) : this.missText(fp, ex)) : ''; if (m.textContent !== t) m.textContent = t; } // fp: voller Rig („Dir fehlen …“), p: kleinster Einstieg
       if (card.dataset.save && fp <= cash) again = true; // jetzt reicht's: Vorschlag neu bauen
     }
     if (again && !this.affordT) this.affordT = setTimeout(() => { this.affordT = null; this.build(true); }, 50);
@@ -489,7 +492,7 @@ export class UI {
       }
       const kw = sm.watt / 1000, cap = sm.capKw, ci = this.capInfo(f.id), sb = this.siteBits(f.id);
       const caps = `${sb.plc ? `<span class="cp ${ci.c.used >= ci.c.max ? 'full' : ''}" title="Stellplätze für Rigs, Miner und Regale"><em>Platz</em> ${ci.plc}<i><b style="width:${ci.sp}%"></b></i></span>` : ''}${sb.pw ? `<span class="cp ${ci.pp >= 90 ? 'full' : ''}" title="Last am Stromanschluss"><em>Strom</em> ${ci.pw}<i><b style="width:${ci.pp}%"></b></i></span>` : ''}`;
-      const b = h(`<div class="site ${g.s.current === f.id ? 'on' : ''}"><div class="n">${f.short} ${sm.tripped ? '<b class="neg">· Sicherung raus</b>' : ''}${g.s.fac[f.id].mothball ? '<b class="moth">· eingemottet</b>' : ''}</div>
+      const b = h(`<div class="site ${g.s.current === f.id ? 'on' : ''}"><div class="n">${f.short} ${sm.tripped ? '<b class="neg">· Sicherung raus</b>' : ''}${g.s.fac[f.id].mothball ? '<b class="moth">· eingemottet</b>' : ''}${stromBadge(g, f.id)}</div>
         ${sb.temp ? `<div class="m" title="${kw < 10 ? kw.toFixed(2) : kw.toFixed(0)} / ${cap} kW"><span class="${sm.temp > 38 ? 'neg' : ''}">${sm.temp.toFixed(0)} °C</span></div>` : ''}
         ${caps ? `<div class="caps">${caps}</div>` : ''}</div>`);
       b.onclick = () => { if (g.s.current !== f.id) this.goSite(f.id); };
@@ -536,17 +539,21 @@ export class UI {
     const head = h(`<div class="bhead"><h2>Shop${pm ? '<span class="bsub">Online-Shop · Lieferung morgen vor deine Wohnungstür</span>' : ''}</h2><button class="modal-x" title="Schließen (${KH('build')})">✕</button></div>`); head.querySelector('button').onclick = () => this.resume(); const cs = this.capStrip(fac); if (cs) head.lastElementChild.before(cs); el.append(head);
     const cats = h('<div class="cats"></div>');
     const catOk = (c) => (c.id === 'parts' ? (g.has('rigs') || !!g.s.flags.cpuStart) && PARTS.some((p) => g.available(p)) : (c.id !== 'rigs' || g.has('rigs')) && (c.id !== 'cool' || g.has('heat')) && (c.id !== 'decor' || this.decorOk()) && g.shopList(c.id, fac).length > 0); // CPU-Start: Teile (Grafikkarten) gleich von Anfang an; Kühlung mit dem Wärmebild, Deko mit Mamas Nachricht
-    if (!CATEGORIES.some((c) => c.id === this.cat && catOk(c))) this.cat = (CATEGORIES.find((c) => c.id === this.catPick && catOk(c)) || CATEGORIES.find(catOk) || CATEGORIES[0]).id; // die zuletzt gewählte Rubrik bleibt gemerkt, auch wenn sie kurz fehlt
+    if (!(this.cat === 'used' && ekUsedOk(g)) && !CATEGORIES.some((c) => c.id === this.cat && catOk(c))) this.cat = (CATEGORIES.find((c) => c.id === this.catPick && catOk(c)) || CATEGORIES.find(catOk) || CATEGORIES[0]).id; // die zuletzt gewählte Rubrik bleibt gemerkt, auch wenn sie kurz fehlt
     for (const c of CATEGORIES.filter(catOk)) { const b = h(`<button class="${this.cat === c.id ? 'on' : ''}"><span class="ic">${c.icon}</span>${c.name}</button>`); b.onclick = () => { this.cat = this.catPick = c.id; this.build(true); }; cats.append(b); }
+    ekCat(this, cats); // Reiter „Gebraucht“ (Gebrauchtmarkt, src/ui/einkauf.js)
     el.append(cats);
     const list = h('<div class="items"></div>');
     this.shopTop(list, fac); // Lieferstatus und Ausgepacktes – in allen Rubriken oben
+    ekTop(this, list); // Lager und Vorbestellungen (src/ui/einkauf.js)
     this.mk?.shopExtra?.(list); // Handy (nach Deniz' Tipp, market.js)
+    if (this.cat === 'used') { el.style.setProperty('--cols', 3); ekUsedView(this, list, fac); el.append(list); return; } // Gebrauchtmarkt (src/ui/einkauf.js)
     if (this.cat === 'parts') { el.style.setProperty('--cols', 3); this.partsView(list); el.append(list); return; }
     const items = g.shopList(this.cat, fac).sort((a, b) => b.releaseDay - a.releaseDay);
     if (this.cat === 'rigs') { const kb = this.kitsBar(fac); if (kb) list.append(kb); }
     if (this.cat === 'rigs' && g.s.lastBuild) { const lb = this.lastBuildCard(fac); if (lb) list.append(lb); }
-    el.style.setProperty('--cols', list.querySelector('.unpack, .shipbar') ? 3 : Math.max(1, Math.min(3, items.length))); // Lieferstatus/Ausgepacktes brauchen die volle Breite
+    if (this.cat === 'rigs') { const tb = ekTplBox(this, fac); if (tb) list.append(tb); } // Vorlagen und Serie (src/ui/einkauf.js)
+    el.style.setProperty('--cols', list.querySelector('.unpack, .shipbar, .ekbar, .ekbox') ? 3 : Math.max(1, Math.min(3, items.length))); // Lieferstatus/Ausgepacktes brauchen die volle Breite
     if (!items.length) list.append(h('<div class="empty">Noch nichts da.</div>'));
     for (const it of items) {
       const lk = g.skillLock(it); // Fähigkeit fehlt (z. B. Milchkiste: Riser und Open-Frame, FPGA, Roboter)
@@ -554,24 +561,26 @@ export class UI {
       if (lk) { const c = h(`<div class="item dis sk-locked"><div class="t"><span>${esc(it.name)}</span><span class="p">${this.money(g.itemPrice(it))}</span></div><div class="s">${esc(it.desc || '')}</div><div class="sk-lock"><span>${esc(lk)}</span></div><button class="btn small">Im Fähigkeiten-Baum ansehen</button></div>`); try { const url = this.w.thumbnail(it.id); if (url) c.prepend(h(`<div class="thumb"><img alt="" src="${url}"/></div>`)); } catch (e) { /* ohne Vorschau */ } c.querySelector('button').onclick = (e) => { e.stopPropagation(); this.resume(); this.skills(it.skill); }; list.append(c); continue; }
       if (it.kind === 'rig') { list.append(this.rigCard(it, fac)); continue; }
       const price = g.itemPrice(it); const isNew = g.s.day - it.releaseDay < 120;
+      const hy = stromHydro(g, it, fac), hyNo = hy.no; // Hydro-Miner: frei stehend mit Trockenkühler (Nr. 39), sonst Rack/Container
       let s = esc(it.desc || '');
-      if (it.kind === 'device') { const of = g.devOffer(it, fac); s = `${fmtHash(it.hash, it.algo)} · ${fmtWatt(it.watt)} · ${ALGO_LABEL[it.algo]}<br/>≈ <b class="${of.net >= 0 ? 'pos' : 'neg'}">${of.net >= 0 ? '+' : ''}${fmtUSD(of.net)}/Tag</b> hier · ${this.roiText(of.roi)}${it.hydro ? ' · nur in Rack/Container' : ''}`; }
-      if (it.kind === 'cooling') s = `Kühlt ${fmtWatt(it.cool)} · verbraucht ${fmtWatt(it.watt)}`;
+      if (it.kind === 'device') { const of = g.devOffer(it, fac); s = `${fmtHash(it.hash, it.algo)} · ${fmtWatt(it.watt)} · ${ALGO_LABEL[it.algo]}<br/>≈ <b class="${of.net >= 0 ? 'pos' : 'neg'}">${of.net >= 0 ? '+' : ''}${fmtUSD(of.net)}/Tag</b> hier · ${this.roiText(of.roi)}${esc(hy.tag)}`; }
+      if (it.kind === 'cooling') s = esc(stromCool(g, it, fac)) || `Kühlt ${fmtWatt(it.cool)} · verbraucht ${fmtWatt(it.watt)}`; // Fensterabluft, Trockenkühler
       if (it.kind === 'holder') s = `${esc(it.desc)}<br/><span class="rc-dim">${g.slotUnits(it, fac) > 1 ? g.slotUnits(it, fac) + ' Plätze' : '1 Stellplatz'} für ${it.slots} Geräte</span>`;
       if (it.kind === 'device' && g.facTier(fac) >= 1 && !it.hydro) s += `<br/><span class="rc-dim">Tipp: im Regal teilen sich 8 Miner einen Stellplatz</span>`;
       const left = g.stockLeft(it), sold = left === 0; if (left !== Infinity) s += `<br/><span class="stock ${sold ? 'neg' : ''}">${sold ? 'Kontingent: ' + esc(g.stockText(it)) : `Kontingent: noch ${left} Stück diesen Monat`}</span>`;
       if ((it.kind === 'device' || it.kind === 'holder') && g.slotOk(fac, it) && g.rentStart(fac) > 0) s += `<br/><b class="rc-warn">${this.rentNote(fac)}</b>`; // erstes Gerät am Miet-Standort
       const noSlot = pm ? !g.orderRoomOk(it) : !g.slotOk(fac, it); if (noSlot) s += `<br/><span class="stock neg">${pm && g.pendingSlots() ? 'Kein Platz mehr – Bestelltes belegt die letzten Plätze' : g.slotsUsed(fac) >= g.slotsMax(fac) ? `Alle ${g.slotsMax(fac)} Plätze belegt` : 'Zu wenig Platz frei'}</span>`;
-      const card = h(`<div class="item ${price > g.s.cash || it.hydro || noSlot ? 'dis' : ''}" data-price="${price}" data-id="${it.id}" ${it.hydro ? 'data-hydro="1"' : ''} ${noSlot ? 'data-full="1"' : ''}><div class="t"><span>${esc(it.name)}${isNew ? '<span class="new">NEU</span>' : ''}</span><span class="p">${this.money(price)}</span></div><div class="s">${s}</div><div class="miss">${this.missText(price)}</div><button class="btn small primary place" ${price > g.s.cash || it.hydro ? 'disabled' : ''}>${this.buyLabel(price)}</button></div>`);
+      const card = h(`<div class="item ${price > g.s.cash || hyNo || noSlot ? 'dis' : ''}" data-price="${price}" data-id="${it.id}" ${hyNo ? 'data-hydro="1"' : ''} ${noSlot ? 'data-full="1"' : ''}><div class="t"><span>${esc(it.name)}${isNew ? '<span class="new">NEU</span>' : ''}</span><span class="p">${this.money(price)}</span></div><div class="s">${s}</div><div class="miss">${this.missText(price)}</div><button class="btn small primary place" ${price > g.s.cash || hyNo ? 'disabled' : ''}>${this.buyLabel(price)}</button></div>`);
       try { const url = this.w.thumbnail(it.id); if (url) card.prepend(h(`<div class="thumb"><img alt="" src="${url}"/></div>`)); } catch (e) { /* ohne Vorschau weiter */ }
       if (sold) { card.dataset.sold = '1'; card.classList.add('dis'); card.querySelector('.place').disabled = true; card.addEventListener('click', (e) => { e.stopImmediatePropagation(); this.toast(`${it.name}: ${g.stockText(it)}`, 'bad'); }); }
       card.onclick = () => {
-        if (it.hydro) { this.toast('Hydro-Miner nur in Rack oder Container.', 'bad'); return; }
+        if (hyNo) { this.toast(hy.why, 'bad'); return; }
         if (g.parcelMode()) { this.orderItem(it); return; }
         if (!g.slotOk(fac, it)) { this.toast('Kein Platz mehr – Zeit für einen größeren Standort.', 'bad'); return; }
         if (g.itemPrice(it) > g.s.cash) { this.toast('Nicht genug Geld.', 'bad'); return; } // Preis von heute, nicht vom Öffnen
         this.resume(); this.w.startPlacement(it.id);
       };
+      ekDevRow(this, card, it, fac, noSlot); // Vorbestellen, FPGA-Bausatz, „Ins Lager“ (src/ui/einkauf.js)
       list.append(card);
     }
     el.append(list);
@@ -585,7 +594,7 @@ export class UI {
     const g = this.g, s = g.s, groups = g.stockGroups(), parcels = s.parcels || [], orders = s.orders || [];
     if (parcels.length || orders.length) {
       const n = orders.reduce((a, o) => a + o.items.length, 0), bits = [];
-      if (orders.length) bits.push(`${n === 1 ? 'Eine Bestellung' : `${n} Bestellungen`} unterwegs – kommt morgen früh`);
+      if (orders.length) bits.push(`${orders.length === 1 ? 'Ein Paket' : `${orders.length} Pakete`}${n > orders.length ? ` mit ${n} Sachen` : ''} unterwegs – kommt morgen früh`); // eine Bestellung pro Tag = ein Paket
       if (parcels.length) bits.push(`<b>${parcels.length === 1 ? 'Ein Paket' : `${parcels.length} Pakete`} vor deiner Wohnungstür</b> (${esc(parcels.slice(0, 3).map((p) => p.label).join(', '))}${parcels.length > 3 ? ' …' : ''}) – hingehen, mit ${kbd('use')} aufheben und am PC auspacken`);
       const bar = h(`<div class="shipbar">${PKG_SVG}<span>${bits.join('<br/>')}</span></div>`);
       if (parcels.length && !this.w.syncParcels) { const b = h('<button class="btn small primary">Reinholen</button>'); b.onclick = (e) => { e.stopPropagation(); for (const p of [...parcels]) this.pickParcel(p.id); }; bar.append(b); } // Welt ohne Paket-Kartons: hier hereinholen
@@ -596,10 +605,11 @@ export class UI {
     for (const gr of groups) {
       const e = gr.e, def = PLACEABLE[e.type], ok = g.placeableAllowed(def, fac), full = !g.slotOk(fac, def);
       const w = def.kind === 'rig' ? (e.parts && g.partIds({ type: e.type, parts: e.parts }).length ? g.rigWatt({ type: e.type, parts: e.parts }) : 0) : def.watt || 0, warn = ok && !full ? this.rigWarn(fac, w) : '';
-      const sub = !ok ? `Passt nicht in ${esc(FACILITY[fac].short)}` : full ? 'Hier ist kein Platz mehr' : e.moved ? 'Umzugskiste aus der Wohnung' : e.kit ? 'Bausatz – Teile liegen im Lager' : e.ready ? `Fertig bestückt · ${e.parts?.gpus?.length || 0}× ${esc(PART[e.parts?.gpus?.[0]]?.name || 'ohne Karte')}` : def.kind === 'rig' ? 'Leeres Gehäuse' : def.kind === 'cooling' ? `Kühlt ${fmtWatt(def.cool)}` : def.kind === 'holder' ? `${e.items?.length || 0} / ${def.slots} Geräte` : def.kind === 'device' ? fmtHash(def.hash, def.algo) : 'Deko';
+      const sub = !ok ? `Passt nicht in ${esc(FACILITY[fac].short)}` : full ? 'Hier ist kein Platz mehr' : e.moved ? stockFrom(e) || 'Umzugskiste aus der Wohnung' : e.kit ? 'Bausatz – Teile liegen im Lager' : e.ready ? `Fertig bestückt · ${e.parts?.gpus?.length || 0}× ${esc(PART[e.parts?.gpus?.[0]]?.name || 'ohne Karte')}` : def.kind === 'rig' ? 'Leeres Gehäuse' : def.kind === 'cooling' ? `Kühlt ${fmtWatt(def.cool)}` : def.kind === 'holder' ? `${e.items?.length || 0} / ${def.slots} Geräte` : def.kind === 'device' ? fmtHash(def.hash, def.algo) : 'Deko';
       const c = h(`<div class="up-card ${ok && !full ? '' : 'dis'}"><div class="up-th"></div><div class="up-t"><b>${esc(g.stockName(e))}${gr.n > 1 ? ` <em>×${gr.n}</em>` : ''}</b><span>${sub}</span>${warn ? `<span class="rc-warn">${esc(warn)}</span>` : ''}</div><button class="btn small primary" ${ok && !full ? '' : 'disabled'}>Aufstellen</button></div>`);
       try { const url = this.w.thumbnail(e.type); if (url) c.querySelector('.up-th').append(h(`<img alt="" src="${url}"/>`)); } catch (err) { /* ohne Vorschau */ }
       c.querySelector('button').onclick = (ev) => { ev.stopPropagation(); this.placeFromStock(gr.key); };
+      ekStockCard(this, c, gr); // FPGA-Bausatz: erst löten (src/ui/einkauf.js)
       row.append(c);
     }
     list.append(box);
@@ -941,6 +951,7 @@ export class UI {
       sec.append(ms); c.append(sec);
     }
     c.append(deviceSecs(this, o)); // Fähigkeiten: System, Tuning, Firmware, Wartung, Wasserkühlung, Bitstream, Robi
+    c.append(geraeteSecs(this, o)); // Schürfen oder vermieten, Dual-Mining, Pool oder Solo, Zu Nachbarn bringen (src/ui/geraete.js)
     if (def.kind === 'rig') c.append(this.rigBuild(o));
     if (def.kind === 'holder') c.append(this.holderUI(o));
     const row = h('<div class="row sec"></div>'), rrow = h('<div class="row sec repair-sec"></div>');
@@ -1051,16 +1062,19 @@ export class UI {
       if (ph) rows.push(['Rechenleistung', fmtHash(ph, algo)]);
       if (pa.watt) rows.push(['Verbrauch', fmtWatt(pa.watt)]);
       if (pr) { const px = g.price(coin || 'BTC') || 1, cn = pr / px; rows.push(['Ertrag / Tag', `<span class="pos">≈ ${cn >= 10 ? Math.round(cn).toLocaleString('de-DE') : fmtCoin(cn)} ${coin || 'BTC'}</span> <span style="color:var(--dim)">(${fmtUSD(pr)})</span>`]); }
+      rows.push(...stromInsp(g, o, def, facId)); // auch ausgeschaltet: Sensor-Warnung (src/ui/strom.js)
       const el = $('#insp-stats'); if (el) el.innerHTML = `<div class="kv">${rows.map(([k, v]) => `<div class="k">${k}</div><div class="v">${v}</div>`).join('')}</div>`;
       return;
     }
     if (a.note && a.status !== 'off') rows.push(['Hinweis', `<span class="neg">${esc(a.note)}</span>`]);
     if (hs.length) rows.push(['Leistung', hs.join('<br/>')]);
     if (def.kind !== 'decor' && a.watt > 0) rows.push(['Verbrauch', fmtWatt(a.watt)]);
-    if (def.kind === 'cooling') { rows.push(['Kühlleistung', fmtWatt(def.cool)]); rows.push(['Auslastung', `${Math.round((a.util ?? 1) * 100)} %`]); }
+    if (def.kind === 'cooling' && !def.hydroSlots) { rows.push(['Kühlleistung', fmtWatt(def.cool)]); rows.push(['Auslastung', `${Math.round((a.util ?? 1) * 100)} %`]); }
+    rows.push(...stromInsp(g, o, def, facId)); // Trockenkühler, Kühlwasser, Sensor-Warnung (src/ui/strom.js)
     if (sm.elec === 0 && g.s.flags.miningStarted) rows.push(['Strom', '<span class="pos">Pauschale in der Warmmiete</span>']);
     if (a.units.length) { const yr = this.unitCoins(a.units, sm.throttle)?.usd ?? rev; rows.push(['Ertrag / Tag', this.coinYield(a.units, sm.throttle, rev)]); if (cost > 0.005) rows.push(['Strom / Tag', `<span class="neg">−${fmtUSD(cost)}</span>`]); if (cost > 0.005) rows.push(['Gewinn / Tag', `<b class="${yr - cost >= 0 ? 'pos' : 'neg'}">${fmtUSD(yr - cost)}</b>`]); } // Gewinn aus demselben Ertrag wie die Zeile darüber
-    else if (def.kind === 'cooling') rows.push(['Strom / Tag', `<span class="neg">−${fmtUSD(cost)}</span>`]);
+    else if (def.kind === 'cooling' && !def.hydroSlots) rows.push(['Strom / Tag', `<span class="neg">−${fmtUSD(cost)}</span>`]);
+    geraeteStats(this, o, a, sm, rows); // Solo (im Schnitt + Chance), Miete, Dual-Mining (src/ui/geraete.js)
     const el = $('#insp-stats'); if (el) el.innerHTML = `<div class="kv">${rows.map(([k, v]) => `<div class="k">${k}</div><div class="v">${v}</div>`).join('')}</div>`;
   }
   // Ertrag eines Geräts: als Coins (mit Dollarwert in Klammern) – geschürft wird Bitcoin, kein Bargeld
@@ -1068,7 +1082,7 @@ export class UI {
   unitCoins(units, thr) {
     const g = this.g, by = {}; for (const u of units) if (u.coin && u.rev > 0) by[u.coin] = (by[u.coin] || 0) + u.rev * thr;
     const ks = Object.keys(by); if (ks.length !== 1) return null;
-    const c = ks[0], px = g.price(c) || 1, cr = g.coinRates?.()?.[c] || 0; let tot = 0;
+    const c = ks[0], px = g.price(c) || 1, cr = (g.coinRates?.()?.[c] || 0) - (g.dayRates?.().lr?.[c] || 0); let tot = 0; // lr: Heizungs-Miner bei Nachbarn stehen an keinem Standort
     for (const id of g.s.unlocked || []) { const sm = g.summary[id]; if (!sm || sm.tripped) continue; for (const a of sm.per.values()) for (const u of a.units || []) if (u.coin === c && u.rev > 0) tot += u.rev * sm.throttle; }
     const n = cr > 0 && tot > 0 ? (cr * by[c]) / tot : by[c] / px; return { coin: c, n, usd: n * px };
   }
@@ -1707,7 +1721,8 @@ export class UI {
         ${un ? `<div class="k">Last</div><div class="v">${fmtWatt(sm.watt)}</div><div class="k">Temperatur</div><div class="v ${sm.temp > 38 ? 'neg' : ''}">${fmtNum(sm.temp, 1)} °C</div><div class="k">Stellplätze</div><div class="v ${g.slotsUsed(f.id) >= g.slotsMax(f.id) ? 'neg' : ''}">${g.slotsUsed(f.id)} / ${g.slotsMax(f.id)}</div>` : `<div class="k">Stellplätze</div><div class="v">${g.slotsMax(f.id).toLocaleString('de-DE')}</div>`}</div></div>`);
       if (un) {
         const nx = f.power[fs.power + 1];
-        if (nx) { const pc = g.powerCost(f.id), wait = g.powerWaitUntil?.(f.id), b = h(`<button class="btn small">${esc(nx.label)}: ${fmtNum(nx.kw, nx.kw < 10 ? 1 : 0)} kW (${wait ? `ab ${fmtDate(wait)}` : usd0(pc)})</button>`); b.disabled = s.cash < pc || !!wait; b.onclick = () => { if (g.upgradePower(f.id)) { this.toast('Stromanschluss ausgebaut!', 'good'); this.company(); this.sites(); } }; c.append(b); }
+        if (nx && fs.diy) c.append(h(`<div style="font-size:12px;color:var(--dim)">Opa baut gerade um – fertig am ${fmtDate(fs.diy.until)}.</div>`));
+        else if (nx) { const pc = g.powerCost(f.id), wait = g.powerWaitUntil?.(f.id), b = h(`<button class="btn small">${esc(nx.label)}: ${fmtNum(nx.kw, nx.kw < 10 ? 1 : 0)} kW (${wait ? `ab ${fmtDate(wait)}` : usd0(pc)})</button>`); b.disabled = s.cash < pc || !!wait; b.onclick = () => { if (g.upgradePower(f.id)) { this.toast('Stromanschluss ausgebaut!', 'good'); this.company(); this.sites(); } }; c.append(b); }
         else c.append(h('<div style="font-size:12px;color:var(--dim)">Maximaler Anschluss erreicht.</div>'));
         const step = g.solarStep(f.id);
         if (step) { const cost = step * g.solarPricePerKwp(); const sb = h(`<button class="btn small">+${step} kWp Solar (${usd0(cost)})</button>`); sb.disabled = s.cash < cost; sb.onclick = () => { if (g.buildSolar(f.id)) { this.toast(`Solaranlage erweitert (${f.short})`, 'good'); this.company(); } }; c.append(sb); }
@@ -1716,6 +1731,7 @@ export class UI {
       } else if (can) { const b = h(`<button class="btn primary small">Übernehmen (${usd0(f.cost)})</button>`); b.onclick = () => { this.closeModal(); this.unlock(f.id); }; c.append(b); }
       cards.append(c);
     }
+    { const nb = lentSec(this); if (nb) cards.after(nb); } // Bei Nachbarn: Heizungs-Miner (src/ui/geraete.js)
     const st = body.querySelector('.staff');
     const allowed = s.flags.gmbh;
     st.append(this.staffSec()); // Personal mit Namen, Rollen, Bewerbungen
@@ -1732,6 +1748,7 @@ export class UI {
     if (g.has('loan')) st.append(lb);
     if (stHide) { st.innerHTML = ''; if (g.has('loan')) st.append(lb); }
     st.prepend(this.costsSec()); // Monatskosten und nächste Abrechnung ganz oben
+    { const ss = stromSec(this); if (ss) st.firstElementChild.after(ss); } // Sensoren: „Fällt bald aus“ gleich darunter (src/ui/strom.js)
     const nwc = h('<div class="sec"><h4 title="Logarithmische Skala: jeder Strich ist zehnmal so viel">Vermögen</h4><canvas class="nwchart" width="1100" height="260"></canvas></div>'); if (g.has('ranking') && (s.stats.history || []).length >= 3) st.append(nwc); requestAnimationFrame(() => this.nwChart(nwc.querySelector('canvas')));
     st.append(h(`<div class="sec"><h4>Bilanz pro Tag</h4><div class="kv"><div class="k">Mining-Ertrag</div><div class="v pos">${usd0(p.rev)}</div><div class="k">${s.staff?.list?.length ? 'Strom, Miete, Löhne' : 'Strom und Miete'}</div><div class="v neg">−${usd0(p.cost)}</div></div></div>`));
     st.append(h(`<div class="sec"><h4>Bisher</h4><div class="kv"><div class="k">Geschürft</div><div class="v">${usd0(s.stats.minedUSD)}</div><div class="k">Stromkosten</div><div class="v">${usd0(s.stats.elec)}</div><div class="k">In Hardware investiert</div><div class="v">${usd0(s.stats.spentHW)}</div></div></div>`)); // Summen seit dem Start – nicht unter „pro Tag“
@@ -1765,6 +1782,7 @@ export class UI {
       }
     }
     if (g.knows('lastman') && FACILITY[fid].tier >= 2) { const on = !!f.peak; const r = h(`<div class="fx-row ${on ? 'on' : ''}"><div class="fx-t"><b>Lastmanagement</b><small>Bei Preisspitzen abschalten: Strom ×0,85, läuft 92 % der Zeit</small></div><button class="btn small ${on ? '' : 'primary'}">${on ? 'Ausschalten' : 'Einschalten'}</button></div>`); r.querySelector('button').onclick = () => { g.peakToggle(fid); this.reCompany(); }; box.append(r); }
+    for (const r of stromRows(this, fid)) box.append(r); // Selbst ausbauen mit Opa, Stromtarif (src/ui/strom.js)
     if (g.canMothball(fid)) {
       const keep = g.upgrades(fid).some((u) => u.keepRent && g.upActive(fid, u));
       const rentTxt = FACILITY[fid].rent ? (keep ? 'Miete bleibt (Mietvertrag)' : 'Miete 30 %') : 'keine Miete';
@@ -2204,6 +2222,7 @@ export class UI {
     again.onclick = (e) => { e.stopPropagation(); this.startBuild(lb, ready); };
     edit.onclick = (e) => { e.stopPropagation(); this.configurator(lb.type, lb, true); };
     this.lockWire(card);
+    ekLastBuild(this, card, lb); // „Als Vorlage“ (Serienbau, src/ui/einkauf.js)
     card.onclick = () => this.startBuild(lb, ready);
     return card;
   }
@@ -2307,6 +2326,7 @@ export class UI {
       bk.onclick = () => this.startBuild(cfg, false); goEl.append(bk);
       if (!lock) { const br = h(`<button class="btn big primary" ${full || !rd.ok || rd.price > g.s.cash ? 'disabled' : ''} title="${pm ? 'Bestellen – fertig montiert, läuft sofort' : 'Fertig montiert, läuft sofort'}">Fertig · <span class="nw">${this.money(rd.price)}</span></button>`); br.onclick = () => this.startBuild(cfg, true); goEl.append(br); }
       else if (met) { const lt = this.lockText(cid); const br = h(`<button class="btn big cf-call" title="${esc(lt.long)} Danach geht’s fertig montiert.">${esc(CONTACT[cid].name)} anrufen</button>`); br.onclick = () => { this.callContact(cid); this.configurator(cfg.type, cfg, fromShop); }; goEl.append(br); } // fertig montiert erst über den Kontakt
+      ekCfgSave(this, goEl, cfg); // „Als Vorlage speichern“ (Serienbau, src/ui/einkauf.js)
       if (full) goEl.append(h(`<div class="cf-why">${pm && g.pendingSlots() ? 'Kein Platz mehr – Bestelltes belegt die letzten Plätze.' : 'Kein Platz mehr – Zeit für einen größeren Standort.'}</div>`));
       else if (kit.price > g.s.cash) goEl.append(h(`<div class="cf-why">${this.saveText(kit.price)}.</div>`));
     };

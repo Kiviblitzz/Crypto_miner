@@ -140,6 +140,7 @@ Zitate sind wörtlich (Tippfehler bleiben stehen), damit der Ton erhalten bleibt
   - Autotuning bleibt, wie es ist (nicht gewählt).
 - **Shop im Baum:** „Im Baum lassen“. Gebrauchtmarkt und Vorbestellen bleiben Knoten im Fähigkeiten-Baum.
 - **Store-Grafiken:** „Ich, aus dem Spiel“. Capsules, Header, Screenshots und das Trailer-Skript entstehen aus dem Spiel selbst.
+- **Umgesetzt (Runde 6b, v0.59.0):** Alle 14 Fähigkeiten, die als „Bald“ im Baum standen, sind gebaut. Gebrauchtmarkt und Vorbestellen bleiben, wie gewünscht, Knoten im Baum. Leitsatz dabei: Jede Fähigkeit wirkt an einer Stelle, die man im Spiel sieht, und lohnt sich in ihrer Zeit; Gebrauchtware ist billiger als neu, aber nie billiger, als der Händler fürs Gerät zahlt.
 
 ## Paket 24 – Esc, zum dritten Mal (06.12.2026, mit Video)
 - **Wörtlich:** „das mit dem esc hat immer noch nicht geklappt wie kann das sein? es öffnet imer noch das pause menü fix das zuerst bis es klappt und bitte in allen menüs uind überarbeite die mit kritischen subagents noch,al komplett“

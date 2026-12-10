@@ -12,7 +12,7 @@ const catDone = (s, g) => SKILL_CATS.some((c) => { const l = SKILLS.filter((k) =
 const yearGain = (s, y) => { const Y = s.stats.y?.[y]; return Y && Y.nw1 != null ? Y.rev - Y.elec - Y.fix : null; };
 const objs = (s, fn) => { let n = 0; for (const id of s.unlocked) n += s.fac[id].objects.filter(fn).length; return n; };
 // Grafikkarten-Rigs, die gerade wirklich etwas verdienen
-const gpuEarning = (s, g) => s.unlocked.some((id) => { const sm = g.summary?.[id]; return sm && !sm.tripped && s.fac[id].objects.some((o) => o.parts?.gpus?.length && sm.per.get(o.uid)?.units.some((u) => u.rev > 0)); });
+const gpuEarning = (s, g) => s.unlocked.some((id) => { const sm = g.summary?.[id]; return sm && !sm.tripped && s.fac[id].objects.some((o) => o.parts?.gpus?.length && sm.per.get(o.uid)?.units.some((u) => u.coin && u.rev > 0)); }); // u.coin: Vermieten zählt nicht als Schürfen
 
 export const ACHIEVEMENTS = [
   { id: 'firstsale', name: 'Hallo Welt', desc: 'Deine ersten Bitcoin verkauft.', check: (s) => s.stats.sold > 0 },
@@ -50,7 +50,7 @@ export const ACHIEVEMENTS = [
   { id: 'bn1', name: 'Neun Nullen', desc: 'Die erste Milliarde.', check: (s) => !!s.goals?.bn1 },
   { id: 'goliath', name: 'Goliath', desc: 'MONOLITH überholt.', check: (s) => !!s.bonus?.b6mono },
   { id: 'prodigy', name: 'Vorzeitig', desc: 'MONOLITH schon vor 2022 überholt.', check: (s) => !!s.bonus?.b6mono && s.bonus.b6mono < toDay('2022-01-01') },
-  { id: 'ai', name: 'Zweites Standbein', desc: 'Fläche an eine KI-Firma vermietet.' },
+  { id: 'ai', name: 'Zweites Standbein', desc: 'Fläche oder Grafikkarten an KI-Leute vermietet.' }, // Ereignis NordGPU oder Fähigkeit „Rechenleistung vermieten“ (erste Miete)
   { id: 'treasure', name: 'Schatzsucher', desc: 'Alle Erinnerungsstücke gefunden.' }, // vergibt die Welt (Fundstücke)
   { id: 'talker', name: 'Familienmensch', desc: 'Mit drei Menschen aus deiner Familie geredet.', check: (s) => ['papa', 'mama', 'opa', 'deniz'].filter((k) => s.talk?.last?.[k] != null).length >= 3 },
   { id: 'oldbox', name: 'Der alte Kasten', desc: 'Dein allererster PC steht 2026 noch – und ist an.', hidden: true, check: (s) => s.day >= toDay('2026-01-01') && s.unlocked.some((id) => s.fac[id].objects.some((o) => o.uid === 1 && o.type === 'tower' && o.mode !== 'off' && !o.broken)) },

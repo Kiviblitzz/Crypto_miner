@@ -1344,7 +1344,7 @@ export class World {
       let p = this.popups.find((q) => !q.visible);
       if (!p) { if (this.popups.length >= 14) break; const c = document.createElement('canvas'); c.width = 256; c.height = 64; const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; p = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false })); p.renderOrder = 15; p.userData.c = c; this.scene.add(p); this.popups.push(p); }
       const c = p.userData.c, g = c.getContext('2d'); g.clearRect(0, 0, 256, 64); g.fillStyle = 'rgba(38,28,22,.86)'; g.beginPath(); g.roundRect(14, 6, 228, 52, 26); g.fill();
-      g.font = '600 34px Fredoka, Nunito, Arial'; g.textAlign = 'center'; g.shadowColor = 'transparent'; const coin = u0?.coin || 'BTC', asCoin = !(this.game.s.autoSell?.[coin] > 0); const px = this.game.price(coin) || 1;
+      g.font = '600 34px Fredoka, Nunito, Arial'; g.textAlign = 'center'; g.shadowColor = 'transparent'; const coin = u0?.coin || 'BTC', asCoin = !!u0 && !(this.game.s.autoSell?.[coin] > 0); const px = this.game.price(coin) || 1;
       const per = 3.0 / ([Infinity, 4.0, 1.6, 0.5, 0.12][this.game.s.speed] || 4); // Anteil eines Tages pro Einblendung
       const txt = asCoin ? `+${fmtCoin((rev / px) * per)} ${coin}` : '+' + fmtUSD(rev * per); g.fillStyle = asCoin ? '#ffc640' : '#6fdc9c'; g.fillText(txt, 128, 44, 210); g.shadowColor = 'transparent';
       p.material.map.needsUpdate = true;

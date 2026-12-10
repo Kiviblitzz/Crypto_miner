@@ -34,6 +34,10 @@ import { SCENARIOS_SIM } from './scenarios-sim.mjs';
 import { SCENARIOS_TECHNIK } from './scenarios-technik.mjs';
 import { SCENARIOS_ECHT } from './scenarios-echt.mjs';
 import { SCENARIOS_MENUE_C } from './scenarios-menue-c.mjs';
+import { SCENARIOS_GERAETE } from './scenarios-geraete.mjs'; // Pool/Solo, Vermieten, Dual-Mining, Heizungs-Miner
+import { SCENARIOS_STROM } from './scenarios-strom.mjs'; // Stromtarif, Elektrik mit Opa, Sensoren, Fensterabluft, Trockenkühler
+import { SCENARIOS_EINKAUF } from './scenarios-einkauf.mjs'; // Lager, Vorbestellen, Gebrauchtmarkt, Serienbau, FPGA-Bausatz
+import { SCENARIOS_PRUEFER6B } from './scenarios-pruefer6b.mjs'; // Funde des Code-Prüfers nach Runde 6b
 
 const words = (s) => (s || '').split(/\s+/).filter(Boolean).length;
 // sichtbar: nicht .hidden, hat eine Fläche, nicht unsichtbar gestellt (offsetParent taugt nicht: bei position: fixed immer null)
@@ -419,4 +423,8 @@ export const SCENARIOS = [
   ...SCENARIOS_TECHNIK,
   ...SCENARIOS_ECHT,
   ...SCENARIOS_MENUE_C,
+  ...SCENARIOS_GERAETE,
+  ...SCENARIOS_STROM,
+  ...SCENARIOS_EINKAUF,
+  ...SCENARIOS_PRUEFER6B,
 ];

@@ -6,6 +6,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { M, mat } from './materials.js';
 import { PLACEABLE, PART } from '../data/hardware.js';
+import { stromModel } from './models_strom.js'; // Fensterabluft und Trockenkühler (Fähigkeiten Nr. 8 und 39)
 
 // Detailstufe beim Bauen (lo = Fernansicht: einfache Quader, keine Schrauben)
 export const Q = { lo: false, mid: false };
@@ -1036,7 +1037,7 @@ function modelSpec(o) {
   if (def.kind === 'rig') { const p = o.parts || {}; return { key: `rig:${o.type}:${p.mobo}:${p.cpu}:${p.psu}:${(p.gpus || []).join(',')}`, build: () => buildRig(o.type, p) }; }
   if (def.kind === 'device') return { key: `dev:${def.look}`, build: () => buildDevice(def.look) };
   if (def.kind === 'holder') { const items = o.items || []; return { key: `hold:${o.type}:${o.type === 'container' ? (items.length ? (PLACEABLE[items[0].id]?.hydro ? 'h' : 'a') : 'e') : items.map((i) => i.id).join(',')}`, build: () => buildHolder(o.type, items), opt: { dist: o.type === 'container' ? 12 : 4 } }; }
-  if (def.kind === 'cooling') return { key: `cool:${o.type}`, build: () => buildCooling(o.type) };
+  if (def.kind === 'cooling') return stromModel(o, def) || { key: `cool:${o.type}`, build: () => buildCooling(o.type) }; // Fensterabluft, Trockenkühler: src/world/models_strom.js
   return { key: `decor:${o.type}`, build: () => buildDecor(o.type) };
 }
 export function objectModel(o) { const sp = modelSpec(o); return instance(sp.key, sp.build, sp.opt); }

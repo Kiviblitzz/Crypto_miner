@@ -54,7 +54,11 @@ export const SCENARIOS_TECHNIK = [
       await t.newGame('normal');
       t.note('Abkürzung: Spielerhöhe direkt hinter die Wechselstelle gesetzt, dann World.checkHouseSwitch() wie im Spiel');
       const sw = () => t.hw(() => { const w = window.__hw.world, h = w.house; const y = w.facId === 'kinder' ? h.switchDown - 0.05 : h.switchUp + 0.05; w.player.pos.y = y - w.hoff[1]; const t0 = performance.now(); w.checkHouseSwitch(); return { ms: performance.now() - t0, fac: w.facId }; });
-      await sw(); await t.advance(100); await sw(); await t.advance(100);
+      // Shop-Vorschaubilder beider Etagen erst fertig rendern lassen (Leerlauf-Häppchen, landen im Modell-Cache – begrenzt, kein Leck),
+      // sonst wächst der Zähler je nach Rechner-Tempo während der Messung (seit Runde 6b gibt es mehr Shop-Teile)
+      const thumbs = () => t.hw(() => { const w = window.__hw.world; w.prepThumbs(); return (w.thumbQ?.length || 0) + (w.thumbBusy || w.thumbIdle ? 1 : 0); });
+      await sw(); await t.advance(100); await thumbs(); await sw(); await t.advance(100); await thumbs();
+      for (let i = 0; i < 120 && (await thumbs()) > 0; i++) await t.wait(250);
       const a = await geoCount(t); let worst = 0;
       for (let i = 0; i < 10; i++) { const r = await sw(); worst = Math.max(worst, r.ms); await t.advance(100); }
       const b = await geoCount(t);

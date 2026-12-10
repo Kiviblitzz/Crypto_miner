@@ -10,9 +10,9 @@ Format: `- [P1] Bereich: Problem (Quelle) → Datei`. P0 Absturz/Datenverlust/Sa
 |---|---|---|
 | 1 | Erste Stunde | Runde 4 |
 | 2 | Bauen & Inspektor | Runde 2 |
-| 3 | Shop, Pakete, Kontakte | Runde 6 |
+| 3 | Shop, Pakete, Kontakte | Runde 6b |
 | 4 | Börse & Kurse | Runde 2 |
-| 5 | Fähigkeiten & Mini-Spiele | Runde 2 |
+| 5 | Fähigkeiten & Mini-Spiele | Runde 6b |
 | 6 | Geld & Alltag | Runde 6 |
 | 7 | Umzüge & Standorte | Runde 2 |
 | 8 | Story & Ziele | Runde 4 |
@@ -26,6 +26,13 @@ Format: `- [P1] Bereich: Problem (Quelle) → Datei`. P0 Absturz/Datenverlust/Sa
 | – | Feste Abgleiche (Wunsch, Ansichten, echter Browser) – jede Runde, nicht rotiert | Runde 5 |
 
 ## Offen
+### Fähigkeiten – Rest nach Runde 6b (07.12.)
+- [P3] Lager: Die Anzeige „noch N frei“ zählt freie Plätze aller Art zusammen (ein freier Regalplatz zählt auch für einen Rig) – nur Anzeige, die Platzprüfung rechnet richtig (Quelle: Code-Prüfer 6b) → `src/sim/skills_einkauf.js` `lagerUsed`
+- [P3] Solo: Der Würfel hängt nur an Spielstand und Tag; wer vor dem Tageswechsel speichert, kann Pech-Tage per Neuladen umgehen (Quelle: Code-Prüfer 6b, unsicher) → `src/sim/skills_geraete.js`
+- [P3] Dual-Mining: Von 11/2019 (Monero wechselt auf RandomX) bis 11/2021 (Kaspa startet) gibt es keinen Partner-Coin; die echten Zweit-Coins (Decred, Siacoin) fehlen in den Kursdaten. Abschnitt ist in der Zeit ausgeblendet (Quelle: Bauer Geräte) → `src/data/geraete.js`
+- [P3] Vorbestellen: Listenpreis ohne Graumarkt-Aufschlag, der Wiederverkaufswert enthält ihn – kein Geld aus dem Nichts (bei Lieferung nie mehr wert als bezahlt, außer der Preis steigt), aber prüfen, ob sich Vorbestellen zu stark lohnt (Quelle: Code-Prüfer 6b) → `src/sim/skills_einkauf.js`
+- Idee: Mietpreis-Kurve fürs Vermieten ist erfunden (0,30–1,60 $ je 8-GB-Karte und Tag, Spitze 2024) – mit echten Marktplatz-Preisen abgleichen, wenn es eine freie Quelle gibt (Quelle: Bauer Geräte) → `src/data/geraete.js` `RENT`
+
 ### Menüs – Rest nach der Überarbeitung vom 07.12. (Runde 6.2)
 - [P3] Menüs: Doppel-Esc am PC mal Pause, mal nur „Klicken zum Spielen“ (regelkonform, aber uneinheitlich) – Esc-Logik bewusst nicht angefasst (Quelle: Prüfer r3) → `src/world/world.js`
 - [P3] Menüs: Vollbild mit Keyboard Lock (Esc bleibt Spieltaste) nur nachgebildet geprüft – einmal im echten Chrome-Vollbild von Hand ausprobieren (Quelle: Fixer A) → `src/platform.js`
@@ -35,7 +42,6 @@ Format: `- [P1] Bereich: Problem (Quelle) → Datei`. P0 Absturz/Datenverlust/Sa
 
 ### Steam 1.0 – Entscheidungen vom 06.12.2026 (Wunschprofil Paket 23)
 - [P0] Sprachen: alle Texte zentral, dann EN, FR, NL, ZH-Hans, RU, ES, PT-BR; Zahlen, Daten und Währung nach Sprache; Schrift-Fallback für Chinesisch und Kyrillisch (Issue #2). Grundlage steht (Runde 6: `src/i18n/`, `docs/i18n.md`, `scripts/i18n/extract.mjs`), Texte noch nicht umgestellt (etwa 2.500)
-- [P1] 1.0: 14 Fähigkeiten stehen als „Bald“ im Baum (abluft, tarif, elektrik, lager, pool, fpgakit, vorbestellen, gebraucht, serie, vermieten, sensoren, hydro, heizung, dual) – bauen statt zeigen; Gebrauchtmarkt und Vorbestellen bleiben im Baum („Im Baum lassen“) → `src/data/skills.js`, `src/sim/`, `src/ui/`
 - [P2] Steam-Bilder: Fjordhalle (Abhängestangen wie Regenschlieren, Blick nach draußen schwach), Werkstatt (Deckenkabel in Totalen) → `src/world/`
 - [P1] Anfang bis Ende: Das Ende ist die erste Milliarde. Im Langlauf (Runde 6, nach Difficulty-Umstellung) kommt „vorsicht“ 2020 in die Fjordhalle, steht dann aber bis Ende 2024 bei 46–69 Mio. $ (Entspannt 386 Mio. $) und gut 4 Jahre ohne neues Ziel; kein Lauf erreicht den Sieg. Prüfen, ob ein guter Spieler die Milliarde vor Datenende (2026-08) schafft (Strategien halter, zocker, hodler), sonst Kapitel 6 mit Zwischenzielen füllen oder das Ende anpassen. Dazu Spieler-Vertreter über alle Kapitel, Abspann beim Ziel → `src/data/world.js`, `scripts/sim/`
 
@@ -74,6 +80,7 @@ Format: `- [P1] Bereich: Problem (Quelle) → Datei`. P0 Absturz/Datenverlust/Sa
   ```
 
 ## Für den Auftraggeber zum Testen
+- **Neue Fähigkeiten (v0.59.0):** Im Baum steht nichts mehr als „Bald“. Zum Ausprobieren (Fähigkeit lernen, dann ansehen): Gebrauchtmarkt im Shop (Reiter „Gebraucht“, ab 2014), Lager ab dem Keller, Serienbau im Konfigurator, Pool/Solo am Bitcoin-Gerät im Inspektor, Stromtarif und Elektrik mit Opa im Firmenfenster, Fensterabluft im Shop unter Kühlung. Lohnt sich jede? Fehlt ein Grund, sie zu lernen? Vermieten (ab Herbst 2022): Die Mietpreise sind geschätzt – passen sie ungefähr?
 - **Menüs (v0.58.0):** Pause → Laden auf dein laufendes Spiel fragt jetzt nach. Am Monitor im Zimmer steht derselbe Reiter wie im Sitzen, auch Shop und Konto. Beim Aufstellen sagt die Leiste „Esc Abbrechen“. Konfigurator, Meine Bude, Handy und Logbuch einmal durchklicken: springt etwas, liegt etwas übereinander, steht irgendwo noch ein grauer Knopf?
 - **Esc (dein Video):** Am PC sitzen, Esc → nur aufstehen, keine Pause. Dasselbe in jedem Fenster (Shop, Börse, Handy, Inspektor, Karte, Fähigkeiten) und in der Pause (Einstellungen, Hilfe → Esc zurück in die Pause). Auch mal Esc länger gedrückt halten. Danach steht kurz „Klicken zum Spielen“ oder die Maus ist gleich wieder gefangen – beides richtig (v0.57.1)
 - Ertrag nach Difficulty: Bitcoin bringt jetzt so viel, wie es die echte Difficulty hergab (2013 und Ende 2017 etwa ein Fünftel weniger als vorher, Mitte 2021 etwas mehr). Fühlt sich das Tempo noch gut an? (v0.57.0)
@@ -97,6 +104,7 @@ Format: `- [P1] Bereich: Problem (Quelle) → Datei`. P0 Absturz/Datenverlust/Sa
 - Licht bei hohem Tempo (5 und mehr): Tag und Nacht wechseln jetzt schneller mit. Flackert oder springt etwas? (v0.53.0)
 
 ## Erledigt
+- [P1] 1.0: 14 Fähigkeiten stehen als „Bald“ im Baum (abluft, tarif, elektrik, lager, pool, fpgakit, vorbestellen, gebraucht, serie, vermieten, sensoren, hydro, heizung, dual) – bauen statt zeigen; Gebrauchtmarkt und Vorbestellen bleiben im Baum („Im Baum lassen“) → `src/data/skills.js`, `src/sim/`, `src/ui/` – erledigt Runde 6b (v0.59.0): alle 14 gebaut (Einkauf: Lager, Vorbestellen, Gebrauchtmarkt, Serienbau, FPGA-Bausatz · Geräte: Pool/Solo, Vermieten, Dual-Mining, Heizungs-Miner · Strom: Tarif, Elektrik mit Opa, Sensoren, Fensterabluft, Hydro-Kühlkreislauf), kein „Bald“ mehr im Baum; danach kritischer Code-Prüfer, 12 von 14 Funden behoben (u. a. Gebrauchtware mit Gewinn weiterverkaufen); 17 neue Szenarien
 - [P2] Menüs (Auftraggeber, 07.12., „überarbeite die mit kritischen subagents nochmal komplett“): drei Prüfer im echten Chrome, vier Fixer – erledigt Runde 6.2 (v0.58.0): 3D-Monitor zeigt auch Shop und Konto wie im Sitzen; „Laden“ des laufenden Spiels fragt nach; Grafik-Ausfall mit Meldung und „Grafik neu starten“, Startfehler ohne WebGL auf Deutsch; beim Aufstellen „Esc Abbrechen/Fertig“; Bude ohne graue „0 $ leihen“/„Tilgen (0 $)“, Bank-Nachricht sagt „Konto“; Listen verdecken die Pausenkarte, Reiter „Sprache“ erst ab zwei Sprachen, Tastenliste ohne Springen und ohne Gesperrtes, G heißt „Ziel erledigen“, Hilfe zeigt oben die Steuerung, „Autosave von Platz 1“; Handy und Logbuch mit fester Höhe, ✕ bleibt beim Scrollen, ein Schulden-Block in Konto, eine Meldung bei der ersten Abrechnung, Dock-Tasten bei 1366 px, Konfigurator einzeilig und ohne Shop-Rahmen darunter, Teileauswahl ohne doppelte Zeile, Netzteil-Hinweis vor „Mehr PCs“, B/M nach dem Aufstehen, Fenster rutschen unter den Kontostand; Esc aus dem Handy zurück in die Bude
 - [P3] Menüs & Bedienung: Tasten-Hinweise bei 1366×768 eng, Tastenliste zeigte Gesperrtes (Runde 1); Konfigurator als Fenster über dem Shop (Runde 2); Idee Keyboard Lock im Vollbild (Runde 4) – erledigt Runde 6.2: Dock-Tasten passen bei 1366 px (fallen nur weg, wenn die Leiste sonst überläuft), Tastenliste nur mit Freigeschaltetem, Shop-Rahmen unter dem Konfigurator ausgeblendet, Keyboard Lock im Browser-Vollbild
 - [P0] Kursdaten: Coin Metrics (CC BY-NC) ersetzen durch Bitstamp ab 2012 und Mt.Gox-Archiv für 2010–2011; CREDITS anpassen (Issue #1) → `src/data/btc_daily.js`, `scripts/` – erledigt Runde 6: Mt.Gox-Archiv 2010-07-18 bis 2011-12-31, Bitstamp ab 2012-01-01, Difficulty aus der Blockchain; Bau-Skript `scripts/kursdaten/build_btc_daily.py` mit Prüfsummen; CREDITS, Pause und Abspann angepasst. Offen beim Auftraggeber: schriftliches Okay von Bitstamp, Rechtsblick auf das Mt.Gox-Archiv

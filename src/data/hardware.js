@@ -1,5 +1,6 @@
 // Hardware-Katalog. Alle Marken & Modellnamen sind fiktiv; Leistungsdaten orientieren sich grob an echten Geräten.
 import { toDay } from './history.js';
+import { STROM_PLACEABLES } from './strom.js'; // Fensterabluft und Trockenkühler (Fähigkeiten Nr. 8 und 39)
 
 const M = 1e6, G = 1e9, T = 1e12, K = 1e3;
 
@@ -165,6 +166,7 @@ export const PLACEABLES = [
   { id: 'indfan', kind: 'cooling', cat: 'cool', name: 'Industrie-Abluftventilator', release: '2000-01', price: 650, watt: 600, cool: 12000, size: [1.0, 0.5], minTier: 2, maxTier: 4 },
   { id: 'evap', kind: 'cooling', cat: 'cool', name: 'Verdunstungskühler', release: '2000-01', price: 8000, watt: 3000, cool: 85000, size: [1.5, 1.0], minTier: 3 },
   { id: 'crac', kind: 'cooling', cat: 'cool', name: 'Präzisionsklima (CRAC)', release: '2000-01', price: 45000, watt: 45000, cool: 260000, size: [2.0, 1.0], minTier: 4 },
+  ...STROM_PLACEABLES, // src/data/strom.js
 
   // Roboter (Fähigkeiten Nr. 46–48): Ladestation mit Robi – braucht Platz und Strom, kein Gehalt. Module im Inspektor (Game.roboMod)
   { id: 'robi', kind: 'robot', cat: 'robo', skill: 'robo_usb', name: 'Robi mit Ladestation', release: '2014-01', price: 6000, watt: 120, size: [1.0, 0.5], minTier: 3, desc: 'Fährt zu neuen Rigs und steckt den USB-Stick mit dem Mining-Image ein. Jede Ladestation versorgt ihren Standort – in großen Hallen einfach mehrere aufstellen. Nachrüstbar: Greifarm (Teile tauschen), Lötkopf (löten). Kein Gehalt, nur Material.' },

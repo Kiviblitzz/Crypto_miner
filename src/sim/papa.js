@@ -21,7 +21,7 @@ export const PAPA_METHODS = {
   liveSites() { return (this.s?.unlocked || []).filter((id) => !this.siteGone(id)); },
   homeRentOff(day = this.s.day) { const e = this.s.home?.rentEnd || 0; return !!e && day > e; }, // Miete läuft bis zum Monatsende (die Abrechnung bucht den Vortag)
   homeRects(facId) { return facId === 'werkstatt' && this.homeOut() ? HOME_RECTS : []; },
-  moveCrates() { return (this.s.unpacked || []).filter((e) => e.moved); },
+  moveCrates() { return (this.s.unpacked || []).filter((e) => e.moved && e.from !== 'nachbarn'); }, // von den Nachbarn zurück (Heizungs-Miner): normales Gerät im Bestand, keine Umzugskiste
   crateRects(facId) { return facId !== 'werkstatt' ? [] : this.moveCrates().filter((e) => e.pos).map((e) => ({ x0: e.pos[0] - CRATE, x1: e.pos[0] + CRATE, z0: e.pos[1] - CRATE, z1: e.pos[1] + CRATE })); },
   // Angebot fällig? n = 1: das erste (ein paar Tage nach der Werkstatt), n = 2: das zweite (nach einem Nein)
   homeOfferDue(n = 1) {

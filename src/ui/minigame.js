@@ -4,12 +4,15 @@
 //   chips   – Chip-Kette (Hashboard): Signal von Chip zu Chip messen, der erste ohne Signal ist hin → mit Heißluft tauschen
 //   psu     – Netzteil-Mod: Ausgangsspannung am Poti einstellen, dann den Shunt brücken (Lötstellen)
 //   luefter – Papas Miner (Neben-Quest): Staub aus dem Kühler pusten, neuen Lüfter festschrauben
+//   bausatz – FPGA-Bausatz (Fähigkeit Nr. 22, src/ui/einkauf.js): vier Lötstellen, einmal je Bestellung (opt.label: was gelötet wird)
 // playMinigame(ui, { kind, easy, title, n }) → Promise<{ ok, clean, skipped }>. n = Zahl der Karten (Stecken).
 // Esc oder „Abbrechen“ bricht nur das Mini-Spiel ab (skipped). Während des Spiels steht die Zeit (main.js prüft ui.mg),
 // der Inspektor ist ausgeblendet und kommt danach wieder. ui.mg.st ist für Tests lesbar.
+import { T } from '../i18n/index.js'; // neue Texte (Bausatz)
 const h = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; };
 const W = 560, H = 300;
 const TITLE = { loeten: 'Löten', stecken: 'Fehlersuche', chips: 'Chip-Kette', psu: 'Netzteil-Mod', luefter: 'Lüfter tauschen' };
+TITLE.bausatz = T`FPGA-Bausatz löten`;
 
 export function playMinigame(ui, opt = {}) {
   return new Promise((resolve) => {
@@ -17,7 +20,7 @@ export function playMinigame(ui, opt = {}) {
     const st = { kind, phase: '', msg: '', msgT: 0, miss: 0, hold: false, heat: 0, joint: 0, t0: performance.now(), end: null };
     const inspHidden = !document.getElementById('inspector')?.classList.contains('hidden');
     document.getElementById('inspector')?.classList.add('hidden');
-    const el = h(`<div id="mg" role="dialog" aria-label="Mini-Spiel"><div class="mg-card"><div class="mg-h"><span class="mg-k">${kind === 'psu' ? 'Umlöten' : kind === 'luefter' ? 'Papas Miner' : 'Selbst reparieren'}</span><b>${opt.title || TITLE[kind]}</b><span class="mg-p"></span></div><div class="mg-i"></div><canvas class="mg-c"></canvas><div class="mg-f"><span class="mg-s"></span><button class="btn small mg-x">Abbrechen <kbd>Esc</kbd></button></div></div></div>`);
+    const el = h(`<div id="mg" role="dialog" aria-label="Mini-Spiel"><div class="mg-card"><div class="mg-h"><span class="mg-k">${kind === 'psu' ? 'Umlöten' : kind === 'luefter' ? 'Papas Miner' : kind === 'bausatz' ? T`Bausatz` : 'Selbst reparieren'}</span><b>${opt.title || TITLE[kind]}</b><span class="mg-p"></span></div><div class="mg-i"></div><canvas class="mg-c"></canvas><div class="mg-f"><span class="mg-s"></span><button class="btn small mg-x">Abbrechen <kbd>Esc</kbd></button></div></div></div>`);
     document.body.append(el);
     const cv = el.querySelector('canvas'), ctx = cv.getContext('2d'), infoEl = el.querySelector('.mg-i'), progEl = el.querySelector('.mg-p'), statEl = el.querySelector('.mg-s');
     const dpr = Math.min(2, window.devicePixelRatio || 1); cv.width = W * dpr; cv.height = H * dpr; ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -265,6 +268,24 @@ const GAMES = {
         ctx.fillStyle = '#5a5f68'; ctx.beginPath(); ctx.arc(400, 170, 26, 0, 7); ctx.fill(); ctx.strokeStyle = '#e8edf4'; ctx.lineWidth = 4; const a = -2.2 + Math.min(1, st.heat) * 4.4; ctx.beginPath(); ctx.moveTo(400, 170); ctx.lineTo(400 + Math.sin(a) * 20, 170 - Math.cos(a) * 20); ctx.stroke(); txt(ctx, 'Poti VR1', 400, 220, '#cfd6e0', '600 12px system-ui');
         V.bar(ctx, 470, 40, 220, 'Spannung');
         return { info: 'Poti drehen: <b>gedrückt halten</b> (Maus, Finger oder <kbd>Leertaste</kbd>), die Spannung steigt – im <b style="color:#3ddc84">grünen Bereich</b> loslassen.', prog: 'Schritt 1 von 2 · Spannung einstellen', stat: missTxt(st, cfg.maxMiss, easy, 'Tipp: Die Fähigkeit „Löten“ macht das Löten leichter') };
+      },
+    };
+  },
+
+  // FPGA-Bausatz löten (Einkauf, Nr. 22): nur Lötstellen – Bauteile sind neu, nichts zu messen. Einmal je Bestellung, egal wie viele Boards.
+  bausatz(A) {
+    const { st, ctx, easy } = A, cfg = solderCfg(easy), joints = 4;
+    Object.assign(st, { phase: 'solder' });
+    const S = solder(A, { ...cfg, joints, label: A.opt.label || T`FPGA-Board (Bausatz)`, done: () => A.win(T`Boards laufen!`) });
+    return {
+      down() { if (st.phase === 'solder') S.z.press(); },
+      up() { if (st.phase === 'solder') S.z.release(); },
+      key(e) { if (st.phase === 'solder' && hold(e)) S.z.press(); else return false; },
+      keyUp(e) { if (st.phase === 'solder' && (e.key === ' ' || e.key === 'Enter')) S.z.release(); },
+      draw(now, dt) {
+        if (st.phase === 'solder') S.z.tick(dt);
+        pcb(ctx, '#123049'); S.draw(ctx, now);
+        return { info: S.info, prog: T`Lötstelle ${Math.min(joints, st.joint + 1)} von ${joints}`, stat: missTxt(st, cfg.maxMiss, easy, T`Tipp: Die Fähigkeit „Löten“ macht es leichter`) };
       },
     };
   },

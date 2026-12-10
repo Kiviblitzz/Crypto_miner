@@ -374,7 +374,7 @@ function renew(maxN = 3, only = null) {
 function cool(budget) {
   for (const id of liveSites()) {
     const sm = g.summary[id]; if (!sm || sm.temp < 36) continue;
-    const list = g.shopList('cool', id).filter((d) => g.itemPrice(d) <= budget && g.placeableAllowed(d, id)).sort((a, b) => b.cool / g.itemPrice(b) - a.cool / g.itemPrice(a));
+    const list = g.shopList('cool', id).filter((d) => g.itemPrice(d) <= budget && g.placeableAllowed(d, id) && !g.skillLock(d) && d.cool > 0 && (!d.winOnly || g.freeSpot(id, d))).sort((a, b) => b.cool / g.itemPrice(b) - a.cool / g.itemPrice(a)); // Fensterabluft, Trockenkühler (Fähigkeiten): nur gelernt, mit Raumkühlung und freiem Fensterplatz
     const d = list[0]; if (!d) continue; ctx = 'kühlung';
     if (g.parcelMode()) { if (g.orderPlace(d.id)) return g.itemPrice(d); }
     else { const sp = g.freeSpot(id, d); if (sp && g.addObject(id, d.id, sp.x, sp.z, sp.rot || 0)) return g.itemPrice(d); }
