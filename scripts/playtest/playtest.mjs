@@ -21,6 +21,10 @@ function parseArgs(a) {
   for (let i = 0; i < a.length; i++) {
     const k = a[i];
     if (k === '--only') o.only = a[++i].split(',').map((s) => s.trim()).filter(Boolean);
+    else if (k === '--qualitaet' || k === '--quality') {
+      o.quality = a[++i];
+      if (!['low','medium','high','ultra'].includes(o.quality)) throw new Error('Unbekannte Grafikstufe');
+    }
     else if (k === '--out') o.out = a[++i];
     else if (k === '--url') o.url = a[++i];
     else if (k === '--no-build') o.noBuild = true;
@@ -38,7 +42,7 @@ function toolkit(ctx, page, sc, rec, url) {
     // Prüfungen: check = muss stimmen (sonst rot), warn = sollte stimmen (gelb)
     check(cond, msg) { rec.checks.push({ ok: !!cond, msg, level: 'check' }); return !!cond; },
     warn(cond, msg) { rec.checks.push({ ok: !!cond, msg, level: 'warn' }); return !!cond; },
-    note(msg) { rec.notes.push(msg); },
+    note(msg) { rec.notes.push(msg); if (sc.name === 'tech-fps-ultra') console.log('ℹ ' + msg); },
     async wait(ms) { await page.waitForTimeout(ms); },
     async shot(name) {
       await t.advance(16); // frisches Bild
@@ -58,7 +62,7 @@ function toolkit(ctx, page, sc, rec, url) {
     async hold(code, ms = 500) { await page.keyboard.down(code); await t.advance(ms); await page.keyboard.up(code); await t.advance(50); }, // Taste halten, während die Zeit läuft (Laufen)
     async press(code) { await page.keyboard.press(code); await t.advance(50); },
     fps: (ms = 2000) => measureFps(page, ms), // echte Bildrate, kurz in Echtzeit
-    boot: () => boot(page, sc.quality || 'low'),
+    boot: () => boot(page, sc.quality || args.quality || 'low'),
     async reload() { await page.reload({ waitUntil: 'domcontentloaded' }); await t.boot(); },
     newGame: (diff = 'normal') => newGame(page, diff), // wie ein Spieler übers Titelbild (lib.mjs)
   };
@@ -78,13 +82,18 @@ async function main() {
     server = await serve(dist); url = server.url;
   }
   const { chromium } = loadPlaywright();
-  const browser = await launch(chromium, { headed: args.headed });
-
   const results = [];
+  let browser, fpsBrowser;
   for (const sc of list) {
     const rec = { name: sc.name, title: sc.title, checks: [], notes: [], shots: [], states: [], errors: [], ms: 0 };
     const t0 = Date.now();
-    const ctx = await newContext(browser, sc.viewport);
+    let active;
+    if (sc.name === 'tech-fps-ultra') {
+      const uncapped = { launch: opts => chromium.launch({ ...opts, args: [...opts.args,
+        '--disable-frame-rate-limit','--disable-gpu-vsync','--enable-webgl-developer-extensions'] }) };
+      active = fpsBrowser ||= await launch(uncapped, { headed:args.headed });
+    } else active = browser ||= await launch(chromium, { headed:args.headed });
+    const ctx = await newContext(active, sc.viewport);
     const page = humanKeys(await ctx.newPage());
     page.on('pageerror', (e) => rec.errors.push(`pageerror: ${e.message}`));
     page.on('console', (m) => { if (m.type() === 'error') rec.errors.push(`console.error: ${m.text()}`.slice(0, 400)); });
@@ -106,7 +115,7 @@ async function main() {
     const bad = rec.checks.filter((c) => !c.ok);
     console.log(`${rec.ok ? 'OK  ' : 'FEHL'} ${sc.name.padEnd(18)} ${(rec.ms / 1000).toFixed(1)} s${bad.length ? `  – ${bad.map((c) => c.msg).join(' | ')}` : ''}${rec.errors.length ? `  – ${rec.errors.length} JS-Fehler` : ''}`);
   }
-  await browser.close();
+  await browser?.close(); await fpsBrowser?.close();
   server?.srv.close();
 
   writeFileSync(join(OUT, 'report.json'), JSON.stringify({ version: VERSION, date: new Date().toISOString(), results }, null, 2));

@@ -1,12 +1,12 @@
 // Möbel aus GLBs oder aus von Hand modellierten Teilen.
 import * as THREE from 'three';
 import { M, TEX, mat } from './materials.js';
-import { box, boxC, soft, cyl, sph, lathe, tube, rod, plane, X, labelMat, glbModel } from './models.js';
+import { box, boxC, soft, cyl, sph, lathe, tube, rod, plane, X, labelMat, glbModel, lodMat, vcGeometry } from './models.js';
 import { FURNITURE_PLACEMENT } from './modelmap.js';
 
 const C4 = [[1, 1], [1, -1], [-1, 1], [-1, -1]];
 
-export function furniture(type) {
+export function furniture(type, teil) {
   const g = new THREE.Group();
   const asset = glbModel('furniture', type);
   const keys = asset && type === 'desk' ? glbModel('furniture', 'keyboard_mouse') : null;
@@ -20,6 +20,26 @@ export function furniture(type) {
       // rooms.js blendet die Tischbeine beim Hinsetzen über dieses Material aus.
       asset.traverse(node => { if (node.isMesh && node.material === M.steel()) node.material = M.darkMetal(); });
       keys.position.set(.03, .74, .11); g.add(keys);
+    } else if (type === 'poster_set' && teil) {
+      const motiv = asset.getObjectByName(teil) ?? asset.getObjectByName(teil + '_lod1') ?? asset.getObjectByName(teil + '_lod2');
+      asset.removeFromParent();
+      if (!motiv) { delete g.userData.asset; return g; }
+      motiv.position.x = 0;
+      g.add(motiv);
+    } else if (type === 'wall_shelf_books' || type === 'whiteboard' || type === 'vending_machine') {
+      // Kleine Materialflächen gemeinsam zeichnen. Glas und Warenleiste bleiben eigene Flächen.
+      asset.updateMatrixWorld(true);
+      const teile = [], meshes = [];
+      asset.traverse(mesh => {
+        if (!mesh.isMesh || mesh.material.transparent || mesh.name === 'led_warenauslage') return;
+        teile.push([mesh.geometry.clone().applyMatrix4(mesh.matrixWorld), mesh.material]);
+        meshes.push(mesh);
+      });
+      if (teile.length) {
+        g.add(new THREE.Mesh(vcGeometry(teile), lodMat()));
+        for (const [geo] of teile) geo.dispose();
+        for (const mesh of meshes) mesh.removeFromParent();
+      }
     } else if (type === 'movingboxes') {
       for (const [x, y, z, s, ry] of [[.02, .299, .01, .95, -.06], [-.01, .583, 0, .9, .1]]) {
         const clone = asset.clone(true);
@@ -50,6 +70,17 @@ export function furniture(type) {
         }
       });
       kabel?.removeFromParent();
+    }
+    if (['poster_set', 'light_well', 'gewerbe_panorama'].includes(type)) {
+      const farben = mat(type === 'gewerbe_panorama' ? 'gewerbePanorama' : type + 'Farben',
+        { color: 0xffffff, vertexColors: true, roughness: type === 'poster_set' ? .66 : .88 });
+      g.traverse(mesh => {
+        if (!mesh.isMesh) return;
+        // Der Export legt die linearen Farben in COLOR_1 ab.
+        const color = mesh.geometry.getAttribute('color_1');
+        if (color) mesh.geometry.setAttribute('color', color);
+        if (mesh.geometry.hasAttribute('color')) mesh.material = farben;
+      });
     }
     return g;
   }

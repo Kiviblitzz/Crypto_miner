@@ -150,6 +150,8 @@ Wartung gibt +40. Ein kleiner Rest-Zufall bleibt (0,0002 je Tag). In Kapitel 0 s
 
 `opsStep(stunden)` läuft aus der Spielschleife mit dem Zeitfortschritt und füllt in `advanceDay` den Rest des Tages auf. Schrittweite höchstens eine Stunde.
 
+**Offener Punkt zur Tagesabrechnung.** Für den letzten Tagesabschnitt gelten der Geräteplan und die Ereignisfaktoren des Folgetags, auf die das Spiel geeicht ist. Endet eine Anschlussbeschränkung um Mitternacht, können deshalb für Geräte, die am Ereignistag stillstanden, Ertrag und Stromverbrauch anfallen.
+
 **Vorfälle** (`s.inc[]`, Ereignis `incident`): Schalter raus, Selbstabschaltung, Lüfter schleift, instabil, stark verstaubt. Jeder Vorfall hat eine Ursache aus der Simulation und einen Handgriff als Lösung.
 
 **Rückmeldung.** Alarmton nach Art des Vorfalls, eine Zeile im HUD mit Ort, Marker am Gerät oder Kasten, Notlicht am Kreis.

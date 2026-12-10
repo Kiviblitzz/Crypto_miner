@@ -6,7 +6,7 @@
 //   node scripts/playtest/drive.mjs "neu normal" "geh vor 1500" "rundum"    Befehle der Reihe nach, danach Zustand und neue Fehler
 //   node scripts/playtest/drive.mjs hilfe | status | stop
 //   node scripts/playtest/drive.mjs - < befehle.txt                         Befehle zeilenweise aus einer Datei
-// Optionen: --sitzung <name> (mehrere Spieler parallel, je eigener Browser), --qualitaet low|medium|high, --no-build, --url <adresse> (oder Umgebung HW_URL)
+// Optionen: --sitzung <name> (mehrere Spieler parallel, je eigener Browser), --qualitaet low|medium|high|ultra, --no-build, --url <adresse> (oder Umgebung HW_URL)
 // Bilder und Protokoll: playtest-drive/<sitzung>/ (nicht im Git). Eine Sitzung beendet sich nach 45 Minuten ohne Befehl selbst.
 // Zeit läuft nur, wenn ein Befehl sie laufen lässt (Schritt-Modus, siehe lib.mjs) – zwischen zwei Aufrufen steht das Spiel.
 import { spawn } from 'node:child_process';
@@ -46,7 +46,7 @@ const HELP = `HASHWERK frei spielen – Befehle (mehrere hintereinander als eige
             fehler                              alle Browser-Fehler seit dem Start (mit Datei; auch HTTP ≥ 400)
             fps                                 Bildrate kurz messen (headless nur zum Vergleichen)
   Technik   größe <breite> <höhe>               Fenstergröße ändern (kleine/breite Bildschirme testen)
-            qualität <low|medium|high>          Grafikstufe
+            qualität <low|medium|high|ultra>    Grafikstufe
   Abkürzungen (im Befund immer erwähnen!)
             tage <n> · uhr <hh[:mm]> · geld <betrag> · standort <${SITES.join('|')}>
             js <code>                           JavaScript im Spiel; hw, game, world, ui sind da (z. B. js game.s.cash)
@@ -406,7 +406,7 @@ const COMMANDS = {
   async fehler(S) { return S.errors.length ? `  ${S.errors.join('\n  ')}` : '  (keine)'; },
   async fps(S) { return `  ${await measureFps(S.page, 2000)} Bilder/s (SwiftShader – nur zum Vergleichen)`; },
   async groesse(S, a) { const w = Number(a[0]), h = Number(a[1]); if (!(w >= 320 && h >= 240)) throw new Error('größe <breite> <höhe>, mindestens 320 240'); await S.page.setViewportSize({ width: w, height: h }); await advance(S.page, 120); },
-  async qualitaet(S, a) { const q = (a[0] || '').toLowerCase(); if (!['low', 'medium', 'high'].includes(q)) throw new Error('low, medium oder high'); S.quality = q; await S.page.evaluate((v) => { sessionStorage.setItem('hwTestQ', v); window.__hw.world.setQuality(v); }, q); await advance(S.page, 100); },
+  async qualitaet(S, a) { const q = (a[0] || '').toLowerCase(); if (!['low', 'medium', 'high', 'ultra'].includes(q)) throw new Error('low, medium, high oder ultra'); S.quality = q; await S.page.evaluate((v) => { sessionStorage.setItem('hwTestQ', v); window.__hw.world.setQuality(v); }, q); await advance(S.page, 100); },
   async tage(S, a) {
     const n = Math.max(1, Math.min(3650, Math.round(Number(a[0]) || 1)));
     const t = await S.page.evaluate((k) => { const t0 = performance.now(); for (let i = 0; i < k; i++) window.__hw.game.advanceDay(); return performance.now() - t0; }, n);

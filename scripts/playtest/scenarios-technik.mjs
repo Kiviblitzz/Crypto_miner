@@ -294,6 +294,24 @@ export function grossfarmReihen(count, blocked = []) {
   throw new Error('Zu wenig freie Stellplätze im Fjord');
 }
 
+const placeMiners = (t, spots) => t.hw(spots => {
+  const { game, world } = window.__hw, s = game.s;
+  s.fac[world.facId].objects = spots.map(p => ({ ...p, uid: s.nextUid++, type: 's19', mode: 'on', coin: 'BTC', hp: 100, dust: 0, bought: s.day }));
+  game.dayUpdate(true);
+  const t0 = performance.now(); world.syncObjects();
+  const sm=game.summary[world.facId];
+  return { ms: performance.now() - t0, running: [...sm.per.values()].filter(a => a.watt>0 && !sm.tripped && !sm.circuits?.[a.ck]?.tripped).length };
+}, spots);
+const finishFarm = t => t.hw(async () => {
+  const w = window.__hw.world; let worst = 0, frames = 0;
+  while (w.buildQueue?.length || w.cablesLeft || w.farm?.dirty || w.farm?.cablesDirty) {
+    if (++frames > 1200) throw new Error('Aufbau bleibt stehen');
+    await new Promise(requestAnimationFrame);
+    const start = performance.now(); w.pumpBuild(); worst = Math.max(worst, performance.now() - start);
+  }
+  return { frames, worst, drawn: w.objGroup.children.reduce((n, o) => n + (o.isInstancedMesh ? o.count : 1), 0) };
+});
+
 SCENARIOS_TECHNIK.push({
   name: 'tech-grossfarm', title: '3.000 laufende S19 im Fjord, Ansehen und halber Abbau',
   quality: 'high', viewport: { width: 1366, height: 768 },
@@ -306,24 +324,9 @@ SCENARIOS_TECHNIK.push({
       s.unlocked.push('fjord'); ui.tipps?.setOn(false); ui.resume(); ui.switchSite('fjord', { quiet: true });
       return world.room.blocked;
     });
-    const setup = await t.hw(spots => {
-      const { game, world } = window.__hw, s = game.s;
-      s.fac.fjord.objects = spots.map(p => ({ ...p, uid: s.nextUid++, type: 's19', mode: 'on', coin: 'BTC', hp: 100, dust: 0, bought: s.day }));
-      game.dayUpdate(true);
-      const t0 = performance.now(); world.syncObjects();
-      return { ms: performance.now() - t0, running: [...game.summary.fjord.per.values()].filter(a => a.watt > 0).length };
-    }, grossfarmReihen(3000, blocked));
+    const setup = await placeMiners(t,grossfarmReihen(3000, blocked));
     t.check(setup.running === 3000, `${setup.running} S19 ziehen Strom`);
-    const finish = () => t.hw(async () => {
-      const w = window.__hw.world; let worst = 0, frames = 0;
-      while (w.buildQueue?.length || w.cablesLeft || w.farm?.dirty || w.farm?.cablesDirty) {
-        if (++frames > 1200) throw new Error('Aufbau bleibt stehen');
-        await new Promise(requestAnimationFrame);
-        const start = performance.now(); w.pumpBuild(); worst = Math.max(worst, performance.now() - start);
-      }
-      return { frames, worst, drawn: w.objGroup.children.reduce((n, o) => n + (o.isInstancedMesh ? o.count : 1), 0) };
-    });
-    const built = await finish();
+    const built = await finishFarm(t);
     t.check(built.drawn === 3000, `${built.drawn} Geräte in der Szene`);
     t.note(`syncObjects ${setup.ms.toFixed(1)} ms, ${built.frames} weitere Bilder, längster Aufbauschritt ${Math.max(setup.ms, built.worst).toFixed(1)} ms`);
     await t.advance(100);
@@ -360,10 +363,138 @@ SCENARIOS_TECHNIK.push({
       game.s.fac.fjord.objects = game.facObjects('fjord').filter((_, i) => i % 2 === 0);
       game.dayUpdate(true); world.syncObjects();
     });
-    const rest = await finish();
+    const rest = await finishFarm(t);
     t.check(rest.drawn === 1500 && await t.hw(() => {
       const { world, game } = window.__hw;
       return world.entries.size === 1500 && game.facObjects('fjord').every(o => world.entries.has(o.uid));
     }), `Nach dem Abbau sind dieselben 1.500 Geräte in Spielstand und Szene (${rest.drawn} gezeichnet)`);
+  },
+});
+
+// 180 tatsächlich gezeichnete Bilder der normalen Spielschleife. Die GPU-Abfragen erst
+// nach der Serie abholen, damit kein synchrones Warten die Bildabstände verlängert.
+export async function ultraFrames() {
+  const w = window.__hw.world, gl = w.renderer.getContext();
+  const ext = gl.getExtension('EXT_disjoint_timer_query_webgl2');
+  const queries = [], intervals = [], yaw = w.player.yaw, render = w.renderFrame;
+  const sampleCount = 180, warm = 24;
+  const start = performance.now();
+  let frame = 0, previous = 0, timer, throttled = false;
+  const info=w.renderer.info;
+  const previousReset=info?.autoReset;
+  let maxCalls=0, maxTriangles=0, warmPrograms=0, newPrograms=0;
+  if (info) info.autoReset=false;
+  if (ext) gl.getParameter(ext.GPU_DISJOINT_EXT);
+  try {
+    await new Promise((resolve,reject) => {
+      timer = setTimeout(() => reject(new Error('180 vollständige Bilder fehlen')),120000);
+      w.renderFrame = function() {
+        const now = performance.now();
+        w.player.yaw = yaw + .32*Math.sin(frame*.034);
+        w.player.apply();
+        const record = frame > warm && intervals.length < sampleCount;
+        const query = record && ext ? gl.createQuery() : null;
+        if (info) info.reset();
+        if (query) { queries.push(query); gl.beginQuery(ext.TIME_ELAPSED_EXT,query); }
+        try { render.call(w); }
+        catch (error) { reject(error); return; }
+        finally { if (query) gl.endQuery(ext.TIME_ELAPSED_EXT); }
+        if (frame===warm) warmPrograms=info?.programs.length || 0;
+        if (record) {
+          intervals.push(now-previous); throttled ||= !!w.throttled || !!w.capMs;
+          if (info) {
+            maxCalls=Math.max(maxCalls,info.render.calls); maxTriangles=Math.max(maxTriangles,info.render.triangles);
+            newPrograms=Math.max(newPrograms,info.programs.length-warmPrograms);
+          }
+        }
+        previous = now; frame++;
+        if (intervals.length === sampleCount) resolve();
+      };
+      window.__hwRealtime();
+    });
+  } finally {
+    clearTimeout(timer); w.renderFrame = render; w.player.yaw = yaw; w.player.apply();
+    if (info) info.autoReset=previousReset;
+    if (intervals.length !== sampleCount) queries.forEach(q=>gl.deleteQuery(q));
+    window.advanceTime(16);
+  }
+  let gpu;
+  try {
+    if (queries.length === sampleCount) {
+      const last = queries.at(-1), until = performance.now()+3000;
+      while (!gl.getQueryParameter(last,gl.QUERY_RESULT_AVAILABLE) && performance.now()<until)
+        await new Promise(requestAnimationFrame);
+      if (gl.getQueryParameter(last,gl.QUERY_RESULT_AVAILABLE) && !gl.getParameter(ext.GPU_DISJOINT_EXT)) {
+        const times = queries.map(q => gl.getQueryParameter(q,gl.QUERY_RESULT)/1e6);
+        if (times.every(ms=>Number.isFinite(ms) && ms>0)) gpu = times;
+      }
+    }
+  } finally { queries.forEach(q=>gl.deleteQuery(q)); }
+  return { gpu, intervals, throttled, quality:w.quality, width:gl.drawingBufferWidth, height:gl.drawingBufferHeight,
+    elapsed:performance.now()-start, samples:w.msaaScene?.samples || 1,maxCalls,maxTriangles,newPrograms };
+}
+
+export function frameStats(values) {
+  const ms = [...values].sort((a,b)=>a-b), mid = Math.floor(ms.length/2);
+  return { median:(ms[mid]+ms[Math.floor((ms.length-1)/2)])/2, p95:ms[Math.ceil(ms.length*.95)-1] };
+}
+
+SCENARIOS_TECHNIK.push({
+  name:'tech-fps-ultra', title:'1440p auf Ultra, sechs Standorte, Nachtschicht und 3.000 laufende S19',
+  quality:'ultra', viewport:{ width:2560,height:1440 },
+  async run(t) {
+    await t.page.bringToFront();
+    const hardware = await t.hw(() => ({ name:window.__hw.world.glName, soft:window.__hw.world.glSoft }));
+    t.note('Renderer ' + hardware.name);
+    if (!t.check(process.env.PLAYTEST_GPU==='1' && hardware.name && !hardware.soft,'Hardwarebeschleunigung aktiv (PLAYTEST_GPU=1)')) return;
+    await t.newGame('normal');
+    await t.hw(() => {
+      const { world,ui,game } = window.__hw, s = game.s;
+      s.feat=null; s.flags.tutor=0; s.flags.miningStarted=true; s.loose={}; s.speed=0;
+      s.day=Math.floor(Date.UTC(2021,5,1)/86400000); s.frac=.5; s.fac.halle.power=2;
+      for (const id of ['keller','werkstatt','halle','rz','fjord']) if (!s.unlocked.includes(id)) s.unlocked.push(id);
+      game.dayUpdate(true);
+      ui.tipps?.setOn(false); ui.resume(); world.setRenderScale(1); world.setFpsLimit(0);
+    });
+    const measure = async label => {
+      await finishFarm(t); await t.advance(200);
+      const r = await t.hw(ultraFrames);
+      t.check(r.quality==='ultra' && r.width===2560 && r.height===1440 && r.intervals.length===180,
+        label+' · 180 Bilder auf Ultra bei 2560 × 1440');
+      t.check(!r.throttled,label+' · Anwendung aktiv und ohne Bildratenlimit');
+      const wall = frameStats(r.intervals), timing = r.gpu ? frameStats(r.gpu) : wall;
+      const fmt = s => `Median ${s.median.toFixed(2)} ms · P95 ${s.p95.toFixed(2)} ms`;
+      t.note(`${label} · ${r.gpu ? 'GPU' : 'Bildabstand ohne Begrenzer'} · ${fmt(timing)} · ${r.samples} Geometrie-Samples` +
+        (r.gpu ? ' · Bildabstand '+fmt(wall) : '') +
+        ` · bis ${r.maxCalls} Draw-Calls / ${r.maxTriangles} Dreiecke · ${r.newPrograms} neue Programme`);
+      t.check(timing.median<=16.6,label+' · Median ≤ 16,6 ms');
+      t.warn(timing.p95<=16.6,label+' · P95 ≤ 16,6 ms');
+      if (r.gpu) t.check(wall.median<=16.7,label+' · Bildabstand im Median ≤ 16,7 ms');
+    };
+    for (const id of ['kinder','keller','werkstatt','halle','rz','fjord']) {
+      await site(t,id); await measure(id);
+      if (id === 'halle') {
+        const spots = await t.hw(() => {
+          const w=window.__hw.world, slots=[];
+          for (let z=2.75; z<w.def.d-.5; z+=.5) for (let x=.75; x<w.def.w-.5; x+=.5) {
+            if (Math.floor(z*2)%5===0 || Math.abs(x-8)<.8 || slots.length>=600) continue;
+            if (!w.room.blocked.some(b=>x+.25>b.x0 && x-.25<b.x1 && z+.25>b.z0 && z-.25<b.z1))
+              slots.push({ x,z,rot:Math.floor(z*2)%5<3 ? 0 : 2 });
+          }
+          return slots;
+        });
+        const full = await placeMiners(t,spots);
+        await t.hw(() => { const {game,world}=window.__hw; game.s.frac=world.visFrac=23/24; world.updateDaylight(world.visFrac); });
+        t.check(full.running===spots.length && spots.length>256,`Nachtschicht mit ${full.running} laufenden S19`);
+        await measure('Halle 23 Uhr · '+spots.length+' S19');
+        await t.hw(() => { window.__hw.game.s.frac=window.__hw.world.visFrac=.5; });
+      }
+      if (id === 'fjord') {
+        const blocked = await t.hw(() => window.__hw.world.room.blocked);
+        const full = await placeMiners(t,grossfarmReihen(3000,blocked));
+        t.check(full.running===3000,full.running+' laufende S19 im Fjord');
+        await measure('Fjord · 3.000 S19');
+      }
+    }
   },
 });

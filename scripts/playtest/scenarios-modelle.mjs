@@ -11,6 +11,173 @@ const ROOM_VIEWS = {
   fjord: [7.6, 12.52, -.9, 11.6, .08],
 };
 
+const GEGENBLICK = {
+  kinder: [1.32, 1.53, 2.45, 3.35, -.11],
+  keller: [1.25, 2.78, 6.7, 2.0, -.04],
+  werkstatt: [2.05, 2.35, 7.3, 5.2, -.04],
+  halle: [14.2, 11.6, 11.9, .18, .07],
+  rz: [22.7, 8.5, 6, 1.9, .02],
+  fjord: [7.6, 12.52, -.9, 11.6, .08],
+};
+const BLICK42C = {
+  kinder: [3.7, 3.24, 1.93, .84, .04],
+  werkstatt: [8.14, 6.46, 10.1, 6.72, .08],
+  halle: [11.7, 8, 11.7, 0, .22],
+};
+
+const RAUM_BASIS = {
+  kinder: [8, 27, 6], keller: [7, 116, 16], werkstatt: [10, 292, 40],
+  halle: [27, 1416, 60], rz: [6, 3238, 200], fjord: [17, 10208, 7200],
+};
+
+export function raumWege(w = window.__hw.world) {
+  const { def, room, player } = w, { x: sx, z: sz } = room.spawn;
+  const schritt = .125, r = player.radius;
+  const nx = Math.floor(def.w / schritt) + 1, nz = Math.floor(def.d / schritt) + 1;
+  const ox = sx % schritt, oz = sz % schritt;
+  const x = ix => ox + ix * schritt, z = iz => oz + iz * schritt;
+  const start = [Math.round(sx / schritt - ox / schritt), Math.round(sz / schritt - oz / schritt)];
+  const queue = w.collides(sx, sz, r) ? [] : [start], besucht = new Uint8Array(nx * nz);
+  if (queue.length) besucht[start[0] + start[1] * nx] = 1;
+  for (let i = 0; i < queue.length; i++) {
+    const [ix, iz] = queue[i];
+    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const a = ix + dx, b = iz + dz, index = a + b * nx;
+      if (a < 0 || a >= nx || b < 0 || b >= nz || besucht[index]) continue;
+      if (w.collides(x(a), z(b), r) || w.collides(x(ix + dx / 2), z(iz + dz / 2), r)) continue;
+      besucht[index] = 1;
+      queue.push([a, b]);
+    }
+  }
+  const nah = (px, pz, abstand) => {
+    const ma = Math.max(0, Math.ceil((px - abstand - ox) / schritt));
+    const mb = Math.max(0, Math.ceil((pz - abstand - oz) / schritt));
+    for (let b = mb; b < nz && z(b) <= pz + abstand; b++)
+      for (let a = ma; a < nx && x(a) <= px + abstand; a++)
+        if (besucht[a + b * nx] && Math.hypot(x(a) - px, z(b) - pz) <= abstand) return true;
+    return false;
+  };
+  const ziele = [...room.doors, ...room.props.filter(p => p.action === 'breaker')]
+    .map(({ c: [px, , pz], label }) => ({ label, erreichbar: nah(px, pz, 1.05) }));
+  let felder = 0, reihen = 0, erreichbar = 0;
+  for (let pz = 0; pz < def.d; pz += def.grid) {
+    let hatFeld = false, hatWeg = false;
+    for (let px = 0; px < def.w; px += def.grid) {
+      if (room.blocked.some(b => b.x0 < px + def.grid && b.x1 > px && b.z0 < pz + def.grid && b.z1 > pz)) continue;
+      felder++; hatFeld = true;
+      if (!hatWeg) hatWeg = nah(px + def.grid / 2, pz + def.grid / 2, .40);
+    }
+    if (hatFeld) reihen++;
+    if (hatWeg) erreichbar++;
+  }
+  return { felder, reihen, erreichbar, ziele };
+}
+
+export function raumDeko({ room, def, player, outside } = window.__hw.world) {
+  const eps = .002;
+  const overlap = (a, b) => a.x0 < b.x1 - eps && a.x1 > b.x0 + eps
+    && a.z0 < b.z1 - eps && a.z1 > b.z0 + eps;
+  const reserved = room.blocked.filter(rect => !rect.decor);
+  const cells = [];
+  for (let z = 0; z < def.d; z += def.grid) for (let x = 0; x < def.w; x += def.grid) {
+    const cell = { x0: x, z0: z, x1: x + def.grid, z1: z + def.grid };
+    if (!reserved.some(r => overlap(r, cell))) cells.push(cell);
+  }
+
+  // Korridor mit Spielerradius ab Startpunkt zu Tür und Stromkasten.
+  const targets = [...room.doors, ...room.props.filter(p => p.action === 'breaker')];
+  const way = [];
+  for (const { c: [x, , z], s: [w, , d] } of targets) {
+    way.push({ x0: x - w / 2, x1: x + w / 2, z0: z - d / 2, z1: z + d / 2 });
+    const dx = x - room.spawn.x, dz = z - room.spawn.z;
+    const n = Math.ceil(Math.hypot(dx, dz) / .1);
+    for (let i = 0; i <= n; i++) {
+      const px = room.spawn.x + dx * i / n, pz = room.spawn.z + dz * i / n, r = player.radius + .05;
+      way.push({ x0: px - r, x1: px + r, z0: pz - r, z1: pz + r });
+    }
+  }
+  const assets = [], bestand = [], grid = [], paths = [], shadow = [], modelle = {}, kollision = [];
+  const blockiert = (asset, rect) => {
+    if (cells.some(cell => overlap(rect, cell))) grid.push(asset);
+    if ([...way, ...(room.walkways ?? [])].some(r => overlap(rect, r))) paths.push(asset);
+  };
+  for (const node of outside?.children ?? []) {
+    if (!node.visible || !(node.userData.raum42b || node.userData.raum42c)) continue;
+    const { asset } = node.userData;
+    assets.push(asset);
+    modelle[asset] = (modelle[asset] ?? 0) + 1;
+  }
+  const clearance = Math.min(def.h - .3, def.id === 'fjord' ? 3.2 : 2.2);
+  for (const node of room.decor) {
+    const { asset, bbox, modelle42b, modelle42c } = node.userData;
+    if (!node.visible) continue;
+    for (const { asset, flaeche, anzahl = 1 } of modelle42b ?? modelle42c ?? []) {
+      assets.push(asset);
+      modelle[asset] = (modelle[asset] ?? 0) + anzahl;
+      if (!flaeche) continue;
+      blockiert(asset, flaeche);
+      if (!room.blocked.some(b => !b.walk && ['x0', 'x1', 'z0', 'z1'].every(k => b[k] === flaeche[k])))
+        kollision.push(asset);
+    }
+    if (!asset) continue;
+    assets.push(asset);
+    if (!node.userData.raumReich) bestand.push(asset);
+    node.updateMatrixWorld(true);
+    const { min, max } = bbox.clone().applyMatrix4(node.matrixWorld);
+    if (['ceiling_lamp', 'lamp_highbay', 'cable_tray', 'duct_segment'].includes(asset)) {
+      node.traverse(mesh => { if (mesh.isMesh && mesh.castShadow) shadow.push(asset); });
+    }
+    if (min.y >= clearance) continue;
+    const rect = { x0: Math.max(0, min.x), z0: Math.max(0, min.z),
+      x1: Math.min(def.w, max.x), z1: Math.min(def.d, max.z) };
+    if (rect.x1 - rect.x0 <= eps || rect.z1 - rect.z0 <= eps) continue;
+    if (cells.some(cell => overlap(rect, cell))) grid.push(asset);
+    if (way.some(r => overlap(rect, r))) paths.push(asset);
+  }
+  return { assets, bestand, grid, paths, shadow, modelle, kollision };
+}
+
+function raumBudget({ ids, view, reich = false, brief42b = false, brief42c = false }) {
+  const w = window.__hw.world, info = w.renderer.info, auto = info.autoReset;
+  const visible = [...w.room.decor, ...(w.outside?.children.filter(o => o.userData.raum42b || o.userData.raum42c) ?? [])]
+    .filter(node => node.visible && (brief42c ? node.userData.raum42c : brief42b ? node.userData.raum42b
+      : !reich || (node.userData.raumReich && !node.userData.raum42b && !node.userData.raum42c)));
+  const { x, z, look, pitch: startPitch = 0 } = w.room.spawn;
+  const stats = { calls: 0, triangles: 0, decorCalls: 0, decorTriangles: 0 };
+  const measure = () => {
+    w.shadowDirty = true;
+    w.shadowReset = false;
+    w.shadowCursor = 0;
+    const frames = [];
+    for (let i = 0; i < Math.max(1, w.shadowOrder?.length ?? 5); i++) {
+      info.reset(); w.renderFrame();
+      frames.push({ calls: info.render.calls, triangles: info.render.triangles });
+    }
+    return frames;
+  };
+  try {
+    info.autoReset = false;
+    for (const [px, pz, tx, tz, pitch] of [view, [x, z, ...look, startPitch]]) {
+      w.player.setPose(px, pz, 0, pitch); w.player.lookAtPoint(tx, tz); w.player.apply();
+      w.renderFrame();
+      const full = measure();
+      for (const node of visible) node.visible = false;
+      const base = measure();
+      for (const node of visible) node.visible = true;
+      for (let i = 0; i < full.length; i++) {
+        stats.calls = Math.max(stats.calls, full[i].calls);
+        stats.triangles = Math.max(stats.triangles, full[i].triangles);
+        stats.decorCalls = Math.max(stats.decorCalls, full[i].calls - base[i].calls);
+        stats.decorTriangles = Math.max(stats.decorTriangles, full[i].triangles - base[i].triangles);
+      }
+    }
+    return { ...stats, quality: w.quality, devices: ids.filter(id => w.entries.get(id)?.group.userData.asset === 'asic_s9').length };
+  } finally {
+    for (const node of visible) node.visible = true;
+    info.autoReset = auto; w.shadowDirty = true;
+  }
+}
+
 const place = async (t, site, type, parts) => {
   const uid = await t.hw(({ site, type, parts, size }) => {
     const { game, ui } = window.__hw;
@@ -288,57 +455,16 @@ export const SCENARIOS_MODELLE = [
       await t.newGame('normal');
       const all = new Set();
       for (const { id } of FACILITIES) {
-        const result = await t.hw(({ id, view }) => {
+        await t.hw(({ id, view }) => {
           const { game, ui, world } = window.__hw;
           if (!game.s.unlocked.includes(id)) game.s.unlocked.push(id);
           if (world.facId !== id) ui.switchSite(id, { quiet: true });
-          const { room, def, player } = world;
+          const { player } = world;
           const [x, z, tx, tz, pitch] = view;
           player.setPose(x, z, 0, pitch); player.lookAtPoint(tx, tz); player.apply();
-
-          const eps = .002;
-          const overlap = (a, b) => a.x0 < b.x1 - eps && a.x1 > b.x0 + eps
-            && a.z0 < b.z1 - eps && a.z1 > b.z0 + eps;
-          const reserved = room.blocked.filter(rect => !rect.decor);
-          const cells = [];
-          for (let z = 0; z < def.d; z += def.grid) for (let x = 0; x < def.w; x += def.grid) {
-            const cell = { x0: x, z0: z, x1: x + def.grid, z1: z + def.grid };
-            if (!reserved.some(r => overlap(r, cell))) cells.push(cell);
-          }
-
-          // Korridor mit Spielerradius ab Startpunkt zu Tür und Stromkasten.
-          const targets = [...room.doors, ...room.props.filter(p => p.action === 'breaker')];
-          const way = [];
-          for (const { c: [x, , z], s: [w, , d] } of targets) {
-            way.push({ x0: x - w / 2, x1: x + w / 2, z0: z - d / 2, z1: z + d / 2 });
-            const dx = x - room.spawn.x, dz = z - room.spawn.z;
-            const n = Math.ceil(Math.hypot(dx, dz) / .1);
-            for (let i = 0; i <= n; i++) {
-              const px = room.spawn.x + dx * i / n, pz = room.spawn.z + dz * i / n, r = player.radius + .05;
-              way.push({ x0: px - r, x1: px + r, z0: pz - r, z1: pz + r });
-            }
-          }
-          const assets = [], grid = [], paths = [], shadow = [];
-          const clearance = Math.min(def.h - .3, id === 'fjord' ? 3.2 : 2.2);
-          for (const node of room.decor) {
-            const { asset, bbox } = node.userData;
-            if (!asset || !node.visible) continue;
-            assets.push(asset);
-            node.updateMatrixWorld(true);
-            const { min, max } = bbox.clone().applyMatrix4(node.matrixWorld);
-            if (['ceiling_lamp', 'lamp_highbay', 'cable_tray', 'duct_segment'].includes(asset)) {
-              node.traverse(mesh => { if (mesh.isMesh && mesh.castShadow) shadow.push(asset); });
-            }
-            if (min.y >= clearance) continue;
-            const rect = { x0: Math.max(0, min.x), z0: Math.max(0, min.z),
-              x1: Math.min(def.w, max.x), z1: Math.min(def.d, max.z) };
-            if (rect.x1 - rect.x0 <= eps || rect.z1 - rect.z0 <= eps) continue;
-            if (cells.some(cell => overlap(rect, cell))) grid.push(asset);
-            if (way.some(r => overlap(rect, r))) paths.push(asset);
-          }
-          return { assets, grid, paths, shadow };
         }, { id, view: ROOM_VIEWS[id] });
-        for (const asset of result.assets) all.add(asset);
+        const result = await t.hw(raumDeko);
+        for (const asset of result.bestand) all.add(asset);
         t.check(result.assets.length >= 6, `${id} · ${result.assets.length} Ausstattungsmodelle`);
         t.check(!result.grid.length, `${id} · Raster frei${result.grid.length ? ' bis auf ' + result.grid.join(', ') : ''}`);
         t.check(!result.paths.length, `${id} · Wege frei${result.paths.length ? ' bis auf ' + result.paths.join(', ') : ''}`);
@@ -383,50 +509,85 @@ export const SCENARIOS_MODELLE = [
           return ids;
         }, { id, view, count });
         await t.page.waitForFunction(ids => ids.every(id => window.__hw.world.entries.has(id)), ids);
-        const measured = await t.hw(({ ids, view }) => {
-          const w = window.__hw.world, info = w.renderer.info, auto = info.autoReset;
-          const visible = w.room.decor.filter(node => node.visible);
-          const { x, z, look } = w.room.spawn;
-          const stats = { calls: 0, triangles: 0, decorCalls: 0, decorTriangles: 0 };
-          const measure = () => {
-            w.shadowDirty = true;
-            w.shadowReset = false;
-            w.shadowCursor = 0;
-            const frames = [];
-            for (let i = 0; i < (w.shadowOrder?.length ?? 5); i++) {
-              info.reset(); w.renderFrame();
-              frames.push({ calls: info.render.calls, triangles: info.render.triangles });
-            }
-            return frames;
-          };
-          try {
-            info.autoReset = false;
-            for (const [px, pz, tx, tz, pitch] of [view, [x, z, ...look, 0]]) {
-              w.player.setPose(px, pz, 0, pitch); w.player.lookAtPoint(tx, tz); w.player.apply();
-              w.renderFrame();
-              const full = measure();
-              for (const node of visible) node.visible = false;
-              const base = measure();
-              for (const node of visible) node.visible = true;
-              for (let i = 0; i < full.length; i++) {
-                stats.calls = Math.max(stats.calls, full[i].calls);
-                stats.triangles = Math.max(stats.triangles, full[i].triangles);
-                stats.decorCalls = Math.max(stats.decorCalls, full[i].calls - base[i].calls);
-                stats.decorTriangles = Math.max(stats.decorTriangles, full[i].triangles - base[i].triangles);
-              }
-            }
-            return { ...stats, quality: w.quality, devices: ids.filter(id => w.entries.get(id)?.group.userData.asset === 'asic_s9').length };
-          } finally {
-            for (const node of visible) node.visible = true;
-            info.autoReset = auto; w.shadowDirty = true;
-          }
-        }, { ids, view });
+        const measured = await t.hw(raumBudget, { ids, view });
         const { calls, triangles, decorCalls, decorTriangles, quality, devices } = measured;
         t.note(`${id} · ${devices} S19 · ${calls} Draw-Calls · ${triangles} Dreiecke · Ausstattung +${decorCalls} / +${decorTriangles}`);
         t.check(quality === 'high' && devices === count, `${id} · Hoch, ${devices} von ${count} S19 als GLB`);
         t.check(calls > 0 && calls <= 1000 && triangles > 0 && triangles <= 1500000, `${id} · Renderbudget eingehalten`);
         t.check(decorCalls <= 120 && decorTriangles <= 150000, `${id} · Ausstattungsbudget eingehalten`);
+        const zusatz = await t.hw(raumBudget, { ids, view, reich: true });
+        t.check(zusatz.decorCalls <= 60 && zusatz.decorTriangles <= 250000,
+          `${id} · zusätzliche Ausstattung +${zusatz.decorCalls} Draw-Calls, +${zusatz.decorTriangles} Dreiecke`);
       }
+    },
+  },
+  {
+    name: 'raum-reich', title: 'Alle sechs eingerichteten Standorte aus zwei Richtungen', quality: 'high',
+    viewport: { width: 2560, height: 1440 },
+    async run(t) {
+      await t.newGame('normal');
+      const modelle = {};
+      for (const id of ['rz', 'halle', 'keller', 'kinder', 'fjord', 'werkstatt']) {
+        const { teile, slots } = await t.hw(id => {
+          const { game, ui, world } = window.__hw;
+          if (!game.s.unlocked.includes(id)) game.s.unlocked.push(id);
+          ui.resume();
+          if (world.facId !== id) ui.switchSite(id, { quiet: true });
+          game.s.speed = 0;
+          game.s.frac = world.visFrac = .54;
+          world.updateDaylight(world.visFrac);
+          const sp = world.room.spawn;
+          world.player.setPose(sp.x, sp.z, 0, sp.pitch ?? 0);
+          world.player.lookAtPoint(...sp.look); world.player.apply();
+          const teile = world.room.decor.reduce((n, o) => n + (o.visible ? o.userData.dekoteile ?? 1 : 0), 0);
+          return { teile, slots: game.slotsMax(id) };
+        }, id);
+        const weg = await t.hw(raumWege);
+        const deko = await t.hw(raumDeko);
+        for (const [asset, n] of Object.entries(deko.modelle)) modelle[asset] = (modelle[asset] ?? 0) + n;
+        t.check(!deko.grid.length && !deko.paths.length && !deko.kollision.length,
+          `${id} · Stellflächen, Wege und Kollisionen: ${JSON.stringify([deko.grid, deko.paths, deko.kollision])}`);
+        const [alt, felder, limit] = RAUM_BASIS[id];
+        t.check(teile >= alt * 1.5, `${id} · ${alt} → ${teile} Dekoteile`);
+        t.check(slots === limit && weg.felder === felder, `${id} · ${slots} Plätze, ${weg.felder} freie Rasterfelder`);
+        for (const ziel of weg.ziele) t.check(ziel.erreichbar, `${id} · Weg zum Ziel „${ziel.label}“`);
+        t.check(weg.reihen > 0 && weg.erreichbar === weg.reihen, `${id} · ${weg.erreichbar}/${weg.reihen} Rasterreihen erreichbar`);
+        await t.page.waitForFunction(() => Number(getComputedStyle(document.getElementById('fade')).opacity) < .02);
+        await t.shot(id + '-start');
+        const zusatz = await t.hw(raumBudget, { ids: [], view: GEGENBLICK[id], reich: true });
+        t.check(zusatz.decorCalls <= 60 && zusatz.decorTriangles <= 250000,
+          `${id} · +${zusatz.decorCalls} Draw-Calls, +${zusatz.decorTriangles} Dreiecke`);
+        const brief42b = await t.hw(raumBudget, { ids: [], view: GEGENBLICK[id], brief42b: true });
+        t.check(brief42b.decorCalls <= 40 && brief42b.decorTriangles <= 150000,
+          `${id} · Brief 42b +${brief42b.decorCalls} Draw-Calls, +${brief42b.decorTriangles} Dreiecke`);
+        const brief42c = await t.hw(raumBudget, { ids: [], view: BLICK42C[id] ?? GEGENBLICK[id], brief42c: true });
+        t.check(brief42c.decorCalls <= 25 && brief42c.decorTriangles <= 60000, // Keller: zwei Lichtschächte kosten 22; der Standort bleibt weit unter 1.000
+          `${id} · Brief 42c +${brief42c.decorCalls} Draw-Calls, +${brief42c.decorTriangles} Dreiecke`);
+        await t.hw(([x, z, tx, tz, pitch]) => {
+          const { player } = window.__hw.world;
+          player.setPose(x, z, 0, pitch); player.lookAtPoint(tx, tz); player.apply();
+        }, GEGENBLICK[id]);
+        await t.shot(id + '-gegenrichtung');
+        if (id === 'kinder') {
+          await t.hw(() => {
+            const { player } = window.__hw.world;
+            player.setPose(1.72, .58, 0, 0);
+            player.lookAtPoint(1.45, -9.45); player.apply();
+          });
+          await t.shot('blick-aus-dem-wohnungsfenster');
+        }
+        if (id === 'kinder' || id === 'werkstatt') {
+          await t.hw(([x, z, tx, tz, pitch]) => {
+            const { player } = window.__hw.world;
+            player.setPose(x, z, 0, pitch); player.lookAtPoint(tx, tz); player.apply();
+          }, BLICK42C[id]);
+          await t.shot(id === 'kinder' ? 'wohnung-mit-postern' : 'blick-aus-dem-werkstattfenster');
+        }
+      }
+      for (const asset of ['forklift', 'pallet_rack', 'barrel_set', 'floor_vent_tile', 'pdu_cabinet',
+        'exit_sign', 'cctv_camera', 'hof_fassade', 'pipe_bundle', 'safety_board', 'gewerbe_panorama',
+        'poster_set', 'wall_shelf_books', 'ceiling_fan', 'whiteboard', 'vending_machine', 'light_well'])
+        t.check(modelle[asset] > 0, `${asset} · ${modelle[asset] ?? 0} Modelle`);
     },
   },
   {
@@ -734,11 +895,11 @@ export const SCENARIOS_MODELLE = [
             if (node.userData.trassenhalter) halter.push(...node.userData.trassenhalter);
             if (node.material?.name === 'trayRod') alteStangen++;
           });
-          const statisch = (node, lod) => {
-            if (node === w.devCableMesh) return 0;
-            if (node.isLOD) return statisch(node.levels[lod].object, lod);
+          const statisch = (node, lod, neu) => {
+            if (node === w.devCableMesh || node.userData.raum42b || node.userData.raum42c || (!neu && node.userData.raumReich)) return 0;
+            if (node.isLOD) return statisch(node.levels[lod].object, lod, neu);
             const draws = node.isMesh || node.isPoints || node.isLine || node.isSprite ? 1 : 0;
-            return node.children.reduce((sum, child) => sum + statisch(child, lod), draws);
+            return node.children.reduce((sum, child) => sum + statisch(child, lod, neu), draws);
           };
           let calls = 0;
           try {
@@ -755,6 +916,7 @@ export const SCENARIOS_MODELLE = [
           const floor = w.room.root.children[0];
           return {
             teile, halter, alteStangen, calls, lodCalls: [0, 1, 2].map(lod => statisch(w.room.root, lod)),
+            neuCalls: [0, 1, 2].map(lod => statisch(w.room.root, lod, true)),
             floor: floor.material.map.userData.surface, fahrspuren: floor.geometry.userData.fahrspuren,
             farben: floor.geometry.hasAttribute('color') && floor.material.vertexColors,
           };
@@ -775,7 +937,9 @@ export const SCENARIOS_MODELLE = [
         if (id === 'fjord') t.check(messung.floor === 'epoxy' && messung.farben && messung.fahrspuren?.join() === '4,12,20,28,36',
           'Fjord · Hallenboden mit feiner Körnung, Fugen und fünf Fahrspuren');
         t.check(messung.calls > 0 && messung.lodCalls.every((calls, lod) => calls <= vorher[id][lod]),
-          `${id} · statische Draw-Calls je LOD ${messung.lodCalls.join('/')} (vorher ${vorher[id].join('/')})`);
+          `${id} · statische Draw-Calls der bisherigen Geometrie je LOD ${messung.lodCalls.join('/')} (Grenze ${vorher[id].join('/')})`);
+        t.check(messung.neuCalls.every((calls, lod) => calls - messung.lodCalls[lod] <= 60),
+          `${id} · statische Draw-Calls mit neuer Ausstattung je LOD ${messung.neuCalls.join('/')}`);
         t.note(`${id} · ${messung.calls} Draw-Calls`);
         await t.shot(id);
       }

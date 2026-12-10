@@ -18,6 +18,15 @@ export const GradeShader = {
     void main() {
       vec4 c=texture2D(tDiffuse,vUv);
       if (c.a<0.01) { gl_FragColor=vec4(c.rgb,1.-maskOut); return; }
+      #ifdef HW_SHARPEN
+        if (detail>.0 && c.a>.99) {
+          vec4 n=texture2D(tDiffuse,vUv+vec2(0.,pixel.y)), s=texture2D(tDiffuse,vUv-vec2(0.,pixel.y));
+          vec4 e=texture2D(tDiffuse,vUv+vec2(pixel.x,0.)), w=texture2D(tDiffuse,vUv-vec2(pixel.x,0.));
+          vec3 lo=min(min(n.rgb,s.rgb),min(e.rgb,w.rgb)), hi=max(max(n.rgb,s.rgb),max(e.rgb,w.rgb));
+          vec3 sharpened=c.rgb+.16*(c.rgb-.25*(n.rgb+s.rgb+e.rgb+w.rgb));
+          c.rgb=mix(c.rgb,clamp(sharpened,min(c.rgb,lo),max(c.rgb,hi)),n.a*s.a*e.a*w.a);
+        }
+      #endif
       vec2 d=vUv-.5; float edge=smoothstep(.22,.68,length(d));
       if (detail>.0 && edge>.0) {
         vec2 shift=detail*edge*d*pixel*1.35;
@@ -35,6 +44,32 @@ export const GradeShader = {
     }`
 };
 
+// Die Abluft verzerrt nur den Hintergrund hinter dem Auslass. GTAO kopiert dieses Bild
+// ohnehin vor Händen und HUD. Auf den kleineren Stufen entfällt der gesamte Shaderzweig.
+export function exhaustShader(material) {
+  Object.assign(material.uniforms,{ heatZone:{value:new THREE.Vector4()}, heatData:{value:new THREE.Vector3()}, heatDepth:{value:null} });
+  material.fragmentShader = material.fragmentShader.replace('uniform float opacity;', `uniform float opacity;
+    #ifdef HW_EXHAUST
+      uniform vec4 heatZone;
+      uniform vec3 heatData;
+      uniform sampler2D heatDepth;
+    #endif`)
+    .replace('gl_FragColor = opacity * texel;', `
+      #ifdef HW_EXHAUST
+        if (heatZone.z > 0. && texel.a > .99) {
+          vec2 offset = (vUv-heatZone.xy)/heatZone.zw;
+          float weight = 1.-dot(offset,offset);
+          if (weight>0. && texture2D(heatDepth,vUv).r >= heatData.x) {
+            float wave=sin(offset.y*15.-heatData.z*5.+.8*sin(offset.x*4.+heatData.z));
+            vec2 uv=clamp(vUv+vec2(wave*weight*weight*heatData.y,0.),0.,1.);
+            vec4 source=texture2D(tDiffuse,uv);
+            if (source.a>.99 && texture2D(heatDepth,uv).r >= heatData.x) texel.rgb=source.rgb;
+          }
+        }
+      #endif
+      gl_FragColor = opacity * texel;`);
+}
+
 // Bloom und Kontur werden nur über Weltpixel addiert. Beide lassen die Abdeckung stehen.
 export function protectScreen(gtao, outlines, bloom, output, smaa) {
   for (const m of [...outlines.map(p=>p.overlayMaterial), bloom.blendMaterial]) {
@@ -47,12 +82,29 @@ export function protectScreen(gtao, outlines, bloom, output, smaa) {
   ao.fragmentShader = ao.fragmentShader.replace('uniform float intensity;', 'uniform float intensity; uniform sampler2D sceneColor;')
     .replace('texel.rgb, intensity', 'texel.rgb, intensity * texture2D(sceneColor,vUv).a');
   const render = gtao.render.bind(gtao);
-  gtao.render = (r,write,read,...args) => { gtao.setGBuffer(read.depthTexture); ao.uniforms.sceneColor.value = read.texture; render(r,write,read,...args); };
+  exhaustShader(gtao.copyMaterial);
+  gtao.render = (r,write,read,...args) => {
+    const source = gtao.sceneTarget || read;
+    gtao.copyMaterial.uniforms.heatDepth.value = source.depthTexture;
+    gtao.setGBuffer(source.depthTexture); ao.uniforms.sceneColor.value = source.texture;
+    render(r,write,source,...args);
+  };
   output.material.fragmentShader = output.material.fragmentShader.replace('gl_FragColor.rgb = AgXToneMapping( gl_FragColor.rgb );',
     'gl_FragColor.rgb = mix(gl_FragColor.rgb, AgXToneMapping(gl_FragColor.rgb), gl_FragColor.a);');
   smaa.materialBlend.fragmentShader = smaa.materialBlend.fragmentShader.replace(
     'gl_FragColor = SMAANeighborhoodBlendingPS( vUv, vOffset, tColor, tDiffuse );',
     'vec4 surface=texture2D(tColor,vUv); gl_FragColor=vec4(surface.a<.01 ? surface.rgb : SMAANeighborhoodBlendingPS(vUv,vOffset,tColor,tDiffuse).rgb,1.);');
+}
+
+// Nur Geometrie mehrfach abtasten. GTAO liest das aufgelöste Bild samt Tiefe.
+export function sceneAntialias(renderer) {
+  const gl = renderer.getContext();
+  const color = gl.getInternalformatParameter(gl.RENDERBUFFER,gl.RGBA16F,gl.SAMPLES);
+  const depth = gl.getInternalformatParameter(gl.RENDERBUFFER,gl.DEPTH_COMPONENT24,gl.SAMPLES);
+  const samples = [2,4].find(n => color?.includes(n) && depth?.includes(n));
+  if (!samples) return null;
+  return new THREE.WebGLRenderTarget(1,1,{ samples,type:THREE.HalfFloatType,
+    depthTexture:new THREE.DepthTexture(1,1,THREE.UnsignedIntType) });
 }
 
 // Der Direktpfad kopiert das fertige AgX-Bild einmal in RGBA8. Kein HDR-Ziel, kein Composer.

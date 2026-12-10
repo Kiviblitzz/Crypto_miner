@@ -18,7 +18,7 @@ const GEAR = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke
 const TABS = [['gfx', 'Grafik'], ['snd', 'Ton'], ['ctl', 'Steuerung'], ['keys', 'Tasten'], ['game', 'Spiel'], ['lang', 'Sprache']];
 const tabs = () => TABS.filter(([id]) => id !== 'lang' || P.LANGS.filter((x) => x[2]).length > 1); // eine Sprache: nichts zu wählen, Reiter weg
 const FOOT = '<span>Änderungen gelten sofort und werden gespeichert. <kbd>Esc</kbd> zurück</span>';
-const QNAME = { auto: 'Auto', low: 'Niedrig', medium: 'Mittel', high: 'Hoch' };
+const QNAME = { auto: 'Auto', low: 'Niedrig', medium: 'Mittel', high: 'Hoch', ultra: 'Ultra' };
 const SENS_BASE = 0.0022;
 
 export function initSettings({ world, ui, audio }) {
@@ -98,7 +98,7 @@ export function initSettings({ world, ui, audio }) {
   // ---------- Reiter ----------
   function paneGfx(body) {
     const s = P.get(), mode = world.gfx?.mode || s.gfx.mode || 'auto';
-    body.append(row('Qualität', 'Schatten, Licht und Effekte', seg([['auto', 'Auto'], ['low', 'Niedrig'], ['medium', 'Mittel'], ['high', 'Hoch']], mode, (k) => { if (world.setGfxMode) world.setGfxMode(k); else world.setQuality?.(k === 'auto' ? 'high' : k); render(); }, 'Qualität')));
+    body.append(row('Qualität', 'Ultra bringt weiche Schatten und Bodenspiegelungen für starke Grafikkarten.', seg(Object.entries(QNAME), mode, (k) => { if (world.setGfxMode) world.setGfxMode(k); else world.setQuality?.(k === 'auto' ? 'high' : k); render(); }, 'Qualität')));
     const cur = QNAME[world.quality] || 'Hoch';
     body.append(note(mode === 'auto' ? `Gerade: ${cur}. Ruckelt es, stellt das Spiel selbst runter.` : 'Ruckelt es? Stell auf „Niedrig“ oder auf „Auto“.'));
     if (world.glInfo) body.append(note(world.glSoft ? (platform.desktop ? 'Die Grafikkarte wird nicht genutzt – die 3D-Grafik läuft auf dem Prozessor. Abhilfe: Grafiktreiber aktualisieren.' : 'Die Grafikkarte wird nicht genutzt – der Browser rechnet die 3D-Grafik auf dem Prozessor. Abhilfe: im Browser „Hardwarebeschleunigung verwenden“ einschalten.') : `Grafikkarte: ${esc(world.glInfo)}`, world.glSoft ? 'warn' : 'dim'));

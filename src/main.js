@@ -65,7 +65,7 @@ finally {
 const world = new World(document.getElementById('c'), game);
 world.loadFacility('kinder');
 const ui = new UI(game, world);
-world.onGfxAuto = (q) => ui.toast(`Grafik auf „${q === 'medium' ? 'Mittel' : 'Niedrig'}“ gestellt – läuft flüssiger.`, 'info', 5000);
+world.onGfxAuto = (q) => ui.toast(`Grafik auf „${{ high: 'Hoch', medium: 'Mittel', low: 'Niedrig' }[q]}“ gestellt – läuft flüssiger.`, 'info', 5000);
 const audio = new Audio(); ui.audio = audio;
 world.betrieb.audio = audio; world.betrieb.onHold = setHold; audio.setRoom(world.def.style);
 window.addEventListener('pointerdown', () => audio.init(), { once: true });

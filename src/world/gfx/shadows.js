@@ -8,6 +8,34 @@ const axis = new THREE.Vector3(0, 1, 0);
 export function setupSun(scene, sun) {
   const marker = 'bool hwCascadeChosen';
   if (!THREE.ShaderChunk.lights_fragment_begin.includes(marker)) {
+    THREE.ShaderChunk.fog_fragment = THREE.ShaderChunk.fog_fragment.replace('gl_FragColor.rgb = mix', `
+      #if NUM_SPOT_LIGHT_SHADOWS >= 4 && !defined(FOG_EXP2)
+        if (fogNear <= 6.) fogFactor += (1.-fogFactor)*.07*smoothstep(fogNear,12.*fogNear,vFogDepth);
+      #endif
+      gl_FragColor.rgb = mix`);
+    // Ultra hat vier Schatten-Spots. Die kleineren Programme behalten ihren bisherigen Filter.
+    const filter = '#if defined( SHADOWMAP_TYPE_PCF )';
+    THREE.ShaderChunk.shadowmap_pars_fragment = THREE.ShaderChunk.shadowmap_pars_fragment.replace(filter, `
+      #if NUM_SPOT_LIGHT_SHADOWS >= 4
+        vec2 texel = 1.0 / shadowMapSize;
+        float blockers = 0.0, gap = 0.0;
+        for (int j=0; j<4; j++) {
+          vec2 offset = vec2((j%2 == 0) ? -1.0 : 1.0, j<2 ? -1.0 : 1.0);
+          float depth = unpackRGBAToDepth(texture2D(shadowMap, shadowCoord.xy + texel * offset * 2.0));
+          float delta = max(0.0, shadowCoord.z - depth);
+          blockers += step(.00001, delta);
+          gap += delta;
+        }
+        if (blockers == 0.0 && texture2DCompare(shadowMap,shadowCoord.xy,shadowCoord.z) > .99) return 1.0;
+        float radius = 1.0 + min(5.0, shadowRadius * gap / max(1.0, blockers));
+        shadow = 0.0;
+        for (int j=0; j<12; j++) {
+          float a = float(j)*2.399963;
+          vec2 tap = vec2(cos(a),sin(a))*sqrt((float(j)+.5)/12.0);
+          shadow += texture2DCompare(shadowMap, shadowCoord.xy + texel*radius*tap, shadowCoord.z);
+        }
+        shadow /= 12.0;
+      #elif defined( SHADOWMAP_TYPE_PCF )`);
     const chunk = THREE.ShaderChunk.lights_fragment_begin;
     const start = chunk.indexOf('DirectionalLight directionalLight;');
     const end = chunk.indexOf('#pragma unroll_loop_end', start);
@@ -20,12 +48,20 @@ export function setupSun(scene, sun) {
             UNROLLED_LOOP_INDEX < NUM_DIR_LIGHT_SHADOWS - 1 &&
             any(greaterThan(abs(vDirectionalShadowCoord[ i ].xyz - vec3(.5)), vec3(.495))))) {
             directLight.color = vec3(0.);
+            directLight.visible = false;
           } else {
             hwCascadeChosen = true;
+            directLight.visible = directLight.color != vec3(0.);
           }
         #endif
         directionalLightShadow = directionalLightShadows[ i ];`);
-    THREE.ShaderChunk.lights_fragment_begin = chunk.slice(0,start) + loop + chunk.slice(end);
+    // Außerhalb eines Lichtkegels und im Vollschatten entfallen die BRDF-Rechnungen.
+    THREE.ShaderChunk.lights_fragment_begin = (chunk.slice(0,start) + loop + chunk.slice(end))
+      .replaceAll('RE_Direct( directLight,', `
+        #if NUM_SPOT_LIGHT_SHADOWS >= 4
+          if (directLight.color != vec3(0.))
+        #endif
+        RE_Direct( directLight,`);
   }
   const lights = [sun];
   for (let i = 1; i < 3; i++) {
@@ -41,20 +77,30 @@ function shadowSize(light, size) {
   s.map?.dispose(); s.map = null; s.mapSize.set(size,size);
 }
 export function shadowQuality(world) {
-  const hi = world.quality === 'high', low = world.quality === 'low';
+  const ultra = world.quality === 'ultra', hi = ultra || world.quality === 'high', low = world.quality === 'low';
+  const spots = ultra ? 4 : 2;
+  if (world.roomLights.filter(l => l.isSpotLight).length !== spots) {
+    for (const l of world.roomLights) {
+      l.removeFromParent(); l.target?.removeFromParent(); l.dispose();
+    }
+    world.roomLights = createLamps(world.scene, spots + 5, spots);
+    world.shadowOrder = null; world.shadowCursor = 0;
+  }
   const big = world.def?.tier >= 3 && !world.empire;
   world.suns.forEach((light, i) => {
     light.castShadow = !low && i < (hi ? 3 : 2);
     light.shadow.autoUpdate = false;
-    shadowSize(light, light.castShadow && (i === 0 || big) ? (hi ? 2048 : 1024) : 1);
+    shadowSize(light, light.castShadow && (i === 0 || big) ? (ultra ? 4096 : hi ? 2048 : 1024) : 1);
+    light.shadow.radius = ultra ? 150 : 1;
     light.shadow.needsUpdate = light.castShadow && !light.shadow.map;
     light.shadow.bias = -0.00015; light.shadow.normalBias = 0.008;
     if (i) light.intensity = 0;
   });
-  world.roomLights.slice(0,2).forEach((light,i) => {
-    light.castShadow = !low && i < (hi ? 2 : 1);
+  world.roomLights.slice(0,spots).forEach((light,i) => {
+    light.castShadow = !low && i < (hi ? spots : 1);
     light.shadow.autoUpdate = false;
-    shadowSize(light, light.castShadow ? (hi ? 1024 : 512) : 1);
+    if (!ultra) shadowSize(light, light.castShadow ? (hi ? 1024 : 512) : 1);
+    light.shadow.radius = ultra ? 480 : 1;
     light.shadow.camera.near = 0.08; light.shadow.bias = -0.0003; light.shadow.normalBias = 0.006;
     light.shadow.needsUpdate = light.castShadow;
   });
@@ -63,7 +109,7 @@ export function shadowQuality(world) {
 
 // Die äußere Karte umfasst den Standort, die inneren folgen dem Spieler in der Lichtebene.
 export function updateShadows(w) {
-  const sun = w.sun, d = w.def, big = d.tier >= 3 && !w.empire, count = w.quality === 'high' ? 3 : 2;
+  const sun = w.sun, d = w.def, big = d.tier >= 3 && !w.empire, count = w.quality === 'medium' ? 2 : 3;
   if (w.quality === 'low') return;
   const full = w.empire ? w.empireShadowSpan : w.shadowSpan;
   dir.subVectors(sun.position, sun.target.position).normalize();
@@ -88,14 +134,16 @@ export function updateShadows(w) {
     if (cam.right !== span || cam.far !== full*4+10) {
       Object.assign(cam,{ left:-span, right:span, top:span, bottom:-span, near:0.1, far:full*4+10 }); cam.updateProjectionMatrix();
     }
-    if (due) l.userData.refresh = true;
+    if (w.quality === 'ultra' && sun.intensity <= .0001 && l.shadow.map) l.userData.refresh = false;
+    else if (due) l.userData.refresh = true;
   }
   if (due) {
-    for (const l of w.roomLights.slice(0,2)) if (l.castShadow && (l.intensity || !l.shadow.map)) l.userData.refresh = true;
+    for (const l of w.roomLights) if (l.castShadow && (l.intensity || !l.shadow.map)) l.userData.refresh = true;
     w.shadowDirty = false; w.lastShadow = w.t; w.shadowX = x; w.shadowZ = z;
   }
   // Bei Standortwechsel alle neuen Karten füllen. Laufende Aktualisierungen auf die Bilder verteilen.
   const order = w.shadowOrder ||= [sun,w.roomLights[0],w.suns[1],w.roomLights[1],w.suns[2]];
+  if (w.quality === 'ultra' && order.length === 5) order.push(w.roomLights[2],w.roomLights[3]);
   let next = w.shadowCursor || 0;
   for (let n=0; n<order.length; n++) {
     const l = order[next]; next = (next+1)%order.length;
@@ -106,25 +154,35 @@ export function updateShadows(w) {
   w.shadowCursor = next; w.shadowReset = false;
 }
 
-// Zwei feste Spotplätze und fünf Fülllichter (drei Raumplätze plus die vier Hauslampen).
-export function createLamps(scene, count) {
+// Die Zahl der Lichtplätze bleibt beim Wechsel auf der Haustreppe konstant.
+export function createLamps(scene, count, spots = 2) {
   return Array.from({ length: count }, (_,i) => {
-    const l = i < 2 ? new THREE.SpotLight(0xffffff,0,1,1.35,0.52,1.6) : new THREE.PointLight(0xffffff,0,1,1.6);
+    const l = i < spots ? new THREE.SpotLight(0xffffff,0,1,1.35,0.52,1.6) : new THREE.PointLight(0xffffff,0,1,1.6);
     scene.add(l); if (l.isSpotLight) scene.add(l.target); return l;
   });
 }
 export function assignLamps(w) {
   const all = w.facilityLights, p = w.camera.position;
   const distance = l => (l.pos[0]-p.x)**2 + (l.pos[2]-p.z)**2;
-  const mains = all.filter(l=>l.shadow).sort((a,b)=>distance(a)-distance(b)).slice(0,2);
+  const ultra = w.quality === 'ultra', count = ultra ? 4 : 2;
+  const overhead = l => l.shadow || (ultra && l.kind === 'room' && l.pos[1] >= w.def.h-1.1 && l.intensity>1);
+  const candidates = all.filter(overhead);
+  const mains = candidates.sort((a,b)=>distance(a)-distance(b)).slice(0,count);
   const rest = all.filter(l=>!mains.includes(l)).sort((a,b)=>distance(a)-distance(b));
-  const specs = w.lightSpecs = [mains[0], mains[1], ...rest.slice(0,w.roomLights.length-2)];
+  const slots = w.roomLights.slice(0,count).map(l => mains.includes(l.userData.spec) ? l.userData.spec : null);
+  const free = mains.filter(spec => !slots.includes(spec));
+  const nearest = ultra ? slots.map(spec => spec || free.shift()) : Array.from({length:count},(_,i)=>mains[i]);
+  const specs = w.lightSpecs = [...nearest, ...rest.slice(0,w.roomLights.length-count)];
+  w.trackLamps = all.length > w.roomLights.length || candidates.length > count;
   w.roomLights.forEach((l,i) => {
-    const spec = specs[i]; l.intensity = spec?.intensity || 0;
-    if (!spec) return;
+    const spec = specs[i];
+    l.intensity = l.userData.output = (spec?.intensity || 0) * (ultra && spec?.shadow && !l.isSpotLight ? .42 : 1);
+    if (ultra && l.isSpotLight) shadowSize(l,spec ? 2048 : 1);
+    if (!spec) { delete l.userData.spec; return; }
     l.position.set(...spec.pos); l.color.set(spec.color); l.distance = spec.dist;
     if (l.isSpotLight) {
-      l.angle = spec.angle ?? 1.35;
+      l.angle = spec.angle ?? (ultra && !spec.aim ? .88 : 1.35);
+      l.penumbra = ultra ? .66 : .52;
       l.target.position.copy(l.position); l.target.position.y -= 1;
       if (spec.aim) l.target.position.set(...spec.aim);
       if (l.userData.spec !== spec) l.shadow.needsUpdate = l.castShadow;

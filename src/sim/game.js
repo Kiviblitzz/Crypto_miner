@@ -1562,6 +1562,8 @@ export class Game {
 
   // Zusammenfassungen für alle Standorte neu berechnen
   dayUpdate(silent = false, keepHeat = silent && this.s.speed <= 2) {
+    // Bei einem direkten Datumssprung gehören die bisherigen Betriebsstunden noch zum alten Tag.
+    if (!this.advancing && this.sumS === this.s && this.sumDay !== this.s.day) this.s.opsHours = this.s.frac * 24;
     if (this.s.bills?.open && !this.billBusy) { this.billBusy = true; try { this.billAutoPay(); } finally { this.billBusy = false; } } // offene Rechnung: zahlen, sobald das Konto reicht (nach Verkäufen, Krediten …)
     const old = this.sumS === this.s && this.sumDay === this.s.day ? this.dayRates() : null; // Leistung vor der Änderung (gleicher Tag, gleiches Spiel)
     const previous = keepHeat ? this.summary : null;
@@ -1579,8 +1581,6 @@ export class Game {
   advanceDay() {
     const s = this.s, rest = 24 - s.opsHours, keepHeat = s.speed <= 2 && rest < 1e-9;
     this.opsStep(rest, !keepHeat); s.opsHours = 0;
-    // Leistung, Tarife und Ereignisse gehören zum beendeten Tag. Netz und Ausschüttung zum Zahltag.
-    const betrieb = this.summary, revFaktor = this.fx('rev');
     this.advancing = true; // Tageswechsel: keine Abschnitte merken (mineMark), frac gehört hier noch zum alten Tag
     s.day++;
     if (s.day > LAST_DATA_DAY) this.endlessStep();
@@ -1592,10 +1592,10 @@ export class Game {
     // Vorab gutgeschrieben wurde nur der behaltene Anteil eines Coins (s.accr.coin) – Auto-Verkauf und andere Coins laufen voll weiter
     const accrC = s.accr?.day === D ? s.accr.coin || 'BTC' : null, keepK = (c) => (c === accrC && startK > 0 ? Math.max(0, 1 - Math.max(f0, s.accr.f || 0)) / startK : 1);
     let elecCost = 0; const elecBy = {}; // Strom je Standort: läuft über den Monat auf, abgebucht wird am 1. (issueBill)
-    const netOwn = {}, perH = {}, coinPerH = (c) => (perH[c] ??= COIN[c].emission(day) * revFaktor / (this.netHashPay(c, day) + (s.lastNet[c] || 0))); // je Coin einmal pro Tag
+    const netOwn = {}, perH = {}, coinPerH = (c) => (perH[c] ??= COIN[c].emission(day) * this.fx('rev') / (this.netHashPay(c, day) + (s.lastNet[c] || 0))); // je Coin einmal pro Tag
     const soloE = {}; let rentUSD = 0; // Solo-Coins (werden gewürfelt) und Miete in $ (src/sim/skills_geraete.js)
     for (const id of s.unlocked) {
-      const f = s.fac[id], sm = betrieb[id];
+      const f = s.fac[id], sm = this.facSummary(id, day, null, null);
       const wasTripped = f.mainTrip;
       f.tripped = sm.tripped; f.mainTrip = sm.mainTrip; f.temp = sm.temp;
       if (sm.mainTrip && !wasTripped) { this.toast(`Sicherung raus! ${(sm.watt / 1000).toFixed(1)} von ${sm.capKw} kW`, 'bad', 9000); s.flags.everTripped = true; }

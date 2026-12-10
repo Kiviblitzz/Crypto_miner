@@ -77,6 +77,10 @@ Reihenfolge: Szene → GTAO → Auswahl-Kontur → Hände → Bloom → Tone Map
 - Tiefenunschärfe nur in Kamerafahrten (Hinsetzen, Nahansicht).
 - Der **3D-Monitor ist ausgenommen**: Sein Bild muss dieselben Farben haben wie der Browser im Sitzen (Wunschprofil Paket 22). Kein Bloom, keine Farbstimmung auf der Bildschirmfläche.
 - Alle Stufen haben Farbstimmung und Vignette, auch „niedrig“.
+- Auf „Ultra“ spiegeln Laminat, RZ-Fliesen und versiegelter Beton die Lichtquellen und vereinfachte Geräte der Szene. Ein gemeinsames Bild in halber Breite und Höhe reicht je Standort. Die Rauheit bestimmt die Unschärfe. Hände, Monitorinhalt und HUD kommen in dieser Aufnahme nicht vor.
+- „Ultra“ tastet die Geometrie vor GTAO mehrfach ab, wenn der Treiber passende Farb- und Tiefenpuffer unterstützt. Die Farbstimmung schärft Weltpixel leicht und kontrastbegrenzt nach. Die Alpha-Maske aus `protectScreen` schützt den 3D-Monitor auch vor additivem Geräteschein.
+- Heiße Abluft darf auf „Ultra“ den Hintergrund unmittelbar am Auslass um höchstens 1,25 Bildpunkte versetzen. Hände, Monitor, Wärmebild und HUD bleiben lesbar.
+- Wandfüße, Laufwege und Träger tragen ab „mittel“ Gebrauchsspuren. „Mittel“ und „hoch“ lesen dafür vorberechnete PBR-Karten, „Ultra“ berechnet die Variation in Raumkoordinaten. In Keller, Halle und Fjord nimmt dort der Dunst mit der Entfernung zu. Tageslichtstrahlen richten sich nach dem Sonnenstand. Im RZ bleiben die Lichtkegel der Lampen an den beleuchteten Flächen sichtbar.
 
 ## 8. HUD und Ton
 
@@ -87,6 +91,17 @@ Reihenfolge: Szene → GTAO → Auswahl-Kontur → Hände → Bloom → Tone Map
 ## 9. Performance-Budget
 
 Zielgerät „hoch“: GTX 1060 / RX 580 bei 1080p. Zielgerät „niedrig“: integrierte Grafik (Iris Xe) bei 1080p mit Skalierung 0,7.
+
+Für **„Ultra“ gelten 2560 × 1440 auf der Radeon RX 6800 und mindestens 60 fps**. Das gilt auch für die volle Halle bei Nacht und 3.000 laufende S19 im Fjord. Der Richtwert von höchstens 12 ms je Bild lässt Reserve bis zum nächsten Bildwechsel. Automatisch startet auf erkannten starken Karten mit „Ultra“. Zwei Messfenster von je drei Sekunden unter 59,5 fps schalten auf „hoch“. Ein absichtlich niedrigeres Bildratenlimit wird berücksichtigt.
+
+„Ultra“ nutzt in großen Standorten drei Sonnenkarten mit 4096 × 4096 und bis zu vier kameranahe Lampenkarten mit 2048 × 2048 Texeln. Im laufenden Betrieb werden reguläre Kartenaktualisierungen über die Bilder verteilt. Die Bodenspiegelung zeichnet höchstens vier Gruppen. Der Geräteschein nutzt eine gemeinsame Instanzzeichnung und vier vorhandene Lichtplätze für Nachbarn.
+
+Der Messlauf erfasst nach dem Aufwärmen je 180 Bilder und schreibt Median und 95. Perzentil als ℹ-Zeilen. Mit gültigen WebGL-Zeitabfragen meldet er die GPU-Zeit und zusätzlich den tatsächlichen Bildabstand. Sonst zählt der Bildabstand bei aufgehobener Begrenzung. Ein Median über 16,6 ms färbt das Szenario rot.
+
+```powershell
+$env:PLAYTEST_GPU = '1'
+node scripts/playtest/playtest.mjs --only tech-fps-ultra --out playtest-out/ultra
+```
 
 | Größe | hoch | mittel | niedrig |
 |---|---|---|---|

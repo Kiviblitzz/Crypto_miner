@@ -5,13 +5,19 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { Player } from './player.js';
 import { codeOf, is as keyIs } from '../keys.js';
 import { get as getPrefs, set as setPrefs } from '../prefs.js';
+import { platform } from '../platform.js';
+import { autoQuality } from './gfx/quality.js';
+import { FloorReflection } from './gfx/reflection.js';
+import { DeviceLights } from './gfx/device-light.js';
+import { floorView } from './gfx/surfaces.js';
+import { lightShafts, roofWindows, roomFog } from './gfx/lightshafts.js';
 import { ViewModel } from './viewmodel.js';
 import { Weltbetrieb } from './betrieb3d.js';
 import { hasAsset, assetScene, assetClips } from './assets.js';
 import { makePerson, syncPeople, updatePeople, disposePeople, begruessePerson } from './figuren.js';
 import { RoomProbes } from './gfx/envprobe.js';
 import { setupSun, shadowQuality, updateShadows, deviceShadows, createLamps, assignLamps } from './gfx/shadows.js';
-import { GradeShader, LOOK, skyFragment, protectScreen, DirectGrade } from './gfx/post.js';
+import { GradeShader, LOOK, skyFragment, protectScreen, DirectGrade, sceneAntialias } from './gfx/post.js';
 import { setTextureQuality } from './gfx/pbr.js';
 import { farQuality } from './gfx/lod.js';
 import { FarmInstanzen, batchDevice, farmOverview } from './instanzen.js';
@@ -36,7 +42,7 @@ import { syncLetters } from './letters.js';
 import { syncPapa, updatePapa, papaInstall } from './papa.js'; // Papas Miner, Umzugskisten (Werkstatt)
 import { nightMats, nightGround } from './rooms.js';
 const NIGHT_GRASS = new THREE.Color(0x1d2a1f), NIGHT_FACADE = new THREE.Color(0x4a5068);
-import { M, mat } from './materials.js';
+import { M, mat, setSurfaceQuality } from './materials.js';
 import { FACILITY } from '../data/world.js';
 import { PLACEABLE, PART } from '../data/hardware.js';
 import { fmtHash, fmtUSD, fmtDate, fmtCoin } from '../sim/game.js';
@@ -222,10 +228,16 @@ export class World {
       this.moonSp.position.copy(new THREE.Vector3(-0.5, 0.1, -1).normalize().multiplyScalar(360)); this.moonSp.renderOrder = -9; this.stars.add(this.moonSp); }
 
     // Postprocessing
-    // SMAA glättet das fertige Bild. Die linearen Zwischenpuffer brauchen kein MSAA.
+    // Ultra glättet die Geometrie im ersten Ziel, SMAA anschließend das fertige Bild.
     const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthTexture: new THREE.DepthTexture(1,1,THREE.UnsignedIntType) });
     this.composer = new EffectComposer(r, rt);
-    this.composer.addPass(new RenderPass(this.scene, this.camera));
+    const scenePass = new RenderPass(this.scene, this.camera);
+    const renderScene = scenePass.render.bind(scenePass);
+    scenePass.render = (renderer,write,read,...args) => {
+      this.gtao.sceneTarget = this.gtao.enabled ? this.msaaScene : null;
+      renderScene(renderer,write,this.gtao.sceneTarget || read,...args);
+    };
+    this.composer.addPass(scenePass);
     // Kontaktschatten auf halber Auflösung.
     this.gtao = new GTAOPass(this.scene, this.camera, 1280, 720);
     this.gtao.updateGtaoMaterial({ radius: 0.38, distanceExponent: 1.2, thickness: 1.0, scale: 1.0, samples: 12 });
@@ -287,9 +299,33 @@ export class World {
 
   // Hier wechseln Schatten, Texturdichte und Nachbearbeitung gemeinsam die Stufe.
   setQuality(q) {
+    const changed = this.quality !== q;
     this.quality = q; this.warmRoom = true;
-    const r = this.renderer, hi = q === 'high', lo = q === 'low';
-    setTextureQuality(q); shadowQuality(this);
+    const r = this.renderer, ultra = q === 'ultra', hi = ultra || q === 'high', lo = q === 'low';
+    setTextureQuality(ultra ? 'high' : q); setSurfaceQuality(q);
+    if (ultra) {
+      this.floorReflection ||= new FloorReflection();
+      this.deviceLights ||= new DeviceLights();
+      if (!this.deviceLights.spill) this.deviceLights.allocate(this,16);
+      this.msaaScene ||= sceneAntialias(r);
+      this.grade.material.defines.HW_SHARPEN = '';
+      this.gtao.copyMaterial.defines.HW_EXHAUST = '';
+      if (this.room) this.deviceLights.sync(this,this.game.summary[this.facId]);
+    } else {
+      this.floorReflection?.dispose(); this.floorReflection = null;
+      if (this.deviceLights) for (const l of this.towerLights) { l.color.set(0xffa860); l.distance=.7; l.intensity=0; }
+      this.deviceLights?.dispose(); this.deviceLights = null;
+      this.msaaScene?.dispose(); this.msaaScene = this.gtao.sceneTarget = null;
+      delete this.grade.material.defines.HW_SHARPEN;
+      delete this.gtao.copyMaterial.defines.HW_EXHAUST;
+    }
+    this.grade.material.needsUpdate = true;
+    this.gtao.copyMaterial.needsUpdate = true;
+    shadowQuality(this);
+    if (this.facilityLights) {
+      assignLamps(this);
+      if (this.empire) for (const l of this.roomLights) l.intensity = 0;
+    }
     for (const e of (this.farm?.details || this.entries)?.values() || []) farQuality(e.group,lo);
     for (const stash of Object.values(this.entryStash || {})) for (const e of stash.values()) farQuality(e.group,lo);
     r.shadowMap.enabled = !lo; r.shadowMap.type = hi ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
@@ -297,16 +333,32 @@ export class World {
     r.setPixelRatio(this.pixelBase * (this.rscale || 1));
     this.composer.setPixelRatio(lo ? 1 : r.getPixelRatio());
     this.bloom.enabled = !lo; this.gtao.enabled = hi && !this.empire;
-    if (this.room?.shafts) this.room.shafts.visible = !lo;
+    if (this.room) {
+      this.roomLook(this.room,this.facId); roomFog(this);
+      this.floorReflection?.prepare(this.room,this.facId);
+      if (this.deviceLights && this.game.summary[this.facId]) this.updateDetailStatus(this.game.summary[this.facId]);
+    }
     if (this.dustPts) this.dustPts.visible = !lo;
     document.body.classList.toggle('lowfx', lo);
     this.resize();
+    if (changed && this.room && this.hoff && !this.empire) {
+      this.probes.update(this); this.prewarmHouse();
+    }
   }
   // Einstellung pro Gerät: 'auto' (Standard) oder eine feste Stufe. Automatisch: ohne Grafikkarte (Software-Rendering) gleich niedrig,
   // sonst wird die Bildrate gemessen und bei Ruckeln eine Stufe heruntergeschaltet; die gefundene Stufe gilt auch beim nächsten Start
   // Gespeichert in den Einstellungen (prefs.js, früher localStorage „hashwerk_gfx“)
-  gfxLoad() { return { ...(getPrefs().gfx || {}) }; }
-  gfxSave() { setPrefs({ gfx: { ...this.gfx } }); }
+  gfxLoad() {
+    const gfx = { ...getPrefs().gfx };
+    if (gfx.mode === 'auto' && platform.read('gfx_ultra') === 'true') gfx.mode = 'ultra';
+    return gfx;
+  }
+  gfxSave() {
+    // Das bisherige Einstellungsformat kennt drei feste Stufen.
+    if (this.gfx.mode === 'ultra') platform.write('gfx_ultra', 'true');
+    else platform.remove('gfx_ultra');
+    setPrefs({ gfx: { ...this.gfx, mode: this.gfx.mode === 'ultra' ? 'auto' : this.gfx.mode } });
+  }
   softGL() {
     try { const gl = this.renderer.getContext(), ext = gl.getExtension('WEBGL_debug_renderer_info'); const n = String(ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)); this.glName = n; this.glSoft = /swiftshader|llvmpipe|softpipe|software|basic render/i.test(n); this.glInfo = n.replace(/^ANGLE \((.*)\)$/, '$1').replace(/\s*\(0x[0-9a-f]+\)/gi, '').replace(/,\s*(D3D|Vulkan|OpenGL)[^,]*$/i, '').slice(0, 80); return this.glSoft; } catch (e) { return false; }
   }
@@ -314,13 +366,15 @@ export class World {
     this.gfx = this.gfxLoad(); const mode = this.gfx.mode || 'auto';
     // Automatisierte Tests (Playwright) laufen bewusst in voller Qualität
     const auto = mode === 'auto' && !navigator.webdriver;
-    let q = mode === 'auto' ? (this.gfx.auto || 'high') : mode;
-    const soft = this.softGL(); if (auto && soft) q = 'low';
+    const soft = this.softGL();
+    const q = auto ? autoQuality(this.glName, this.gfx.auto, soft) : mode === 'auto' ? 'high' : mode;
     this.fpsMon = auto ? { t0: 0, n: 0, bad: 0, skipUntil: performance.now() + 5000 } : null;
     if (q !== this.quality) this.setQuality(q);
   }
   setGfxMode(mode) {
-    this.gfx ||= {}; this.gfx.mode = mode; if (mode !== 'auto') this.setQuality(mode); else { this.setQuality(this.gfx.auto || 'high'); this.fpsMon = { t0: 0, n: 0, bad: 0, skipUntil: performance.now() + 3000 }; }
+    this.gfx ||= {}; this.gfx.mode = mode;
+    this.fpsMon = mode === 'auto' ? { t0: 0, n: 0, bad: 0, skipUntil: performance.now() + 3000 } : null;
+    this.setQuality(mode === 'auto' ? autoQuality(this.glName, this.gfx.auto, this.glSoft) : mode);
     this.gfxSave();
   }
   // Einstellungen: Render-Auflösung (Anteil der Pixel), Sichtfeld, Bildraten-Grenze (0 = keine)
@@ -338,16 +392,18 @@ export class World {
     const el = now - (this.lastDraw || 0); if (el < iv * 0.9) return false;
     this.lastDraw = el > iv * 2 ? now : this.lastDraw + iv; return true;
   }
-  // Bildrate messen (nur wenn das Fenster aktiv ist und gerade nichts lädt); zweimal hintereinander unter 40 Bildern pro Sekunde: eine Stufe runter
+  // Zwei volle Messfenster mit zu langsamen Bildern lösen die nächste Stufe aus.
   fpsTick(now) {
     const m = this.fpsMon; if (!m) return;
-    if (now < m.skipUntil || document.hidden || !document.hasFocus() || this.throttled) { m.t0 = 0; return; }
+    if (now < m.skipUntil || document.hidden || !document.hasFocus() || this.throttled) { m.t0 = m.bad = 0; return; }
     if (!m.t0) { m.t0 = now; m.n = 0; return; }
     m.n++; const el = now - m.t0; if (el < 3000) return;
     const fps = (m.n * 1000) / el; m.t0 = 0; this.fpsNow = fps;
-    if (fps >= Math.min(40, (this.fpsLimit || 999) * 0.75)) { m.bad = 0; return; } // mit Bildraten-Grenze: gemessen an der Grenze
+    // 59,94-Hz-Bildschirme dürfen Ultra behalten.
+    const limit = this.quality === 'ultra' ? Math.min(60, this.fpsLimit || 60) - .5 : Math.min(40, (this.fpsLimit || 999) * .75);
+    if (fps >= limit) { m.bad = 0; return; }
     if (++m.bad < 2) return; m.bad = 0;
-    const next = this.quality === 'high' ? 'medium' : this.quality === 'medium' ? 'low' : null; if (!next) { this.fpsMon = null; return; }
+    const next = { ultra:'high', high:'medium', medium:'low' }[this.quality]; if (!next) { this.fpsMon = null; return; }
     this.setQuality(next); this.gfx.auto = next; this.gfxSave(); m.skipUntil = now + 3000;
     this.onGfxAuto?.(next);
   }
@@ -356,6 +412,12 @@ export class World {
     const w = window.innerWidth, h = window.innerHeight;
     this.renderer.setSize(w, h, false);
     const lo = this.quality === 'low', size = this.renderer.getDrawingBufferSize(new THREE.Vector2());
+    this.msaaScene?.setSize(size.x,size.y);
+    if (this.msaaScene) this.renderer.initRenderTarget(this.msaaScene);
+    if (this.floorReflection) {
+      this.floorReflection.resize(size.x,size.y);
+      this.renderer.initRenderTarget(this.floorReflection.target);
+    }
     this.composer.setSize(lo ? 1 : w, lo ? 1 : h);
     if (lo) this.directGrade.resize(size.x, size.y);
     else {
@@ -389,8 +451,9 @@ export class World {
     if (HOUSE_OFF[prevFac] && HOUSE_OFF[id]) { for (const e of this.entries.values()) this.objGroup.remove(e.group); this.entryStash[prevFac] = this.entries; this.entries = new Map(); }
     else { for (const e of this.entries.values()) { this.objGroup.remove(e.group); disposeTree(e.group); } this.entries = new Map(); if (!HOUSE_OFF[id]) this.dropStash(); }
     const def = this.def = FACILITY[id]; this.facId = id;
+    floorView.roomSize.value.set(def.w,def.d); floorView.mirrorOn.value = 0;
     if (this.entryStash[id]) { this.entries = this.entryStash[id]; delete this.entryStash[id]; for (const e of this.entries.values()) this.objGroup.add(e.group); }
-    if (this.gtao) this.gtao.enabled = this.quality === 'high';
+    if (this.gtao) this.gtao.enabled = this.quality === 'high' || this.quality === 'ultra';
     // Verstaubter Keller, solange er noch nicht ausgebaut ist: Gerümpel, Spinnweben, Staub, schwaches Flackerlicht
     const dusty = (this.dusty = id === 'keller' && !!this.game.s?.feat && !this.game.s.unlocked.includes('keller'));
     const off = (this.hoff = HOUSE_OFF[id] || null);
@@ -413,10 +476,10 @@ export class World {
     // Festes Lichtbudget für Raum und Treppenhaus.
     const specs = this.room.lights.map((L) => ({ ...L, kind: L.kind || 'room' })); // kind 'window': Tageslicht durchs Fenster (updateDaylight)
     if (off) for (const L of this.house.lights) specs.push({ ...L, pos: [L.pos[0] - off[0], L.pos[1] - off[1], L.pos[2] - off[2]], kind: 'hall' });
-    this.trackLamps = specs.length > this.roomLights.length || specs.filter(l => l.shadow).length > 2;
     this.facilityLights = specs; this.warmRoom = this.room.warmQuality !== this.quality;
     shadowQuality(this);
-    if (this.room.shafts) this.room.shafts.visible = this.quality !== 'low';
+    this.roomLook(this.room,id);
+    this.floorReflection?.prepare(this.room,id);
     if (this.dustPts) this.dustPts.visible = this.quality !== 'low';
     for (const l of this.towerLights) l.intensity = 0;
     if (this.gridHelper) { this.scene.remove(this.gridHelper); disposeTree(this.gridHelper); }
@@ -461,6 +524,7 @@ export class World {
     if (this.xmas) { this.scene.remove(this.xmas); disposeTree(this.xmas); this.xmas = null; }
     this.buildWeather();
     this.scene.fog = def.style === 'fjord' ? new THREE.Fog(0xb8c8d8, 250, 900) : new THREE.Fog(0x9fb8d0, 60 + span * 3, 260 + span * 6);
+    roomFog(this);
     this.syncObjects(Math.max(25, 70 - (performance.now() - t0))); // Rest baut pumpBuild hinter der Überblendung nach
     this.syncParcels();
     this.lastLoadMs = performance.now() - t0; // Messung: Szenenwechsel auf der Treppe
@@ -469,7 +533,33 @@ export class World {
       this.prewarmHouse();
     } // beim normalen Laden (unter der Überblendung) die andere Haushälfte vorbereiten
   }
-  // Raum eines Standorts bauen; Wohnung und Keller (je Zustand verstaubt/frei) bleiben im Zwischenspeicher
+  roomLook(room,id) {
+    const ultra = this.quality === 'ultra';
+    roofWindows(room,FACILITY[id],ultra);
+    if (room.shafts) {
+      room.baseShafts ||= room.shafts;
+      if (ultra && !room.dayShafts) {
+        room.dayShafts = lightShafts(FACILITY[id],room.lights,true);
+        room.root.add(room.dayShafts);
+      }
+      if (room.dayShafts) room.dayShafts.visible = ultra;
+      room.baseShafts.visible = !ultra && this.quality !== 'low';
+      room.shafts = ultra ? room.dayShafts : room.baseShafts;
+    }
+    for (const glow of room.bulbGlows || []) {
+      const bulb = glow.parent;
+      if (!bulb.userData.glass) {
+        const glass=bulb.userData.glass=bulb.material;
+        if (!glass.userData.shared) bulb.geometry.addEventListener('dispose',()=>{
+          if (bulb.material!==glass) glass.dispose();
+        });
+      }
+      bulb.material = ultra ? mat('basementBulbUltra', { color:0x40342b, emissive:0xffddaa, emissiveIntensity:.82, roughness:.38 }) : bulb.userData.glass;
+      glow.visible = !ultra;
+    }
+    this.lampFac = null;
+  }
+  // Wohnung und Keller bleiben für den nahtlosen Wechsel im Zwischenspeicher.
   buildFacRoom(id, dusty) {
     const def = FACILITY[id], off = HOUSE_OFF[id] || null, ck = off ? id + (dusty ? ':dusty' : '') : null;
     let built = ck && this.roomCache.get(ck);
@@ -523,6 +613,21 @@ export class World {
     try {
       r.setRenderTarget(low ? null : this.composer.readBuffer);
       r.compile(root, this.camera, this.scene);
+      if (this.deviceLights?.spill) {
+        r.compile(this.deviceLights.spill,this.camera,this.scene);
+        const mirror = this.floorReflection;
+        r.setRenderTarget(mirror.target);
+        r.compile(mirror.scene,mirror.camera);
+        r.compile(this.deviceLights.reflected,mirror.camera,mirror.scene);
+        // Posteffekte verwenden einen eigenen Szenenzustand ohne Raumlicht. Beim Sitzen
+        // ist die Farbstimmung der letzte Pass und schreibt direkt auf den Bildschirm.
+        const grade = new THREE.Mesh(geo,this.grade.material);
+        r.setRenderTarget(this.composer.readBuffer);
+        r.compile(new THREE.Mesh(geo,this.gtao.copyMaterial),this.camera);
+        r.compile(grade,this.camera);
+        r.setRenderTarget(null); r.compile(grade,this.camera);
+        r.setRenderTarget(this.composer.readBuffer);
+      }
       if (this.fjordOutside && this.outside === this.fjordOutside && root !== this.scene) {
         r.compile(this.outside, this.camera, this.scene);
       }
@@ -541,7 +646,8 @@ export class World {
     let st = this.entryStash[other];
     if (!st) { st = new Map(); for (const o of this.game.facObjects(other)) st.set(o.uid, this.makeEntry(o)); this.entryStash[other] = st; }
     if (built.room.looseSpots && s?.loose && Object.keys(s.loose).length) { const cur = this.room; this.room = built.room; this.syncLoose(); this.room = cur; this.syncLoose(); } // Teile im Keller schon modellieren (bleiben ausgeblendet)
-    if (built.room.shafts) built.room.shafts.visible = this.quality !== 'low';
+    this.roomLook(built.room,other);
+    this.floorReflection?.prepare(built.room,other);
     const tmp = new THREE.Group(); tmp.position.set(o2[0] - o1[0], o2[1] - o1[1], o2[2] - o1[2]);
     const parts = [built.room.root, built.outside, ...[...st.values()].map((e) => e.group)];
     for (const p of parts) tmp.add(p);
@@ -549,15 +655,17 @@ export class World {
     // Shader so übersetzen, wie sie später gebraucht werden: Szene in den Zwischenpuffer des Composers (ohne Tonemapping),
     // dazu einmal komplett rendern (Schattenkarte, Leuchtrand der Teile, Umgebungsverdeckung)
     const r = this.renderer, prevRT = r.getRenderTarget(), glow = { on: this.glow.enabled, sel: this.glow.selectedObjects };
+    let ready=false;
     try {
       this.compileRoom(this.scene);
       this.glow.enabled = true; this.glow.selectedObjects = [built.room.root];
       if (this.quality === 'low') { r.render(this.scene, this.camera); this.directGrade.render(r); } else this.composer.render();
+      ready=!!this.scene.environment;
     } catch (e) { /* nur Vorwärmen */ }
     r.setRenderTarget(prevRT); this.glow.enabled = glow.on; this.glow.selectedObjects = glow.sel;
     this.scene.remove(tmp); for (const p of parts) tmp.remove(p);
-    built.room.warmQuality = this.room.warmQuality = this.quality;
-    this.shadowReset = this.shadowDirty = true; this.warmRoom = false;
+    if (ready) built.room.warmQuality = this.room.warmQuality = this.quality;
+    this.shadowReset = this.shadowDirty = true; this.warmRoom = !ready;
     this.prewarmMs = performance.now() - t0;
   }
 
@@ -1407,6 +1515,7 @@ export class World {
   }
   updateStatus() {
     const sm = this.game.summary[this.facId]; if (!sm) return;
+    this.deviceLights?.sync(this,sm);
     this.farm?.status(sm);
     this.updateDetailStatus(sm);
     if (this.selected) this.refreshSelBox();
@@ -1442,7 +1551,8 @@ export class World {
     }
     this.betrieb.updateMarkers();
     // Glimmen in laufenden Tower-PCs (fester Pool, keine neuen Lichter pro Gerät)
-    { let i = 0; for (const e of details.values()) { if (i >= this.towerLights.length) break; if (e.obj.type !== 'tower' || !e.running) continue; const l = this.towerLights[i++]; l.position.set(e.group.position.x, 0.34, e.group.position.z); l.intensity = 0.35; } for (; i < this.towerLights.length; i++) this.towerLights[i].intensity = 0; }
+    if (this.deviceLights) this.deviceLights.neighbors(this,details,sm);
+    else { let i = 0; for (const e of details.values()) { if (i >= this.towerLights.length) break; if (e.obj.type !== 'tower' || !e.running) continue; const l = this.towerLights[i++]; l.position.set(e.group.position.x, 0.34, e.group.position.z); l.intensity = 0.35; } for (; i < this.towerLights.length; i++) this.towerLights[i].intensity = 0; }
   }
 
   // ---------- Auswahl ----------
@@ -2372,12 +2482,13 @@ export class World {
     M.rgb().emissive.setHSL(0.07 + 0.05 * Math.sin(this.t * 0.6), 0.95, 0.55); { const tgt = (this.runningDevice && this.mode !== 'title' ? 2.2 : this.mode === 'title' ? 0.6 : 0.15) * pw; M.rgb().emissiveIntensity += (tgt - M.rgb().emissiveIntensity) * Math.min(1, dt * 3); }
     if (this.skipRender) return; // Tests (advanceTime): Zwischenschritte ohne Bild
     // Rendern: ist das Fenster nicht aktiv (z. B. der Chat daneben), reichen wenige Bilder pro Sekunde; hinter Menüs reichen 30
-    const now = performance.now(); this.fpsTick(now);
+    const now = performance.now();
     const menu = !!document.body.dataset.modal || document.body.classList.contains('show-build') || !document.getElementById('modal')?.classList.contains('hidden') || this.paused || document.body.classList.contains('settings-open'); // auch Pause und Einstellungen
     const drive = this.focusK > 0 && this.focusK < 1; // Kamerafahrt zum Monitor: voll flüssig, sonst hinkt die Seite darauf hinterher
     const minMs = !document.hasFocus() ? 140 : menu && !drive ? 30 : 0; this.throttled = minMs > 0;
     this.frameMs = Math.max(minMs, this.capMs || 0); // dazu die Bildraten-Grenze aus den Einstellungen
     if (!this.frameGate(now, this.frameMs)) return;
+    this.fpsTick(now);
     this.renderFrame();
   }
 
@@ -2387,6 +2498,7 @@ export class World {
     const camera = this.camera;
     camera.updateMatrixWorld();
     for (const glow of glows) {
+      if (!glow.visible) continue;
       const depth = -glow.getWorldPosition(tmpV).applyMatrix4(camera.matrixWorldInverse).z;
       // Maximal 12 % der Bildhöhe, auch direkt unter der Lampe.
       const size = THREE.MathUtils.clamp(.24 * depth / camera.projectionMatrix.elements[5], 0, .30);
@@ -2398,11 +2510,17 @@ export class World {
     this.updateBulbGlows();
     this.vmCam.position.copy(this.camera.position); this.vmCam.quaternion.copy(this.camera.quaternion);
     deviceShadows(this.farm ? { quality: this.quality, camera: this.camera, entries: this.farm.details } : this); updateShadows(this);
+    if (this.deviceLights) {
+      floorView.mirrorOn.value = 0;
+      if (this.deviceLights.spill) this.deviceLights.spill.visible = !this.empire && !this.heatMode;
+      this.deviceLights.spillMat.uniforms.power.value = this.pw ?? 1;
+    }
     this.probes.update(this);
     if (this.warmRoom && this.scene.environment && !this.empire) {
       this.compileRoom(this.room.root);
       this.room.warmQuality = this.quality; this.warmRoom = false;
     }
+    this.floorReflection?.render(this);
     for (const e of (this.farm?.details || this.entries).values()) if (e.devCable && e.group.isLOD) {
       // Dünne Gerätekabel auch im ersten Bild nach dem Wechsel nur in der Nähe zeigen.
       const far = e.group.levels[2].distance * this.camera.zoom;
@@ -2420,6 +2538,7 @@ export class World {
       this.directGrade.render(r);
     } else {
       this.handPass.enabled = this.vm.root.visible; this.smaa.enabled = !monitor;
+      this.deviceLights?.exhaust(this,this.gtao.copyMaterial.uniforms);
       this.composer.render();
     }
   }
@@ -2435,10 +2554,10 @@ export class World {
     else f = t < 0.4 ? (Math.sin(t * 64 + 0.5) > -0.2 ? Math.min(1, 0.3 + t * 2) : EMERG) : 1;
     if (this.t < this.betrieb.flickerUntil && Math.sin(this.t * 71) > 0) f *= .18;
     if (f === this.pw && this.lampFac === this.room) return; this.pw = f;
-    this.lampBase ||= new Map();
+    this.lampBase ||= new WeakMap();
     if (!this.lampMats || this.lampFac !== this.room) { // Lampen-Materialien des Raums (Röhren, Schirme, Glühbirnen) und Geräte-Leuchten
       this.lampFac = this.room; const set = new Set([M.tube(), M.lampShade(), M.ledWhite(), M.ledBlue(), M.ledRed(), M.screen()]);
-      this.room?.root.traverse((o) => { for (const m of [].concat(o.material || [])) if (/^(bareBulb|fairyBulb|basementBulb)$/.test(m.name)) set.add(m); });
+      this.room?.root.traverse((o) => { for (const m of [].concat(o.material || [])) if (/^(bareBulb|fairyBulb|basementBulb|basementBulbUltra)$/.test(m.name)) set.add(m); });
       this.lampMats = [...set];
     }
     for (const m of this.lampMats) { if (!this.lampBase.has(m)) this.lampBase.set(m, m.emissiveIntensity); m.emissiveIntensity = this.lampBase.get(m) * f; }
@@ -2480,7 +2599,7 @@ export class World {
     this.scene.environmentIntensity = 0.25 + day * 0.2;
     // Aufenthaltsort (Raum, Treppenhaus, verstaubter Keller)
     { const a = this.amb; this.hemi.intensity *= a.hemi; this.sun.intensity *= a.sun; this.moon.intensity *= a.moon; this.scene.environmentIntensity *= a.env; }
-    const pw = this.pw ?? 1, shut = !!this.room?.windowless; // Sicherung raus: Raumlampen flackern und gehen aus (updatePower), Fenster und Treppenhaus bleiben
+    const pw = this.pw ?? 1, shut = !!this.room?.windowless && !this.room.openRoof?.visible; // Oberlichter bleiben auch bei Stromausfall hell
     const dark = (1 - pw) * (shut ? 1 : 1 - Math.min(1, day * 2)); // abends fehlt auch das Streulicht der Lampen; ohne Fenster (Werkstatt, Halle, RZ) auch tagsüber
     this.hemi.intensity *= 1 - 0.7 * dark; this.scene.environmentIntensity *= 1 - 0.7 * dark;
     if (shut) { this.sun.intensity *= 1 - 0.85 * dark; this.moon.intensity *= 1 - 0.85 * dark; } // ohne Schatten (Stufe niedrig) schiene die Sonne sonst durchs Dach
@@ -2492,10 +2611,18 @@ export class World {
     const emerg = Math.max(0, 1 - pw * 2.5); // Notlicht über dem Ausgang: nur ohne Strom (Akku)
     if (this.room?.shafts?.visible) {
       const u = this.room.shafts.userData.lightUniforms; u.time.value = this.t; u.light.value.set(pw, day);
+      if (u.sunSlope) {
+        const sun=this.sun, height=def.h/Math.max(1,sun.position.y-sun.target.position.y);
+        u.sunSlope.value.set(sun.target.position.x-sun.position.x,sun.target.position.z-sun.position.z)
+          .multiplyScalar(height).clampLength(0,def.h*1.6);
+        u.sunSlope.value.x-=1.25; u.sunSlope.value.y-=2.2;
+      }
+      const panes = this.room.shafts.userData.panes;
+      if (panes) panes.color.setRGB(.055+2.5*day,.07+2.32*day,.10+2.05*day);
     }
     if (this.empire) return;
     if (this.trackLamps && Math.abs(this.camera.position.x-this.lampX) + Math.abs(this.camera.position.z-this.lampZ) > 2) assignLamps(this);
-    this.roomLights?.forEach((l, i) => { const L = this.lightSpecs[i]; if (L) l.intensity = L.kind === 'emerg' ? L.intensity * emerg : L.intensity * (L.kind === 'window' ? winK : lampK) * (L.kind === 'hall' ? this.lk.hall : this.lk.room) * (L.kind === 'room' ? pw : 1); });
+    this.roomLights?.forEach((l, i) => { const L = this.lightSpecs[i]; if (L) l.intensity = L.kind === 'emerg' ? L.intensity * emerg : l.userData.output * (L.kind === 'window' ? winK : lampK) * (L.kind === 'hall' ? this.lk.hall : this.lk.room) * (L.kind === 'room' ? pw : 1); });
   }
 
   // Großer Bildschirm im Rechenzentrum

@@ -189,7 +189,7 @@ export const SCENARIOS_WELT = [
       t.check(!r.text && !r.number, 'Textfelder schlucken Tasten weiter');
       const k0 = await t.hw(() => { const { world } = window.__hw; world.startPlacement('tower'); return { keys: (document.getElementById('keys')?.innerText || '').replace(/\s+/g, ' ').trim(), hint: (document.getElementById('hint')?.innerText || '').replace(/\s+/g, ' ').trim() }; });
       t.check(/Esc\s*Abbrechen/.test(k0.keys) && !/Menü/.test(k0.keys), `Aufstellen: Tastenleiste „Esc Abbrechen“ statt „Esc Menü“ („${k0.keys}“)`);
-      t.check(/Rechtsklick\/Esc = abbrechen/.test(k0.hint), `Aufstellen: oben steht, was Esc tut („${k0.hint}“)`);
+      t.check(/Klick setzen/.test(k0.hint), `Aufstellen: oben steht kurz, wie man setzt; Esc steht in der Tastenleiste („${k0.hint}“)`);
       await t.shot('aufstellen-tasten');
       const e = await t.hw(() => { const { world, ui } = window.__hw; const before = !!world.placing; document.body.dispatchEvent(new KeyboardEvent('keydown', { code: 'Escape', key: 'Escape', bubbles: true, cancelable: true })); return { before, after: !!world.placing, paused: !!ui.paused, keys: (document.getElementById('keys')?.innerText || '').replace(/\s+/g, ' ').trim() }; });
       t.check(e.before && !e.after && !e.paused, `Esc beim Aufstellen bricht nur ab (${JSON.stringify(e)})`);
@@ -197,7 +197,7 @@ export const SCENARIOS_WELT = [
       // Verschieben (Inspektor → Verschieben): dieselbe Leiste, echtes Esc bricht ab, der PC steht wieder da
       await t.wait(500);
       const mv = await t.hw(() => { const { world, game } = window.__hw, o = game.facObjects('kinder').find((x) => x.type === 'tower'); world.startPlacement('tower', o.uid); return { uid: o.uid, x: o.x, z: o.z, keys: (document.getElementById('keys')?.innerText || '').replace(/\s+/g, ' ').trim(), hint: (document.getElementById('hint')?.innerText || '').replace(/\s+/g, ' ').trim() }; });
-      t.check(/Esc\s*Abbrechen/.test(mv.keys) && /Rechtsklick\/Esc = abbrechen/.test(mv.hint), `Verschieben: „Esc Abbrechen“, oben „Rechtsklick/Esc = abbrechen“ („${mv.keys}“ · „${mv.hint}“)`);
+      t.check(/Esc\s*Abbrechen/.test(mv.keys), `Verschieben: „Esc Abbrechen“ in der Tastenleiste („${mv.keys}“ · „${mv.hint}“)`);
       await t.press('Escape'); await t.wait(200); await t.advance(50);
       const mv2 = await t.hw((u) => { const { world, game, ui } = window.__hw, o = game.findObj(u); return { placing: !!world.placing, paused: !!ui.paused, x: o.x, z: o.z, vis: !!world.entries.get(u)?.group.visible, keys: (document.getElementById('keys')?.innerText || '').replace(/\s+/g, ' ').trim() }; }, mv.uid);
       t.check(!mv2.placing && !mv2.paused && mv2.x === mv.x && mv2.z === mv.z && mv2.vis, `Echtes Esc beim Verschieben: abgebrochen, PC am alten Platz, keine Pause (${JSON.stringify(mv2)})`);

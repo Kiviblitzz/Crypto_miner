@@ -5,6 +5,11 @@ const ROOM_FURNITURE = [
   'pipe_valve', 'turbine_housing', 'roller_door', 'washing_machine', 'boiler', 'bookshelf', 'rug',
   'trash_bin', 'pizza_boxes', 'drinks_crate', 'bicycle', 'drying_rack', 'tool_cabinet', 'solder_station',
   'parts_drawers', 'stool', 'coffee_machine', 'wall_clock', 'ceiling_lamp',
+  'cooler_crac', 'drycooler', 'fridge_drinks', 'plant', 'shelf_heavy', 'extension_reel', 'sofa',
+  'forklift', 'pallet_rack', 'barrel_set', 'floor_vent_tile', 'pdu_cabinet',
+  'exit_sign', 'cctv_camera', 'hof_fassade', 'pipe_bundle', 'safety_board',
+  'gewerbe_panorama', 'poster_set', 'wall_shelf_books', 'ceiling_fan', 'whiteboard',
+  'vending_machine', 'light_well',
 ];
 const MODELS = {
   rig: { tower: 'pc_tower', crate: 'rig_crate', frame6: 'rig_frame6', frame8: 'rig_frame8', frame12: 'rig_frame12' },

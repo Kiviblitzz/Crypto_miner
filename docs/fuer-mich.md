@@ -91,7 +91,7 @@ tools\blender\.venv\Scripts\python.exe tools\blender\build.py --all
 
 **Schnellere Tests.** Mit `PLAYTEST_GPU=1` laufen die Browser-Tests auf der echten Grafikkarte statt auf Software-Rendering. Der volle Lauf dauert damit rund 8 Minuten statt über einer Stunde. Ohne die Variable bleibt alles wie vorher.
 
-**Welle 1** (jeder Worker an eigenen Dateien, Stand 16:45 Uhr):
+**Welle 1** (jeder Worker an eigenen Dateien, Stand 17:30 Uhr):
 
 | Brief | Worker | Stand |
 |---|---|---|
@@ -125,7 +125,7 @@ tools\blender\.venv\Scripts\python.exe tools\blender\build.py --all
 | 28 Ladeanzeige beim Start | Sol | fertig, geprüft: 4 Browser-Tests grün |
 | 29/30 Kabel in großen Räumen, Fjord-Drähte, Startblick | Sol | fertig, geprüft: 13 Browser-Tests grün, Bilder angesehen |
 | 31 Große Farmen flüssig (gleiche Geräte werden gemeinsam gezeichnet) | Astra | fertig, geprüft: 3.000 Miner im Fjord 2,3 ms je Bild statt 40,9 ms |
-| 31b Shader der neuen Zeichenart vorwärmen | Astra | läuft |
+| 31b Shader der neuen Zeichenart vorwärmen | Astra | fertig, geprüft: 6 Technik-Tests grün |
 | 32 Temperatur mit Richtung („28 °C ↑“) | Sol | fertig, geprüft: 13 Browser-Tests grün |
 | 33 Fjord-Panorama vor den Fenstern (neues Modell) | Sol | fertig, geprüft: 7 Browser-Tests grün, Bild angesehen |
 | 34 Börsen-Fenster springt nicht mehr | Sol | fertig, geprüft: 6 Browser-Tests grün |
@@ -133,7 +133,16 @@ tools\blender\.venv\Scripts\python.exe tools\blender\build.py --all
 | 36 Auto-Betrieb: Geräte laufen erst an, Pause erst bei echten 38 °C | Astra | fertig, geprüft: 239 Node-Tests grün, Langlauf unverändert |
 | 37a Funde der zweiten Spielrunde (Überlast-Warnung beim Aufstellen, HUD oben links, Geräte-Fenster, Shop) | Sol | fertig, geprüft: 30 von 32 Browser-Tests grün, Rest in Brief 38 |
 | 37b Anzeige wächst mit der Auflösung (1080p ×1,4, 1440p ×1,9, Regler in den Einstellungen) | Sol | fertig, geprüft: 4 Browser-Tests grün, Bilder angesehen |
-| 38 Hitze-Pause melden, Wärmebild mit festen Farben, Abzeichen, große Auflösung | Sol | läuft |
+| 38 Hitze-Pause melden, Wärmebild mit festen Farben, Abzeichen, große Auflösung | Sol | fertig, geprüft: 30 Browser-Tests grün |
+| 39 Optik-Funde (Bodenkabel, Rack-Lichter, Regal zeigt acht Geräte, Kellertür, Deniz) | Sol | fertig, geprüft: 21 Browser-Tests grün, Bilder angesehen |
+| 40 Sim-Fehlerjagd (49 neue Randfall-Tests, sieben Fehler behoben) | Astra | fertig, geprüft; eine Korrektur nehme ich zurück (40b) |
+| 40b Tagesabschluss zurück auf die geeichte Abrechnung, Absturz beim Tageswechsel | Astra | fertig, geprüft: Langlauf exakt auf den Referenzwerten, 5 Browser-Tests grün |
+| 41 Grafik-Runde: Stufe „Ultra“, Schatten, Spiegelungen, Dunst, Oberflächen (dein Wunsch von 17:20 Uhr) | Astra | fertig, geprüft: 60-fps-Messung und 19 Browser-Tests grün, Bilder angesehen; den Dunst habe ich danach von 16 % auf 7 % gesenkt (war milchig) |
+| 42 Räume reicher einrichten (alle sechs Standorte) | Sol | fertig, geprüft: 20 Browser-Tests grün, Bilder angesehen |
+| 42b Zehn neue Modelle in die Räume stellen | Sol | fertig, geprüft: 19 Browser-Tests grün, Bilder angesehen |
+| 42c Sieben weitere Modelle in die Räume stellen (Hofblick, Poster, Ventilator, Automat) | Sol | fertig, geprüft: 20 Browser-Tests grün, Bilder angesehen |
+| 43 Zehn neue Modelle (Gabelstapler, Palettenregal, Fässer, Hof-Fassade u. a.) | Sol | fertig, geprüft: Manifest 100 GLBs, Vorschauen angesehen |
+| 44 Sieben weitere Modelle (Gewerbehof-Panorama, Poster, Deckenventilator u. a.) | Sol | fertig, geprüft: Manifest 107 GLBs, Vorschauen angesehen |
 
 **Balance.** Die erste Fassung der neuen Simulation war viel zu hart: Der vorsichtige Test-Spieler kam nie in die Halle und endete mit Schulden. Ursache: Die Planung pausierte PCs wegen Hitze, die das Wärmefeld gar nicht anzeigte. Nach der Korrektur (Brief 01b) liegt der Langlauf wieder auf dem alten Niveau:
 
@@ -146,9 +155,9 @@ tools\blender\.venv\Scripts\python.exe tools\blender\build.py --all
 
 **Eigene Sichtung des Renderings (hohe Stufe, echte Grafikkarte).** Werkstatt, Halle und Keller sehen deutlich besser aus als vorher. Mängel, die gerade behoben werden (Brief 02b): Wohnung am Tag zu dunkel, Rauschmuster auf Blech und Alu der neuen Modelle, Metall zu dunkel.
 
-**Modelle.** 90 GLB-Dateien, zusammen rund 13 MB (Budget 25 MB), jede mit drei Detailstufen. Liste mit Dreiecken und Lizenz: `docs/assets.md`. Bilder: `docs/img/umbau/modelle/`.
+**Modelle.** 107 GLB-Dateien, zusammen rund 15 MB (Budget 25 MB), jede mit drei Detailstufen. Liste mit Dreiecken und Lizenz: `docs/assets.md`. Bilder: `docs/img/umbau/modelle/`.
 
-**Commits.** `ddcf75c` Zwischenstand Welle 1, `0980007` Welle 2, `caeb9d1` Feinschliff nach den Spieler-Funden, `84aaea7` Feinschliff 2 (alle nicht gepusht).
+**Commits.** `ddcf75c` Zwischenstand Welle 1, `0980007` Welle 2, `caeb9d1` Feinschliff nach den Spieler-Funden, `84aaea7` Feinschliff 2, `3d33923` Backlog (große Farmen, Auto-Betrieb, Anzeige-Skalierung), dazu der Abschluss-Commit der Grafik-Runde (alle nicht gepusht).
 
 **Kritischer Spieler (14:40–14:53 Uhr).** Ein eigener Test-Spieler hat den Stand durchgespielt und 15 Funde gemeldet (Bericht: `playtest-out/vertreter-bericht.md`). Zwei waren wichtig (Knopf „Verkaufen“ abgeschnitten, zwei Fähigkeiten ohne Symbol), der Rest mittel bis klein. Alle 15 sind vergeben, 14 sind behoben und geprüft, „Wärme springt“ läuft noch.
 
@@ -162,6 +171,31 @@ tools\blender\.venv\Scripts\python.exe tools\blender\build.py --all
 **Große Farmen (16:35 Uhr, RX 6800, hohe Stufe).** Vorher brauchte der Fjord mit 3.000 Minern 40,9 ms je Bild (rund 22 Bilder je Sekunde) und 2.939 Draw-Calls. Jetzt 2,3 ms. In der Nähe bleibt jedes Gerät ein Einzelmodell mit Lüfter und Leuchten, in der Ferne zeichnet das Spiel gleiche Geräte gemeinsam. Eigene Messung um 16:55 Uhr mit 7.200 Minern (mehr, als der Standort fasst): 4–5 ms je Bild, rund 500 Draw-Calls, 0,6 Mio Dreiecke. Das Budget (1.000 Draw-Calls, 1,5 Mio Dreiecke) hält.
 
 **Kritischer Spieler, Runde 2 (16:10 Uhr).** Die Funde der ersten Runde sind behoben. 12 neue Funde (Bericht: `playtest-out/vertreter-bericht-2.md`), zwei davon wichtig: Miner schliefen im kalten Keller sofort mit „zu heiß“ ein, und beim Aufstellen warnte nichts vor Überlast. Beide sind behoben (Briefs 36 und 37a). Noch offen aus dieser Runde: Regal zeigt zwei Geräte bei acht Inhalt, Kellertür halb durchsichtig, keine Lichter im Rack des Rechenzentrums, Deniz steht beim Ankommen direkt vor der Kamera.
+
+**Deine Nachrichten von 17:20 Uhr.** „Schöner, aber mindestens 60 Bilder je Sekunde auf deinem Rechner“: Seitdem läuft die Grafik-Runde (Briefs 41–43). Maßstab ist jetzt die RX 6800 bei 2560×1440, nicht mehr die GTX 1060 aus dem ersten Budget. „Neue Technik laden, wenn sie hilft, zum Beispiel das 100-mal schnellere Blender“: Ich habe gesucht und keine Blender-Fassung mit so einer Beschleunigung gefunden. Hier läuft bereits Blender 5.3.1 als Python-Modul, die neueste Fassung, die ich kenne. Ich habe deshalb nichts Neues installiert.
+
+**Zurückgenommene Korrektur (17:30 Uhr).** Die Sim-Prüfung hat gefunden, dass stillstehende Geräte am Tag eines Ereignisses trotzdem Ertrag bekommen (abgerechnet wird nach dem Plan des Folgetags). Die Korrektur senkt das Endvermögen der Test-Spieler um 7 bis 17 % und brach drei Browser-Tests. Das Spiel ist auf die alte Abrechnung geeicht, deshalb bleibt sie vorerst. Entscheide du, ob das mit einer neuen Eichung korrigiert werden soll.
+
+**Grafik-Runde, Ergebnis (18:25 Uhr, RX 6800, 2560×1440, Stufe „Ultra“).** Gemessen mit `tech-fps-ultra`, je Ansicht 180 Bilder ohne Bildraten-Bremse. Dein Mindestwert sind 16,6 ms je Bild (60 Bilder je Sekunde).
+
+| Ansicht | Bildabstand im Mittel | langsamste 5 % | entspricht rund |
+|---|---:|---:|---:|
+| Wohnung | 3,6 ms | 5,5 ms | 280 fps |
+| Keller | 4,1 ms | 5,9 ms | 240 fps |
+| Werkstatt | 2,7 ms | 4,3 ms | 370 fps |
+| Halle leer | 6,3 ms | 8,3 ms | 160 fps |
+| Halle nachts mit 600 Minern | 7,6 ms | 8,8 ms | 130 fps |
+| Rechenzentrum | 3,8 ms | 5,8 ms | 260 fps |
+| Fjord leer | 5,6 ms | 6,6 ms | 180 fps |
+| Fjord mit 3.000 Minern | 7,2 ms | 8,7 ms | 140 fps |
+
+Neu auf „Ultra“: weiche Schatten von vier Lampen, Spiegelungen auf den Böden, leichter Dunst mit Lichtstrahlen, Schmutz und Laufspuren auf den Flächen, Lichtschein laufender Geräte, Hitzeflimmern am Auslass, schärferes Bild. „Automatisch“ startet auf deiner Karte mit Ultra und fällt auf „Hoch“ zurück, wenn die 60 nicht gehalten werden. Die Räume haben 17 neue Modelle bekommen (Gabelstapler, Palettenregal, Hof vor dem Wohnungsfenster, Gewerbehof vor Werkstatt und Halle, Poster, Deckenventilator, Automat, Lichtschächte im Keller u. a.).
+
+**Fehlalarm um 18:35 Uhr.** Zwei Start-Tests hingen. Ursache war mein eigener Aufruf (Testlauf ohne Build in einem leeren Ordner), kein Spielfehler.
+
+**Kritischer Spieler, Runde 3.** Gestartet um 17:10 Uhr, durch deine Nachricht um 17:20 Uhr abgebrochen und wegen der Grafik-Runde nicht neu gestartet. Es gibt keinen Bericht.
+
+**Kleiner offener Fund aus der Sim-Prüfung.** Die Morgenkarte nach dem Schlafen liest den Ertrag, bevor die Betriebsstunden der Nacht nachgerechnet sind (`src/ui/ui.js`, `sleepScene`). In einem überlasteten Keller zeigt sie deshalb zu viel an. Nicht behoben.
 
 ## Offene Fragen
 

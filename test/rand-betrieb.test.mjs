@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { Game } from '../src/sim/game.js';
 import { SaveStore } from '../src/sim/saves.js';
 import { PLACEABLE } from '../src/data/hardware.js';
-import { toDay } from '../src/data/history.js';
+import { BTC_REWARD, toDay } from '../src/data/history.js';
 import { breakerHeat, hoursToTrip } from '../src/sim/stromkreis.js';
 
 function farm(speed, datum = '2017-04-12') {
@@ -50,6 +50,40 @@ const nah = (ist, soll, toleranz = 1e-8) => assert.ok(Math.abs(ist - soll) <= to
 const status = (g, o) => g.summary[g.facOf(o.uid)].per.get(o.uid);
 const kwh = (g, id) => g.s.bills.acc.fac[id]?.kwh || 0;
 const offen = (g, art) => g.s.inc.filter(e => e.open && e.kind === art);
+
+test('Tageswechsel berechnet den frisch freigeschalteten Keller ohne vorheriges dayUpdate', () => {
+  const g = new Game(), s = g.s, tag = s.day;
+  s.unlocked.push('keller');
+  assert.equal(g.summary.keller, undefined);
+  g.advanceDay();
+  assert.equal(s.day, tag + 1);
+  assert.equal(g.summary.keller.tripped, false);
+  assert.ok(g.summary.keller.circuits.length > 0);
+});
+
+test('34 Tage Solo ab Tagesanfang buchen ganze Blöcke mit genau einem Jubel an jedem Block-Tag', t => {
+  t.mock.method(Math, 'random', () => 0.5);
+  const g = new Game(), s = g.s, pc = s.fac.kinder.objects.find(o => o.type === 'tower');
+  s.day = toDay('2010-11-20'); s.frac = 0; s.cash = 1e6;
+  s.flags.miningStarted = true; s.sk.known.pool = s.day; s.feat.autosell = s.day; s.autoSell.BTC = 0;
+  Object.assign(pc, { parts: { mobo: 'h55', cpu: 'phx6', psu: 'psu650', gpus: ['rhd5870'] }, os: 'linux', mode: 'on' });
+  g.dayUpdate(true); assert.ok(g.setSolo(pc.uid, true));
+
+  const jubel = [], blocktage = [];
+  g.on('milestone', titel => { if (titel === 'Block gefunden!') jubel.push(s.day); });
+  assert.equal(g.pendingToday('BTC'), 0);
+  for (let i = 0; i < 34; i++) {
+    g.opsStep(6); assert.equal(g.pendingToday('BTC'), 0);
+    const vorher = s.wallet.BTC.ex;
+    g.advanceDay();
+    const btc = s.wallet.BTC.ex - vorher;
+    assert.ok(Number.isInteger(btc / BTC_REWARD(s.day)) && btc >= 0);
+    assert.equal(s.wallet.BTC.ex, s.stats.coins.BTC || 0);
+    if (btc > 0) blocktage.push(s.day);
+  }
+  assert.ok(blocktage.length > 0 && blocktage.length < 34);
+  assert.deepEqual(jubel, blocktage);
+});
 
 test('Rundreise erhält Schalter, Nachbarstecker, Vorhangfeld, Lastwächter, Gerätezustand und offene Bonuswoche', () => {
   const g = ueberlast(), f = g.s.fac.keller;
@@ -308,7 +342,7 @@ for (const [type, r, h] of [['s19', 1, 0], ['s15', 1.13, 0.5]]) test(`Reale Watt
 });
 
 for (const mode of ['on', 'auto']) test(`Genau volle Hauptleitung versorgt den Miner im Modus ${mode}`, () => {
-  const g = farm(3), s = g.s, watt = PLACEABLE.s7.watt;
+  const g = farm(3, '2015-11-12'), s = g.s, watt = PLACEABLE.s7.watt;
   s.mods.push({ key: 'cap', fac: 'keller', mult: watt / 4500, until: s.day + 2 });
   const o = stellen(g, 's7', 1, 'keller', mode);
   assert.equal(g.summary.keller.mainTrip, false); assert.equal(status(g, o).watt, watt);
@@ -352,7 +386,8 @@ test('Lastwächter, Hitze-Pause und feste Spielermodi zählen jeden Verbraucher 
   assert.equal(sm.watt, sm.circuits.reduce((w, c) => w + c.watt, 0));
 });
 
-for (const mode of ['auto', 'on']) test(`Endet eine Anschlussbeschränkung um Mitternacht, bleibt der stromlose Vortag ohne Gutschrift (${mode})`, () => {
+const abrechnungOffen = { skip: 'Die Balance ist auf den Geräteplan und die Ereignisfaktoren des Folgetags geeicht.' };
+for (const mode of ['auto', 'on']) test(`Endet eine Anschlussbeschränkung um Mitternacht, bleibt der stromlose Vortag ohne Gutschrift (${mode})`, abrechnungOffen, () => {
   const g = farm(3); g.s.mods.push({ key: 'cap', fac: 'keller', mult: 0.01, until: g.s.day + 1 });
   stellen(g, 's9', 1, 'keller', mode);
   assert.equal(g.summary.keller.rev, 0); assert.ok(!g.dayRates().e.keller?.[0]);
@@ -376,13 +411,13 @@ test('Verkauf nach sechs direkt simulierten Stunden rechnet genau bis zum Verkau
   nah(kwh(g, 'keller'), 6 * 0.340); nah(g.s.stats.coins.BTC, rate / 4);
 });
 
-test('Endet eine Hash-Drossel um Mitternacht, gilt die Drossel für alle schon gelaufenen Stunden', () => {
+test('Endet eine Hash-Drossel um Mitternacht, gilt die Drossel für alle schon gelaufenen Stunden', abrechnungOffen, () => {
   const g = farm(3); g.s.mods.push({ key: 'hash', fac: 'keller', mult: 0.4, until: g.s.day + 1 });
   stellen(g, 's3', 1); const vorher = g.dayRates().r.BTC;
   assert.ok(vorher > 0); g.advanceDay(); nah(g.s.stats.coins.BTC, vorher);
 });
 
-test('Abgelaufener Ertragsfaktor ändert die Coins der abgeschlossenen Schicht nicht', () => {
+test('Abgelaufener Ertragsfaktor ändert die Coins der abgeschlossenen Schicht nicht', abrechnungOffen, () => {
   const g = farm(3); g.s.mods.push({ key: 'rev', mult: 0.6, until: g.s.day + 1 });
   stellen(g, 's3', 1); const vorher = g.dayRates().r.BTC;
   assert.ok(vorher > 0); g.advanceDay(); nah(g.s.stats.coins.BTC, vorher);

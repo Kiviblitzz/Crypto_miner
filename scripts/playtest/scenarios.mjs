@@ -371,7 +371,7 @@ export const SCENARIOS = [
       });
       t.check(!r.out.length, `alle Ast-Namen im Bild (draußen: ${r.out.join(', ') || '–'})`);
       t.check(!r.under.length, `Hilfezeile verdeckt keinen Ast-Namen (${r.under.join(', ') || '–'})`);
-      t.check(/anklicken/.test(r.foot), `Hilfezeile sagt „anklicken“ (${r.foot})`);
+      t.check(/anklicken|Klick/.test(r.foot), `Hilfezeile sagt, dass man klickt (${r.foot})`);
       await t.shot('baum');
     },
   },

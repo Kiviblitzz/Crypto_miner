@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 
 import { seeded, pbrTile } from './gfx/pbr.js';
+import { bakePatina, roomSurface, surfaceShader } from './gfx/surfaces.js';
 
 const texCache = new Map();
 function canvasTex(key, w, h, draw, { repeat = [1, 1], srgb = true } = {}) {
@@ -69,6 +70,36 @@ export function textTexture(lines, { w = 512, h = 512, bg = '#111', fg = '#fff',
 }
 
 const matCache = new Map();
+const originalMaps = new WeakMap(), bakedSurfaces = new Map();
+let surfaceQuality = 'low';
+function configureSurface(m, type) {
+  const flag = 'HW_' + type;
+  if (!originalMaps.has(m)) originalMaps.set(m,{ color:m.map,rough:m.roughnessMap });
+  const original=originalMaps.get(m);
+  m.map=original.color; m.roughnessMap=original.rough;
+  if (surfaceQuality === 'ultra') {
+    m.defines[flag] = '';
+    m.onBeforeCompile = shader => { detailColor(shader); surfaceShader(shader); };
+  } else {
+    delete m.defines[flag]; m.onBeforeCompile = detailColor;
+    if (surfaceQuality !== 'low' && original.rough?.image.data) {
+      const key=type+'/'+original.rough.id+'/'+(original.color?.id ?? '');
+      if (!bakedSurfaces.has(key)) bakedSurfaces.set(key,bakePatina(type,original.color,original.rough));
+      const maps=bakedSurfaces.get(key); m.map=maps.color; m.roughnessMap=maps.rough;
+    }
+  }
+  m.needsUpdate = true;
+}
+export function setSurfaceQuality(q) {
+  if (q === surfaceQuality) return;
+  surfaceQuality = q;
+  for (const {color,ownsColor,rough} of bakedSurfaces.values()) { if (ownsColor) color.dispose(); rough.dispose(); }
+  bakedSurfaces.clear();
+  for (const [key,m] of matCache) {
+    const type = roomSurface(key);
+    if (type) configureSurface(m,type);
+  }
+}
 function surfaceKind(key, p) {
   if (p.map?.userData.surface) return p.map.userData.surface;
   if (/^(glass|window|fjordGlass)$/.test(key)) return 'gloss';
@@ -122,6 +153,20 @@ export function mat(key, params) {
     if (kind === 'steel' && /steel|stahl|grill/i.test(key)) p.metalness = 1;
   }
   const m = physical ? new THREE.MeshPhysicalMaterial(p) : new THREE.MeshStandardMaterial(p);
+  if (key === 'basementBulbUltra') {
+    m.onBeforeCompile = shader => {
+      shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 bulbPoint;')
+        .replace('#include <begin_vertex>', `#include <begin_vertex>
+          bulbPoint = position/.06;
+          transformed.xz *= 1.0 - .44*smoothstep(.03,.94,bulbPoint.y);
+          transformed.y *= 1.12;`);
+      shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 bulbPoint;')
+        .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+          float facing = max(0.,dot(normal,normalize(vViewPosition)));
+          float core = pow(facing,7.) * exp(-12.*pow(bulbPoint.y+.22,2.));
+          totalEmissiveRadiance *= vec3(.34,.24,.14)*(.4+.6*facing) + vec3(3.2,1.9,.75)*core;`);
+    };
+  }
   if (kind) {
     m.normalScale.setScalar(reliefScale[kind] ?? 0.32);
     if (!p.map) m.defines.HW_DETAIL_COLOR = '';
@@ -130,6 +175,7 @@ export function mat(key, params) {
     if (kind === 'pcb') m.defines.HW_TRACK = '';
     m.onBeforeCompile = detailColor;
   }
+  if (surfaceQuality !== 'low' && roomSurface(key)) configureSurface(m,roomSurface(key));
   m.name = key; m.userData.shared = true; matCache.set(key, m); return m;
 }
 

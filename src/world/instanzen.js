@@ -1,10 +1,31 @@
-import { Color, DynamicDrawUsage, InstancedMesh, Matrix4, Mesh, Sphere, Vector3 } from 'three';
+import { Box3, Color, DynamicDrawUsage, InstancedMesh, Matrix4, Mesh, Sphere, Vector3 } from 'three';
 import { farmModel, lodMat, disposeTree, objectModel, rackStates, updateRackLights } from './models.js';
 import { PLACEABLE } from '../data/hardware.js';
 
 const CELL = 8;
 const DETAIL = 3.2, INDIVIDUAL = 4.1, HYSTERESIS = .6;
 const kinds = new Set(['device', 'rig', 'holder', 'cooling']);
+// Die Fernvorlage markiert den zusätzlichen Statusquader mit Weiß im Emissionsattribut.
+// In den verdichteten Gehäuseflächen können alte Leucht-Ecken über ein ganzes Dreieck reichen.
+export function sizeStatusLed(geometry) {
+  const { position, emis } = geometry.attributes, box = new Box3(), point = new Vector3();
+  const marker = i => emis.getX(i) === 1 && emis.getY(i) === 1 && emis.getZ(i) === 1;
+  for (let i=0; i<position.count; i++) if (marker(i)) box.expandByPoint(point.fromBufferAttribute(position,i));
+  if (box.isEmpty()) return;
+  const center = box.getCenter(new Vector3()), size = box.getSize(new Vector3());
+  const front = box.max.z - Math.min(size.z,.009)/2;
+  for (let i=0; i<position.count; i++) {
+    if (!marker(i)) { emis.setXYZ(i,0,0,0); continue; }
+    point.fromBufferAttribute(position,i).sub(center);
+    position.setXYZ(i,center.x+point.x*Math.min(1,.012/size.x),
+      center.y+point.y*Math.min(1,.009/size.y),front+point.z*Math.min(1,.009/size.z));
+  }
+}
+function rowModel(o) {
+  const model = farmModel(o);
+  if (o.type !== 'rack' && o.type !== 'shelf') for (const g of [model.mid,model.far]) sizeStatusLed(g);
+  return model;
+}
 export const batchDevice = (o, count) => count >= 8 && kinds.has(PLACEABLE[o.type]?.kind);
 const colors = Object.fromEntries(Object.entries({
   on: 0x3ddc84, off: 0x13181a, broken: 0xff2444, hot: 0xff841a, idle: 0xffc53d,
@@ -42,7 +63,7 @@ export function farmOverview(parent, objects, keyOf, sm) {
   }
   for (const list of variants.values()) {
     if (batchDevice(list[0], list.length)) {
-      const { mid, far } = farmModel(list[0]); mid.dispose();
+      const { mid, far } = rowModel(list[0]); mid.dispose();
       far.userData.shared = false; // gehört allein dieser Kartenansicht
       const mesh = new InstancedMesh(far, lodMat(), list.length);
       list.forEach((o, i) => {
@@ -104,7 +125,7 @@ export class FarmInstanzen {
   add(o, key) {
     let model = this.models.get(key);
     if (!model) {
-      model = farmModel(o); model.uses = 0;
+      model = rowModel(o); model.uses = 0;
       model.radius = Math.max(Math.hypot(...PLACEABLE[o.type].size) / 2,
         model.bbox.min.distanceTo(model.bbox.max) / 2 + model.bbox.getCenter(new Vector3()).length());
       this.models.set(key, model);
