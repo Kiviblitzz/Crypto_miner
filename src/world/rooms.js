@@ -1198,25 +1198,40 @@ export function buildRoom(def, opt = {}) { // opt.home: Werkstatt nach dem Umzug
     box(g, .04, .71, .30, M.steel(), -.24, .89, 21.31);
     decor('fire_extinguisher', -.211, 21.31, { y: .95, yaw: quarter });
     B.screens.push({ canvas: scr, tex: sTex, kind: 'dc' });
-    const gitter = [];
+    const gitter = [], teile = [], halter = [];
     B.trays = [6,9.5,13,16.5,20,23].map(z => ({ z, x0: 7.4, x1: w-.6, y: 2.6 }));
     for (const {z,x0,x1,y} of B.trays) {
-      const rail = (width,height,depth,x,base,offset,color) =>
+      const rail = (art,width,height,depth,x,base,offset,color) => {
         gitter.push(colored(boxGeo(width,height,depth,x,base,z+offset),color));
+        teile.push({ art, breite: Math.min(width,height,depth), laenge: Math.max(width,height,depth), oben: base+height });
+      };
       for (const dz of [-.14,.14]) {
-        rail(x1-x0,.065,.02,(x0+x1)/2,y,dz,0xd7ae39);
-
+        rail('Gitterholm',x1-x0,.065,.02,(x0+x1)/2,y,dz,0xd7ae39);
       }
       for (let x=x0; x<=x1; x+=.40) {
         const sprosse = new THREE.PlaneGeometry(.025,.30).rotateX(Math.PI/2).translate(x,y+.008,z);
         gitter.push(colored(sprosse,0x88939c));
       }
-      for (let x=x0+.20; x<x1; x+=5.5) {
-        rail(.05,.035,.30,x,y-.03,0,0x788591);
-        rail(.035,h-y+.03,.035,x,y-.03,.136,0x88939c);
+      const reihe = [], felder = Math.ceil((x1-x0-.4)/6);
+      for (let i=0; i<=felder; i++) {
+        const x = x0+.2 + (x1-x0-.4)*i/felder;
+        // Vor der offenen Klimanische hängt auch das Trassenende an der Decke.
+        const wand = i === felder && (z < 6 || z > 18);
+        reihe.push({ x, art: wand ? 'Konsole' : 'Abhänger' });
+        rail('Querjoch',.06,.06,.36,x,y-.06,0,0x788591);
+        if (wand) {
+          rail('Konsole',w-.14-x,.06,.14,(x+w-.14)/2,y-.06,0,0x788591);
+          rail('Wandplatte',.06,.20,.18,w-.15,y-.10,0,0x88939c);
+        } else {
+          rail('Abhänger',.06,h-y,.06,x,y,.14,0x88939c);
+          rail('Deckenanker',.14,.04,.14,x,h-.04,.14,0x788591);
+        }
       }
+      halter.push(reihe);
     }
-    merged(g,gitter,mat('rzGlasfasertrasse', { vertexColors: true, roughness: .72 }),false);
+    const trasse = merged(g,gitter,mat('rzGlasfasertrasse', { vertexColors: true, roughness: .72 }),false);
+    trasse.userData.haengeteile = teile;
+    trasse.userData.trassenhalter = halter;
     for (let x = 4; x < w; x += 6) for (let z = 3; z < d; z += 6) { const p = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 0.6), M.tube()); p.rotation.x = Math.PI / 2; p.position.set(x, h - 0.02, z); g.add(p); }
     for (let x = 6; x < w; x += 12) for (let z = 8; z < d; z += 10) B.lights.push({ pos: [x, h - 0.6, z], shadow: true, color: 0xdcebff, intensity: 11, dist: 14 });
     // gelochte Bodenplatten-Reihen (Kaltgänge)

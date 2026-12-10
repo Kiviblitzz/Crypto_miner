@@ -62,7 +62,16 @@ export function setupSun(scene, sun) {
         #if NUM_SPOT_LIGHT_SHADOWS >= 4
           if (directLight.color != vec3(0.))
         #endif
-        RE_Direct( directLight,`);
+        RE_Direct( directLight,`)
+      // Freie Punktlichtplätze überspringen, bevor Abstand und BRDF berechnet werden.
+      .replace(/getPointLightInfo\( pointLight,[\s\S]*?RE_Direct\( directLight,[^;]+;/, `
+        #if NUM_DIR_LIGHT_SHADOWS >= 3
+          if (pointLight.color != vec3(0.)) {
+        #endif
+        $&
+        #if NUM_DIR_LIGHT_SHADOWS >= 3
+          }
+        #endif`);
   }
   const lights = [sun];
   for (let i = 1; i < 3; i++) {
@@ -89,8 +98,8 @@ export function shadowQuality(world) {
     .map(l => ({ kind: 'room', ceilingHalo: true, pos: [l.pos[0], world.def.h - .42, l.pos[2]], color: l.color,
       intensity: l.intensity * ceilingScale, dist: l.dist })) : [];
   world.monitorSpec = ceilingScale ? monitorLightSpec(world) : null;
-  // Gleiche zwei Plätze auf beiden Seiten der Haustreppe, auch im verstaubten Keller.
-  world.accentCount = ceilingScale ? (style === 'workshop' ? 3 + Number(!!world.monitorSpec) : 2) : 0;
+  // Drei Deckenhöfe und der Monitor teilen an allen Standorten dasselbe Shaderlayout.
+  world.accentCount = hi ? 4 : 0;
   if (world.roomLights.filter(l => l.isSpotLight).length !== spots) {
     for (const l of world.roomLights) {
       l.removeFromParent(); l.target?.removeFromParent(); l.dispose();
@@ -195,7 +204,7 @@ export function assignLamps(w) {
   w.trackLamps = all.length > baseCount || candidates.length > count;
   if (w.accentCount) {
     specs.length = baseCount;
-    const ceilingCount = w.accentCount - Number(!!w.monitorSpec);
+    const ceilingCount = 3;
     specs.push(...w.ceilingSpecs.sort((a,b) => distance(a)-distance(b)).slice(0,ceilingCount));
     if (w.monitorSpec) specs.push(w.monitorSpec);
     if (w.ceilingSpecs.length > ceilingCount) w.trackLamps = true;

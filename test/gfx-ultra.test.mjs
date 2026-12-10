@@ -69,7 +69,7 @@ test('Vier nächste Lampen behalten ihre Karten und Hoch bekommt sein altes Budg
   w.facilityLights=[specs[2]]; assignLamps(w);
   assert.deepEqual(spots.map(l=>l.shadow.mapSize.x).sort((a,b)=>a-b),[1,1,1,2048]);
   w.quality='high'; shadowQuality(w); assignLamps(w);
-  assert.equal(w.roomLights.length,7); assert.equal(w.roomLights.filter(l=>l.castShadow).length,2);
+  assert.equal(w.roomLights.length,11); assert.equal(w.roomLights.filter(l=>l.castShadow).length,2);
   assert.equal(w.roomLights[0].shadow.mapSize.x,1024); assert.equal(w.suns[0].shadow.mapSize.x,2048);
   assert.ok(spots.every(l=>!l.parent));
 });

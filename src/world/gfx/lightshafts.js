@@ -50,7 +50,10 @@ export function lightShafts(def, lights, ultra = false) {
   if (!sources.length) return null;
   const group = new THREE.Group(), geos = [], motes = [], sun = [], random = seeded(def.id);
   const uniforms = { time:{value:0}, light:{value:new THREE.Vector2(1,1)} };
-  if (roof) uniforms.sunSlope={value:new THREE.Vector2()};
+  if (ultra) {
+    uniforms.sunSlope = { value:new THREE.Vector2() };
+    uniforms.invRoomHeight = { value:1/def.h };
+  }
   const shared = { uniforms, transparent:true, depthWrite:false, blending:THREE.AdditiveBlending, fog:false };
   if (ultra) Object.assign(shared,{ blending:THREE.CustomBlending, blendSrc:THREE.DstAlphaFactor, blendDst:THREE.OneFactor,
     blendSrcAlpha:THREE.ZeroFactor, blendDstAlpha:THREE.OneFactor });
@@ -68,8 +71,8 @@ export function lightShafts(def, lights, ultra = false) {
     }
   }
   const header = 'attribute float daylight; uniform vec2 light; uniform float time; varying float power;' +
-    (roof ? 'uniform vec2 sunSlope;' : '');
-  const bend = roof ? `p.xz += sunSlope*clamp(1.-p.y/${Number(def.h).toFixed(3)},0.,1.);` : '';
+    (ultra ? 'uniform vec2 sunSlope; uniform float invRoomHeight;' : '');
+  const bend = ultra ? 'p.xz += sunSlope*clamp(1.-p.y*invRoomHeight,0.,1.);' : '';
   const beam = new THREE.Mesh(mergeGeometries(geos), new THREE.ShaderMaterial({ ...shared, side:THREE.FrontSide,
     vertexShader: header + `varying vec2 tile; varying vec3 n, eye; void main(){
       tile=uv; power=mix(light.x,light.y,daylight); vec3 p=position; ${bend}

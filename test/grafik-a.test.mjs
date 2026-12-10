@@ -52,7 +52,7 @@ test('Deckenhöfe behalten ihre Lichtplätze bei Kamerawechsel und Stromausfall'
       const halos = w.scene.children.filter(l => l.isPointLight && l.intensity && l.position.y === w.def.h - .42);
       const active = quality === 'ultra' || quality === 'high';
       assert.equal(halos.length, active && factor ? Math.min(count, 3) : 0, id + quality);
-      assert.equal(ids.length, (quality === 'ultra' ? 9 : 7) + (active && factor ? (id === 'werkstatt' ? 3 : 2) : 0));
+      assert.equal(ids.length, (quality === 'ultra' ? 9 : 7) + (active ? 4 : 0));
       for (const l of halos) {
         const night = { kinder: .25, werkstatt: .32 }[id] ?? 1;
         assert.ok(Math.abs(l.intensity - 3 * factor * 1.35 * night) < 1e-8);
@@ -97,9 +97,9 @@ test('Wohnung und Keller teilen Lichtplätze, große Räume und kleine Stufen ge
   w.room.screens = [{ kind: 'pc', mesh }];
   shadowQuality(w); assignLamps(w);
   const house = w.roomLights.slice();
-  assert.equal(house.length, 11);
-  for (const [id, quality, count] of [['keller', 'ultra', 11], ['halle', 'ultra', 9],
-    ['werkstatt', 'high', 10], ['werkstatt', 'medium', 7], ['kinder', 'ultra', 11]]) {
+  assert.equal(house.length, 13);
+  for (const [id, quality, count] of [['keller', 'ultra', 13], ['halle', 'ultra', 13],
+    ['werkstatt', 'high', 11], ['werkstatt', 'medium', 7], ['kinder', 'ultra', 13]]) {
     w.facId = id; w.def = FACILITY[id]; w.quality = quality;
     w.room.screens = id === 'kinder' ? [{ kind: 'pc', mesh }] : [];
     shadowQuality(w); assignLamps(w); w.updateDaylight(22 / 24);

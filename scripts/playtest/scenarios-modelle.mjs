@@ -239,6 +239,34 @@ const figurStand = t => t.hw(() => {
   return { asset: p.userData.asset ?? null, skelett, knochen, kapseln, getroffen: world.aim?.prop?.npc === p };
 });
 
+export function rackLichtstand(ids, { game, world: w } = window.__hw) {
+  let racks = 0, green = 0, blue = 0, strips = 0, lit = 0;
+  for (const id of ids) {
+    const geo = w.entries.get(id)?.group.rackLamps?.geometry;
+    if (!geo) continue;
+    racks++;
+    const { emis, position, normal } = geo.attributes, { start, count } = geo.drawRange;
+    const end = Math.min(start + count, geo.index?.count ?? position.count);
+    const rows = new Set();
+    let inner = false, strip = start > 0 && end - start === 6;
+    for (let j = start; j < end; j++) {
+      const i = geo.index ? geo.index.getX(j) : j, g = emis.getY(i);
+      const running = g > 2 && g > emis.getX(i) && g > emis.getZ(i);
+      strip &&= running;
+      if (start === 0) {
+        // Eine grüne Oberkante je Einschub, unabhängig von dessen Dreieckszahl.
+        if (running && normal.getY(i) > .9) rows.add(position.getY(i));
+        if (emis.getZ(i) > Math.max(g, emis.getX(i))) inner = true;
+      }
+    }
+    green += rows.size;
+    blue += Number(inner);
+    strips += Number(strip);
+    if (emis.array.some(v => v !== 0)) lit++;
+  }
+  return { racks, green, blue, strips, lit, watt: game.summary.rz.watt };
+}
+
 export const SCENARIOS_MODELLE = [
   {
     name: 'glb-tower', title: 'Tower aus Blender mit drehenden Lüftern innerhalb des Rasterfelds',
@@ -701,35 +729,30 @@ export const SCENARIOS_MODELLE = [
         w.player.lookAtPoint(16.5, 8.5); w.player.apply();
         return s.fac.rz.objects.map(o => o.uid);
       });
-      const count = () => t.hw(ids => {
-        const { game, world: w } = window.__hw;
-        let green = 0, blue = 0, total = 0;
-        for (const id of ids) {
-          const lamps = w.entries.get(id)?.group.getObjectByName('Rackleuchten');
-          const em = lamps?.geometry.attributes.emis;
-          if (!em) continue;
-          for (let i = 0; i < em.count; i += 24) {
-            if (em.getY(i) > 2) green++;
-            if (em.getZ(i) > em.getY(i)) blue++;
-            if (em.getX(i) || em.getY(i) || em.getZ(i)) total++;
-          }
-        }
-        return { green, blue, total, watt: game.summary.rz.watt };
-      }, uids);
+      const count = () => t.hw(rackLichtstand, uids);
       await t.page.waitForFunction(() => Number(getComputedStyle(document.getElementById('fade')).opacity) < .02);
       await t.advance(16);
       await t.shot('rack-an');
       const on = await count();
-      t.check(on.watt > 0 && on.green === 96 && on.blue === 8, `${on.green} grüne Einschübe und ${on.blue} blaue Innenflächen bei ${Math.round(on.watt)} W`);
+      t.check(on.watt > 0 && on.green === 96 && on.blue === 8 && on.strips === 0, `${on.green} grüne Einschübe und ${on.blue} blaue Innenflächen bei ${Math.round(on.watt)} W`);
+      await t.hw(() => {
+        const w = window.__hw.world;
+        w.player.setPose(16.75, 23.5, 0, -.05); w.player.lookAtPoint(16.75, 9.5); w.player.apply();
+        w.renderFrame();
+      });
+      const far = await count();
+      t.check(far.strips === 8 && far.green === 0 && far.blue === 0, `${far.strips} grüne Fernstreifen für acht laufende Racks`);
       await t.hw(() => {
         const { game, world: w } = window.__hw;
         for (const o of game.facObjects('rz')) o.mode = 'off';
         game.dayUpdate(true); w.updateStatus();
+        w.player.setPose(14.75, 15, 0, -.05); w.player.lookAtPoint(16.5, 8.5); w.player.apply();
       });
       await t.advance(16);
       await t.shot('rack-aus');
       const off = await count();
-      t.check(off.total === 0, `${off.total} leuchtende Flächen nach dem Ausschalten`);
+      t.check(off.racks === 8 && off.lit === 0 && off.watt === 0,
+        `${off.lit} von ${off.racks} Racks mit Restlicht in Nah- oder Fernstufe bei ${Math.round(off.watt)} W`);
     },
   },
   {

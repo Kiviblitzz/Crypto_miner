@@ -355,6 +355,15 @@ export class World {
     if (this.dustPts) this.dustPts.visible = !lo;
     document.body.classList.toggle('lowfx', lo);
     this.resize();
+    if (changed && !lo) {
+      // Im Sitzen ist Grade der letzte Pass. Beide Ziele verwenden eine Szene ohne Raumlicht.
+      const oldTarget = r.getRenderTarget(), quad = new THREE.Mesh(new THREE.BufferGeometry(), this.grade.material);
+      try {
+        r.setRenderTarget(null); r.compile(quad, this.camera);
+        r.setRenderTarget(this.composer.readBuffer); r.compile(quad, this.camera);
+        if (hi) { quad.material = this.gtao.copyMaterial; r.compile(quad, this.camera); }
+      } finally { r.setRenderTarget(oldTarget); quad.geometry.dispose(); }
+    }
     if (changed && this.room && this.hoff && !this.empire) {
       this.probes.update(this); this.prewarmHouse();
     }
@@ -639,17 +648,6 @@ export class World {
         r.setRenderTarget(mirror.target);
         r.compile(mirror.scene,mirror.camera);
         r.compile(this.deviceLights.reflected,mirror.camera,mirror.scene);
-        // Posteffekte verwenden einen eigenen Szenenzustand ohne Raumlicht. Beim Sitzen
-        // ist die Farbstimmung der letzte Pass und schreibt direkt auf den Bildschirm.
-        const grade = new THREE.Mesh(geo,this.grade.material);
-        r.setRenderTarget(this.composer.readBuffer);
-        r.compile(new THREE.Mesh(geo,this.gtao.copyMaterial),this.camera);
-        r.compile(grade,this.camera);
-        r.setRenderTarget(null); r.compile(grade,this.camera);
-        r.setRenderTarget(this.composer.readBuffer);
-      }
-      if (this.fjordOutside && this.outside === this.fjordOutside && root !== this.scene) {
-        r.compile(this.outside, this.camera, this.scene);
       }
       if (low) {
         // Die Raumaufnahme nutzt auch auf „niedrig“ ein lineares Zwischenziel.
@@ -684,8 +682,10 @@ export class World {
     } catch (e) { /* nur Vorwärmen */ }
     r.setRenderTarget(prevRT); this.glow.enabled = glow.on; this.glow.selectedObjects = glow.sel;
     this.scene.remove(tmp); for (const p of parts) tmp.remove(p);
-    if (ready) built.room.warmQuality = this.room.warmQuality = this.quality;
-    this.shadowReset = this.shadowDirty = true; this.warmRoom = !ready;
+    if (ready) built.room.warmQuality = this.quality;
+    this.warmRoom = !ready || !!this.buildQueue?.length || !!this.cablesLeft;
+    if (!this.warmRoom) this.room.warmQuality = this.quality;
+    this.shadowReset = this.shadowDirty = true;
     this.prewarmMs = performance.now() - t0;
   }
 
@@ -2601,8 +2601,8 @@ export class World {
       this.deviceLights.spillMat.uniforms.power.value = this.pw ?? 1;
     }
     this.probes.update(this);
-    if (this.warmRoom && this.scene.environment && !this.empire) {
-      this.compileRoom(this.room.root);
+    if (this.warmRoom && this.scene.environment && !this.empire && !this.buildQueue?.length && !this.cablesLeft) {
+      this.compileRoom(this.scene);
       this.room.warmQuality = this.quality; this.warmRoom = false;
     }
     this.floorReflection?.render(this);
@@ -2717,7 +2717,7 @@ export class World {
     const emerg = Math.max(0, 1 - pw * 2.5); // Notlicht über dem Ausgang: nur ohne Strom (Akku)
     if (this.room?.shafts?.visible) {
       const u = this.room.shafts.userData.lightUniforms; u.time.value = this.t; u.light.value.set(pw, day);
-      if (u.sunSlope) {
+      if (this.room.shafts.userData.panes) {
         const sun=this.sun, height=def.h/Math.max(1,sun.position.y-sun.target.position.y);
         u.sunSlope.value.set(sun.target.position.x-sun.position.x,sun.target.position.z-sun.position.z)
           .multiplyScalar(height).clampLength(0,def.h*1.6);

@@ -134,15 +134,39 @@ export const SCENARIOS_TECHNIK = [
         }
       }
       await thumbsDone(t);
-      const warmed = new Set(await t.hw(() => window.__hw.world.renderer.info.programs.map(p => p.id)));
-      // Gleiche IDs: Auch ein zwischenzeitlich verworfenes und neu gelinktes Programm würde auffallen.
-      for (const id of ids) {
-        await site(t,id); await t.advance(80);
-        const frame = await drawCalls(t), extra = frame.programs.filter(id => !warmed.has(id));
-        if (extra.length) t.note(await t.hw(ids => window.__hw.world.renderer.info.programs
-          .filter(p => ids.includes(p.id)).map(p => 'Programm ' + p.id + ' · ' + (p.name || p.cacheKey.split(',')[0])).join(', '), extra));
-        t.check(extra.length === 0, id + ' · ' + extra.length + ' neu kompilierte Programme nach dem Vorwärmen');
-        t.check(frame.programs.length === warmed.size, id + ' · Programme im warmen Rundgang ' + warmed.size + ' → ' + frame.programs.length);
+      // Auch Programme mitzählen, die innerhalb eines einzigen Bildes wieder verschwinden.
+      const warmed = new Set(await t.hw(() => {
+        const w = window.__hw.world, gl = w.renderer.getContext(), link = gl.linkProgram;
+        w.warmLinks = 0;
+        gl.linkProgram = function(program) { w.warmLinks++; return link.call(this,program); };
+        return w.renderer.info.programs.map(p => p.id);
+      }));
+      try {
+        for (const id of ids) {
+          await site(t,id); await t.advance(80);
+          const frame = await drawCalls(t);
+          const sample = await t.hw(() => {
+            const w = window.__hw.world, p = w.player, yaw = p.yaw, frac = w.visFrac;
+            const ids = () => w.renderer.info.programs.map(p => p.id), views = [];
+            try {
+              w.updateDaylight(.5); w.renderFrame(); views.push(ids());
+              p.yaw += Math.PI; p.apply();
+              w.updateDaylight(23/24); w.renderFrame(); views.push(ids());
+            } finally { p.yaw = yaw; p.apply(); w.updateDaylight(frac); w.renderFrame(); }
+            views.push(ids());
+            const links = w.warmLinks; w.warmLinks = 0;
+            return { views, links };
+          });
+          t.check(sample.links === 0, id + ' · ' + sample.links + ' neu gelinkte Programme nach dem Vorwärmen');
+          const views = [frame.programs, ...sample.views];
+          const extra = [...new Set(views.flat())].filter(id => !warmed.has(id));
+          if (extra.length) t.note(await t.hw(ids => window.__hw.world.renderer.info.programs
+            .filter(p => ids.includes(p.id)).map(p => 'Programm ' + p.id + ' · ' + (p.name || p.cacheKey.split(',')[0])).join(', '), extra));
+          t.check(views.every(v => v.length === warmed.size && v.every(p => warmed.has(p))),
+            id + ' · Programme im warmen Rundgang ' + warmed.size + ' → ' + views.map(v => v.length).join('/'));
+        }
+      } finally {
+        await t.hw(() => { const w = window.__hw.world; delete w.renderer.getContext().linkProgram; delete w.warmLinks; });
       }
     },
   },
