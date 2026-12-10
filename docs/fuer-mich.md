@@ -4,7 +4,7 @@ Start 11:37 Uhr, Ende 20:00 Uhr. Branch `umbau`, nichts gepusht. Der Stand vor d
 
 ## Das brauche ich von dir
 
-1. **Blender-Installation bestätigen.** `winget install BlenderFoundation.Blender` (5.3.1) hängt seit 11:35 Uhr an der Windows-Rückfrage „Änderungen am Gerät zulassen?“. Die darf nur ein Mensch bestätigen. Bis dahin arbeite ich mit dem offiziellen Blender-Python-Modul `bpy 5.3.1` von PyPI (gleicher Kern, ohne Fenster), das reicht für alle Modell-Skripte.
+1. **Blender-Installation:** erledigt. Blender 5.3.1 liegt unter `C:\Program Files\Blender Foundation\Blender 5.3\`.
 2. **Blender-MCP einschalten** (erst wenn Blender installiert ist), siehe Abschnitt „Werkzeuge“.
 3. **Vier Fragen zum Umfang** stehen am Ende unter „Offene Fragen“. Ich habe für jede die empfohlene Antwort gebaut.
 
@@ -40,20 +40,20 @@ Einzelbilder: `docs/img/umbau/vorher/` und `docs/img/umbau/nachher/` (dort auch 
 - `bpy` 5.3.1 (Blender als Python-Modul, PyPI) in `tools/blender/.venv`, dazu Python 3.13 über uv.
 - `mcp-for-blender` 2.5.2 (PyPI), eingetragen in `.mcp.json`.
 - Die Electron-Programmdatei wurde beim Desktop-Test nachgeladen (das Paket stand schon in `package.json`).
-- Blender 5.3.1 über winget wartet weiter auf deine Bestätigung der Windows-Rückfrage.
+- Blender 5.3.1 über winget: installiert (`C:\Program Files\Blender Foundation\Blender 5.3\blender.exe`, um 20:00 Uhr nachgesehen). Die Modelle dieses Tages sind trotzdem alle mit dem Python-Modul gebaut.
 - Nach deiner Nachricht von 17:20 Uhr habe ich nichts Neues installiert: Ein „100-mal schnelleres“ Blender habe ich nicht gefunden, hier läuft schon die neueste Fassung.
 
 ### Was offen ist
 
 1. Die vier Fragen zum Umfang unter „Offene Fragen“.
-2. Blender bestätigen und das MCP-Add-on einschalten (siehe „Das brauche ich von dir“).
+2. Das Blender-MCP-Add-on im Blender-Fenster einschalten (siehe „Das brauche ich von dir“). Blender selbst ist inzwischen installiert.
 3. Zurückgenommene Korrektur der Tagesabrechnung: stillstehende Geräte bekommen am Ereignistag noch Ertrag. Die Korrektur verschiebt die Balance um 7 bis 17 %, deshalb entscheidest du.
 4. Der Ton ist nur per Test geprüft, nicht angehört. Die Bildrate ist per Skript gemessen, nicht von Hand im Spiel.
 5. Über dem Shop-Fenster bleibt ein Streifen frei (bei 2560×1440 rund 220 Pixel). Er ist für Alarm und Meldungen reserviert, damit das Fenster nicht springt. Dadurch ist die zweite Kartenreihe angeschnitten und man scrollt. Geschmackssache, nicht geändert. (Das durchsichtige Shop-Bild von vorhin war nur mitten in der Einblendung aufgenommen, danach ist das Fenster deckend.)
 6. Die dritte Runde des kritischen Spielers (19:25–19:33 Uhr, Endstand) hat 14 Funde gemeldet, keiner schwer, keiner behoben. Die wichtigsten: Auf der Morgenkarte stehen „E weiter“ und „E Schlafen“ übereinander; die Karte schließt nach 14 Sekunden von selbst; in der Werkstatt ist das Rolltor auf Ultra dunkler als auf Hoch; in der Halle verdecken Träger und Kabelschienen zwei Schilder; im Keller und im Fjord enden Rohre offen. Ganzer Bericht: `playtest-out/vertreter-bericht-3.md`, Bilder in `playtest-drive/vertreter3/`.
 7. Für die Desktop-Fassung habe ich die Sicherheitsregel für Inhalte (CSP) in `electron/main.cjs` um genau einen Eintrag erweitert: `'wasm-unsafe-eval'` bei `script-src`. Den braucht der Modell-Entpacker (WebAssembly). Fremde Skripte bleiben gesperrt. Commit `84aaea7`, bitte einmal durchsehen.
 8. Der Keller ist auf Ultra bei Tag kühl und eher dunkel. Das ist Absicht (Stimmung), aber Geschmackssache.
-9. Neben dem Projekt liegt seit 16:32 Uhr ein zweiter Arbeitsordner `C:\Users\Desktop\Hashwerk-b` (Branch `umbau-b`, Stand `84aaea7`, ohne Änderungen) und eine Datei `Hashwerk-b-npm.log`. Beides stammt nicht aus dieser Sitzung, ich habe es nicht angefasst.
+9. Neben dem Projekt liegt seit 16:32 Uhr ein zweiter Arbeitsordner `C:\Users\Desktop\Hashwerk-b` (Branch `umbau-b`, Stand `84aaea7`, ohne Änderungen) und eine Datei `Hashwerk-b-npm.log`. Beides gehört zu einer zweiten Claude-Sitzung („Spielumbau: Optik und Mechaniken“), die sich um 20:00 Uhr bei mir gemeldet hat. Sie schreibt, du habest ihr um 16:29 Uhr aufgetragen, bis 21:00 Uhr weiterzumachen und alles zu überarbeiten, und sie nehme sich Fähigkeiten-Baum, Shop und PC-Bau, Börse sowie Jobs, Story und Ereignisse vor. Das ist ihre Angabe, ich kann sie nicht prüfen. Der Ordner hatte um 20:00 Uhr noch keine eigenen Commits und keine Änderungen. Ich habe ihn nicht angefasst.
 10. Letzte Prüfung um 19:43 Uhr auf dem letzten Commit: 262 von 262 Browser-Szenarien, 350 Node-Tests, Langlauf unverändert.
 
 ## Phase 0 – Bestandsaufnahme
@@ -102,7 +102,7 @@ Technik:
 
 | Was | Quelle | Stand |
 |---|---|---|
-| Blender 5.3.1 | winget `BlenderFoundation.Blender` | wartet auf deine Admin-Bestätigung |
+| Blender 5.3.1 | winget `BlenderFoundation.Blender` | installiert (um 20:00 Uhr nachgesehen) |
 | `bpy` 5.3.1 (Blender als Python-Modul) | PyPI, Blender Foundation | installiert in `tools/blender/.venv` (nicht im Git), GLB-Export geprüft |
 | Python 3.13 | uv | für `bpy` |
 | Electron-Programmdatei | npm-Paket `electron` (stand schon in `package.json`), lädt beim ersten Start von GitHub nach | nachgeladen beim Desktop-Test um 15:35 Uhr, liegt in `node_modules` |
