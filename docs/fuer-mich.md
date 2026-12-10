@@ -50,7 +50,7 @@ Einzelbilder: `docs/img/umbau/vorher/` und `docs/img/umbau/nachher/` (dort auch 
 3. Zurückgenommene Korrektur der Tagesabrechnung: stillstehende Geräte bekommen am Ereignistag noch Ertrag. Die Korrektur verschiebt die Balance um 7 bis 17 %, deshalb entscheidest du.
 4. Der Ton ist nur per Test geprüft, nicht angehört. Die Bildrate ist per Skript gemessen, nicht von Hand im Spiel.
 5. Über dem Shop-Fenster bleibt ein Streifen frei (bei 2560×1440 rund 220 Pixel). Er ist für Alarm und Meldungen reserviert, damit das Fenster nicht springt. Dadurch ist die zweite Kartenreihe angeschnitten und man scrollt. Geschmackssache, nicht geändert. (Das durchsichtige Shop-Bild von vorhin war nur mitten in der Einblendung aufgenommen, danach ist das Fenster deckend.)
-6. Die dritte Runde des kritischen Spielers wurde abgebrochen und nicht wiederholt.
+6. Die dritte Runde des kritischen Spielers (19:25–19:33 Uhr, Endstand) hat 14 Funde gemeldet, keiner schwer, keiner behoben. Die wichtigsten: Auf der Morgenkarte stehen „E weiter“ und „E Schlafen“ übereinander; die Karte schließt nach 14 Sekunden von selbst; in der Werkstatt ist das Rolltor auf Ultra dunkler als auf Hoch; in der Halle verdecken Träger und Kabelschienen zwei Schilder; im Keller und im Fjord enden Rohre offen. Ganzer Bericht: `playtest-out/vertreter-bericht-3.md`, Bilder in `playtest-drive/vertreter3/`.
 7. Für die Desktop-Fassung habe ich die Sicherheitsregel für Inhalte (CSP) in `electron/main.cjs` um genau einen Eintrag erweitert: `'wasm-unsafe-eval'` bei `script-src`. Den braucht der Modell-Entpacker (WebAssembly). Fremde Skripte bleiben gesperrt. Commit `84aaea7`, bitte einmal durchsehen.
 8. Der Keller ist auf Ultra bei Tag kühl und eher dunkel. Das ist Absicht (Stimmung), aber Geschmackssache.
 
@@ -240,7 +240,7 @@ Neu auf „Ultra“: weiche Schatten von vier Lampen, Spiegelungen auf den Böde
 
 **Fehlalarm um 18:35 Uhr.** Zwei Start-Tests hingen. Ursache war mein eigener Aufruf (Testlauf ohne Build in einem leeren Ordner), kein Spielfehler.
 
-**Kritischer Spieler, Runde 3.** Gestartet um 17:10 Uhr, durch deine Nachricht um 17:20 Uhr abgebrochen und wegen der Grafik-Runde nicht neu gestartet. Es gibt keinen Bericht.
+**Kritischer Spieler, Runde 3.** Der erste Versuch um 17:10 Uhr wurde durch deine Nachricht abgebrochen. Nachgeholt um 19:25 Uhr auf dem Endstand: Nichts steht im Weg, Türen und Sicherungskästen sind frei, keine Fehler in der Konsole, 14 kleinere Funde (siehe Zusammenfassung oben, Punkt 6). Hitzeflimmern, flackernde Schatten und das Anrempeln der neuen Modelle hat er nicht geprüft. Sein Hinweis, die Runde sei ohne echte Grafikkarte gelaufen, stimmt nicht: Das Werkzeug schrieb nur einen festen Text „SwiftShader“ hinter die Bildrate. Der Text ist korrigiert, die 60-fps-Messung lief nachweislich auf der RX 6800.
 
 **Morgenkarte (19:08 Uhr).** Die Karte nach dem Schlafen las den Ertrag, bevor die Betriebsstunden der Nacht nachgerechnet waren, und zeigte in einem überlasteten Keller rund das Vierfache an. Behoben (Brief 45), neues Szenario `morgenkarte-ertrag`.
 

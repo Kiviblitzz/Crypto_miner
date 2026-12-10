@@ -404,7 +404,7 @@ const COMMANDS = {
   },
   async zustand(S) { return `  ${JSON.stringify(await readState(S.page))}`; },
   async fehler(S) { return S.errors.length ? `  ${S.errors.join('\n  ')}` : '  (keine)'; },
-  async fps(S) { return `  ${await measureFps(S.page, 2000)} Bilder/s (SwiftShader – nur zum Vergleichen)`; },
+  async fps(S) { return `  ${await measureFps(S.page, 2000)} Bilder/s (${process.env.PLAYTEST_GPU === '1' ? 'echte Grafikkarte, durch den Bildtakt begrenzt' : 'SwiftShader – nur zum Vergleichen'})`; },
   async groesse(S, a) { const w = Number(a[0]), h = Number(a[1]); if (!(w >= 320 && h >= 240)) throw new Error('größe <breite> <höhe>, mindestens 320 240'); await S.page.setViewportSize({ width: w, height: h }); await advance(S.page, 120); },
   async qualitaet(S, a) { const q = (a[0] || '').toLowerCase(); if (!['low', 'medium', 'high', 'ultra'].includes(q)) throw new Error('low, medium, high oder ultra'); S.quality = q; await S.page.evaluate((v) => { sessionStorage.setItem('hwTestQ', v); window.__hw.world.setQuality(v); }, q); await advance(S.page, 100); },
   async tage(S, a) {
