@@ -1,0 +1,58 @@
+.tbl td { border-bottom-color: rgba(255, 255, 255, 0.035); }
+.modal-card.logbook-card { width: min(640px, 94vw); }
+.logbook .lb-head { display: flex; align-items: center; justify-content: space-between; gap: 10px 14px; flex-wrap: wrap; margin-bottom: 14px; }
+.logbook .lb-head h2 { margin: 0; }
+.logbook .lb-tab { position: relative; border: 0; cursor: pointer; background: none; color: var(--text2); font: 700 13.5px var(--font); padding: 7px 14px; border-radius: 999px; }
+.logbook .lb-tab small { font-weight: 600; opacity: .75; margin-left: 2px; }
+.logbook .lb-tab.on { background: var(--acc); color: #2a1a08; }
+.logbook .lb-tab:not(.on):hover { background: rgba(255,236,210,.09); color: var(--text); }
+.logbook .lb-dot { position: absolute; top: 5px; right: 6px; width: 7px; height: 7px; border-radius: 50%; background: var(--bad); }
+.logbook .lb-sub { margin: 0 0 4px; font: 700 15px var(--font); color: var(--text); }
+.ach-sum b { color: var(--acc); font: 700 18px var(--font-fun); }
+.ach-bar { flex: 1; height: 6px; border-radius: 999px; background: rgba(255,236,210,.1); overflow: hidden; }
+.ach-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 8px; }
+.ach .ach-ic { flex: none; width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; background: rgba(255,236,210,.07); color: #9a8a78; }
+.ach .ach-tx { display: grid; gap: 1px; min-width: 0; }
+.ach .ach-tx b { font: 700 14px var(--font); color: var(--text); }
+.ach .ach-tx span { font: 600 12.5px/1.35 var(--font); color: var(--dim); }
+.ach .ach-tx em { font: 700 11.5px var(--font); font-style: normal; color: var(--acc); margin-top: 2px; }
+.ach.got .ach-ic { background: rgba(255,194,58,.2); color: var(--acc); }
+.ach.lock { filter: grayscale(1); opacity: .6; }
+.ach.secret .ach-tx b { letter-spacing: .2em; }
+.chron { display: grid; gap: 2px; }
+.chron .cr-y { display: flex; align-items: baseline; gap: 10px; margin: 14px 0 4px; }
+.chron .cr-y:first-child { margin-top: 0; }
+.chron .cr-y b { font: 700 20px var(--font-fun); color: var(--acc); }
+.chron .cr-y span { font: 600 13px var(--font); color: var(--text2); }
+.chron .cr-d { color: var(--dim); font-variant-numeric: tabular-nums; }
+.chron .cr-t em { margin-right: 6px; }
+.fac-ext .fx-row + .fx-row { border-top: 1px dashed var(--stroke); }
+.fac-ext .fx-row .btn { margin: 0 !important; flex: none; white-space: nowrap !important; padding: 5px 10px !important; font-size: 12px !important; }
+.fac-ext .fx-row.on .fx-t b::after { content: ''; display: inline-block; width: 6px; height: 6px; margin-left: 6px; border-radius: 50%; background: var(--good); vertical-align: middle; }
+.fac-ext .fx-row.moth.on .fx-t b::after { display: none; }
+.staff2 .pc-f .btn { margin: 0 !important; padding: 5px 10px !important; font-size: 12px !important; }
+.staff2 .pc-h2 { margin-top: 16px !important; }
+.ph-konto .kt-head span { font: 600 11px var(--font); letter-spacing: .08em; text-transform: uppercase; color: var(--dim); }
+.ph-konto .kt-head small { color: var(--dim); font-size: 12px; }
+.ph-konto .kt-card .kv { margin: 4px 0; }
+.ph-konto .kt-empty { color: var(--dim); }
+.ph-konto .kt-bill summary { display: flex; align-items: baseline; gap: 10px; cursor: pointer; list-style: none; padding: 2px 0; }
+.ph-konto .kt-bill summary::-webkit-details-marker { display: none; }
+.ph-konto .kt-bill summary::before { content: '▸'; color: var(--dim); font-size: 11px; transition: transform .2s; }
+.ph-konto .kt-bill[open] summary::before { transform: rotate(90deg); }
+.ph-konto .kt-bill .kt-m { font: 700 14px var(--font-fun, var(--font)); color: var(--text); }
+.ph-konto .kt-bill .kt-sum { margin-left: auto; font: 700 14px var(--font); color: var(--text); }
+.ph-konto .kt-open { padding: 10px 12px; margin: 6px 0 10px; border-radius: 16px; background: rgba(255,107,90,.08); box-shadow: inset 0 0 0 1.5px rgba(255,107,90,.5); font-size: 13px; line-height: 1.45; }
+.ph-konto .kt-open.st3 { background: rgba(255,107,90,.16); }
+.ph-konto .kt-oh b { font: 700 15px var(--font-fun, var(--font)); color: #ffb3a8; }
+.ph-konto .kt-oh span { margin-left: auto; font-weight: 700; color: var(--text); }
+.ph-konto .kt-ot { color: var(--text2, var(--text)); }
+.fx-row.lock { opacity: .75; }
+/* Logbuch: das ✕ verdeckt die Reiter nicht */
+.modal-card.logbook-card .logbook .lb-head { padding-right: 44px; }
+.modal-card.logbook-card { height: min(780px, calc(100vh - 100px)); }
+/* Meine Bude: Bankkredit ohne Knopf, wenn es nichts zu leihen gibt */
+.kr-none { margin-top: 8px; }
+.logbook .ach.got { background: var(--acc-soft); box-shadow: inset 0 0 0 1px var(--acc-line); }
+#modal .ph-konto .kt-st.pos { color: var(--good); }
+#modal .ph-konto .kt-st.warn { color: var(--warn); }

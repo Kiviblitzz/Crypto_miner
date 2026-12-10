@@ -1,0 +1,103 @@
+.pause-card .ptitle { margin-bottom: 14px; }
+#pause:not(.hidden) .pause-card { animation: popIn .24s cubic-bezier(.2,.7,.2,1); }
+.logo-coin .logo-pick { transform-origin: 98px 22px; animation: pickSwing 3.6s ease-in-out infinite; }
+@keyframes coinBob { 0%, 100% { transform: translateY(0) rotate(-4deg); } 50% { transform: translateY(-8px) rotate(3deg); } }
+@keyframes pickSwing { 0%, 100% { transform: rotate(0); } 50% { transform: rotate(-14deg); } }
+#splash .splash-btns { gap: 14px; margin: 6px 0 24px; }
+#splash .btn.primary .bi { background: rgba(255,255,255,.35); color: #7a4500; }
+#splash .btn .bt { display: flex; flex-direction: column; gap: 3px; }
+#splash .splash-btns .btn small { display: block; margin: 0; font: 500 14px/1.2 var(--font) !important; letter-spacing: 0 !important; text-transform: none !important; color: rgba(255,255,255,.72) !important; }
+#splash .splash-btns .btn.primary small { color: rgba(58,35,0,.75) !important; }
+#splash .disclaimer { margin-top: 20px; font: 500 12px var(--font); color: rgba(255,248,236,.45); }
+#splash .splash-inner { margin-left: max(7vw, 32px); }
+#splash { background: linear-gradient(90deg, rgba(14,10,8,.88) 0%, rgba(14,10,8,.55) 32%, rgba(14,10,8,0) 64%); }
+.logo-wrap { position: relative; gap: 10px; }
+.logo-wrap::before { content: ''; position: absolute; inset: -70px -110px -60px -90px; background: radial-gradient(closest-side, rgba(20,12,6,.72), transparent); z-index: -1; pointer-events: none; }
+#splash .disclaimer { color: rgba(255,244,230,.5); }
+.logo-coin { width: 92px !important; height: 92px !important; }
+#splash .splash-btns .btn.primary small, #btn-continue.primary small { font: 700 14px/1.25 var(--font) !important; color: #553300 !important; }
+/* Strenge Kritik Runde 3 (strengster Reviewer) */
+/* Logo: größere Münze, mittig zur Wortmarke */
+.logo-coin { width: 132px !important; height: 132px !important; align-self: center; }
+.logo-wrap { align-items: center; }
+.pause-logo { width: 250px !important; margin: 0 !important; }
+#splash { background: linear-gradient(90deg, rgba(14,10,8,.72) 0%, rgba(14,10,8,.44) 32%, rgba(14,10,8,0) 64%) !important; }
+#splash .disclaimer { font-size: 13px !important; color: #d8c8b4 !important; text-shadow: 0 1px 3px rgba(0,0,0,.6); }
+#pause .pause-card .btn { width: 100%; min-width: 0; }
+.pause-brand { justify-content: flex-start !important; }
+.pause-coin { width: 44px !important; height: 44px !important; }
+.pause-logo { width: 228px !important; }
+#btn-continue small { font: 600 13px/1.2 var(--font) !important; margin-top: 3px; display: block; }
+#splash { background: linear-gradient(90deg, rgba(14,10,8,.56) 0%, rgba(14,10,8,.36) 32%, rgba(14,10,8,0) 64%) !important; }
+#btn-continue small { font: 600 14px/1.3 var(--font) !important; }
+#splash .disclaimer { display: inline-block; padding: 4px 10px; border-radius: 999px; background: rgba(20,14,10,.55); font-size: 13px !important; color: #e6d6c2 !important; }
+#ps-sens::-webkit-slider-thumb { -webkit-appearance: none; width: 16px; height: 16px; border-radius: 50%; background: #ffb000; box-shadow: 0 2px 0 #a66313; cursor: pointer; }
+#ps-sens::-moz-range-thumb { width: 16px; height: 16px; border: 0; border-radius: 50%; background: #ffb000; cursor: pointer; }
+.logo-wrap::before { background: radial-gradient(closest-side, rgba(20,12,6,.72) 0%, rgba(20,12,6,.6) 60%, transparent 100%) !important; }
+.pause-set { flex-wrap: wrap; }
+#splash { background: linear-gradient(90deg, rgba(14,10,8,.38) 0%, rgba(14,10,8,.2) 32%, rgba(14,10,8,0) 64%) !important; }
+.logo-wrap::before { background: radial-gradient(closest-side, rgba(20,12,6,.72) 0%, rgba(20,12,6,.72) 70%, transparent 100%) !important; }
+#splash .disclaimer { background: none !important; padding: 0 !important; font-size: 12px !important; }
+.logo-wrap::before { opacity: 0 !important; }
+#splash { background: linear-gradient(90deg, rgba(14,10,8,.5) 0%, rgba(14,10,8,.26) 32%, rgba(14,10,8,0) 64%) !important; }
+.pause-set { display: grid !important; grid-template-columns: 1fr; gap: 8px; }
+.pause-set .ps-t { justify-content: flex-start !important; }
+#splash .disclaimer { color: #f0e2cf !important; text-shadow: 0 1px 3px rgba(0,0,0,.75) !important; }
+/* ===== Runde 13 ===== */
+/* Titel: Münze kleiner, Wortmarke kompakter, Block bündig über den Knöpfen */
+.logo-coin { width: 88px !important; height: 88px !important; }
+.logo-svg { width: 330px !important; }
+.logo-wrap { gap: 6px !important; }
+/* ===== Runde 14 ===== */
+/* Titel: Münze + Wortmarke bündig über dem Knopfstapel */
+#splash .logo-wrap { display: grid !important; grid-template-columns: 72px minmax(0, 1fr); gap: 6px !important; width: 330px; align-items: center; }
+#splash .logo-coin { width: 72px !important; height: 72px !important; }
+#splash .logo-svg { width: 100% !important; height: auto; }
+#splash .splash-btns .btn { width: 330px; box-sizing: border-box; }
+/* Schwierigkeit: Auswahl im Titel und im Menü */
+#splash .diff-pick { display: flex; flex-direction: column; align-items: flex-start; }
+#splash .diff-pick .dp-h { font: 700 18px var(--font-fun); color: #fff8ec; margin-bottom: 2px; }
+#splash .diff-pick .btn { width: 460px; min-width: 0 !important; max-width: calc(100vw - 48px); }
+#splash .diff-pick .btn .bt { min-width: 0; }
+#splash .diff-pick .btn .bt small { white-space: normal !important; }
+#splash .diff-pick .btn.dp-back { width: auto !important; min-width: 0 !important; min-height: 48px !important; margin-top: 6px; padding: 5px 22px 5px 6px !important; gap: 10px; font: 600 17px/1.1 var(--font-fun) !important; }
+#splash .diff-pick .btn.dp-back .bi { width: 36px; height: 36px; }
+.diff-row { align-items: center; }
+@media (max-height: 700px) {
+  #splash .diff-pick { gap: 10px !important; }
+  #splash .diff-pick .btn { padding-top: 10px !important; padding-bottom: 10px !important; }
+}
+.pause-set .ps-q span { flex: 1; }
+.pause-note small { display: block; margin-top: 6px; font: 500 12px/1.35 var(--font); opacity: .8; } /* Kleingedrucktes mindestens 12 px (auch bei 1920×1080 gut lesbar) */
+#pause .pause-set.empty { display: none !important; } /* noch kein Kurzschalter (Tagesbilanz/Jahresrückblick erst nach dem ersten Mal): keine leere Lücke */
+
+/* Hauptmenü: Early-Access-Zeile mit Version und Feedback */
+#splash .disclaimer { line-height: 1.7; }
+#splash .disclaimer b { color: #ffc65a; }
+#splash .disclaimer button { background: none; border: 0; padding: 0; font: inherit; color: #ffc65a; text-decoration: underline; cursor: pointer; }
+#splash .disclaimer button:hover, #splash .disclaimer button:focus-visible { color: #fff; }
+#splash { background: linear-gradient(90deg, rgba(12, 14, 18, .90), rgba(12, 14, 18, .62) 34%, rgba(12, 14, 18, .12) 72%, transparent) !important; }
+#pause .pause-card { background: linear-gradient(160deg, var(--surface-1), transparent 55%), var(--glass-raised) !important; border-radius: var(--r-lg); box-shadow: var(--hl), var(--sh-2); }
+:is(#splash .splash-btns, #pause .pause-card) .btn:not(:disabled),
+:is(#splash .splash-btns, #pause .pause-card) .btn.primary:not(:disabled):is(:hover, :active) {
+  background: var(--button-face) !important;
+  border-radius: var(--r-md) !important;
+  box-shadow: inset 0 0 0 1px var(--button-line), var(--sh-1) !important;
+}
+:is(#splash .splash-btns, #pause .pause-card) .btn:is(:hover, :active) { transform: none; color: var(--text); }
+:is(#splash .splash-btns, #pause .pause-card) .btn .bi { background: var(--surface-3); color: var(--text); }
+:is(#splash .splash-btns, #pause .pause-card) .btn.primary .bi { background: rgba(33, 21, 12, .10); color: var(--ink); }
+#splash .splash-btns .btn small, #splash .diff-pick .dp-h { color: var(--text2) !important; }
+#splash .splash-btns .btn.primary small, #btn-continue.primary small { color: var(--ink) !important; }
+#splash .disclaimer { color: var(--text2) !important; }
+#splash :is(.disclaimer button, .disclaimer b) { color: var(--accent-hover); }
+#ver { font-family: var(--font-num); font-variant-numeric: tabular-nums; }
+.pause-note { color: var(--dim); }
+.pause-set .ps-q { background: var(--surface-2); }
+#lgCream stop:first-child { stop-color: var(--text); }
+#lgCream stop:last-child { stop-color: var(--text2); }
+#lgAmber stop:first-child { stop-color: var(--accent-hover); }
+#lgAmber stop:last-child { stop-color: var(--accent); }
+.logo-coin circle[r="48"], .pause-coin circle[r="50"]:nth-of-type(2) { fill: var(--accent-active); }
+.logo-coin circle[r="41"], .pause-coin circle[r="40"], .pause-logo text:not([transform]) tspan { fill: var(--accent); }
+.pause-logo text:not([transform]) { fill: var(--text); }

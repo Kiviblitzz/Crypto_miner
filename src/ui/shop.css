@@ -1,0 +1,70 @@
+#build.collapsed { bottom: auto; }
+#build.collapsed .items { display: none; }
+@media (min-width: 721px) { body.show-build #build { animation: popInC .24s cubic-bezier(.2,.7,.2,1); } }
+#build .item:hover .thumb img { transform: scale(1.06) translateY(-2px); }
+#build .item.dis .thumb img { filter: grayscale(.6) brightness(.8); }
+#build .item.dis { opacity: 1 !important; }
+#build .item.dis .thumb { opacity: .9 !important; } #build .item.dis .thumb img { filter: grayscale(.15) brightness(1) drop-shadow(0 8px 10px rgba(0,0,0,.35)) !important; }
+#build .item .thumb { height: 144px !important; padding: 4px !important; }
+#build .item .thumb { height: 160px !important; }
+#build .item .thumb { height: 144px !important; }
+#build .item .thumb { height: 128px !important; }
+#build .item .thumb { height: 144px !important; padding: 10px !important; }
+@media (min-width: 721px) { #build { grid-template-columns: 112px minmax(0, 1fr) !important; } }
+#build .item .thumb { height: 160px !important; }
+#build .item .thumb { height: 160px !important; padding: 6px !important; }
+#build .item .thumb { height: 132px !important; padding: 8px !important; }
+/* Bau-Katalog: Produkt füllt die Bühne */
+#build .item .thumb { height: 148px !important; padding: 4px !important; }
+/* Katalog: Produkt füllt die Bühne */
+#build .item .thumb img { width: 100%; height: 100%; object-fit: contain; transform: scale(1.12); }
+#build .item .thumb { overflow: hidden; }
+/* Katalog: gemeinsame Standlinie mit weichem Kontaktschatten */
+#build .item .thumb { position: relative; }
+#build .item .thumb img { transform: none !important; position: relative; z-index: 1; }
+#build .item .thumb::after { content: ''; position: absolute; left: 28%; right: 28%; bottom: 12px; height: 14px; background: radial-gradient(closest-side, rgba(0,0,0,.2), transparent); z-index: 0; pointer-events: none; }
+
+/* ===== QA-Runde: Layout ===== */
+/* Bau-Katalog: alle Spalten sichtbar */
+@media (min-width: 721px) { #build { width: min(940px, 94vw) !important; } #build .items { grid-template-columns: repeat(var(--cols, 3), minmax(0, 250px)) !important; } }
+#build .bhead { gap: 12px; }
+#build .bcap { flex: 1; display: flex; align-items: center; justify-content: flex-end; gap: 14px; flex-wrap: wrap; font: 600 13px var(--font); color: var(--text2, var(--dim)); }
+#build .bcap .bc-i { display: inline-flex; align-items: center; gap: 7px; }
+#build .bcap i { display: inline-block; width: 70px; height: 6px; border-radius: 999px; background: rgba(255,236,210,.14); overflow: hidden; }
+#build .bcap i b { display: block; height: 100%; border-radius: 999px; background: var(--acc); }
+#build .bcap .bc-i.full i b { background: #ff9f6b; }
+#build .item.rigc { display: flex; flex-direction: column; }
+#build .item .btn.wide { width: 100%; margin-top: 8px; }
+#build .item .rc-row { display: flex; gap: 6px; margin-top: 6px; }
+#build .item.lastb { background: rgba(255,176,0,.07) !important; box-shadow: inset 0 0 0 1.5px rgba(255,176,0,.35) !important; }
+#build .pv-tabs { grid-column: 1 / -1; display: flex; gap: 6px; flex-wrap: wrap; }
+#build .pv-tabs .btn { display: inline-flex; align-items: center; gap: 6px; }
+#build .pv-bag { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 10px 12px; border-radius: 14px; background: rgba(255,236,210,.05); box-shadow: inset 0 0 0 1px var(--stroke, rgba(255,255,255,.08)); }
+.cfgr .cf-r select { width: 100%; min-width: 0; }
+.cfgr .cf-go .btn { flex: 1; min-width: 200px; }
+.cfgr .cf-go .btn { white-space: nowrap; font-size: 15px; padding-inline: 14px; min-width: 180px; }
+@media (min-width: 721px) and (max-height: 900px) { body.show-build #build { top: calc(50% + 32px) !important; max-height: min(640px, calc(100vh - 190px)) !important; } }
+#build .kitbar { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 9px 12px; border-radius: 14px; background: rgba(127,209,168,.08); box-shadow: inset 0 0 0 1.5px rgba(127,209,168,.35); font: 500 13px var(--font); color: var(--text2, var(--text)); }
+#build .kitbar .kb-t { flex: 1 1 180px; min-width: 0; line-height: 1.45; }
+#build .item .btn.rc-small { margin-top: 6px; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#build :is(.shipbar, .shop-offer) { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-radius: 14px; background: rgba(255,176,0,.08); box-shadow: inset 0 0 0 1.5px rgba(255,176,0,.3); font: 600 13px/1.45 var(--font); color: var(--text2, var(--text)); }
+#build :is(.shipbar, .shop-offer) > span { flex: 1; min-width: 0; }
+#build .unpack { grid-column: 1 / -1; padding: 10px 12px 12px; border-radius: 14px; background: rgba(127,209,168,.07); box-shadow: inset 0 0 0 1.5px rgba(127,209,168,.32); }
+#build .unpack .up-h { font: 600 14px var(--font-fun); color: var(--text); margin-bottom: 8px; }
+#build .unpack .up-row { display: flex; flex-wrap: wrap; gap: 8px; }
+#build .up-card { flex: 1 1 210px; max-width: 320px; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 12px; background: rgba(255,236,210,.06); }
+#build .up-card .up-th { flex: none; width: 52px; height: 52px; border-radius: 10px; display: grid; place-items: center; overflow: hidden; background: radial-gradient(ellipse at 50% 70%, #6b5240, #46352a 78%); }
+#build .up-card .up-th img { max-width: 100%; max-height: 100%; object-fit: contain; }
+#build .up-card .up-t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+#build .up-card .btn { flex: none; }
+#build .item.part .rc-row .btn.place { flex: 1 1 auto; } #build .item.part .rc-row .btn:not(.place) { flex: 0 0 56px; }
+.item.sk-locked .sk-lock { margin: 6px 0; }
+/* Konfigurator: Text statt Auswahl bei nur einer Möglichkeit, Knöpfe brechen um statt abzuschneiden */
+.cfgr .cf-r.one b { font: 600 13.5px var(--font); color: var(--text); grid-column: 2 / -1; }
+.cfgr .cf-go .btn { white-space: normal !important; min-width: 0 !important; flex: 1 1 200px; height: auto; min-height: 44px; line-height: 1.25; }
+/* Ausgepackt-Karten: Untertitel und Miet-Hinweis umbrechen statt abschneiden („Bausatz – Teile liegen i…“) */
+#build .up-card .up-t span { white-space: normal; overflow: visible; text-overflow: clip; line-height: 1.3; }
+#build .item .miss { white-space: pre-line; } /* „Dir fehlen …“ + zweite Zeile „Bankkredit bis …“ */
+/* Konfigurator: Hinweis zur System-Lizenz klein darunter (der Preis im Knopf steht in .nw und bricht nie um) */
+.cfgr .cf-sum .cf-os { display: block; font: 500 12px var(--font); color: var(--dim); margin-top: 1px; }
+.item .s:empty { display: none; }
