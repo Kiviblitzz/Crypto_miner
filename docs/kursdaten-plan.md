@@ -2,6 +2,51 @@
 
 Stand 2026-11-21. Ziel: `src/data/btc_daily.js` (heute Coin Metrics, CC BY-NC 4.0) durch Daten ersetzen, die in einem verkauften Spiel erlaubt sind. Keine Rechtsberatung; die Risikohinweise ersetzen keine anwaltliche Prüfung. Im Repo wurde nichts geändert. Alle Skripte, Daten und Ergebnisse liegen unter `scripts/kursdaten/ (Skripte) bzw. Arbeitsordner (Daten, nicht im Repo) `.
 
+## Umgesetzt (06.12.2026)
+
+Entscheidung: gleich ersetzen. `src/data/btc_daily.js` ist neu gebaut mit `scripts/kursdaten/build_btc_daily.py`. Der Aufruf steht im Kopf des Skripts. Die Rohdaten liegen außerhalb des Repos, die Quellen sind auf feste Commits gepinnt und per SHA-256 geprüft; zwei Läufe (einer mit frischem Download) ergeben dieselbe Datei. Zeitraum 2010-07-18 bis **2026-08-22** (5880 Tage, vorher bis 2026-05-23). Neu ist `BTC_DAILY_DIFF`: die Difficulty je UTC-Tag als Mittel über die Blöcke des Tages, 4 Stellen.
+
+| Teil | Quelle | Bedingungen |
+|---|---|---|
+| Kurs ab 2012-01-01 | Bitstamp-API `/api/v2/ohlc/btcusd/?step=86400`, Schluss der UTC-Tageskerze (erste Kerze 2011-09-13) | [bitstamp.net/api](https://www.bitstamp.net/api/), Abschnitt „Commercial Use of Bitstamp's Exchange Data“, Original abgerufen am 06.12.2026: „Companies seeking to utilize Bitstamp's exchange data for their own commercial purposes are directed to contact partners@bitstamp.net to receive and sign a commercial use Data License Agreement. Bitstamp allows the incorporation and redistribution of our exchange data for commercial purposes. This includes the right to create ratios, calculations, new original works, statistics, and similar, based on the exchange data.“ |
+| Kurs 2010-07-18 – 2011-12-31 | Mt.Gox-Trades, bitcoincharts-Archiv `mtgoxUSD.csv.gz`, Kopie [randypng/mtgox-history](https://github.com/randypng/mtgox-history) @5050f60 (laut README aus der Wayback Machine am 30.11.2026, Datei datiert 29.12.2016), SHA-256 `1a880fee…4b91eb`. Schluss = letzter Trade des UTC-Tags | keine Lizenz, Restrisiko akzeptiert. Gegenprobe mit einer zweiten, älteren Kopie [jwilkins/bitcoin-exchange-history](https://github.com/jwilkins/bitcoin-exchange-history) (Feb. 2014, beginnt erst 2011-06-10): im Überlapp bis 2011-09-12 dieselben 516 444 Trades. Die Kopie in philipperemy/bitcoin-market-data ist für mtgoxUSD leer. |
+| Hashrate, Difficulty bis 2026-03-26 | `block-timestamps.csv` @1bb1c1b, Konsensregel (Abschnitt 1) | CC0 1.0 |
+| Hashrate, Difficulty 2026-03-26 – 2026-08-22 | Electrum `checkpoints.json` @d54a149: Periodendauer = 2 Wochen · T_neu / T_alt, Blöcke der Periode gleichmäßig verteilt | MIT (© The Electrum developers). **Schätzung**, weil die CC0-Liste bei Block 942357 endet |
+
+**Prüfungen**
+- Difficulty: alle 467 Electrum-Targets und 436/436 bitcoinj-Checkpoints (Bits und Zeitstempel) stimmen. An allen 402 Tagen nach einem bitcoinj-Checkpoint stimmt `BTC_DAILY_DIFF` auf 4 Stellen.
+- Mt.Gox: erster Trade 2010-07-17 23:09 UTC zu 0,04951 $. 2011-06-08: Hoch 31,91 $, Schluss 29,60 $. Am 2011-06-19 liegt die Spanne bei 16,85–18,88 $, die Hack-Trades fehlen also. Handelspause 2011-06-20 bis -25 (Kurs fortgeschrieben).
+- Rückwärtstest der Periodenschätzung an bekannten Daten (fünf Schnitte 2025, je 150–430 Tage): Hashrate (7-Tage-Mittel) im Mittel 1,9–2,1 % daneben, P95 ≈ 5 %, max. 9 %. Difficulty im Mittel 0,01 %, max. 1,5 % an Periodengrenzen.
+- Tage ohne Handel, fortgeschrieben: Mt.Gox 6 (2011-06-20 bis -25), Bitstamp 3 (Ausfall 2015-01-06 bis -08). Die Tabelle unten zeigt noch den ersten Bau mit Bitstamp ab 2011-09-13 zum Vergleich.
+
+**Abweichungen zur alten Datei** (Coin Metrics, 2010-07-18 bis 2026-05-23)
+
+| Abschnitt | Tage | mittl. Abw. | Median | max. |
+|---|---|---|---|---|
+| Kurs Mt.Gox 2010-07-18 – 2011-09-12 | 422 | 0,50 % | 0,09 % | 7,3 % (2011-02-09) |
+| Kurs Bitstamp 2011-09-13 – 2011-12-31 | 110 | 9,0 % | 7,0 % | 76,8 % (2011-10-19) |
+| Kurs Bitstamp 2012-01-01 – 2026-05-23 | 5257 | 0,35 % | 0,15 % | 20,3 % (2012-01-18) |
+| Hashrate aus CC0 bis 2026-03-22 | 5727 | 0,02 % | 0,00 % | 1,0 % (2010-09-27); 5283 von 5789 Tagen gleich |
+| Hashrate mit Schätzung 2026-03-23 – 2026-05-23 | 62 | 1,7 % | 1,6 % | 5,8 % (2026-04-01) |
+
+- Die großen Kursabweichungen Ende 2011 sind echte Bitstamp-Kurse aus einem sehr dünnen Markt. Beispiel: An 2011-10-17 bis -19 gab es keinen Bitstamp-Handel, der Kurs bleibt bei 3,92 $; Mt.Gox fiel in diesen Tagen auf 2,2 $. **Gebaut ist deshalb mit `--bitstamp-from 2012-01-01`** (Entscheidung des Auftraggebers: „Bitstamp ab 2012, für 2010–2011 das Mt.Gox-Archiv“). Mt.Gox war damals der Markt; bis Ende 2011 weicht die neue Datei im Mittel 0,52 % (max. 7,3 %) von der alten ab.
+- Spieltests mit fest eingetragenen Coin-Metrics-Werten müssen nachgezogen werden (siehe Bericht): Chart-Hochs 1.135 / 19.640 / 67.540 $ sind jetzt 1.132 / 19.190 / 67.560 $; Deniz' „0,40 $“ am 06.11.2010 trifft 0,39 $ (letzter Mt.Gox-Trade 23:56 UTC).
+
+**Offen**
+- Bitstamp-Bestätigung einholen (Mail unten).
+- Abspann `src/data/finale.js` nennt noch Coin Metrics.
+- Ab 2026-03-26 gibt es keine Einzelzeitstempel. Nicht erreichbar waren mempool.space, web.archive.org, bitcoincharts.com (Proxy 403 bzw. Reset); die Freigabe weiterer Hosts wurde abgelehnt. Exakt wird es wieder mit einem eigenen Knoten (`node_block_times.sh`) oder sobald die CC0-Liste fortgeschrieben ist; dann einfach neu bauen.
+
+**Mail an partners@bitstamp.net (deutsch)**
+> Betreff: Kommerzielle Nutzung von Bitstamp-Tageskursen BTC/USD in einem Spiel
+>
+> Guten Tag, wir entwickeln das Spiel HASHWERK (Steam, kostenpflichtig). Es zeigt echte historische Bitcoin-Kurse. Dafür nutzen wir die BTC/USD-Tagesschlusskurse aus Ihrer öffentlichen API (OHLC, step 86400, ab 01.01.2012), gerundet und fest im Spiel eingebaut, mit Quellenangabe „Bitstamp“ in den Credits. Die Daten werden nicht als eigener Datensatz angeboten. Ihre API-Seite erlaubt die kommerzielle Weitergabe und verweist zugleich auf ein Data License Agreement. Bitte bestätigen Sie uns schriftlich, dass diese Nutzung erlaubt ist, oder senden Sie uns das Agreement. Welche Quellenangabe wünschen Sie? Vielen Dank, [Name], [Studio], [Adresse]
+
+**Mail an partners@bitstamp.net (englisch)**
+> Subject: Commercial use of Bitstamp BTC/USD daily closing prices in a game
+>
+> Hello, we are developing HASHWERK, a paid game on Steam that shows real historical Bitcoin prices. We use BTC/USD daily closing prices from your public API (OHLC, step 86400, from 2012-01-01), rounded and embedded in the game, credited to "Bitstamp". The data is not offered as a separate dataset. Your API page allows commercial redistribution and also refers to a commercial use Data License Agreement. Could you confirm in writing that this use is permitted, or send us the agreement, and tell us the attribution you require? Thank you, [Name], [Studio], [Address]
+
 ## 0. Empfehlung in Kürze
 
 | Zeitraum | Hashrate | Kurs (USD) |

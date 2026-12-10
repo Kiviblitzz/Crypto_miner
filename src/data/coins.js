@@ -1,12 +1,12 @@
 // Coins im Spiel. Bitcoin heißt Bitcoin (generischer Protokollname), alle anderen sind Parodie-Namen.
-import { curve, steps, toDay, BTC_PRICE, BTC_HASH, BTC_REWARD } from './history.js';
+import { curve, steps, toDay, BTC_PRICE, BTC_HASH, BTC_HASH_PAY, BTC_REWARD } from './history.js';
 
 const c = (pts, opt) => curve(pts, opt);
 
 export const COINS = [
   {
     id: 'BTC', name: 'Bitcoin', color: '#f7931a', algo: () => 'sha256', start: toDay('2009-01-03'),
-    price: BTC_PRICE, hash: BTC_HASH,
+    price: BTC_PRICE, hash: BTC_HASH, payHash: BTC_HASH_PAY, // payHash: Ertrag nach Difficulty (history.js)
     emission: (d) => 144 * BTC_REWARD(d),
     desc: 'Das Original. SHA-256. Halvings alle ~4 Jahre.',
   },

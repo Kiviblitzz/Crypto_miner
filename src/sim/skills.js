@@ -147,7 +147,7 @@ export const SKILL_METHODS = {
     o.os = kind; this.addEp('r', viaImage ? 5 : 20, viaImage); this.learnSkill('windows', 'msg');
     this.dayUpdate(true); this.emit('objects', this.facOf(uid)); return true;
   },
-  osImageAll(facId = this.s.current) { if (!this.knows('image')) return 0; let n = 0; for (const o of this.s.fac[facId]?.objects || []) if (this.osNeed(o) && this.osInstall(o.uid, 'linux', true)) n++; return n; },
+  osImageAll(facId = this.s.current) { if (!this.knows('image')) return 0; let n = 0; for (const o of this.s.fac[facId]?.objects || []) if (this.osNeed(o) && (!o.parts || (o.parts.mobo && o.parts.cpu && o.parts.psu)) && this.osInstall(o.uid, 'linux', true)) n++; return n; }, // leere Gehäuse nicht (wie im Inspektor: erst Board, CPU, Netzteil)
   osAutoOk(facId) { return this.knows('linux') && (this.knows('fernwartung') || (FACILITY[facId]?.tier ?? 0) >= 4); },
   // Neuer Rig (Kauf, Bausatz, Paket): fertig montiert vom Kontakt = Windows drauf; sonst ohne System, außer Automatik
   rigNew(o, ready, facId) { if (!this.skOn() || !isRig(o)) return; if (ready) { o.os = 'win'; return; } o.os = null; if (this.osAutoOk(facId)) { o.os = 'linux'; this.emit('robo', facId, null, o.uid, 'net'); } },
@@ -179,7 +179,7 @@ export const SKILL_METHODS = {
     this.addEp('r', 20, quiet); if (!quiet) { this.dayUpdate(true); this.emit('objects', this.facOf(uid)); } return { brick };
   },
   flashAll(facId) { let n = 0, b = 0; for (const o of this.s.fac[facId]?.objects || []) { const r = this.flash(o.uid, true); if (r) { n++; if (r.brick) b++; } } if (n) { this.dayUpdate(true); this.emit('objects', facId); } return { n, b }; },
-  atOk(o) { if (!this.knows('autotuning')) return `Erst „Autotuning“ lernen (${K('skills')})`; if (this.profKind(o) !== 'asic') return 'Nur für ASIC-Miner'; if (!o.fw) return 'Erst die Firmware flashen'; return ''; },
+  atOk(o) { if (!this.knows('autotuning')) return `Erst „${SKILL.autotuning.name}“ lernen (${K('skills')})`; if (this.profKind(o) !== 'asic') return 'Nur für ASIC-Miner'; if (!o.fw) return 'Erst die Firmware flashen'; return ''; },
   setAt(uid, on) { const o = this.findObj(uid); if (!o || this.atOk(o)) return false; if (on) o.at = 1; else delete o.at; this.dayUpdate(true); this.emit('objects', this.facOf(uid)); return true; },
   atAll(facId) { let n = 0; for (const o of this.s.fac[facId]?.objects || []) if (!o.at && !this.atOk(o)) { o.at = 1; n++; } if (n) { this.dayUpdate(true); this.emit('objects', facId); } return n; },
   siteImm(facId) { return !!facId && (UPGRADES[facId] || []).some((u) => u.imm && this.upActive(facId, u)); },
@@ -229,7 +229,7 @@ export const SKILL_METHODS = {
   },
   repairBrokenN(o) { return o.items ? o.items.filter((it) => it.b && chipOk(it.id)).length : o.broken ? 1 : 0; },
   repairRoutineOk(o) { const k = this.repairSelfOk(o); return !!k && this.knows(REPAIR[k].sk) && (this.s.sk?.reps?.[k] || 0) >= REPAIR.routine; },
-  repairFix(o, all = false) { if (o.items) { for (const it of o.items) if (it.b && chipOk(it.id)) { it.b = 0; if (!all) break; } } else { o.broken = false; delete o.defect; } },
+  repairFix(o, all = false) { if (o.items) { for (const it of o.items) if (it.b && chipOk(it.id)) { it.b = 0; delete it.fa; delete it.far; if (!all) break; } } else { o.broken = false; delete o.defect; delete o.wreck; delete o.fa; delete o.far; } }, // wreck: C-Ware vom Gebrauchtmarkt, fa/far: alte Sensor-Vorwarnung
   // res = Ergebnis des Mini-Spiels { ok, clean } oder { ok: true, routine: true } (Routine: im Regal gleich alle Plätze)
   repairSelf(uid, res = {}) {
     const o = this.findObj(uid), k = this.repairSelfOk(o); if (!o || !k || !res.ok) return false;
@@ -252,7 +252,7 @@ export const SKILL_METHODS = {
 
   // ---------- BIOS-Mod (Nr. 28): Polaris-Karten eines Rigs mit Speicher-Timings flashen (+18 % Ethash, 3 % Risiko) ----------
   biosCards(o) { return isRig(o) ? o.parts.gpus.filter((id) => BIOSMOD.cards.includes(id)).length : 0; },
-  biosWhy(o) { if (!this.knows('biosmod')) return `Erst „BIOS-Mod“ lernen (${K('skills')})`; if (!this.biosCards(o)) return 'Nur für Rigs mit Polaris-Karten (RS 470 bis 580)'; if (o.bios) return 'Schon geflasht'; if (o.broken) return 'Erst reparieren'; return ''; },
+  biosWhy(o) { if (!this.knows('biosmod')) return `Erst „${SKILL.biosmod.name}“ lernen (${K('skills')})`; if (!this.biosCards(o)) return 'Nur für Rigs mit Polaris-Karten (RS 470 bis 580)'; if (o.bios) return 'Schon geflasht'; if (o.broken) return 'Erst reparieren'; return ''; },
   biosFlash(uid, quiet = false) {
     const o = this.findObj(uid); if (!o || this.biosWhy(o)) return null; o.bios = 1; let brick = false;
     if (Math.random() < BIOSMOD.risk) { brick = true; o.broken = true; o.defect = 'loet'; } // hängt im Flash: BIOS-Clip anlöten
@@ -326,7 +326,7 @@ export const SKILL_METHODS = {
   },
 
   // ---------- Börse: feste Gebühr, Limit-Orders (Nr. 16) ----------
-  tradeFee(limit = false) { const t = this.s?.staff?.list && this.staffFx?.().trader; return Math.max(FEE.min, (limit ? FEE.limit : FEE.now) - (t ? FEE.trader : 0)); },
+  tradeFee(limit = false) { const t = this.s?.staff?.list && this.staffFx?.().trader; return Math.max(FEE.min, (limit ? FEE.limit : FEE.now) * (this.diff?.('fee') ?? 1) - (t ? FEE.trader : 0)); }, // Schwierigkeit „fee“: Schwer 2,0 % statt 1,5 % (Limit entsprechend)
   limitMode() { const s = this.s; return !!s.autoLimit && this.knows('limit') && !s.payoutCold; },
   limitAdd(coin, n, p) { const s = this.s, w = s.wallet[coin]; if (!this.knows('limit') || !w || !(n > 0) || !(p > 0) || n > w.ex + 1e-9) return false; w.ex -= n; (s.limits ||= []).push({ id: (s.nextUid++), coin, n, p, day: s.day }); this.dayUpdate(true); return true; }, // reserviert die Coins
   limitCancel(id) { const s = this.s, i = (s.limits || []).findIndex((x) => x.id === id); if (i < 0) return false; const l = s.limits.splice(i, 1)[0]; s.wallet[l.coin].ex += l.n; this.dayUpdate(true); return true; },

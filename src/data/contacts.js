@@ -13,7 +13,7 @@ import { toDay } from './history.js';
 
 const KEMAL_DUE = toDay('2010-11-28'), JONAS_DUE = toDay('2011-05-20');
 // Fertige Rigs (mit Grafikkarte) eines Typs an allen Standorten
-const built = (s, g, types) => { let n = 0; for (const id of s.unlocked) for (const o of s.fac[id]?.objects || []) if (types.includes(o.type) && o.parts?.gpus?.length && g.pcReady(o)) n++; return n; };
+const built = (s, g, types) => { let n = 0; for (const id of s.unlocked) for (const o of s.fac[id]?.objects || []) if (types.includes(o.type) && o.parts?.gpus?.length && (g.pcRuns ? g.pcRuns(o) : g.pcReady(o))) n++; return n; }; // nur PCs mit System (schürfen wirklich)
 
 // Stammkunde: der Montageaufschlag sinkt mit der Zahl der Aufträge (je Kontakt)
 export const FEE_TIERS = [

@@ -1,0 +1,2213 @@
+[
+ {
+  "key": " · mehr Platz: Ausbau „Hochregal“ ({0})",
+  "at": [
+   "src/ui/einkauf.js:39"
+  ]
+ },
+ {
+  "key": "… und {0} weitere",
+  "at": [
+   "src/ui/strom.js:79"
+  ]
+ },
+ {
+  "key": "„{0}“ im Fähigkeiten-Baum ansehen",
+  "at": [
+   "src/ui/strom.js:21"
+  ]
+ },
+ {
+  "key": "„Du wechselst ja jedes Jahr den Strom, hab ich gesehen. Soll ich das ab jetzt für dich machen? Die Unterlagen liegen eh bei mir in der Küchenschublade.“",
+  "at": [
+   "src/sim/skills_strom.js:29"
+  ]
+ },
+ {
+  "key": "(je Tag, nach Strom)",
+  "at": [
+   "src/ui/geraete.js:83"
+  ]
+ },
+ {
+  "key": "(verschoben)",
+  "at": [
+   "src/ui/einkauf.js:45"
+  ]
+ },
+ {
+  "key": "{0} – Bausatz (erst löten)",
+  "at": [
+   "src/sim/skills_einkauf.js:277"
+  ]
+ },
+ {
+  "key": "{0} · fällt {1} aus{2}{3}",
+  "at": [
+   "src/ui/strom.js:71"
+  ]
+ },
+ {
+  "key": "{0} ({1}) für {2} statt {3} · heute und morgen kein Strom",
+  "at": [
+   "src/ui/strom.js:34"
+  ]
+ },
+ {
+  "key": "{0} (gebraucht, Zustand {1})",
+  "at": [
+   "src/sim/skills_einkauf.js:278"
+  ]
+ },
+ {
+  "key": "{0} (gebraucht)",
+  "at": [
+   "src/sim/skills_einkauf.js:272",
+   "src/ui/einkauf.js:84"
+  ]
+ },
+ {
+  "key": "{0} % vom Neupreis ({1})",
+  "at": [
+   "src/ui/einkauf.js:77"
+  ]
+ },
+ {
+  "key": "{0} +{1} · {2} −{3} · Strom +{4} (−{5})",
+  "at": [
+   "src/ui/geraete.js:108"
+  ]
+ },
+ {
+  "key": "{0} × {1}",
+  "at": [
+   "src/ui/geraete.js:78"
+  ]
+ },
+ {
+  "key": "{0} Blöcke an einem Tag: +{1} BTC!",
+  "at": [
+   "src/sim/skills_geraete.js:94"
+  ]
+ },
+ {
+  "key": "{0} gewartet – fällt jetzt nicht aus.",
+  "at": [
+   "src/ui/strom.js:74"
+  ]
+ },
+ {
+  "key": "{0} gibt es nicht mehr",
+  "at": [
+   "src/sim/skills_einkauf.js:211",
+   "src/ui/einkauf.js:135"
+  ]
+ },
+ {
+  "key": "{0} ist zurück: im Shop ({1}) unter „Ausgepackt“.",
+  "at": [
+   "src/ui/geraete.js:155"
+  ]
+ },
+ {
+  "key": "{0} mit {1}× {2}",
+  "at": [
+   "src/ui/einkauf.js:32"
+  ]
+ },
+ {
+  "key": "{0} ohne Kühlwasser",
+  "at": [
+   "src/ui/strom.js:110"
+  ]
+ },
+ {
+  "key": "{0} passt nicht dazu",
+  "at": [
+   "src/sim/skills_geraete.js:147"
+  ]
+ },
+ {
+  "key": "{0} verliert {1} % Hashrate, die Karten brauchen {2} % mehr Strom.",
+  "at": [
+   "src/ui/geraete.js:110"
+  ]
+ },
+ {
+  "key": "{0} von {1} · speichern im Konfigurator („Selbst bauen“) oder bei „Wie zuletzt“ · als Bausätze in einem Paket, schrauben musst du selbst",
+  "at": [
+   "src/ui/einkauf.js:131"
+  ]
+ },
+ {
+  "key": "{0}/Tag",
+  "at": [
+   "src/ui/geraete.js:106"
+  ]
+ },
+ {
+  "key": "{0}× {1} · {2}",
+  "at": [
+   "src/ui/einkauf.js:75"
+  ]
+ },
+ {
+  "key": "{0}× {1} als Bausatz",
+  "at": [
+   "src/ui/einkauf.js:142"
+  ]
+ },
+ {
+  "key": "{n} Boards (Bausatz)",
+  "at": [
+   "src/ui/einkauf.js:188"
+  ],
+  "one": "{n} Board (Bausatz)"
+ },
+ {
+  "key": "{n} Geräte",
+  "at": [
+   "src/ui/strom.js:70",
+   "src/ui/strom.js:81"
+  ],
+  "one": "{n} Gerät"
+ },
+ {
+  "key": "{n} Geräte gewartet – fallen jetzt nicht aus.",
+  "at": [
+   "src/ui/strom.js:84"
+  ],
+  "one": "{n} Gerät gewartet – fällt jetzt nicht aus."
+ },
+ {
+  "key": "{n} Geräte schürfen jetzt solo",
+  "at": [
+   "src/ui/geraete.js:62"
+  ],
+  "one": "1 Gerät schürft jetzt solo"
+ },
+ {
+  "key": "{n} Geräte wieder im Pool",
+  "at": [
+   "src/ui/geraete.js:62"
+  ],
+  "one": "1 Gerät wieder im Pool"
+ },
+ {
+  "key": "{n} Jahre alt",
+  "at": [
+   "src/ui/einkauf.js:77"
+  ],
+  "one": "ein Jahr alt"
+ },
+ {
+  "key": "{n} Karten",
+  "at": [
+   "src/ui/geraete.js:78"
+  ],
+  "one": "1 Karte"
+ },
+ {
+  "key": "{n} Karten an KI-Kunden vermietet",
+  "at": [
+   "src/ui/geraete.js:132"
+  ],
+  "one": "1 Karte an KI-Kunden vermietet"
+ },
+ {
+  "key": "{n} Nachbarn haben Platz.",
+  "at": [
+   "src/ui/geraete.js:149"
+  ],
+  "one": "1 Nachbar hat Platz."
+ },
+ {
+  "key": "{n} Rigs schürfen wieder",
+  "at": [
+   "src/ui/geraete.js:88"
+  ],
+  "one": "1 Rig schürft wieder"
+ },
+ {
+  "key": "{n} Rigs vermietet",
+  "at": [
+   "src/ui/geraete.js:88"
+  ],
+  "one": "1 Rig vermietet"
+ },
+ {
+  "key": "/Tag hier",
+  "at": [
+   "src/ui/einkauf.js:77"
+  ]
+ },
+ {
+  "key": "+ {0}",
+  "at": [
+   "src/ui/geraete.js:103"
+  ]
+ },
+ {
+  "key": "+ {0} unterm Strich",
+  "at": [
+   "src/ui/geraete.js:106"
+  ]
+ },
+ {
+  "key": "+{0} BTC auf einen Schlag – solo, ganz allein.",
+  "at": [
+   "src/sim/skills_geraete.js:94"
+  ]
+ },
+ {
+  "key": "+{0} Lagerplätze",
+  "at": [
+   "src/data/einkauf.js:21"
+  ]
+ },
+ {
+  "key": "<b>{0}× Bausatz</b> liegt bereit – oben unter „Ausgepackt“ aufstellen, die Teile sind im Lager.",
+  "at": [
+   "src/ui/einkauf.js:142"
+  ]
+ },
+ {
+  "key": "<b>Bausatz da:</b> {0}× {1} – oben unter „Ausgepackt“ löten.",
+  "at": [
+   "src/ui/einkauf.js:109"
+  ]
+ },
+ {
+  "key": "<b>Bausatz</b> −{0} %: {1} je Board – einmal löten je Bestellung",
+  "at": [
+   "src/ui/einkauf.js:108"
+  ]
+ },
+ {
+  "key": "<b>Gebrauchtmarkt:</b> neue Angebote am {0}",
+  "at": [
+   "src/ui/einkauf.js:68"
+  ]
+ },
+ {
+  "key": "<b>Gekauft:</b> {0} – liegt oben unter „Ausgepackt“, dort aufstellen.",
+  "at": [
+   "src/ui/einkauf.js:84"
+  ]
+ },
+ {
+  "key": "<b>Gelötet!</b> {0}× {1} – jetzt aufstellen.",
+  "at": [
+   "src/ui/einkauf.js:192"
+  ]
+ },
+ {
+  "key": "<b>Gelötet</b> (lassen) – die Boards sind fertig zum Aufstellen.",
+  "at": [
+   "src/ui/einkauf.js:179"
+  ]
+ },
+ {
+  "key": "<b>Ins Lager:</b> {0} – aufstellen, sobald Platz ist (oben unter „Ausgepackt“).",
+  "at": [
+   "src/ui/einkauf.js:119"
+  ]
+ },
+ {
+  "key": "<b>Lager:</b> {0} Stück warten, Platz für {1} ({2}) – erst aufstellen, dann wieder bestellen{3}",
+  "at": [
+   "src/ui/einkauf.js:41"
+  ]
+ },
+ {
+  "key": "<b>Lager:</b> {0} von {1} belegt, noch {2} frei – {3}{4}",
+  "at": [
+   "src/ui/einkauf.js:42"
+  ]
+ },
+ {
+  "key": "<b>Lager:</b> noch kein Lagerplatz – Ausbau „Hochregal“ ({0})",
+  "at": [
+   "src/ui/einkauf.js:40"
+  ]
+ },
+ {
+  "key": "<b>Mama:</b> Mach ich. Und ruf mal wieder an!",
+  "at": [
+   "src/sim/skills_strom.js:31"
+  ]
+ },
+ {
+  "key": "<b>Mama:</b> Na gut. Aber vergiss es nicht wieder!",
+  "at": [
+   "src/sim/skills_strom.js:32"
+  ]
+ },
+ {
+  "key": "<b>Schwemme</b> – mehr Angebote, kleine Preise",
+  "at": [
+   "src/ui/einkauf.js:68"
+  ]
+ },
+ {
+  "key": "<b>Vorbestellen</b> beim Hersteller: {0} statt {1}, Lieferung in {2}–{3} Tagen",
+  "at": [
+   "src/ui/einkauf.js:99"
+  ]
+ },
+ {
+  "key": "<b>Vorbestellt:</b> {0}",
+  "at": [
+   "src/ui/einkauf.js:45"
+  ]
+ },
+ {
+  "key": "<b>Vorbestellt:</b> {0} – Liefertag {1}",
+  "at": [
+   "src/ui/einkauf.js:100"
+  ]
+ },
+ {
+  "key": "≈ {0} am Tag, Strom zahlen die Nachbarn",
+  "at": [
+   "src/ui/geraete.js:152"
+  ]
+ },
+ {
+  "key": "1 zu {0} am Tag",
+  "at": [
+   "src/ui/geraete.js:26"
+  ]
+ },
+ {
+  "key": "A: frisch gewartet · B: läuft · C: defekt – lohnt sich nur, wenn du selbst lötest oder Hashboards reparierst. Das Alter zählt beim Verschleiß mit.",
+  "at": [
+   "src/ui/einkauf.js:68"
+  ]
+ },
+ {
+  "key": "ab dem Keller",
+  "at": [
+   "src/data/skills.js:91",
+   "src/data/skills.js:100"
+  ]
+ },
+ {
+  "key": "Abgebrochen – der Bausatz liegt noch da.",
+  "at": [
+   "src/ui/einkauf.js:190"
+  ]
+ },
+ {
+  "key": "Alle {0} hier auf Solo",
+  "at": [
+   "src/ui/geraete.js:61"
+  ]
+ },
+ {
+  "key": "Alle {0} hier wieder schürfen",
+  "at": [
+   "src/ui/geraete.js:87"
+  ]
+ },
+ {
+  "key": "Alle {0} hier zurück in den Pool",
+  "at": [
+   "src/ui/geraete.js:61"
+  ]
+ },
+ {
+  "key": "Alle {0} Nachbarn haben schon einen",
+  "at": [
+   "src/sim/skills_geraete.js:198"
+  ]
+ },
+ {
+  "key": "Alle {0} passenden hier vermieten",
+  "at": [
+   "src/ui/geraete.js:87"
+  ]
+ },
+ {
+  "key": "Alle {0} Solo-Geräte in {1} zusammen: {2}",
+  "at": [
+   "src/ui/geraete.js:56"
+  ]
+ },
+ {
+  "key": "Alle Karten brauchen mindestens {0} GB",
+  "at": [
+   "src/sim/skills_geraete.js:105"
+  ]
+ },
+ {
+  "key": "Alle vorher warten · {0}",
+  "at": [
+   "src/ui/strom.js:83"
+  ]
+ },
+ {
+  "key": "Alles auf einmal kostet {0} – so viel ist gerade nicht da",
+  "at": [
+   "src/ui/strom.js:81"
+  ]
+ },
+ {
+  "key": "Alles auf einmal warten",
+  "at": [
+   "src/ui/strom.js:81"
+  ]
+ },
+ {
+  "key": "Als Bausatz 35 % billiger:",
+  "at": [
+   "src/ui/einkauf.js:111"
+  ]
+ },
+ {
+  "key": "Als Vorlage",
+  "at": [
+   "src/ui/einkauf.js:167"
+  ]
+ },
+ {
+  "key": "Als Vorlage gespeichert",
+  "at": [
+   "src/ui/einkauf.js:159"
+  ]
+ },
+ {
+  "key": "Als Vorlage speichern",
+  "at": [
+   "src/ui/einkauf.js:158"
+  ]
+ },
+ {
+  "key": "Altbau gegenüber",
+  "at": [
+   "src/data/geraete.js:38"
+  ]
+ },
+ {
+  "key": "Alte ASIC-Miner (ab drei Jahren) zu Nachbarn in Lindental bringen. Von November bis März heizen sie dort, die Nachbarn zahlen den Strom, die Coins gehören dir. Im Sommer stehen sie still oder kommen zurück, wie du willst.",
+  "at": [
+   "src/data/geraete.js:69"
+  ]
+ },
+ {
+  "key": "Alte Geräte fallen öfter aus – das Alter zählt beim Verschleiß mit.",
+  "at": [
+   "src/data/skills.js:99"
+  ]
+ },
+ {
+  "key": "Am 1. April holt Opa Heinz alle zurück.",
+  "at": [
+   "src/ui/geraete.js:158"
+  ]
+ },
+ {
+  "key": "Am Gerät „Pool“ oder „Solo“ wählen. Der Pool zahlt jeden Tag deinen Anteil. Solo bringt im Schnitt dasselbe, aber in ganzen Blöcken – oder lange gar nichts.",
+  "at": [
+   "src/data/geraete.js:51"
+  ]
+ },
+ {
+  "key": "An Rigs, die Ethash schürfen (ETH oder ETC), einen zweiten Coin dazunehmen: Der Haupt-Coin verliert 5 % Hashrate, die Karten brauchen 12 % mehr Strom, dafür kommt Monero oder später Kaspa obendrauf. Mit dem Merge endet es für ETH.",
+  "at": [
+   "src/data/geraete.js:63"
+  ]
+ },
+ {
+  "key": "Angebot ist weg",
+  "at": [
+   "src/sim/skills_einkauf.js:168"
+  ]
+ },
+ {
+  "key": "Ansehen",
+  "at": [
+   "src/ui/einkauf.js:28"
+  ]
+ },
+ {
+  "key": "Ausgelaufen: {0} teurer als die Grundversorgung",
+  "at": [
+   "src/sim/skills_strom.js:74"
+  ]
+ },
+ {
+  "key": "Bausatz",
+  "at": [
+   "src/ui/minigame.js:23"
+  ]
+ },
+ {
+  "key": "Bausatz – erst löten, dann aufstellen",
+  "at": [
+   "src/ui/einkauf.js:176"
+  ]
+ },
+ {
+  "key": "Bausatz {0} · ≈ {1}/Tag",
+  "at": [
+   "src/ui/einkauf.js:135"
+  ]
+ },
+ {
+  "key": "Bei Nachbarn",
+  "at": [
+   "src/ui/geraete.js:147"
+  ]
+ },
+ {
+  "key": "Besser als verschrotten: Ein alter Miner, der dich nur Strom kostet, verdient im Winter bei Frau Kowalczyk.",
+  "at": [
+   "src/data/geraete.js:71"
+  ]
+ },
+ {
+  "key": "Bestellen ging nicht",
+  "at": [
+   "src/ui/einkauf.js:109",
+   "src/ui/einkauf.js:140"
+  ]
+ },
+ {
+  "key": "Betriebsart „Vermieten“ für GPU-Rigs, deren Karten alle mindestens 8 GB haben: KI- und Render-Kunden zahlen einen festen Betrag je Karte und Tag. Geld statt Coins, den Strom zahlst du weiter.",
+  "at": [
+   "src/data/geraete.js:57"
+  ]
+ },
+ {
+  "key": "Billiger als jede Klimaanlage – aber Fensterplätze gibt es nur wenige.",
+  "at": [
+   "src/data/skills.js:79"
+  ]
+ },
+ {
+  "key": "Bis zu 5 eigene Builds als Vorlage speichern (im Konfigurator oder bei „Wie zuletzt“) und mit einem Klick ×1, ×5 oder ×10 als Bausätze bestellen – alles in einem Paket. Schrauben musst du weiter selbst.",
+  "at": [
+   "src/data/skills.js:100"
+  ]
+ },
+ {
+  "key": "Bisher {n} Blöcke solo gefunden ({b} BTC)",
+  "at": [
+   "src/ui/geraete.js:57"
+  ],
+  "one": "Bisher 1 Block solo gefunden ({b} BTC)"
+ },
+ {
+  "key": "Block gefunden!",
+  "at": [
+   "src/sim/skills_geraete.js:94"
+  ]
+ },
+ {
+  "key": "Block gefunden! Ein Solo-Miner aus Lindental knackt {0} Blöcke an einem Tag ({1} BTC).",
+  "at": [
+   "src/sim/skills_geraete.js:95"
+  ]
+ },
+ {
+  "key": "Block gefunden! Ein Solo-Miner aus Lindental knackt einen ganzen Block ({0} BTC).",
+  "at": [
+   "src/sim/skills_geraete.js:95"
+  ]
+ },
+ {
+  "key": "BLOCK! Du hast solo einen ganzen Block gefunden: {0} BTC auf einen Schlag. Ich hab so laut geschrien, der Nachbar hat geklopft.",
+  "at": [
+   "src/sim/skills_geraete.js:96"
+  ]
+ },
+ {
+  "key": "Boards laufen!",
+  "at": [
+   "src/ui/minigame.js:279"
+  ]
+ },
+ {
+  "key": "Coins wie bisher",
+  "at": [
+   "src/ui/geraete.js:72"
+  ]
+ },
+ {
+  "key": "Das Lager ist auch voll.",
+  "at": [
+   "src/ui/einkauf.js:118"
+  ]
+ },
+ {
+  "key": "Das Netzteil schafft den zweiten Coin nicht (+{0} % Strom) – stärkeres Netzteil einbauen.",
+  "at": [
+   "src/ui/geraete.js:99"
+  ]
+ },
+ {
+  "key": "Dein Neukundentarif {0} ist ausgelaufen. Jetzt zahlst du {1} % mehr als normal. Wechsel wieder, das dauert fünf Minuten: Firma ({2}).",
+  "at": [
+   "src/sim/skills_strom.js:214"
+  ]
+ },
+ {
+  "key": "Deine Vorbestellung ist da: {0}× {1}. Steht im Shop unter „Ausgepackt – zum Aufstellen“ ({2}).",
+  "at": [
+   "src/sim/skills_einkauf.js:116"
+  ]
+ },
+ {
+  "key": "Den Trafo-Abgang macht nur der Netzbetreiber",
+  "at": [
+   "src/sim/skills_strom.js:85"
+  ]
+ },
+ {
+  "key": "Der Kurs ist im Keller, die halbe Szene gibt auf. Auf dem Gebrauchtmarkt stapeln sich die Miner – schau mal rein …",
+  "at": [
+   "src/data/einkauf.js:41"
+  ]
+ },
+ {
+  "key": "Der Merge ist durch – Ethereum braucht keine Grafikkarten mehr. Jetzt verkaufen alle ihre Rigs …",
+  "at": [
+   "src/data/einkauf.js:43"
+  ]
+ },
+ {
+  "key": "Die Karten schürfen wieder.",
+  "at": [
+   "src/ui/geraete.js:74"
+  ]
+ },
+ {
+  "key": "Die Sensoren melden nichts. Alles läuft.",
+  "at": [
+   "src/ui/strom.js:68"
+  ]
+ },
+ {
+  "key": "Die Vorlage gibt es schon",
+  "at": [
+   "src/sim/skills_einkauf.js:201"
+  ]
+ },
+ {
+  "key": "Die Wartung kostet nur Material – billiger als jede Reparatur.",
+  "at": [
+   "src/data/skills.js:112"
+  ]
+ },
+ {
+  "key": "Diese Woche bietet keiner was an.",
+  "at": [
+   "src/ui/einkauf.js:69"
+  ]
+ },
+ {
+  "key": "Diesen Monat schon {0} vorbestellt – ab {1} wieder",
+  "at": [
+   "src/sim/skills_einkauf.js:89"
+  ]
+ },
+ {
+  "key": "Du kannst allein auf ganze Blöcke schürfen statt im Pool.",
+  "at": [
+   "src/data/geraete.js:54"
+  ]
+ },
+ {
+  "key": "Du kannst alte Miner als Heizung zu den Nachbarn bringen.",
+  "at": [
+   "src/data/geraete.js:72"
+  ]
+ },
+ {
+  "key": "Du kannst deine Grafikkarten an KI-Kunden vermieten.",
+  "at": [
+   "src/data/geraete.js:60"
+  ]
+ },
+ {
+  "key": "Du kannst den Stromausbau mit Opa selbst machen.",
+  "at": [
+   "src/data/skills.js:143"
+  ]
+ },
+ {
+  "key": "Du kannst eigene Builds als Vorlage speichern und in Serie bestellen.",
+  "at": [
+   "src/data/skills.js:141"
+  ]
+ },
+ {
+  "key": "Du kannst eine Fensterabluft vors Fenster stellen.",
+  "at": [
+   "src/data/skills.js:143"
+  ]
+ },
+ {
+  "key": "Du kannst FPGA-Boards als Bausatz kaufen und selbst löten.",
+  "at": [
+   "src/data/skills.js:141"
+  ]
+ },
+ {
+  "key": "Du kannst gebrauchte Miner und Rigs billig kaufen.",
+  "at": [
+   "src/data/skills.js:141"
+  ]
+ },
+ {
+  "key": "Du kannst Hydro-Miner mit einem Trockenkühler frei aufstellen.",
+  "at": [
+   "src/data/skills.js:143"
+  ]
+ },
+ {
+  "key": "Du kannst jedes Jahr in den billigen Neukundentarif wechseln.",
+  "at": [
+   "src/data/skills.js:143"
+  ]
+ },
+ {
+  "key": "Du kannst knappe Miner beim Hersteller zum Listenpreis vorbestellen.",
+  "at": [
+   "src/data/skills.js:141"
+  ]
+ },
+ {
+  "key": "Du kannst mehr kaufen, als gerade Platz ist – der Rest wartet im Lager.",
+  "at": [
+   "src/data/skills.js:141"
+  ]
+ },
+ {
+  "key": "Du kannst mit deinen Grafikkarten zwei Coins gleichzeitig schürfen.",
+  "at": [
+   "src/data/geraete.js:66"
+  ]
+ },
+ {
+  "key": "Du kaufst mehr, als gerade Stellplätze frei sind: 4 Kartons passen ins Kellerabteil, das Hochregal (Ausbau in Werkstatt, Halle, RZ und Fjordhalle) fasst viel mehr. Aufgestellt wird später aus „Ausgepackt“ – auch nach einem Umzug.",
+  "at": [
+   "src/data/skills.js:91"
+  ]
+ },
+ {
+  "key": "Du siehst, welche Geräte bald ausfallen, und kannst sie vorher warten.",
+  "at": [
+   "src/data/skills.js:143"
+  ]
+ },
+ {
+  "key": "Du wechselst weiter selbst im Firmenfenster",
+  "at": [
+   "src/sim/skills_strom.js:32"
+  ]
+ },
+ {
+  "key": "Dual-Mining",
+  "at": [
+   "src/ui/geraete.js:96"
+  ]
+ },
+ {
+  "key": "Ein Bekannter lötet – kostet die Ersparnis",
+  "at": [
+   "src/ui/einkauf.js:177"
+  ]
+ },
+ {
+  "key": "Ein Coin, volle Hashrate",
+  "at": [
+   "src/ui/geraete.js:101"
+  ]
+ },
+ {
+  "key": "Ein Container am Kai, ausgebaut als Lager. Vierhundert Geräte, trocken und sicher vor dem Fjordwind.",
+  "at": [
+   "src/data/einkauf.js:16"
+  ]
+ },
+ {
+  "key": "Ein Lagerraum im Keller des Rechenzentrums mit Regalen bis zur Decke.",
+  "at": [
+   "src/data/einkauf.js:15"
+  ]
+ },
+ {
+  "key": "Ein Schwerlastregal bis unters Dach. Da passen Kartons für zwanzig Geräte rein – aufgestellt wird, wenn Platz ist.",
+  "at": [
+   "src/data/einkauf.js:13"
+  ]
+ },
+ {
+  "key": "Eingemottet – erst wieder anfahren",
+  "at": [
+   "src/sim/skills_strom.js:88"
+  ]
+ },
+ {
+  "key": "Erst „{0}“ lernen",
+  "at": [
+   "src/ui/strom.js:19"
+  ]
+ },
+ {
+  "key": "Erst „{0}“ lernen ({1})",
+  "at": [
+   "src/sim/skills_einkauf.js:19",
+   "src/sim/skills_geraete.js:18",
+   "src/sim/skills_strom.js:18",
+   "src/ui/einkauf.js:29"
+  ]
+ },
+ {
+  "key": "Erst ab dem Merge (15.09.2022)",
+  "at": [
+   "src/sim/skills_geraete.js:103"
+  ]
+ },
+ {
+  "key": "Erst ab Oktober 2022",
+  "at": [
+   "src/sim/skills_geraete.js:194"
+  ]
+ },
+ {
+  "key": "Erst einen „Trockenkühler und Verteiler“ aufstellen",
+  "at": [
+   "src/sim/skills_strom.js:187"
+  ]
+ },
+ {
+  "key": "Erst reparieren",
+  "at": [
+   "src/sim/skills_geraete.js:197"
+  ]
+ },
+ {
+  "key": "Ertrag/Tag",
+  "at": [
+   "src/ui/geraete.js:80"
+  ]
+ },
+ {
+  "key": "Fähigkeiten ({0})",
+  "at": [
+   "src/ui/strom.js:21"
+  ]
+ },
+ {
+  "key": "fällt {0} aus – Firma ({1})",
+  "at": [
+   "src/ui/strom.js:115"
+  ]
+ },
+ {
+  "key": "Fällt bald aus",
+  "at": [
+   "src/ui/strom.js:67"
+  ]
+ },
+ {
+  "key": "fast jeden Tag ({0} %)",
+  "at": [
+   "src/ui/geraete.js:25"
+  ]
+ },
+ {
+  "key": "Fensterabluft",
+  "at": [
+   "src/data/strom.js:32"
+  ]
+ },
+ {
+  "key": "Fertig montiert gibt’s weiter bei Kemal und Jonas – die Serie ist für Selbstschrauber.",
+  "at": [
+   "src/data/skills.js:100"
+  ]
+ },
+ {
+  "key": "Fertig. {0}, {1}. Und nicht dranfassen, wenn’s brummt.",
+  "at": [
+   "src/sim/skills_strom.js:201"
+  ]
+ },
+ {
+  "key": "Fester Betrag je Karte und Tag, Geld statt Coins",
+  "at": [
+   "src/ui/geraete.js:72"
+  ]
+ },
+ {
+  "key": "Fieldforge-Boards als Bausatz für 35 % weniger. Gelötet wird einmal je Bestellung (Mini-Spiel), egal wie viele Boards drin sind. Wer nicht selbst lötet, lässt löten und zahlt die Ersparnis drauf.",
+  "at": [
+   "src/data/skills.js:95"
+  ]
+ },
+ {
+  "key": "FPGA-Bausatz",
+  "at": [
+   "src/sim/skills_einkauf.js:270"
+  ]
+ },
+ {
+  "key": "FPGA-Bausatz ({0}× {1})",
+  "at": [
+   "src/ui/einkauf.js:109"
+  ]
+ },
+ {
+  "key": "FPGA-Bausatz löten",
+  "at": [
+   "src/ui/einkauf.js:188",
+   "src/ui/minigame.js:15"
+  ]
+ },
+ {
+  "key": "FPGA-Board (Bausatz)",
+  "at": [
+   "src/ui/minigame.js:279"
+  ]
+ },
+ {
+  "key": "frei aufstellbar (Kühlwasser {0}/{1})",
+  "at": [
+   "src/ui/strom.js:102"
+  ]
+ },
+ {
+  "key": "Frühling. Ich hab deine {n} Miner von den Nachbarn geholt. Sie stehen im Shop ({k}) unter „Ausgepackt“.",
+  "at": [
+   "src/sim/skills_geraete.js:239"
+  ],
+  "one": "Frühling. Ich hab deinen Miner von den Nachbarn geholt. Er steht im Shop ({k}) unter „Ausgepackt“."
+ },
+ {
+  "key": "Für die Serie: im Shop unter Rigs → Vorlagen",
+  "at": [
+   "src/ui/einkauf.js:158"
+  ]
+ },
+ {
+  "key": "Für die Serie: Vorlagen oben",
+  "at": [
+   "src/ui/einkauf.js:167"
+  ]
+ },
+ {
+  "key": "Ganze Blöcke – oder lange nichts",
+  "at": [
+   "src/ui/geraete.js:45"
+  ]
+ },
+ {
+  "key": "Gartenlaube",
+  "at": [
+   "src/data/geraete.js:39"
+  ]
+ },
+ {
+  "key": "Gebraucht",
+  "at": [
+   "src/ui/einkauf.js:55"
+  ]
+ },
+ {
+  "key": "Geht gerade nicht",
+  "at": [
+   "src/ui/einkauf.js:119"
+  ]
+ },
+ {
+  "key": "Gerade passt kein zweiter Coin dazu",
+  "at": [
+   "src/sim/skills_geraete.js:146"
+  ]
+ },
+ {
+  "key": "Gerade ungefähr gleich.",
+  "at": [
+   "src/ui/geraete.js:82"
+  ]
+ },
+ {
+  "key": "Gerät",
+  "at": [
+   "src/sim/skills_einkauf.js:275"
+  ]
+ },
+ {
+  "key": "Gewechselt: {0} zahlt ab jetzt {1} % weniger, bis {2}.",
+  "at": [
+   "src/ui/strom.js:56"
+  ]
+ },
+ {
+  "key": "Gibt es nicht als Bausatz",
+  "at": [
+   "src/sim/skills_einkauf.js:240"
+  ]
+ },
+ {
+  "key": "Grundversorgung",
+  "at": [
+   "src/sim/skills_strom.js:72"
+  ]
+ },
+ {
+  "key": "Hab den Strom {0} wieder gewechselt. Neukundentarif bis {1}. Gern geschehen!",
+  "at": [
+   "src/sim/skills_strom.js:210"
+  ]
+ },
+ {
+  "key": "Heizsaison: Die Nachbarn zahlen den Strom, die Coins gehören dir.",
+  "at": [
+   "src/ui/geraete.js:148"
+  ]
+ },
+ {
+  "key": "Heizsaison! Deine {n} Miner bei den Nachbarn laufen wieder. Die zahlen den Strom, du kriegst die Coins.",
+  "at": [
+   "src/sim/skills_geraete.js:237"
+  ],
+  "one": "Heizsaison! Dein Miner bei den Nachbarn läuft wieder. Die zahlen den Strom, du kriegst die Coins."
+ },
+ {
+  "key": "Heizung für Lindental",
+  "at": [
+   "src/ui/geraete.js:116"
+  ]
+ },
+ {
+  "key": "Hersteller",
+  "at": [
+   "src/sim/skills_einkauf.js:108",
+   "src/sim/skills_einkauf.js:116"
+  ]
+ },
+ {
+  "key": "heute",
+  "at": [
+   "src/ui/strom.js:15"
+  ]
+ },
+ {
+  "key": "Heute doppelt zahlen oder in drei Monaten billig – wenn das Netz dann schon doppelt so schnell rechnet?",
+  "at": [
+   "src/data/skills.js:98"
+  ]
+ },
+ {
+  "key": "hier {0}/{1} belegt",
+  "at": [
+   "src/ui/strom.js:96"
+  ]
+ },
+ {
+  "key": "Hier gibt es keinen Haushaltstarif",
+  "at": [
+   "src/sim/skills_strom.js:46"
+  ]
+ },
+ {
+  "key": "Hier ist alles voll – ab ins Lager (noch {0} frei), aufstellen später.",
+  "at": [
+   "src/ui/einkauf.js:118"
+  ]
+ },
+ {
+  "key": "Hier nicht",
+  "at": [
+   "src/sim/skills_strom.js:81"
+  ]
+ },
+ {
+  "key": "Hier wohnst du nicht mehr",
+  "at": [
+   "src/sim/skills_strom.js:86"
+  ]
+ },
+ {
+  "key": "Hochregal",
+  "at": [
+   "src/data/einkauf.js:21"
+  ]
+ },
+ {
+  "key": "Hochregal {0}",
+  "at": [
+   "src/sim/skills_einkauf.js:62"
+  ]
+ },
+ {
+  "key": "Hochregale mit Gabelstapler-Gasse. Hundert Geräte warten hier auf ihren Platz.",
+  "at": [
+   "src/data/einkauf.js:14"
+  ]
+ },
+ {
+  "key": "Hydro-Miner",
+  "at": [
+   "src/ui/strom.js:110"
+  ]
+ },
+ {
+  "key": "Ich bring den Werkzeugkoffer mit. Heute und morgen bleibt der Strom {0} aus, dann hast du {1}. Kabel zahlst du, Kaffee ich.",
+  "at": [
+   "src/sim/skills_strom.js:99"
+  ]
+ },
+ {
+  "key": "Im Firmenfenster bei Wohnung, Keller und Werkstatt: Der „Neukundentarif“ spart ein Jahr lang 12 % Strom, danach zahlst du 8 % mehr als vorher – also jedes Jahr wieder wechseln.",
+  "at": [
+   "src/data/skills.js:82"
+  ]
+ },
+ {
+  "key": "Im Firmenfenster die Liste „Fällt bald aus“: Geräte, die in 3–7 Tagen kaputtgehen würden. „Vorher warten“ verhindert den Ausfall.",
+  "at": [
+   "src/data/skills.js:112"
+  ]
+ },
+ {
+  "key": "Im Firmenfenster: den Stromausbau in Wohnung, Keller und Werkstatt mit Opa selbst machen. 40 % billiger, dafür ist der Standort heute und morgen ohne Strom.",
+  "at": [
+   "src/data/skills.js:86"
+  ]
+ },
+ {
+  "key": "Im Inspektor stehen beide Zahlen nebeneinander. 2023 und 2024 zahlen die KI-Leute am besten.",
+  "at": [
+   "src/data/geraete.js:59"
+  ]
+ },
+ {
+  "key": "im Keller",
+  "at": [
+   "src/sim/skills_strom.js:22"
+  ]
+ },
+ {
+  "key": "Im Pool jeden Tag {0} BTC. Solo: Chance auf einen ganzen Block ({1} BTC): {2}",
+  "at": [
+   "src/ui/geraete.js:54"
+  ]
+ },
+ {
+  "key": "im Rechenzentrum",
+  "at": [
+   "src/sim/skills_strom.js:22"
+  ]
+ },
+ {
+  "key": "Im Schnitt {0} BTC/Tag, Chance auf einen Block ({1} BTC): {2}",
+  "at": [
+   "src/ui/geraete.js:53"
+  ]
+ },
+ {
+  "key": "im Schnitt ≈ {0}",
+  "at": [
+   "src/ui/geraete.js:139"
+  ]
+ },
+ {
+  "key": "Im Sommer (April bis Oktober)",
+  "at": [
+   "src/ui/geraete.js:158"
+  ]
+ },
+ {
+  "key": "Im Viererpack lohnt es sich am meisten – eine Lötrunde für vier Boards.",
+  "at": [
+   "src/data/skills.js:95"
+  ]
+ },
+ {
+  "key": "in {n} Tagen",
+  "at": [
+   "src/ui/strom.js:15"
+  ],
+  "one": "in {n} Tag"
+ },
+ {
+  "key": "in der Fjordhalle",
+  "at": [
+   "src/sim/skills_strom.js:22"
+  ]
+ },
+ {
+  "key": "in der Halle",
+  "at": [
+   "src/sim/skills_strom.js:22"
+  ]
+ },
+ {
+  "key": "in der Werkstatt",
+  "at": [
+   "src/sim/skills_strom.js:22"
+  ]
+ },
+ {
+  "key": "in der Wohnung",
+  "at": [
+   "src/sim/skills_strom.js:22"
+  ]
+ },
+ {
+  "key": "Ins Lager",
+  "at": [
+   "src/ui/einkauf.js:119"
+  ]
+ },
+ {
+  "key": "Inspektor → Dual-Mining",
+  "at": [
+   "src/data/geraete.js:64"
+  ]
+ },
+ {
+  "key": "Inspektor → Pool oder Solo",
+  "at": [
+   "src/data/geraete.js:52"
+  ]
+ },
+ {
+  "key": "Inspektor → Schürfen oder vermieten",
+  "at": [
+   "src/data/geraete.js:58"
+  ]
+ },
+ {
+  "key": "Inspektor → Zu Nachbarn bringen",
+  "at": [
+   "src/data/geraete.js:70"
+  ]
+ },
+ {
+  "key": "Ja, mach du das",
+  "at": [
+   "src/sim/skills_strom.js:31"
+  ]
+ },
+ {
+  "key": "Jeden Tag dein Anteil",
+  "at": [
+   "src/ui/geraete.js:45"
+  ]
+ },
+ {
+  "key": "Kauf auf Vorrat, solange es billig ist – aber das Geld liegt dann im Karton.",
+  "at": [
+   "src/data/skills.js:91"
+  ]
+ },
+ {
+  "key": "Kaufen",
+  "at": [
+   "src/ui/einkauf.js:76"
+  ]
+ },
+ {
+  "key": "Kaufen ging nicht.",
+  "at": [
+   "src/ui/einkauf.js:82"
+  ]
+ },
+ {
+  "key": "kein Coin",
+  "at": [
+   "src/ui/geraete.js:77"
+  ]
+ },
+ {
+  "key": "Kein Kühlwasser – Trockenkühler aufstellen",
+  "at": [
+   "src/sim/skills_strom.js:183"
+  ]
+ },
+ {
+  "key": "Kein Platz mehr – erst etwas aufstellen",
+  "at": [
+   "src/sim/skills_einkauf.js:88",
+   "src/sim/skills_einkauf.js:170",
+   "src/sim/skills_einkauf.js:214",
+   "src/sim/skills_einkauf.js:242"
+  ]
+ },
+ {
+  "key": "Kein Platz mehr – Stellplätze und Lager sind voll",
+  "at": [
+   "src/sim/skills_einkauf.js:78"
+  ]
+ },
+ {
+  "key": "keine",
+  "at": [
+   "src/ui/geraete.js:24"
+  ]
+ },
+ {
+  "key": "Kellerabteil",
+  "at": [
+   "src/sim/skills_einkauf.js:61"
+  ]
+ },
+ {
+  "key": "Kirchplatz",
+  "at": [
+   "src/data/geraete.js:42"
+  ]
+ },
+ {
+  "key": "Knappe Miner (mit Kontingent) beim Hersteller vorbestellen: Listenpreis ohne Graumarkt-Aufschlag, dafür kommt die Lieferung erst in 45–120 Tagen – manchmal noch 30 Tage später. Höchstens 10 im Monat.",
+  "at": [
+   "src/data/skills.js:98"
+  ]
+ },
+ {
+  "key": "Krypto-Winter: Überall werden Miner und Grafikkarten-Rigs verramscht. Der Gebrauchtmarkt ist voll …",
+  "at": [
+   "src/data/einkauf.js:42"
+  ]
+ },
+ {
+  "key": "Kühlt {0} · verbraucht {1} · nur direkt vor einem Fenster",
+  "at": [
+   "src/ui/strom.js:95"
+  ]
+ },
+ {
+  "key": "Kühlung",
+  "at": [
+   "src/ui/strom.js:111"
+  ]
+ },
+ {
+  "key": "Kühlwasser für {0} Hydro-Miner · Pumpen und Lüfter +{1} % am Miner",
+  "at": [
+   "src/ui/strom.js:96"
+  ]
+ },
+ {
+  "key": "Kühlwasser für {0} Hydro-Miner am Standort. Die stehen dann frei, ohne Rack oder Container.",
+  "at": [
+   "src/data/strom.js:35"
+  ]
+ },
+ {
+  "key": "Kühlwasser vom Trockenkühler",
+  "at": [
+   "src/ui/strom.js:111"
+  ]
+ },
+ {
+  "key": "Läuft",
+  "at": [
+   "src/ui/strom.js:36",
+   "src/ui/strom.js:53"
+  ]
+ },
+ {
+  "key": "Läuft gerade nicht – dann gibt es auch keine Chance auf einen Block.",
+  "at": [
+   "src/ui/geraete.js:52"
+  ]
+ },
+ {
+  "key": "lohnt gerade nichts",
+  "at": [
+   "src/ui/geraete.js:152"
+  ]
+ },
+ {
+  "key": "Lohnt sich, wenn der Strom billig ist und der zweite Coin gerade gut steht.",
+  "at": [
+   "src/data/geraete.js:65"
+  ]
+ },
+ {
+  "key": "Lohnt sich, wenn zwei Tage Stillstand weniger kosten als das gesparte Geld. Große Anschlüsse macht weiter der Netzbetreiber.",
+  "at": [
+   "src/data/skills.js:86"
+  ]
+ },
+ {
+  "key": "Löten",
+  "at": [
+   "src/ui/einkauf.js:177"
+  ]
+ },
+ {
+  "key": "Löten lassen",
+  "at": [
+   "src/ui/einkauf.js:177"
+  ]
+ },
+ {
+  "key": "Lötstelle {0} von {1}",
+  "at": [
+   "src/ui/minigame.js:288"
+  ]
+ },
+ {
+  "key": "Lötstellen nicht sauber – probier’s noch mal.",
+  "at": [
+   "src/ui/einkauf.js:191"
+  ]
+ },
+ {
+  "key": "Mama wechselt jedes Jahr für dich",
+  "at": [
+   "src/ui/strom.js:49"
+  ]
+ },
+ {
+  "key": "Mama wechselt jedes Jahr rechtzeitig",
+  "at": [
+   "src/sim/skills_strom.js:31"
+  ]
+ },
+ {
+  "key": "Mama wechselt jetzt jedes Jahr den Stromtarif",
+  "at": [
+   "src/sim/skills_strom.js:31"
+  ]
+ },
+ {
+  "key": "Material kostet {0}",
+  "at": [
+   "src/sim/skills_strom.js:90",
+   "src/sim/skills_strom.js:135"
+  ]
+ },
+ {
+  "key": "Maximaler Anschluss erreicht",
+  "at": [
+   "src/sim/skills_strom.js:84"
+  ]
+ },
+ {
+  "key": "Miete",
+  "at": [
+   "src/ui/geraete.js:133"
+  ]
+ },
+ {
+  "key": "Mining-PC",
+  "at": [
+   "src/sim/skills_einkauf.js:272",
+   "src/sim/skills_einkauf.js:276",
+   "src/ui/einkauf.js:32"
+  ]
+ },
+ {
+  "key": "morgen",
+  "at": [
+   "src/ui/strom.js:15"
+  ]
+ },
+ {
+  "key": "Nach dem dritten Wechsel bietet Mama an, das jedes Jahr für dich zu machen.",
+  "at": [
+   "src/data/skills.js:82"
+  ]
+ },
+ {
+  "key": "Nein, ich mach das selbst",
+  "at": [
+   "src/sim/skills_strom.js:32"
+  ]
+ },
+ {
+  "key": "Netto/Tag",
+  "at": [
+   "src/ui/geraete.js:80"
+  ]
+ },
+ {
+  "key": "Netzbetreiber: erst ab {0}",
+  "at": [
+   "src/sim/skills_strom.js:89"
+  ]
+ },
+ {
+  "key": "Neuer Shop-Reiter „Gebraucht“: Miner und Grafikkarten-Rigs, 1–3 Jahre alt, für 50–80 % des Neupreises. Zustand A (frisch gewartet), B oder C (defekt – lohnt sich nur, wenn du selbst lötest oder Hashboards reparierst). Jede Woche neue Angebote, nach Crashs eine Schwemme.",
+  "at": [
+   "src/data/skills.js:99"
+  ]
+ },
+ {
+  "key": "Neues Kühlteil „Fensterabluft“ für 35 $: Ventilator mit Schlauch ins Fenster, führt 900 W Wärme ab und braucht nur 30 W. Steht nur direkt vor einem Fenster in Wohnung und Keller.",
+  "at": [
+   "src/data/skills.js:79"
+  ]
+ },
+ {
+  "key": "Neues Objekt „Trockenkühler und Verteiler“ für Halle, Rechenzentrum und Fjordhalle: Kühlwasser für 12 Hydro-Miner am Standort, die dann frei stehen dürfen. Rack und Container gehen auch ohne.",
+  "at": [
+   "src/data/skills.js:113"
+  ]
+ },
+ {
+  "key": "Neukundentarif {0} bis {1}",
+  "at": [
+   "src/sim/skills_strom.js:73"
+  ]
+ },
+ {
+  "key": "Neukundentarif läuft bis {0}",
+  "at": [
+   "src/sim/skills_strom.js:50"
+  ]
+ },
+ {
+  "key": "Neukundentarif wählen",
+  "at": [
+   "src/ui/strom.js:55"
+  ]
+ },
+ {
+  "key": "Nicht beim Vermieten",
+  "at": [
+   "src/sim/skills_geraete.js:67",
+   "src/sim/skills_geraete.js:144"
+  ]
+ },
+ {
+  "key": "Nicht genug Geld",
+  "at": [
+   "src/sim/skills_einkauf.js:90",
+   "src/sim/skills_einkauf.js:171",
+   "src/sim/skills_einkauf.js:215",
+   "src/sim/skills_einkauf.js:243",
+   "src/ui/einkauf.js:30"
+  ]
+ },
+ {
+  "key": "Nicht genug Geld.",
+  "at": [
+   "src/ui/einkauf.js:179"
+  ]
+ },
+ {
+  "key": "Nichts zu warten",
+  "at": [
+   "src/sim/skills_strom.js:135"
+  ]
+ },
+ {
+  "key": "noch {0} diesen Monat",
+  "at": [
+   "src/ui/einkauf.js:99"
+  ]
+ },
+ {
+  "key": "Noch keine Vorlage. Stell im Konfigurator einen Rig zusammen und tipp „Als Vorlage speichern“.",
+  "at": [
+   "src/ui/einkauf.js:132"
+  ]
+ },
+ {
+  "key": "Noch keiner. Alte ASIC-Miner (ab drei Jahren) im Inspektor: „Zu Nachbarn bringen“.",
+  "at": [
+   "src/ui/geraete.js:149"
+  ]
+ },
+ {
+  "key": "Noch zu neu – nur Miner ab drei Jahren",
+  "at": [
+   "src/sim/skills_geraete.js:196"
+  ]
+ },
+ {
+  "key": "November bis März heizt er bei Nachbarn: Die zahlen den Strom, die Coins gehören dir.",
+  "at": [
+   "src/ui/geraete.js:117"
+  ]
+ },
+ {
+  "key": "Nur {0}",
+  "at": [
+   "src/ui/geraete.js:101"
+  ]
+ },
+ {
+  "key": "Nur bei knappen Geräten",
+  "at": [
+   "src/sim/skills_einkauf.js:87"
+  ]
+ },
+ {
+  "key": "Nur direkt vor einem Fenster",
+  "at": [
+   "src/sim/skills_strom.js:158"
+  ]
+ },
+ {
+  "key": "Nur für einzelne ASIC-Miner",
+  "at": [
+   "src/sim/skills_geraete.js:195"
+  ]
+ },
+ {
+  "key": "Nur für Rechner und Miner",
+  "at": [
+   "src/sim/skills_geraete.js:66"
+  ]
+ },
+ {
+  "key": "Nur für Rigs",
+  "at": [
+   "src/sim/skills_einkauf.js:200"
+  ]
+ },
+ {
+  "key": "Nur für Rigs mit Grafikkarten",
+  "at": [
+   "src/sim/skills_geraete.js:104",
+   "src/sim/skills_geraete.js:143"
+  ]
+ },
+ {
+  "key": "Nur noch {n} Plätze frei",
+  "at": [
+   "src/sim/skills_einkauf.js:214",
+   "src/sim/skills_einkauf.js:242"
+  ],
+  "one": "Nur noch {n} Platz frei"
+ },
+ {
+  "key": "nur, solange ein Miner knapp ist",
+  "at": [
+   "src/data/skills.js:98"
+  ]
+ },
+ {
+  "key": "Nur, wenn die Karten Ethash schürfen (ETH oder ETC)",
+  "at": [
+   "src/sim/skills_geraete.js:145"
+  ]
+ },
+ {
+  "key": "Ohne Graumarkt-Aufschlag vorbestellen:",
+  "at": [
+   "src/ui/einkauf.js:102"
+  ]
+ },
+ {
+  "key": "Opa Heinz fährt ihn hin",
+  "at": [
+   "src/ui/geraete.js:119"
+  ]
+ },
+ {
+  "key": "Opa Heinz lädt den {0} ins Auto und bringt ihn zu {1} ({2}). Die Liste steht im Firmenfenster ({3}).",
+  "at": [
+   "src/ui/geraete.js:120"
+  ]
+ },
+ {
+  "key": "Opa kommt mit dem Werkzeugkoffer – {0} ist bis {1} ohne Strom.",
+  "at": [
+   "src/ui/strom.js:40"
+  ]
+ },
+ {
+  "key": "Opa und du sind dran – Strom wieder da am {0}",
+  "at": [
+   "src/sim/skills_strom.js:83"
+  ]
+ },
+ {
+  "key": "pausiert – Miete wäre {0}/Tag",
+  "at": [
+   "src/ui/geraete.js:132"
+  ]
+ },
+ {
+  "key": "Pool",
+  "at": [
+   "src/ui/geraete.js:45"
+  ]
+ },
+ {
+  "key": "Pool oder Solo",
+  "at": [
+   "src/ui/geraete.js:44"
+  ]
+ },
+ {
+  "key": "Praxis an der Ecke",
+  "at": [
+   "src/data/geraete.js:40"
+  ]
+ },
+ {
+  "key": "Reihenhaus",
+  "at": [
+   "src/data/geraete.js:41"
+  ]
+ },
+ {
+  "key": "Schlauch zum Fenster drehen ({0})",
+  "at": [
+   "src/sim/skills_strom.js:159"
+  ]
+ },
+ {
+  "key": "Schon {0} Vorlagen – erst eine löschen",
+  "at": [
+   "src/sim/skills_einkauf.js:202"
+  ]
+ },
+ {
+  "key": "Schon verkauft",
+  "at": [
+   "src/sim/skills_einkauf.js:169"
+  ]
+ },
+ {
+  "key": "Schon wieder ein Block! +{0} BTC. Du Glückspilz.",
+  "at": [
+   "src/sim/skills_geraete.js:96"
+  ]
+ },
+ {
+  "key": "Schürfen",
+  "at": [
+   "src/ui/geraete.js:72",
+   "src/ui/geraete.js:80"
+  ]
+ },
+ {
+  "key": "Schürfen bringt gerade {0} mehr am Tag.",
+  "at": [
+   "src/ui/geraete.js:82"
+  ]
+ },
+ {
+  "key": "Schürfen oder vermieten",
+  "at": [
+   "src/ui/geraete.js:70"
+  ]
+ },
+ {
+  "key": "Schürfen: {0} · Vermieten: {1}",
+  "at": [
+   "src/ui/geraete.js:81"
+  ]
+ },
+ {
+  "key": "Selbst ausbauen mit Opa",
+  "at": [
+   "src/ui/strom.js:35"
+  ]
+ },
+ {
+  "key": "Selbst machen",
+  "at": [
+   "src/ui/strom.js:39"
+  ]
+ },
+ {
+  "key": "Sensoren",
+  "at": [
+   "src/ui/strom.js:115"
+  ]
+ },
+ {
+  "key": "Sensoren: {0} {1} fällt bald aus – Firma ({2})",
+  "at": [
+   "src/sim/skills_strom.js:220"
+  ]
+ },
+ {
+  "key": "Sensoren: {0} Geräte fallen bald aus – Firma ({1})",
+  "at": [
+   "src/sim/skills_strom.js:220"
+  ]
+ },
+ {
+  "key": "Shop → Gebraucht",
+  "at": [
+   "src/data/skills.js:99"
+  ]
+ },
+ {
+  "key": "Shop → Kühlung, dann Shop → Miner",
+  "at": [
+   "src/data/skills.js:113"
+  ]
+ },
+ {
+  "key": "Shop → Miner (Geräte mit Kontingent)",
+  "at": [
+   "src/data/skills.js:98"
+  ]
+ },
+ {
+  "key": "Shop → Miner, dann „Löten“ unter „Ausgepackt“",
+  "at": [
+   "src/data/skills.js:95"
+  ]
+ },
+ {
+  "key": "Shop → Rigs → Vorlagen",
+  "at": [
+   "src/data/skills.js:100"
+  ]
+ },
+ {
+  "key": "Shop: „Ins Lager“ bzw. Bestellen trotz voller Plätze",
+  "at": [
+   "src/data/skills.js:91"
+  ]
+ },
+ {
+  "key": "Sie bleiben bei den Nachbarn und stehen still.",
+  "at": [
+   "src/ui/geraete.js:158"
+  ]
+ },
+ {
+  "key": "Solo",
+  "at": [
+   "src/ui/geraete.js:45"
+  ]
+ },
+ {
+  "key": "Solo gilt nur für Bitcoin. Das Gerät schürft gerade etwas anderes.",
+  "at": [
+   "src/ui/geraete.js:51"
+  ]
+ },
+ {
+  "key": "Solo lohnt sich nur, solange dein Anteil am Netz spürbar ist. Ende 2010 ist ein Block 50 BTC wert.",
+  "at": [
+   "src/data/geraete.js:53"
+  ]
+ },
+ {
+  "key": "Solo: Chance auf einen Block {0}",
+  "at": [
+   "src/ui/geraete.js:139"
+  ]
+ },
+ {
+  "key": "Sommerpause: Die Miner bei den Nachbarn stehen bis November still.",
+  "at": [
+   "src/sim/skills_geraete.js:240"
+  ]
+ },
+ {
+  "key": "Sommerpause: Die Miner bei Nachbarn stehen bis November still.",
+  "at": [
+   "src/ui/geraete.js:148"
+  ]
+ },
+ {
+  "key": "Sorry, Lieferverzug: Deine Vorbestellung ({0}) kommt erst am {1}. Die Chips hängen noch in der Fabrik …",
+  "at": [
+   "src/sim/skills_einkauf.js:108"
+  ]
+ },
+ {
+  "key": "Spart Rack und Container – die Wärme geht übers Wasser nach draußen.",
+  "at": [
+   "src/data/skills.js:113"
+  ]
+ },
+ {
+  "key": "Stehen lassen",
+  "at": [
+   "src/ui/geraete.js:159"
+  ]
+ },
+ {
+  "key": "steht still bis November",
+  "at": [
+   "src/ui/geraete.js:152"
+  ]
+ },
+ {
+  "key": "Strom gesperrt – erst die Rechnung zahlen",
+  "at": [
+   "src/sim/skills_strom.js:49",
+   "src/sim/skills_strom.js:87"
+  ]
+ },
+ {
+  "key": "Strom ist pauschal in der Miete drin",
+  "at": [
+   "src/ui/strom.js:49"
+  ]
+ },
+ {
+  "key": "Strom steckt noch in der Warmmiete – da gibt’s nichts zu wechseln.",
+  "at": [
+   "src/sim/skills_strom.js:47"
+  ]
+ },
+ {
+  "key": "Strom wieder da – {0} hat jetzt {1}",
+  "at": [
+   "src/sim/skills_strom.js:202"
+  ]
+ },
+ {
+  "key": "Strom/Tag",
+  "at": [
+   "src/ui/geraete.js:80"
+  ]
+ },
+ {
+  "key": "Stromtarif",
+  "at": [
+   "src/sim/skills_strom.js:28",
+   "src/ui/strom.js:50"
+  ]
+ },
+ {
+  "key": "Stromtarif: Mamas Angebot abgelehnt",
+  "at": [
+   "src/sim/skills_strom.js:32"
+  ]
+ },
+ {
+  "key": "Tipp: Die Fähigkeit „Löten“ macht es leichter",
+  "at": [
+   "src/ui/minigame.js:288"
+  ]
+ },
+ {
+  "key": "Trockenkühler und Verteiler",
+  "at": [
+   "src/data/strom.js:34"
+  ]
+ },
+ {
+  "key": "Trotzdem kaufen und später aufstellen:",
+  "at": [
+   "src/ui/einkauf.js:121"
+  ]
+ },
+ {
+  "key": "Umbau läuft – alle Geräte aus bis {0}",
+  "at": [
+   "src/ui/strom.js:34"
+  ]
+ },
+ {
+  "key": "Umbau mit Opa",
+  "at": [
+   "src/ui/strom.js:120"
+  ]
+ },
+ {
+  "key": "Umbau mit Opa – Strom ist aus",
+  "at": [
+   "src/sim/skills_strom.js:104"
+  ]
+ },
+ {
+  "key": "Ventilator mit Schlauch: bläst die warme Luft direkt aus dem Fenster. Geht nur an Fensterplätzen.",
+  "at": [
+   "src/data/strom.js:33"
+  ]
+ },
+ {
+  "key": "Vereinsheim",
+  "at": [
+   "src/data/geraete.js:43"
+  ]
+ },
+ {
+  "key": "Verkauft",
+  "at": [
+   "src/ui/einkauf.js:76"
+  ]
+ },
+ {
+  "key": "Vermieten",
+  "at": [
+   "src/ui/geraete.js:72",
+   "src/ui/geraete.js:80"
+  ]
+ },
+ {
+  "key": "Vermieten bringt gerade {0} mehr am Tag.",
+  "at": [
+   "src/ui/geraete.js:82"
+  ]
+ },
+ {
+  "key": "Vermietet: Die Karten rechnen jetzt für KI-Kunden.",
+  "at": [
+   "src/ui/geraete.js:74"
+  ]
+ },
+ {
+  "key": "versorgt",
+  "at": [
+   "src/ui/strom.js:110"
+  ]
+ },
+ {
+  "key": "Verteiler voll ({0}/{1}) – noch einen Trockenkühler aufstellen",
+  "at": [
+   "src/sim/skills_strom.js:188"
+  ]
+ },
+ {
+  "key": "Vorbestellen",
+  "at": [
+   "src/ui/einkauf.js:100"
+  ]
+ },
+ {
+  "key": "Vorbestellen ging nicht",
+  "at": [
+   "src/ui/einkauf.js:100"
+  ]
+ },
+ {
+  "key": "Vorderhaus",
+  "at": [
+   "src/data/geraete.js:37"
+  ]
+ },
+ {
+  "key": "Vorher warten · {0}",
+  "at": [
+   "src/ui/strom.js:73"
+  ]
+ },
+ {
+  "key": "Vorlage fehlt",
+  "at": [
+   "src/sim/skills_einkauf.js:210"
+  ]
+ },
+ {
+  "key": "Vorlage gespeichert – im Shop unter Rigs → Vorlagen.",
+  "at": [
+   "src/ui/einkauf.js:159"
+  ]
+ },
+ {
+  "key": "Vorlage gespeichert.",
+  "at": [
+   "src/ui/einkauf.js:168"
+  ]
+ },
+ {
+  "key": "Vorlage löschen",
+  "at": [
+   "src/ui/einkauf.js:146"
+  ]
+ },
+ {
+  "key": "Vorlagen",
+  "at": [
+   "src/ui/einkauf.js:131"
+  ]
+ },
+ {
+  "key": "Warmmiete – nichts zu wechseln",
+  "at": [
+   "src/ui/strom.js:51"
+  ]
+ },
+ {
+  "key": "Werkstatt im Hof",
+  "at": [
+   "src/data/geraete.js:44"
+  ]
+ },
+ {
+  "key": "Zu Nachbarn bringen",
+  "at": [
+   "src/ui/geraete.js:119"
+  ]
+ },
+ {
+  "key": "Zu Nachbarn bringen ({0})",
+  "at": [
+   "src/ui/geraete.js:119"
+  ]
+ },
+ {
+  "key": "Zurück von den Nachbarn",
+  "at": [
+   "src/ui/geraete.js:165"
+  ]
+ },
+ {
+  "key": "Zurückholen",
+  "at": [
+   "src/ui/geraete.js:154",
+   "src/ui/geraete.js:159"
+  ]
+ },
+ {
+  "key": "Zustand A – frisch gewartet",
+  "at": [
+   "src/ui/einkauf.js:60"
+  ]
+ },
+ {
+  "key": "Zustand B – läuft, Gebrauchsspuren",
+  "at": [
+   "src/ui/einkauf.js:61"
+  ]
+ },
+ {
+  "key": "Zustand C – defekt (Hashboard), ohne „Hashboard-Reparatur“ nur teuer reparieren lassen",
+  "at": [
+   "src/ui/einkauf.js:63"
+  ]
+ },
+ {
+  "key": "Zustand C – defekt (Hashboard), reparierst du selbst",
+  "at": [
+   "src/ui/einkauf.js:63"
+  ]
+ },
+ {
+  "key": "Zustand C – defekt (Kondensator), du lötest das selbst",
+  "at": [
+   "src/ui/einkauf.js:62"
+  ]
+ },
+ {
+  "key": "Zustand C – defekt (Kondensator), ohne „Löten“ teuer zu reparieren",
+  "at": [
+   "src/ui/einkauf.js:62"
+  ]
+ },
+ {
+  "key": "Zustand C – defekt, nur reparieren lassen",
+  "at": [
+   "src/ui/einkauf.js:64"
+  ]
+ },
+ {
+  "key": "Zweit-Coin pausiert: lohnt sich gerade nicht (Auto-Betrieb).",
+  "at": [
+   "src/ui/geraete.js:110"
+  ]
+ },
+ {
+  "key": "Zweiter Coin dazu",
+  "at": [
+   "src/ui/geraete.js:103"
+  ]
+ }
+]

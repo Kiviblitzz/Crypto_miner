@@ -1,0 +1,30 @@
+/* Shop-Teile der Fähigkeiten „Einkauf“ (src/ui/einkauf.js): Lager-/Vorbestell-Leiste, Gebrauchtmarkt, Vorlagen, Bausatz-Zeilen */
+#build .ekbar { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-radius: 14px; background: rgba(197,140,255,.08); box-shadow: inset 0 0 0 1.5px rgba(197,140,255,.3); font: 600 13px/1.45 var(--font); color: var(--text2, var(--text)); }
+#build .ekbar > span { flex: 1; min-width: 0; }
+#build .ekbar b { color: var(--text); }
+#build .ekbar .ek-ic { flex: none; color: #d6b3ff; }
+#build .ek-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; margin: 8px 0 2px; padding: 7px 9px; border-radius: 10px; background: rgba(197,140,255,.08); font: 500 12.5px/1.4 var(--font); color: var(--text2, var(--text)); }
+#build .ek-row > span { flex: 1 1 160px; min-width: 0; }
+#build .ek-row b { color: var(--text); }
+#build .ek-lock { flex-wrap: wrap; }
+#build .ek-lock > span { flex: 1 1 160px; }
+#build .ek-cond { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 6px; font: 800 11px/17px var(--font); vertical-align: 2px; color: #111; }
+#build .ek-cond.cA { background: #7fd1a8; } #build .ek-cond.cB { background: #ffd27a; } #build .ek-cond.cC { background: #ff8a7a; }
+#build .ekbox { grid-column: 1 / -1; padding: 10px 12px 12px; border-radius: 14px; background: rgba(143,209,107,.07); box-shadow: inset 0 0 0 1.5px rgba(143,209,107,.3); }
+#build .ekbox .ek-h { font: 600 14px var(--font-fun, var(--font)); color: var(--text); margin-bottom: 8px; }
+#build .ekbox .ek-h span { margin-left: 6px; font: 600 12px var(--font); color: var(--dim); }
+#build .ek-tpls { display: flex; flex-direction: column; gap: 6px; }
+#build .ek-tpl { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; padding: 7px 10px; border-radius: 10px; background: rgba(255,236,210,.06); }
+#build .ek-tt { flex: 1 1 200px; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+#build .ek-tt b { font: 700 13.5px var(--font-fun, var(--font)); color: var(--text); }
+#build .ek-tt span { font: 600 12px var(--font); color: var(--dim); }
+#build .ek-tt .rc-warn { color: #ffb36b; }
+#build .ek-tb { display: flex; flex-wrap: wrap; gap: 6px; }
+#build .ek-empty { font: 500 12.5px var(--font); color: var(--dim); }
+#build .ek-up-b { flex: none; display: flex; flex-direction: column; gap: 4px; }
+#build .ek-why { color: #ffb36b; }
+#build .ek-used .ek-why, #build .ek-sold { margin-top: auto; padding: 7px 4px 2px; font: 600 12.5px/1.35 var(--font); text-align: center; }
+#build .ek-sold { color: var(--dim); }
+.ek-note { align-self: center; font: 600 12.5px var(--font); color: var(--dim); }
+/* Mini-Spiel „Bausatz löten“: der Shop geht so lange aus dem Bild (kein Fenster über dem Fenster) */
+body.ek-mg .mkb, body.ek-mg #mkwin { visibility: hidden !important; }

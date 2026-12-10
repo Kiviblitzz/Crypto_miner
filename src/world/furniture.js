@@ -44,7 +44,9 @@ export function furniture(type) {
     for (const z of [-0.2, 0.2]) box(g, 0.04, 0.695, 0.04, M.darkMetal(), -0.7, 0, z, 0, 0.008);
     box(g, 0.04, 0.04, 0.44, M.darkMetal(), -0.7, 0.04, 0, 0, 0.008);
     box(g, 0.04, 0.03, 0.44, M.darkMetal(), -0.7, 0.66, 0, 0, 0.008);
-    box(g, 0.42, 0.68, 0.48, top, 0.52, 0.0, 0.0, 0, 0.012);
+    box(g, 0.42, 0.68, 0.45, top, 0.52, 0.0, 0.015, 0, 0.012); // 4 cm Luft zur Wand: dahinter laufen Kabel
+    // Kabeldurchlass hinten links (Monitorkabel)
+    cyl(g, 0.03, 0.03, 0.003, M.darkMetal(), -0.33, 0.7415, -0.2, 20); cyl(g, 0.021, 0.021, 0.002, M.black(), -0.33, 0.7435, -0.2, 16);
     for (let i = 0; i < 3; i++) {
       box(g, 0.39, 0.2, 0.015, edge, 0.52, 0.03 + i * 0.215, 0.243, 0, 0.006);
       tube(g, [[0.46, 0.13 + i * 0.215, 0.25], [0.465, 0.13 + i * 0.215, 0.27], [0.575, 0.13 + i * 0.215, 0.27], [0.58, 0.13 + i * 0.215, 0.25]], 0.005, X.chrome(), 10, 6);
@@ -82,7 +84,7 @@ export function furniture(type) {
     box(g, 0.24, 0.012, 0.17, M.darkMetal(), 0, 0.0, -0.03, 0, 0.006);
     boxC(g, 0.004, 0.004, 0.004, M.ledBlue(), 0.22, 0.168, 0.012, 0);
     plane(g, 0.06, 0.012, labelMat('monLogo', 128, 26, (c, w, h) => { c.fillStyle = '#15161a'; c.fillRect(0, 0, w, h); c.fillStyle = '#9aa0a8'; c.font = 'bold 20px Arial'; c.textAlign = 'center'; c.fillText('LUMEN', w / 2, 20); }), 0, 0.168, 0.0115);
-    tube(g, [[0, 0.2, -0.045], [0.02, 0.12, -0.09], [0.05, 0.01, -0.12], [0.1, 0.0, -0.2]], 0.003, M.cable(), 10, 5);
+    tube(g, [[0, 0.2, -0.045], [-0.04, 0.12, -0.08], [-0.12, 0.02, -0.09], [-0.172, 0.005, -0.09], [-0.18, -0.04, -0.09]], 0.003, M.cable(), 12, 5); // in den Kabeldurchlass des Schreibtischs (Tisch-lokal −0.33/−0.2)
   } else if (type === 'chair') {
     // Bürostuhl: Sternfuß mit Rollen, Gaslift, Sitzkissen, Rückenlehne (+Z), Armlehnen
     const fab = mat('chairFab', { color: 0x8a7466, roughness: 0.92 }), acc = mat('chairAcc', { color: 0xc77a34, roughness: 0.75 });
@@ -132,6 +134,10 @@ export function furniture(type) {
     for (let i = 0; i < 16; i++) box(g, 0.045, 0.54, 0.07, wht, -0.4 + i * 0.054, 0.0, 0, 0, 0.012);
     box(g, 0.9, 0.03, 0.05, wht, 0, 0.03, 0, 0, 0.01); box(g, 0.9, 0.03, 0.05, wht, 0, 0.5, 0, 0, 0.01);
     cyl(g, 0.022, 0.022, 0.07, M.white(), 0.48, 0.42, 0, 16); cyl(g, 0.02, 0.02, 0.04, mat('thermoCap', { color: 0xdedad2, roughness: 0.5 }), 0.48, 0.48, 0, 16);
+    // Vorlauf (unterm Ventil) und Rücklauf (unten links) zum Boden, zwei Wandhalter; Unterkante des Heizkörpers 12 cm über dem Boden
+    cyl(g, 0.009, 0.009, 0.505, wht, 0.48, 0.1325, 0, 10);
+    rod(g, [-0.45, 0.045, 0], [-0.48, 0.045, 0], 0.009, wht, 10); cyl(g, 0.009, 0.009, 0.165, wht, -0.48, -0.0375, 0, 10);
+    for (const x of [-0.3, 0.3]) box(g, 0.025, 0.05, 0.075, mat('radiatorBracket', { color: 0x9a9286, roughness: 0.6, metalness: 0.3 }), x, 0.42, -0.07, 0, 0.004);
   } else if (type === 'mattress') {
     // Matratze direkt auf dem Boden (Kopfende bei +Z), zerknautschte Decke, plattes Kissen
     soft(g, 0.9, 0.17, 1.98, mat('mattressOld', { color: 0xe6dfcf, roughness: 0.95 }), 0, 0, 0, 0.06);
@@ -178,10 +184,16 @@ export function furniture(type) {
     box(g, 0.44, 0.012, 0.36, mat('sinkSteel', { color: 0xb9bec4, roughness: 0.25, metalness: 0.9 }), 0.26, 0.876, -0.03, 0, 0.004);
     box(g, 0.34, 0.006, 0.26, mat('sinkHole', { color: 0x52575c, roughness: 0.35, metalness: 0.8 }), 0.26, 0.884, -0.03, 0, 0.002);
     rod(g, [0.26, 0.876, -0.24], [0.26, 1.08, -0.24], 0.012, steel, 10); rod(g, [0.26, 1.08, -0.24], [0.26, 1.06, -0.1], 0.01, steel, 10);
-    box(g, 0.44, 0.05, 0.4, M.black(), -0.27, 0.875, -0.02, 0, 0.01);
-    for (const x of [-0.37, -0.17]) cyl(g, 0.075, 0.075, 0.012, mat('hotplate', { color: 0x2a2b2e, roughness: 0.6, metalness: 0.3 }), x, 0.93, -0.02, 24);
-    for (const x of [-0.4, -0.3]) cyl(g, 0.014, 0.014, 0.02, M.offwhite(), x, 0.9, 0.18, 12, 'z');
-    lathe(g, [[0, 0], [0.07, 0], [0.075, 0.12], [0.06, 0.2], [0, 0.21]], mat('kettle', { color: 0xc9cbd0, roughness: 0.3, metalness: 0.6 }), -0.15, 0.875, 0.1, 20);
+    // Doppelkochplatte links, daneben frei: Wasserkocher auf seinem Sockel; beide am Stecker in der Wandsteckdose über der Arbeitsplatte
+    box(g, 0.36, 0.05, 0.36, M.black(), -0.36, 0.875, -0.02, 0, 0.01);
+    for (const x of [-0.44, -0.28]) cyl(g, 0.068, 0.068, 0.012, mat('hotplate', { color: 0x2a2b2e, roughness: 0.6, metalness: 0.3 }), x, 0.931, -0.04, 24);
+    for (const x of [-0.42, -0.3]) cyl(g, 0.014, 0.014, 0.02, M.offwhite(), x, 0.9, 0.165, 12, 'z');
+    cyl(g, 0.08, 0.08, 0.012, M.black(), -0.065, 0.881, -0.06, 20);
+    lathe(g, [[0, 0], [0.07, 0], [0.075, 0.12], [0.06, 0.2], [0, 0.21]], mat('kettle', { color: 0xc9cbd0, roughness: 0.3, metalness: 0.6 }), -0.065, 0.887, -0.06, 20);
+    box(g, 0.15, 0.08, 0.012, M.white(), -0.2, 1.02, -0.279, 0, 0.004);
+    for (const x of [-0.237, -0.163]) box(g, 0.03, 0.036, 0.022, M.black(), x, 1.042, -0.262, 0, 0.004);
+    tube(g, [[-0.237, 1.042, -0.262], [-0.24, 0.95, -0.266], [-0.26, 0.882, -0.255], [-0.3, 0.879, -0.22], [-0.33, 0.885, -0.2]], 0.003, M.cable(), 12, 5);
+    tube(g, [[-0.163, 1.042, -0.262], [-0.16, 0.95, -0.266], [-0.13, 0.882, -0.24], [-0.085, 0.879, -0.15], [-0.07, 0.883, -0.14]], 0.003, M.cable(), 12, 5);
     // schmutziges Geschirr in der Spüle
     cyl(g, 0.1, 0.1, 0.012, M.white(), 0.22, 0.896, -0.04, 24); cyl(g, 0.1, 0.1, 0.012, M.white(), 0.24, 0.91, -0.02, 24);
     lathe(g, [[0, 0], [0.034, 0], [0.038, 0.09], [0, 0.09]], mat('mug2', { color: 0x3a6b8a, roughness: 0.35 }), 0.36, 0.89, -0.12, 18);
@@ -194,7 +206,9 @@ export function furniture(type) {
     box(g, 0.11, 0.07, 0.05, M.black(), -0.06, 0.358, -0.1, 0.3, 0.012);
     box(g, 0.08, 0.035, 0.002, mat('clockFace', { color: 0x120808, emissive: 0xff3a2a, emissiveIntensity: 1.4 }), -0.055, 0.37, -0.073, 0.3, 0);
     lathe(g, [[0, 0], [0.035, 0], [0.035, 0.2], [0.012, 0.25], [0.012, 0.28], [0, 0.28]], mat('waterBottle', { color: 0xbfd8e8, roughness: 0.1, transparent: true, opacity: 0.55 }), 0.08, 0.358, 0.12, 16);
-    tube(g, [[0.05, 0.36, -0.15], [0.12, 0.33, -0.21], [0.16, 0.1, -0.21], [0.2, 0.01, -0.12]], 0.0025, M.white(), 12, 4);
+    // Ladekabel: übers Brett nach hinten, zwischen Kiste und Wand runter in den Stecker (Wanddose: rooms.js, Wohnung)
+    tube(g, [[0.05, 0.362, -0.15], [0.06, 0.364, 0.0], [0.06, 0.362, 0.19], [0.06, 0.34, 0.211], [0.06, 0.27, 0.213], [0.059, 0.25, 0.214]], 0.0025, M.white(), 16, 4);
+    box(g, 0.034, 0.036, 0.02, M.white(), 0.059, 0.217, 0.214, 0, 0.003);
   } else if (type === 'movingboxes') {
     // Umzugskartons, gestapelt, einer offen
     const c = mat('movBox', { color: 0xb58d5c, roughness: 0.92 }), t = mat('movTape', { color: 0xc8b07c, roughness: 0.5 }), wr = mat('movWrite', { color: 0x2a2a2a, roughness: 0.8 });

@@ -1,7 +1,7 @@
 /* Einstellungsmenü (ui/settings.js): warme Glaskarte wie Pause und Fenster, Reiter als Pillen, runde Regler */
 #settings { position: fixed; inset: 0; z-index: 55; /* über Pause, Titelbild und Spielstand-Liste, unter dem Fehlerfenster (crash.js) */ display: grid; place-items: center; padding: 16px; background: rgba(22, 16, 12, .42); -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px); }
 body.settings-open #pause .pause-card, body.settings-open #splash .splash-inner { visibility: hidden; }
-.set-card { width: min(720px, 100%); max-height: min(780px, calc(100vh - 32px)); display: flex; flex-direction: column; overflow: hidden; color: var(--text); font-family: var(--font);
+.set-card { width: min(720px, 100%); height: min(680px, calc(100vh - 32px)); max-height: min(780px, calc(100vh - 32px)); /* feste Höhe: Reiterleiste springt nicht je Reiter */ display: flex; flex-direction: column; overflow: hidden; color: var(--text); font-family: var(--font);
   background: rgba(40, 28, 20, .95); border-radius: 26px; box-shadow: inset 0 1px 0 rgba(255, 236, 210, .08), 0 0 0 1px rgba(255, 236, 210, .06), 0 30px 80px rgba(0, 0, 0, .5); }
 .set-head { display: flex; align-items: center; justify-content: space-between; padding: 22px 26px 6px; }
 .set-head h2 { margin: 0; font: 600 26px/1.1 var(--font-fun); letter-spacing: .2px; }
@@ -39,7 +39,7 @@ body.settings-open #pause .pause-card, body.settings-open #splash .splash-inner 
 .set-note { margin: 8px 0 2px; padding: 9px 13px; border-radius: 12px; background: rgba(255, 236, 210, .06); font: 600 13.5px/1.4 var(--font); color: var(--text2); }
 .set-note.dim { margin: 6px 0 0; padding: 2px 0; background: none; color: var(--dim); }
 .set-note.warn { background: rgba(255, 150, 60, .13); color: #ffd2a0; }
-.set-note kbd, .set-cap kbd, .set-foot kbd, .set-key kbd { margin: 0 2px; }
+.set-note kbd, .set-foot kbd, .set-key kbd { margin: 0 2px; }
 /* Tasten */
 .set-grp h4 { margin: 14px 0 4px; font: 800 12px var(--font); letter-spacing: .07em; text-transform: uppercase; color: var(--dim); }
 .set-key { display: grid; grid-template-columns: 1fr 116px 116px; align-items: center; gap: 8px; padding: 4px 0; }
@@ -56,9 +56,6 @@ body.settings-open #pause .pause-card, body.settings-open #splash .splash-inner 
 .set-key.fixed { grid-template-columns: 1fr auto auto; margin-top: 6px; }
 .set-key.fixed kbd { justify-self: end; }
 .set-key .fx { font: 600 12px var(--font); color: var(--dim); }
-.set-cap { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 12px; margin: 8px 0 4px; padding: 10px 12px 10px 16px; border-radius: 14px; background: #5b3e1e; box-shadow: inset 0 0 0 1.5px rgba(255, 176, 0, .55), 0 8px 18px rgba(0, 0, 0, .3); }
-.set-cap span { flex: 1; font: 600 16px var(--font-fun); }
-.set-cap small { font: 600 12.5px var(--font); color: var(--dim); white-space: nowrap; }
 .set-act { display: flex; justify-content: flex-end; padding: 16px 0 4px; }
 /* Sprache */
 .set-langs { display: flex; flex-direction: column; gap: 6px; min-width: 220px; }
@@ -67,7 +64,14 @@ body.settings-open #pause .pause-card, body.settings-open #splash .splash-inner 
 .set-lang.on { background: rgba(255, 176, 0, .16); }
 .set-lang.on i { box-shadow: inset 0 0 0 5px #ffb000; }
 .set-lang:disabled { cursor: default; color: var(--dim); background: rgba(255, 236, 210, .03); }
-.set-foot { padding: 12px 26px 18px; border-top: 1px solid rgba(255, 236, 210, .07); font: 600 12.5px var(--font); color: var(--dim); }
+/* Fußzeile: fester Satz, beim Tastenbelegen der Hinweis „Taste für … drücken“ bzw. was getauscht wurde. Feste Mindesthöhe: nichts springt */
+.set-foot { flex: none; box-sizing: border-box; min-height: 62px; display: flex; align-items: center; gap: 12px; padding: 10px 26px 12px; border-top: 1px solid rgba(255, 236, 210, .07); font: 600 12.5px/1.35 var(--font); color: var(--dim); }
+.set-foot.cap { background: #5b3e1e; box-shadow: inset 0 1.5px 0 rgba(255, 176, 0, .55); color: var(--text); }
+.set-foot.cap .sf-t { flex: 1; min-width: 0; font: 600 16px var(--font-fun); }
+.set-foot.cap small { font: 600 12.5px var(--font); color: var(--dim); white-space: nowrap; }
+.set-foot.cap .btn { flex: none; }
+.set-foot.note { font: 600 13.5px/1.35 var(--font); color: var(--text2); background: rgba(255, 236, 210, .05); }
+.set-foot.note.warn { background: rgba(255, 150, 60, .13); color: #ffd2a0; }
 @media (max-width: 720px) {
   .set-card { border-radius: 20px; }
   .set-head, .set-body, .set-foot { padding-left: 16px; padding-right: 16px; }

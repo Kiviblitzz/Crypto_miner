@@ -21,14 +21,14 @@ export const PAPA_METHODS = {
   liveSites() { return (this.s?.unlocked || []).filter((id) => !this.siteGone(id)); },
   homeRentOff(day = this.s.day) { const e = this.s.home?.rentEnd || 0; return !!e && day > e; }, // Miete läuft bis zum Monatsende (die Abrechnung bucht den Vortag)
   homeRects(facId) { return facId === 'werkstatt' && this.homeOut() ? HOME_RECTS : []; },
-  moveCrates() { return (this.s.unpacked || []).filter((e) => e.moved); },
+  moveCrates() { return (this.s.unpacked || []).filter((e) => e.moved && e.from !== 'nachbarn'); }, // von den Nachbarn zurück (Heizungs-Miner): normales Gerät im Bestand, keine Umzugskiste
   crateRects(facId) { return facId !== 'werkstatt' ? [] : this.moveCrates().filter((e) => e.pos).map((e) => ({ x0: e.pos[0] - CRATE, x1: e.pos[0] + CRATE, z0: e.pos[1] - CRATE, z1: e.pos[1] + CRATE })); },
   // Angebot fällig? n = 1: das erste (ein paar Tage nach der Werkstatt), n = 2: das zweite (nach einem Nein)
   homeOfferDue(n = 1) {
     const s = this.s, H = s.home || {};
     if (this.homeOut() || !s.unlocked.includes('werkstatt') || s.chapter < 2 || !s.flags?.miningStarted) return false;
     if (s.flags.shopLost && !s.flags.shopBack) return false; // alte Stände ohne Laden: kein Zimmer über dem Laden
-    if (n === 1) return !H.offer && s.day >= (s.since?.werkstatt || 0) + HOME.delay;
+    if (n === 1) return !H.offer && s.day >= (s.since?.werkstatt || 0) + HOME.delay + (this.diffAdd?.('moveDays') || 0); // Schwer: 30 Tage später
     return !!H.no && !H.offer2 && s.day >= H.no + HOME.again;
   },
   homeDecline() { const s = this.s, H = (s.home ||= {}); H.ans = 'nein'; if (H.offer2) H.no2 = s.day || 1; else H.no = s.day || 1; this.emit('home', 'no'); return true; },
@@ -60,7 +60,6 @@ export const PAPA_METHODS = {
     this.papaMsg(boy ? [HOME_TXT.papa, 'Unterm Bett lag noch ein Gameboy. Der ist jetzt bei Deniz.'] : HOME_TXT.papa);
     this.papaMsg(s.unlocked.includes('keller') ? HOME_TXT.krause : HOME_TXT.krauseNoKeller, 'Herr Krause');
     this.papaMsg(HOME_TXT.mama, 'Mama');
-    this.logStory('home', 'Umzug ins Zimmer über dem Laden – die Wohnung ist gekündigt');
     this.dayUpdate(true); this.emit('objects', 'kinder'); this.emit('objects', 'werkstatt'); this.emit('unpacked'); this.emit('home', 'moved', { crates, shifted });
     return { crates, shifted };
   },

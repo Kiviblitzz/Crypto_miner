@@ -26,6 +26,8 @@ const CAT_COLOR = Object.fromEntries(Object.entries(BRANCH).map(([k, v]) => [k, 
 const GROUPS = { robo: { ids: ['robo_usb', 'robo_steck', 'robo_loet'], name: 'Robi', cat: 'rep', a: -120 } };
 const GROUP_OF = Object.fromEntries(Object.entries(GROUPS).flatMap(([g, G]) => G.ids.map((id) => [id, g])));
 const SYM = { start: '⭐', bauen: '🔧', riser: '🔌', cpustart: '🖥️', gpuminer: '🎮', windows: '🪟', linux: '🐧', image: '💾', fpga: '🧩', asic: '⛏️', firmware: '📟', fernwartung: '📡', skript: '📜', takt: '⏱️', biosmod: '🧬', autotuning: '🎛️', luefter: '🌀', asictakt: '⚙️', wasser: '💧', immersion: '🛢️', lastman: '⚡', abwaerme: '♨️', wartung: '🧹', loeten: '🔥', stecken: '🔍', hashboard: '💠', psumod: '🔋', boerse: '💱', limit: '📈', cold: '🧊', robo: '🤖' };
+Object.assign(SYM, { pool: '🎲', vermieten: '☁️', dual: '🔀', heizung: '🏠' }); // Fähigkeiten „Geräte“ (src/ui/geraete.js)
+Object.assign(SYM, { lager: '📦', vorbestellen: '📅', gebraucht: '♻️', serie: '📋', fpgakit: '🪛' }); // Fähigkeiten „Einkauf“ (src/ui/einkauf.js)
 const ORDER = { robo_usb: '2015-09-01', robo_steck: '2016-06-01', robo_loet: '2017-03-01', windows: '2010-11-01', wartung: '2010-10-20', loeten: '2010-11-15', stecken: '2011-03-01', gpuminer: '2010-10-25', boerse: '2010-11-01' }; // nur die Reihenfolge am Ast (nicht sichtbar)
 const ICON = {
   check: '<path d="M5 12.5l4.2 4.2L19 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>',
@@ -87,8 +89,8 @@ export function skillsMenu(ui, sel = undefined) {
   const g = ui.g; g.learned?.('skills');
   const L = (LAYOUT ||= layout());
   const v = (ui.skView ||= { k: 1, tx: null, ty: 0, tip: null, pin: false });
-  v.tip = null; v.pin = false; v.reveal = sel ? GROUP_OF[sel] || sel : null; v.seen = null;
-  const body = h(`<div class="skt"><div class="skt-head"></div><div class="skt-view" tabindex="0"><div class="skt-tip hidden" role="dialog"></div><div class="skt-foot">Ziehen = verschieben · Rad oder zwei Finger = zoomen · Symbol antippen = Details</div></div></div>`);
+  v.tip = null; v.pin = false; v.userPin = false; v.just = null; v.reveal = sel ? GROUP_OF[sel] || sel : null; v.seen = null;
+  const body = h(`<div class="skt"><div class="skt-head"></div><div class="skt-view" tabindex="0"><div class="skt-tip hidden" role="dialog"></div><div class="skt-foot">Ziehen = verschieben · Rad oder zwei Finger = zoomen · Symbol ${ui.w?.touchMode ? 'antippen' : 'anklicken'} = Details</div></div></div>`);
   ui.openModal(body, 'skt-card', 'skills');
   const view = body.querySelector('.skt-view');
   const svg = sv('svg', { class: 'skt-svg', width: '100%', height: '100%' }), root = sv('g'); svg.append(root); view.prepend(svg);
@@ -104,7 +106,9 @@ export function skillsMenu(ui, sel = undefined) {
   const open = Object.values(L.N).filter((n) => F.S[n.id].st === 'open' && F.vis.has(n.id)).sort((a, b) => Math.hypot(a.x - L.N[lastN].x, a.y - L.N[lastN].y) - Math.hypot(b.x - L.N[lastN].x, b.y - L.N[lastN].y))[0];
   const tgt = L.N[v.reveal] || (last && g.s.day - known[last] <= 3 ? L.N[lastN] : open || L.N[lastN]);
   const ext = Math.max(...[...F.vis].map((id) => L.N[id].r)) + 90; v.k = Math.max(vw() < 600 ? 0.62 : 0.74, Math.min(1.05, Math.min(vw(), vh()) / (2 * ext))); // aufgedeckten Teil zeigen, Symbole lesbar
-  v.tx = vw() / 2 - tgt.x * v.k; v.ty = vh() / 2 - tgt.y * v.k; apply();
+  let cx = tgt.x, cy = tgt.y; // passt der aufgedeckte Teil (Knoten, Äste, Namen) ganz hinein, kommt er in die Mitte – sonst der Zielknoten
+  try { const bb = root.getBBox(); if (bb.width * v.k <= vw() - 32) cx = bb.x + bb.width / 2; if (bb.height * v.k <= vh() - 48) cy = bb.y + bb.height / 2; } catch (e) { /* ohne Maße: Zielknoten */ }
+  v.tx = vw() / 2 - cx * v.k; v.ty = vh() / 2 - cy * v.k; apply();
   if (L.N[v.reveal]) showTip(ui, v.reveal, true);
   // Ziehen, Pinch, Rad, Tippen (Maus, Touch, Stift); Hover zeigt den Tooltip nur mit der Maus
   const pts = new Map(); let moved = 0, pinch = null;
@@ -116,21 +120,23 @@ export function skillsMenu(ui, sel = undefined) {
   });
   const up = (e) => {
     if (!pts.has(e.pointerId)) return; const wasTap = pts.size === 1 && moved < 8; pts.delete(e.pointerId); if (pts.size < 2) pinch = null; if (!wasTap) return;
-    const el = document.elementFromPoint(e.clientX, e.clientY)?.closest?.('[data-sk]'); if (el) { showTip(ui, el.dataset.sk, true); ui.audio?.click?.(); } else hideTip(ui, true);
+    const el = document.elementFromPoint(e.clientX, e.clientY)?.closest?.('[data-sk]'); if (el) { v.just = null; showTip(ui, el.dataset.sk, true); v.userPin = true; ui.audio?.click?.(); } else hideTip(ui, true); // erneut antippen: Stufen-Knoten zeigt die nächste Stufe
   };
   view.addEventListener('pointerup', up); view.addEventListener('pointercancel', (e) => { pts.delete(e.pointerId); pinch = null; });
   view.addEventListener('wheel', (e) => { if (e.target.closest('.skt-tip')) return; e.preventDefault(); const r = view.getBoundingClientRect(); zoomAt(e.clientX - r.left, e.clientY - r.top, e.deltaY < 0 ? 1.12 : 1 / 1.12); }, { passive: false });
-  view.addEventListener('keydown', (e) => { if (e.target.closest?.('.skt-tip')) return; const st = { ArrowLeft: [60, 0], ArrowRight: [-60, 0], ArrowUp: [0, 60], ArrowDown: [0, -60] }[e.key]; if (st) { v.tx += st[0]; v.ty += st[1]; apply(); e.preventDefault(); } if (e.key === '+' || e.key === '-') zoomAt(vw() / 2, vh() / 2, e.key === '+' ? 1.15 : 1 / 1.15); const n = e.target.closest?.('[data-sk]'); if (n && (e.key === 'Enter' || e.key === ' ')) { showTip(ui, n.dataset.sk, true); e.preventDefault(); } });
+  view.addEventListener('keydown', (e) => { if (e.target.closest?.('.skt-tip')) return; const st = { ArrowLeft: [60, 0], ArrowRight: [-60, 0], ArrowUp: [0, 60], ArrowDown: [0, -60] }[e.key]; if (st) { v.tx += st[0]; v.ty += st[1]; apply(); e.preventDefault(); } if (e.key === '+' || e.key === '-') zoomAt(vw() / 2, vh() / 2, e.key === '+' ? 1.15 : 1 / 1.15); const n = e.target.closest?.('[data-sk]'); if (n && (e.key === 'Enter' || e.key === ' ')) { v.just = null; showTip(ui, n.dataset.sk, true); e.preventDefault(); } });
   const tipEl = view.querySelector('.skt-tip'); tipEl.addEventListener('pointerenter', () => clearTimeout(v.hideT)); tipEl.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') hideTip(ui); });
 }
 // Tooltip: Esc schließt zuerst ihn (main.js über ui.escLocal)
-export function skCloseDetail(ui) { if (ui.modalKind !== 'skills' || !ui.skTree) return false; if (ui.skView?.tip) { hideTip(ui, true); return true; } return false; }
+// Esc schließt zuerst nur eine selbst angeklickte Detailkarte. Hover-Tooltip (die Maus liegt zufällig auf einem Knoten) und die beim Öffnen
+// gezeigte Karte sind keine eigene Ebene: dann schließt Esc den Baum (im echten Chrome gefunden, 07.12.: Baum blieb nach Esc offen).
+export function skCloseDetail(ui) { if (ui.modalKind !== 'skills' || !ui.skTree) return false; if (ui.skView?.tip && ui.skView.userPin) { hideTip(ui, true); return true; } return false; }
 export function skRefresh(ui) { if (ui.modalKind !== 'skills' || !ui.skTree) return; renderHead(ui); drawTree(ui); if (ui.skView.tip) showTip(ui, ui.skView.tip, ui.skView.pin); }
 
 // Leiste oben (schmal): freie Punkte mit Balken bis zum nächsten, Geld
 function renderHead(ui) {
   const g = ui.g, s = g.s, el = ui.skTree.body.querySelector('.skt-head'), e = g.epProgress(), free = g.fpFree();
-  el.innerHTML = `<h2>Fähigkeiten</h2><div class="skh-pts ${free ? 'has' : ''}" title="${esc(`${e.cur.toLocaleString('de-DE')} / ${e.need.toLocaleString('de-DE')} Erfahrung bis zum nächsten Punkt – Erfahrung gibt es fürs Selbermachen: bauen, einrichten, reparieren, verkaufen`)}"><b>★ ${free} ${free === 1 ? 'Punkt' : 'Punkte'} frei</b><span class="skh-bar"><i style="width:${e.pc}%"></i></span><em>nächster Punkt</em></div><div class="skh-cash">${fmtUSD(s.cash)}</div><button class="modal-x skh-x" title="Schließen (T oder Esc)">✕</button>`;
+  el.innerHTML = `<h2>Fähigkeiten</h2><div class="skh-pts ${free ? 'has' : ''}" title="${esc(`${e.cur.toLocaleString('de-DE')} / ${e.need.toLocaleString('de-DE')} Erfahrung bis zum nächsten Punkt – Erfahrung gibt es fürs Selbermachen: bauen, einrichten, reparieren, verkaufen`)}"><b>★ ${free} ${free === 1 ? 'Punkt' : 'Punkte'} frei</b><span class="skh-bar"><i style="width:${e.pc}%"></i></span><em>nächster Punkt</em></div><div class="skh-cash">${fmtUSD(s.cash)}</div><button class="modal-x skh-x" title="Schließen (${esc(K('skills'))} oder Esc)">✕</button>`;
   el.querySelector('.skh-x').onclick = () => ui.resume();
 }
 
@@ -180,24 +186,32 @@ function showTip(ui, id, pin = false) {
   const el = T.view.querySelector('.skt-tip'); clearTimeout(v.hideT); v.tip = id; v.pin = pin || (v.pin && v.tip === id);
   for (const x of T.root.querySelectorAll('.skn')) x.classList.toggle('sel', x.dataset.sk === id);
   if (id === 'start') { el.innerHTML = '<div class="tp-h"><span class="tp-sym">⭐</span><b>Start</b></div><p>Dein erster PC in der Einzimmerwohnung. Was du lernst, deckt den Baum auf.</p>'; el.classList.remove('hidden'); placeTip(ui); return; }
-  const S = v.fog?.S[id] || nodeState(g, n), k = SKILL[S.cur], col = CAT_COLOR[n.cat], G = n.group ? GROUPS[id] : null;
-  const name = G ? `${G.name} · Stufe ${S.st === 'known' && !S.part ? S.of : Math.min(S.n + 1, S.of)}/${S.of}` : k.name;
+  const S = v.fog?.S[id] || nodeState(g, n), G = n.group ? GROUPS[id] : null, jl = G && v.just?.node === id && g.knows(v.just.sk) ? v.just.sk : null; // Stufe gerade gekauft: erst „Gelernt“, die nächste erst nach erneutem Antippen (kein Doppelklick-Kauf)
+  const k = SKILL[jl || S.cur], col = CAT_COLOR[n.cat];
+  const name = G ? `${G.name} · Stufe ${jl ? G.ids.indexOf(jl) + 1 : S.st === 'known' && !S.part ? S.of : Math.min(S.n + 1, S.of)}/${S.of}` : k.name;
   el.innerHTML = `<div class="tp-h" style="--c:${col}"><span class="tp-sym">${SYM[id] || '•'}</span><b>${esc(name)}</b><button class="tp-x" title="Schließen (Esc)">✕</button></div><p>${esc(k.can)}</p><div class="tp-act"></div>`;
   el.querySelector('.tp-x').onclick = () => hideTip(ui, true);
   const act = el.querySelector('.tp-act');
-  if (S.st === 'known' && !S.part) { act.append(h('<span class="tp-done">✓ Gelernt</span>')); if (k.where) { const b = h('<button class="btn small tp-where">Zeig mir wo</button>'); b.onclick = () => showWhere(ui, k); act.append(b); } }
+  if (jl || (S.st === 'known' && !S.part)) { act.append(h('<span class="tp-done">✓ Gelernt</span>')); if (k.where && whereOk(ui, k)) { const b = h('<button class="btn small tp-where">Zeig mir wo</button>'); b.onclick = () => showWhere(ui, k); act.append(b); const wait = 500 - (performance.now() - (v.just?.at || 0)); if (wait > 0) { b.disabled = true; setTimeout(() => { b.disabled = false; }, wait); } } } // gerade gekauft: der zweite Klick eines Doppelklicks trifft hier nichts
   else if (S.st === 'auto') act.append(h('<span class="tp-done dim">Kommt von selbst, sobald du es brauchst</span>'));
   else {
-    const w = g.skillWays(S.cur)[0], need = S.st === 'soon' && /^braucht /.test(S.why || '') ? `Erst ${S.why.replace(/^braucht /, '').replace(/ und /g, ' und ')} lernen` : '';
+    const w = g.skillWays(S.cur)[0], st0 = g.skillState(S.cur), need = st0.st === 'soon' && /^braucht /.test(st0.why || '') ? `Erst ${st0.why.replace(/^braucht /, '')} lernen` : '';
     const b = h(`<button class="btn primary tp-buy" ${w?.ok ? '' : 'disabled'}>${esc(need || w?.label || 'Freischalten')}</button>`); act.append(b);
-    if (w && !w.ok && !need && S.st === 'open') act.append(h(`<small class="tp-why">${esc(w.why)}</small>`));
-    b.onclick = (e) => { e.stopPropagation(); const r = g.startLearn(S.cur); if (r) { ui.toast(esc(r), 'bad', 3000); return; } ui.toast(`<b>Gelernt:</b> ${esc(k.name)}`, 'good', 3000); skRefresh(ui); ui.dock?.(); };
+    const why = w && !w.ok && !need ? (st0.st === 'open' ? w.why : lockWhy(g, S.cur)) : ''; if (why) act.append(h(`<small class="tp-why">${esc(why)}</small>`)); // gesperrt: immer mit Grund
+    b.onclick = (e) => { e.stopPropagation(); const sk = S.cur, r = g.startLearn(sk); if (r) { ui.toast(esc(r), 'bad', 3000); return; } v.just = { node: G ? id : null, sk, at: performance.now() }; ui.toast(`<b>Gelernt:</b> ${esc(k.name)}`, 'good', 3000); skRefresh(ui); ui.dock?.(); };
   }
   el.classList.remove('hidden'); placeTip(ui);
 }
+// Grund für einen gesperrten Knopf: Datum/Standort und fehlende Vorgänger zusammen („ab Januar 2017 · braucht Löten“)
+function lockWhy(g, id) {
+  const st = g.skillState(id); if (st.st === 'open' || st.st === 'known') return '';
+  const miss = needsOf(SKILL[id] || {}).filter((x) => !g.knows(x)).map((x) => SKILL[x]?.name || x), out = [st.why];
+  if (miss.length && !/^braucht /.test(st.why || '')) out.push(`braucht ${miss.join(' und ')}`);
+  return out.filter(Boolean).join(' · ') || 'Noch nicht möglich';
+}
 function hideTip(ui, now = false) {
   const v = ui.skView, T = ui.skTree; if (!T || !v) return; clearTimeout(v.hideT);
-  const go = () => { if (!ui.skTree) return; v.tip = null; v.pin = false; T.view.querySelector('.skt-tip')?.classList.add('hidden'); T.root.querySelectorAll('.skn.sel').forEach((x) => x.classList.remove('sel')); };
+  const go = () => { if (!ui.skTree) return; v.tip = null; v.pin = false; v.userPin = false; v.just = null; T.view.querySelector('.skt-tip')?.classList.add('hidden'); T.root.querySelectorAll('.skn.sel').forEach((x) => x.classList.remove('sel')); };
   if (now) go(); else if (!v.pin) v.hideT = setTimeout(go, 260);
 }
 // Tooltip neben den Knoten (rechts, sonst links), in der Ansicht gehalten; schmal (Handy): unten angedockt
@@ -209,18 +223,25 @@ function placeTip(ui) {
   el.style.left = `${Math.round(left)}px`; el.style.top = `${Math.round(top)}px`;
 }
 
-// „Zeig mir wo“: Baum zu, dann das passende Fenster (nie zwei übereinander)
+// „Zeig mir wo“: Baum zu, dann das passende Fenster (nie zwei übereinander). Inspektor: gleich zum passenden Abschnitt („Inspektor → Wartung“) scrollen und kurz aufleuchten
+const WHERE_PICK = (g) => ({ rig: (o) => PLACEABLE[o.type].kind === 'rig' && o.parts, gpuRig: (o) => g.profKind(o) === 'gpu', rigNoOs: (o) => g.osNeed(o), asic: (o) => g.profKind(o) === 'asic', fpga: (o) => PLACEABLE[o.type].look === 'fpga', broken: (o) => o.broken || (o.items || []).some((i) => i.b), robi: (o) => o.type === 'robi' });
+function whereObj(ui, k) { const g = ui.g, objs = g.facObjects(g.s.current), pick = WHERE_PICK(g)[k.where]; return pick ? objs.find(pick) || (k.where === 'rigNoOs' ? objs.find((x) => PLACEABLE[x.type].kind === 'rig') : null) : null; }
+// Gibt es am Standort etwas zu zeigen? Sonst kein Knopf (statt eines Klicks ins Leere). Fenster und Shop gibt es immer, sobald sie freigeschaltet sind
+function whereOk(ui, k) { const g = ui.g, w = k.where; if (w === 'market') return g.has('market'); if (w === 'company') return g.has('company'); if (w === 'phone') return g.has('phone'); if (w?.startsWith('shop:')) return g.has('build'); return !!whereObj(ui, k); }
 function showWhere(ui, k) {
-  const g = ui.g, s = g.s, fac = s.current, objs = g.facObjects(fac);
-  const pick = { rig: (o) => PLACEABLE[o.type].kind === 'rig' && o.parts, gpuRig: (o) => g.profKind(o) === 'gpu', rigNoOs: (o) => g.osNeed(o), asic: (o) => g.profKind(o) === 'asic', fpga: (o) => PLACEABLE[o.type].look === 'fpga', broken: (o) => o.broken || (o.items || []).some((i) => i.b), robi: (o) => o.type === 'robi' }[k.where];
   ui.resume();
   if (k.where === 'market') { ui.market(); return; }
   if (k.where === 'company') { ui.company(); return; }
   if (k.where === 'phone') { ui.phone('contacts'); return; }
   if (k.where?.startsWith('shop:')) { ui.cat = k.where.slice(5); ui.toggleBuild(); return; }
-  const o = pick && (objs.find(pick) || (k.where === 'rigNoOs' ? objs.find((x) => PLACEABLE[x.type].kind === 'rig') : null));
-  if (o) { ui.openInspector(o.uid); return; }
-  ui.toast(k.where === 'asic' ? `Hier steht noch kein ASIC-Miner – stell einen auf und schau ihn an (${esc(K('use'))}).` : k.where === 'gpuRig' ? 'Hier steht noch kein Rig mit Grafikkarte.' : k.where === 'broken' ? `Gerade ist nichts kaputt. Bei einem Defekt: Gerät anschauen (${esc(K('use'))}) → Selbst reparieren.` : k.where === 'robi' ? 'Hier steht noch kein Robi – Shop → Roboter.' : 'Hier gibt es dafür gerade kein Gerät.', 'info', 4500);
+  const o = whereObj(ui, k);
+  if (o) {
+    ui.showRun = false; ui.openInspector(o.uid);
+    const sec = /^Inspektor → ([^(,]+)/.exec(k.use || '')?.[1]?.trim();
+    if (sec) requestAnimationFrame(() => { const hd = [...document.querySelectorAll('#insp-ctrl .sec h4')].find((e) => e.textContent.trim().startsWith(sec)), box = hd?.closest('.sec'); if (!box) return; box.scrollIntoView({ block: 'center', behavior: 'smooth' }); box.classList.remove('sk-here'); void box.offsetWidth; box.classList.add('sk-here'); });
+    return;
+  }
+  ui.toast('Hier gibt es dafür gerade kein Gerät.', 'info', 4500); // nur, wenn sich seit dem Öffnen des Baums etwas geändert hat (sonst gibt es den Knopf nicht)
 }
 
 // ---------- Handgriffe im Inspektor ----------
@@ -261,9 +282,9 @@ export function deviceSecs(ui, o) {
   const re = () => ui.inspect(o.uid);
   // Betriebssystem
   if (def.kind === 'rig' && o.parts) {
-    if (g.osNeed(o)) {
-      const n = g.facObjects(fac).filter((x) => g.osNeed(x)).length;
-      const sec = h(`<div class="sec os-need"><h4>System</h4><div class="os-mini"><b>Kein Betriebssystem</b><span>Ohne System schürft der Rig nicht.</span></div><div class="row"></div></div>`), row = sec.querySelector('.row');
+    if (g.osNeed(o) && o.parts.mobo && o.parts.cpu && o.parts.psu) { // Installer erst, wenn Board, CPU und Netzteil drin sind – vorher bootet da nichts
+      const n = g.facObjects(fac).filter((x) => g.osNeed(x) && x.parts?.mobo && x.parts.cpu && x.parts.psu).length;
+      const sec = h(`<div class="sec os-need"><h4>System</h4><div class="os-mini"><b>Kein Betriebssystem</b><span>Ohne System schürft ${o.type === 'tower' ? 'der PC' : 'das Rig'} nicht.</span></div><div class="row"></div></div>`), row = sec.querySelector('.row');
       const b = h('<button class="btn primary">Installer starten</button>'); b.onclick = () => { ui.osWiz = { uid: o.uid, step: 0 }; ui.audio?.click?.(); re(); }; row.append(b);
       if (g.knows('image')) { const u = h('<button class="btn">USB-Stick: Image · 1 Klick</button>'); u.onclick = () => handBar(ui, sec, 'Image wird aufgespielt …', 1400, () => { g.osInstall(o.uid, 'linux', true); ui.toast('Linux-Image drauf – der Miner läuft.', 'good', 3000); re(); }); row.append(u); if (n > 1) { const a = h(`<button class="btn small">Alle ${n} hier per USB-Stick</button>`); a.onclick = () => handBar(ui, sec, `${n} Images werden aufgespielt …`, 1800, () => { const k = g.osImageAll(fac); ui.toast(`${k} Rigs mit Linux-Image`, 'good', 3000); re(); }); row.append(a); } }
       out.append(sec);
@@ -286,7 +307,7 @@ export function deviceSecs(ui, o) {
       for (const [p, P] of Object.entries(PROFILES)) { const b = h(`<button class="bios-b ${cur === p ? 'on' : ''}" title="${esc(P.desc)}">${P.name}</button>`); b.onclick = () => { g.setProfile(o.uid, p); ui.audio?.click?.(); re(); }; seg.append(b); }
       sec.append(seg);
       const a = g.analyze(o, s.day, null, fac), u = a.units[0], sm = g.summary[fac];
-      if (u) { const net = u.rev - (a.watt / 1000) * 24 * (sm?.elec || 0); sec.append(h(`<div class="bios-kv"><span>Hash</span><b>${u.h ? fmtHash(u.h, u.algo) : '–'}</b><span>Strom</span><b>${fmtWatt(a.watt)}</b><span>Netto/Tag</span><b class="${net >= 0 ? 'pos' : 'neg'}">${fmtUSD(net)}</b><span>Profil</span><b>${esc(PROFILES[cur].desc)}</b></div>`)); }
+      if (u) { const net = a.units.reduce((x, y) => x + (y.rev || 0), 0) - (a.watt / 1000) * 24 * (sm?.elec || 0); sec.append(h(`<div class="bios-kv"><span>Hash</span><b>${u.h ? fmtHash(u.h, u.algo) : '–'}</b><span>Strom</span><b>${fmtWatt(a.watt)}</b><span>Netto/Tag</span><b class="${net >= 0 ? 'pos' : 'neg'}">${fmtUSD(net)}</b><span>Profil</span><b>${esc(PROFILES[cur].desc)}</b></div>`)); }
       const same = g.facObjects(fac).filter((x) => x !== o && x.type === o.type && g.profKind(x) === pk && (x.prof || 'std') !== cur && !g.profOk(x)).length;
       if (same) { const b = h(`<button class="btn small">Auf alle ${same + 1} gleichen hier übernehmen</button>`); b.onclick = () => { let n = 0; for (const x of g.facObjects(fac)) if (x.type === o.type && g.profKind(x) === pk && !g.profOk(x) && (x.prof || 'std') !== cur) { if (cur === 'std') delete x.prof; else x.prof = cur; n++; } g.dayUpdate(true); ui.toast(`${PROFILES[cur].name} auf ${n} weiteren Geräten`, 'good', 2500); re(); }; sec.append(b); }
       if (pk === 'gpu' && g.knows('luefter')) { const fs = h(`<div class="bios-row"><span>Lüfterkurve</span><div class="bios-seg sm"></div></div>`); for (const [f, l] of [['quiet', 'Leise'], ['', 'Normal'], ['cool', 'Kühl']]) { const b = h(`<button class="bios-b ${(o.fan || '') === f ? 'on' : ''}">${l}</button>`); b.onclick = () => { g.setFan(o.uid, f); re(); }; fs.querySelector('.bios-seg').append(b); } sec.append(fs); }
@@ -301,7 +322,7 @@ export function deviceSecs(ui, o) {
       sec.append(r, r2);
       const row2 = h('<div class="row"></div>'), same = g.facObjects(fac).filter((x) => x !== o && x.type === o.type && !g.plWhy(x) && (x.pl || 100) !== pl).length;
       if (same) { const b = h(`<button class="btn small">${pl} % auf alle ${same + 1} gleichen hier</button>`); b.onclick = () => { const n = g.plAll(fac, pl, o.type); ui.toast(`Leistungsziel ${pl} % auf ${n} weiteren Geräten`, 'good', 2500); re(); }; row2.append(b); }
-      const fit = h(`<button class="btn small" title="Ein Ziel für alle einstellbaren Geräte hier, sodass 95 % des Anschlusses genutzt werden">${esc(FACILITY[fac].short)} genau auf den Anschluss fahren</button>`); fit.onclick = () => { const pc = g.plFit(fac); ui.toast(`Leistungsziel ${pc} % für alle hier – ${esc(FACILITY[fac].short)} nutzt jetzt bis zu 95 % des Anschlusses.`, 'good', 4000); re(); }; row2.append(fit);
+      const fit = h(`<button class="btn small" title="Ein Ziel für alle einstellbaren Geräte hier, sodass 95 % des Anschlusses genutzt werden">${esc(FACILITY[fac].short)} genau auf den Anschluss fahren</button>`); fit.onclick = () => { const pc = g.plFit(fac); ui.toast(`${esc(FACILITY[fac].short)}: Leistungsziel ${pc} %`, 'good', 3000); re(); }; row2.append(fit);
       sec.append(row2);
     }
     if (pk === 'gpu' && g.knows('biosmod') && g.biosCards(o)) { // BIOS-Mod (Nr. 28): Polaris-Straps
@@ -362,15 +383,15 @@ async function repairGame(ui, o, k) {
   const R = REPAIR[k], G = RGAME[k], easy = g.knows(R.sk), uid = o.uid;
   const r = await playMinigame(ui, { kind: G.kind, easy, title: easy ? `${G.title} (mit Übung)` : G.title, n: o.parts?.gpus?.length || 0 });
   if (r.skipped) ui.toast('Abgebrochen – nichts passiert.', 'info', 2200);
-  else if (!r.ok) ui.toast(k === 'steck' ? 'Den Fehler nicht gefunden – noch mal suchen oder reparieren lassen.' : k === 'chip' ? 'Die Kette läuft noch nicht – noch mal messen oder reparieren lassen.' : 'Lötstellen nicht sauber – noch mal versuchen oder reparieren lassen.', 'bad', 4000);
-  else if (g.repairSelf(uid, r)) { ui.audio?.powerOn?.(); ui.toast(`<b>Repariert!</b>${r.clean ? ' Ohne einen Fehlgriff.' : ''} Nur das Material bezahlt.${!easy ? ` Mit der Fähigkeit „${esc(SKILL[R.sk].name)}“ (${esc(K('skills'))}) geht es leichter.` : ''}`, 'good', 4500); }
+  else if (!r.ok) ui.toast(k === 'steck' ? 'Fehler nicht gefunden.' : k === 'chip' ? 'Die Kette läuft noch nicht.' : 'Lötstellen nicht sauber.', 'bad', 3000);
+  else if (g.repairSelf(uid, r)) { ui.audio?.powerOn?.(); ui.toast(`<b>Repariert!</b> Nur Material bezahlt.${r.clean ? ' Kein Fehlgriff.' : ''}`, 'good', 3500); }
   if (ui.inspUid === uid) ui.inspect(uid);
 }
 async function psuGame(ui, o) {
   const g = ui.g, uid = o.uid, why = g.psuModWhy(o); if (why) { ui.toast(esc(why), 'bad', 3000); return; }
   const r = await playMinigame(ui, { kind: 'psu', easy: g.knows('loeten'), title: 'Netzteil-Mod' });
   if (r.skipped) ui.toast('Abgebrochen – das Netzteil ist wie vorher.', 'info', 2200);
-  else if (!r.ok) ui.toast('Nicht geschafft – nichts kaputt, das Netzteil ist wie vorher. Noch mal versuchen?', 'bad', 4000);
+  else if (!r.ok) ui.toast('Nicht geschafft. Netzteil ist heil.', 'bad', 3000);
   else if (g.psuMod(uid, r)) { ui.audio?.powerOn?.(); ui.toast(`<b>Umgelötet!</b> Das Netzteil schafft jetzt ${fmtWatt(g.psuCap(g.findObj(uid)))}.`, 'good', 4000); }
   if (ui.inspUid === uid) ui.inspect(uid);
 }

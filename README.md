@@ -45,6 +45,12 @@ Ein-Datei-Version neu bauen: `npm run build:single`.
 
 **Desktop-Version (Electron, für Steam):** `npm run desktop:build:win` bzw. `npm run desktop:build:linux`, Details in [docs/desktop.md](docs/desktop.md).
 
+**Steam (vorbereitet, nichts veröffentlicht):** Alles für die Store-Seite liegt in `steam/` –
+[Store-Texte, Sprachen, Systemanforderungen](steam/STORE.md), [Trailer-Drehbuch](steam/TRAILER.md),
+[Release-Checkliste](steam/RELEASE-CHECKLISTE.md), Erfolge (`steam/achievements.json`) und Bilder (`steam/assets/`).
+Bilder neu erzeugen: `node scripts/steam/assets.mjs` (rendert Spielszenen mit Playwright, dauert einige Minuten),
+Erfolgsliste: `node scripts/steam/achievements.mjs`. Steam schaltet sich erst mit einer App-ID in `steam/steam_appid.txt` ein.
+
 ## Was drin ist
 
 * **Echte Geschichte als Spielwelt:** Bitcoin-Kurs und Netz-Hashrate (2010–2026) aus gerundeten

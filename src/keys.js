@@ -13,7 +13,9 @@ export const ACTIONS = [
   { id: 'use', name: 'Benutzen', group: 'act', def: ['KeyE'] },
   { id: 'lamp', name: 'Taschenlampe', group: 'act', def: ['KeyF'] },
   { id: 'heat', name: 'Wärmebild', group: 'act', def: ['KeyI'] },
-  { id: 'goal', name: 'Ziel bezahlen', group: 'act', def: ['KeyG'] },
+  { id: 'goal', name: 'Ziel erledigen', group: 'act', def: ['KeyG'] }, // G bezahlt das Ziel, stellt das Gehäuse auf, holt aufgeschobene Entscheidungen zurück (ui.goalActionKey); ID bleibt (gespeicherte Belegungen)
+  { id: 'drop', name: 'Karton abstellen', group: 'act', def: ['KeyQ'] }, // Paket tragen (World.dropCarry): abstellen, wo man steht
+  { id: 'tip', name: 'Tipp wegklicken', group: 'act', def: ['Enter', 'NumpadEnter'] }, // Tipp-Karte unten links (ui/tipps.js); Enter brauchen sonst nur Mini-Spiele
   { id: 'rotate', name: 'Drehen', group: 'place', def: ['KeyR'] },
   { id: 'cancel', name: 'Abbrechen', group: 'place', def: ['KeyX', 'Backspace'] },
   { id: 'sell', name: 'Ausgewähltes verkaufen', group: 'place', def: ['Delete'] },
@@ -21,12 +23,13 @@ export const ACTIONS = [
   { id: 'build', name: 'Shop', group: 'win', def: ['KeyB'] },
   { id: 'market', name: 'Börse', group: 'win', def: ['KeyM'] },
   { id: 'skills', name: 'Fähigkeiten', group: 'win', def: ['KeyT', 'KeyJ'] },
-  { id: 'company', name: 'Meine Bude', group: 'win', def: ['KeyC'] },
+  { id: 'company', name: 'Bude / Firma', group: 'win', def: ['KeyC'] },
   { id: 'ranking', name: 'Logbuch', group: 'win', def: ['KeyL'] },
   { id: 'map', name: 'Karte', group: 'win', def: ['KeyK'] },
-  { id: 'speed', name: 'Schneller (der Reihe nach)', group: 'time', def: ['Space'] },
+  { id: 'speed', name: 'Schneller', group: 'time', def: ['Space'] },
   { id: 'halt', name: 'Zeit anhalten', group: 'time', def: ['Digit0', 'Numpad0'] },
-  ...[1, 2, 3, 4, 5, 6].map((n) => ({ id: 'sp' + n, name: `Tempo ${n}`, group: 'time', def: ['Digit' + n, 'Numpad' + n] })),
+  // Tempostufen wie in main.js (SEC_PER_DAY): Name sagt, wie schnell
+  ...['Echtzeit', '60×', '1 h/s', '6 h/s', '2 Tage/s', '8 Tage/s'].map((l, i) => ({ id: 'sp' + (i + 1), name: `Tempo: ${l}`, group: 'time', def: ['Digit' + (i + 1), 'Numpad' + (i + 1)] })),
 ];
 export const ACTION = Object.fromEntries(ACTIONS.map((a) => [a.id, a]));
 export const FIXED = ['Escape']; // nicht belegbar
@@ -121,5 +124,5 @@ const escHtml = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<':
 export function keyHtml(act) { return escHtml(keyLabel(act)); }
 export function kbd(act, cls = '') { return `<kbd${cls ? ` class="${cls}"` : ''}>${keyHtml(act)}</kbd>`; }
 // Anlern-Karten (data/world.js FEATURES.key): Standard-Beschriftung → Aktion; unbekannt: so lassen
-const BY_DEF = { E: 'use', H: 'phone', B: 'build', M: 'market', T: 'skills', C: 'company', L: 'ranking', K: 'map', I: 'heat', G: 'goal', F: 'lamp', Leertaste: 'speed' };
+const BY_DEF = { E: 'use', H: 'phone', B: 'build', M: 'market', T: 'skills', C: 'company', L: 'ranking', K: 'map', I: 'heat', G: 'goal', Q: 'drop', F: 'lamp', Leertaste: 'speed' };
 export function keyFor(defLabel) { const a = BY_DEF[defLabel]; return a ? keyLabel(a) : defLabel; }

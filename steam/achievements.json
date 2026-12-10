@@ -1,0 +1,580 @@
+{
+  "_note": "Vorlage für Steamworks → Stats & Achievements. Erzeugt von scripts/steam/achievements.mjs aus src/data/achievements.js – nicht von Hand ändern. hidden = „Hidden until achieved“. Symbole: steam/assets/achievements/ (256×256, Steam verlangt farbig und grau).",
+  "count": 38,
+  "languages": [
+    "german",
+    "english"
+  ],
+  "achievements": [
+    {
+      "apiName": "ACH_FIRSTSALE",
+      "gameId": "firstsale",
+      "hidden": false,
+      "displayName": {
+        "german": "Hallo Welt",
+        "english": "Hello World"
+      },
+      "description": {
+        "german": "Deine ersten Bitcoin verkauft.",
+        "english": "Sold your first Bitcoin."
+      },
+      "icon": "assets/achievements/firstsale.png",
+      "iconGray": "assets/achievements/firstsale_gray.png"
+    },
+    {
+      "apiName": "ACH_MILK",
+      "gameId": "milk",
+      "hidden": false,
+      "displayName": {
+        "german": "Milchmann",
+        "english": "Milkman"
+      },
+      "description": {
+        "german": "Fünf Milchkisten-Rigs gleichzeitig aufgestellt.",
+        "english": "Five milk-crate rigs set up at the same time."
+      },
+      "icon": "assets/achievements/milk.png",
+      "iconGray": "assets/achievements/milk_gray.png"
+    },
+    {
+      "apiName": "ACH_SELFMADE",
+      "gameId": "selfmade",
+      "hidden": false,
+      "displayName": {
+        "german": "Selbst geschraubt",
+        "english": "Built It Myself"
+      },
+      "description": {
+        "german": "Zehn Bausätze selbst zusammengebaut.",
+        "english": "Assembled ten kits with your own hands."
+      },
+      "icon": "assets/achievements/selfmade.png",
+      "iconGray": "assets/achievements/selfmade_gray.png"
+    },
+    {
+      "apiName": "ACH_REGULAR",
+      "gameId": "regular",
+      "hidden": false,
+      "displayName": {
+        "german": "Stammkunde",
+        "english": "Regular"
+      },
+      "description": {
+        "german": "Bei Kemal oder Jonas „Bester Kunde“ geworden.",
+        "english": "Became \"best customer\" at Kemal's or Jonas's."
+      },
+      "icon": "assets/achievements/regular.png",
+      "iconGray": "assets/achievements/regular_gray.png"
+    },
+    {
+      "apiName": "ACH_COLD",
+      "gameId": "cold",
+      "hidden": false,
+      "displayName": {
+        "german": "Schuhkarton",
+        "english": "Shoebox"
+      },
+      "description": {
+        "german": "Coins in die Cold-Wallet gelegt.",
+        "english": "Put coins into a cold wallet."
+      },
+      "icon": "assets/achievements/cold.png",
+      "iconGray": "assets/achievements/cold_gray.png"
+    },
+    {
+      "apiName": "ACH_OPA",
+      "gameId": "opa",
+      "hidden": false,
+      "displayName": {
+        "german": "Opa hatte recht",
+        "english": "Grandpa Was Right"
+      },
+      "description": {
+        "german": "Dreimal ist die Sicherung rausgeflogen.",
+        "english": "Blew the fuse three times."
+      },
+      "icon": "assets/achievements/opa.png",
+      "iconGray": "assets/achievements/opa_gray.png"
+    },
+    {
+      "apiName": "ACH_SAUNA",
+      "gameId": "sauna",
+      "hidden": true,
+      "displayName": {
+        "german": "Sauna-Club",
+        "english": "Sauna Club"
+      },
+      "description": {
+        "german": "Ein Standort wurde heißer als 40 °C.",
+        "english": "One of your sites got hotter than 40 °C."
+      },
+      "icon": "assets/achievements/sauna.png",
+      "iconGray": "assets/achievements/sauna_gray.png"
+    },
+    {
+      "apiName": "ACH_PIZZA",
+      "gameId": "pizza",
+      "hidden": false,
+      "displayName": {
+        "german": "Pizza-Tag",
+        "english": "Pizza Day"
+      },
+      "description": {
+        "german": "Eine Pizza mit Bitcoin bezahlt.",
+        "english": "Paid for a pizza with Bitcoin."
+      },
+      "icon": "assets/achievements/pizza.png",
+      "iconGray": "assets/achievements/pizza_gray.png"
+    },
+    {
+      "apiName": "ACH_PIZZARICH",
+      "gameId": "pizzarich",
+      "hidden": true,
+      "displayName": {
+        "german": "Teuerste Pizza",
+        "english": "Most Expensive Pizza"
+      },
+      "description": {
+        "german": "Deine Pizza-Bitcoin sind über 100.000 $ wert.",
+        "english": "Your pizza Bitcoin are now worth over $100,000."
+      },
+      "icon": "assets/achievements/pizzarich.png",
+      "iconGray": "assets/achievements/pizzarich_gray.png"
+    },
+    {
+      "apiName": "ACH_PAYBACK",
+      "gameId": "payback",
+      "hidden": false,
+      "displayName": {
+        "german": "Ehrensache",
+        "english": "A Matter of Honour"
+      },
+      "description": {
+        "german": "Papas Umzugsdarlehen auf den Cent zurückgezahlt.",
+        "english": "Paid back Dad's moving loan to the last cent."
+      },
+      "icon": "assets/achievements/payback.png",
+      "iconGray": "assets/achievements/payback_gray.png"
+    },
+    {
+      "apiName": "ACH_DIAMOND",
+      "gameId": "diamond",
+      "hidden": false,
+      "displayName": {
+        "german": "Diamantpfoten",
+        "english": "Diamond Paws"
+      },
+      "description": {
+        "german": "Im Juni 2011 nicht verkauft – und Ende 2013 noch 50 BTC gehabt.",
+        "english": "Didn't sell in June 2011 – and still had 50 BTC at the end of 2013."
+      },
+      "icon": "assets/achievements/diamond.png",
+      "iconGray": "assets/achievements/diamond_gray.png"
+    },
+    {
+      "apiName": "ACH_EARLY",
+      "gameId": "early",
+      "hidden": false,
+      "displayName": {
+        "german": "Früher Vogel",
+        "english": "Early Bird"
+      },
+      "description": {
+        "german": "Einen ASIC-Miner vor dem 1. Juli 2013 gekauft.",
+        "english": "Bought an ASIC miner before 1 July 2013."
+      },
+      "icon": "assets/achievements/early.png",
+      "iconGray": "assets/achievements/early_gray.png"
+    },
+    {
+      "apiName": "ACH_COOLHEAD",
+      "gameId": "coolhead",
+      "hidden": false,
+      "displayName": {
+        "german": "Kalter Kopf",
+        "english": "Cool Head"
+      },
+      "description": {
+        "german": "Die GoxBank-Pleite ohne Verlust überstanden.",
+        "english": "Got through the GoxBank collapse without losing a coin."
+      },
+      "icon": "assets/achievements/coolhead.png",
+      "iconGray": "assets/achievements/coolhead_gray.png"
+    },
+    {
+      "apiName": "ACH_MUCHWOW",
+      "gameId": "muchwow",
+      "hidden": false,
+      "displayName": {
+        "german": "Viel Wow",
+        "english": "Much Wow"
+      },
+      "description": {
+        "german": "100.000 Dogecoin geschürft.",
+        "english": "Mined 100,000 Dogecoin."
+      },
+      "icon": "assets/achievements/muchwow.png",
+      "iconGray": "assets/achievements/muchwow_gray.png"
+    },
+    {
+      "apiName": "ACH_ETH",
+      "gameId": "eth",
+      "hidden": false,
+      "displayName": {
+        "german": "Weltcomputer",
+        "english": "World Computer"
+      },
+      "description": {
+        "german": "Dein erstes Ethereum geschürft.",
+        "english": "Mined your first Ethereum."
+      },
+      "icon": "assets/achievements/eth.png",
+      "iconGray": "assets/achievements/eth_gray.png"
+    },
+    {
+      "apiName": "ACH_BLACKZERO",
+      "gameId": "blackzero",
+      "hidden": false,
+      "displayName": {
+        "german": "Schwarze Null",
+        "english": "Out of the Red"
+      },
+      "description": {
+        "german": "Bis Ende 2015 kein einziger Tag im Minus.",
+        "english": "Not a single day in the red until the end of 2015."
+      },
+      "icon": "assets/achievements/blackzero.png",
+      "iconGray": "assets/achievements/blackzero_gray.png"
+    },
+    {
+      "apiName": "ACH_WINTER15",
+      "gameId": "winter15",
+      "hidden": false,
+      "displayName": {
+        "german": "Überwintert",
+        "english": "Wintered Through"
+      },
+      "description": {
+        "german": "Das Jahr 2015 mit Gewinn abgeschlossen.",
+        "english": "Closed the year 2015 with a profit."
+      },
+      "icon": "assets/achievements/winter15.png",
+      "iconGray": "assets/achievements/winter15_gray.png"
+    },
+    {
+      "apiName": "ACH_TINKER",
+      "gameId": "tinker",
+      "hidden": false,
+      "displayName": {
+        "german": "Tüftler",
+        "english": "Tinkerer"
+      },
+      "description": {
+        "german": "Fünf Fähigkeiten freigeschaltet.",
+        "english": "Unlocked five skills."
+      },
+      "icon": "assets/achievements/tinker.png",
+      "iconGray": "assets/achievements/tinker_gray.png"
+    },
+    {
+      "apiName": "ACH_LOETMEISTER",
+      "gameId": "loetmeister",
+      "hidden": false,
+      "displayName": {
+        "german": "Lötmeister",
+        "english": "Solder Master"
+      },
+      "description": {
+        "german": "Zehn saubere Reparaturen selbst gelötet.",
+        "english": "Ten clean repairs soldered yourself."
+      },
+      "icon": "assets/achievements/loetmeister.png",
+      "iconGray": "assets/achievements/loetmeister_gray.png"
+    },
+    {
+      "apiName": "ACH_KRALTORN",
+      "gameId": "kraltorn",
+      "hidden": true,
+      "displayName": {
+        "german": "Kein Anschluss",
+        "english": "Not Interested"
+      },
+      "description": {
+        "german": "Krals Visitenkarte vor seinen Augen zerrissen.",
+        "english": "Tore up Kral's business card in front of him."
+      },
+      "icon": "assets/achievements/kraltorn.png",
+      "iconGray": "assets/achievements/kraltorn_gray.png"
+    },
+    {
+      "apiName": "ACH_ICE18",
+      "gameId": "ice18",
+      "hidden": false,
+      "displayName": {
+        "german": "Eiszeit",
+        "english": "Ice Age"
+      },
+      "description": {
+        "german": "Das Jahr 2018 mit Gewinn abgeschlossen.",
+        "english": "Closed the year 2018 with a profit."
+      },
+      "icon": "assets/achievements/ice18.png",
+      "iconGray": "assets/achievements/ice18_gray.png"
+    },
+    {
+      "apiName": "ACH_MASTER",
+      "gameId": "master",
+      "hidden": false,
+      "displayName": {
+        "german": "Meisterbrief",
+        "english": "Master Craftsman"
+      },
+      "description": {
+        "german": "Alle Fähigkeiten eines Astes gelernt.",
+        "english": "Learned every skill in one branch."
+      },
+      "icon": "assets/achievements/master.png",
+      "iconGray": "assets/achievements/master_gray.png"
+    },
+    {
+      "apiName": "ACH_SUN",
+      "gameId": "sun",
+      "hidden": false,
+      "displayName": {
+        "german": "Sonnenkind",
+        "english": "Child of the Sun"
+      },
+      "description": {
+        "german": "1 MWp Solar auf deinen Dächern.",
+        "english": "1 MWp of solar on your roofs."
+      },
+      "icon": "assets/achievements/sun.png",
+      "iconGray": "assets/achievements/sun_gray.png"
+    },
+    {
+      "apiName": "ACH_ONEPCT",
+      "gameId": "onepct",
+      "hidden": false,
+      "displayName": {
+        "german": "Ein Prozent",
+        "english": "One Percent"
+      },
+      "description": {
+        "german": "Im ASIC-Zeitalter (ab 2015) 1 % der weltweiten Bitcoin-Hashrate.",
+        "english": "1 % of the global Bitcoin hashrate in the ASIC era (from 2015)."
+      },
+      "icon": "assets/achievements/onepct.png",
+      "iconGray": "assets/achievements/onepct_gray.png"
+    },
+    {
+      "apiName": "ACH_PRODIGAL",
+      "gameId": "prodigal",
+      "hidden": true,
+      "displayName": {
+        "german": "Brezeln zur Begrüßung",
+        "english": "Pretzels to Welcome You"
+      },
+      "description": {
+        "german": "Deniz ist von MONOLITH zurückgekommen.",
+        "english": "Deniz came back from MONOLITH."
+      },
+      "icon": "assets/achievements/prodigal.png",
+      "iconGray": "assets/achievements/prodigal_gray.png"
+    },
+    {
+      "apiName": "ACH_NOTFORSALE",
+      "gameId": "notforsale",
+      "hidden": false,
+      "displayName": {
+        "german": "Nicht käuflich",
+        "english": "Not for Sale"
+      },
+      "description": {
+        "german": "Krals Übernahmeangebot abgelehnt.",
+        "english": "Turned down Kral's takeover offer."
+      },
+      "icon": "assets/achievements/notforsale.png",
+      "iconGray": "assets/achievements/notforsale_gray.png"
+    },
+    {
+      "apiName": "ACH_HALV4",
+      "gameId": "halv4",
+      "hidden": false,
+      "displayName": {
+        "german": "Vier Halvings",
+        "english": "Four Halvings"
+      },
+      "description": {
+        "german": "Bei vier Halvings mit laufenden Minern dabei.",
+        "english": "Had miners running through four halvings."
+      },
+      "icon": "assets/achievements/halv4.png",
+      "iconGray": "assets/achievements/halv4_gray.png"
+    },
+    {
+      "apiName": "ACH_MERGE",
+      "gameId": "merge",
+      "hidden": false,
+      "displayName": {
+        "german": "Nach dem Merge",
+        "english": "After the Merge"
+      },
+      "description": {
+        "german": "Nach dem Ethereum-Merge mit Grafikkarten weitergeschürft.",
+        "english": "Kept mining with graphics cards after the Ethereum Merge."
+      },
+      "icon": "assets/achievements/merge.png",
+      "iconGray": "assets/achievements/merge_gray.png"
+    },
+    {
+      "apiName": "ACH_TWICE",
+      "gameId": "twice",
+      "hidden": true,
+      "displayName": {
+        "german": "Zweimal Glück",
+        "english": "Lucky Twice"
+      },
+      "description": {
+        "german": "Auch die FXT-Pleite ohne Verlust überstanden.",
+        "english": "Got through the FXT collapse without a loss, too."
+      },
+      "icon": "assets/achievements/twice.png",
+      "iconGray": "assets/achievements/twice_gray.png"
+    },
+    {
+      "apiName": "ACH_FAMILY",
+      "gameId": "family",
+      "hidden": false,
+      "displayName": {
+        "german": "Familienbande",
+        "english": "Family Ties"
+      },
+      "description": {
+        "german": "Papa, Mama, Opa und Deniz – alle auf Stufe 3.",
+        "english": "Dad, Mum, Grandpa and Deniz – all at level 3."
+      },
+      "icon": "assets/achievements/family.png",
+      "iconGray": "assets/achievements/family_gray.png"
+    },
+    {
+      "apiName": "ACH_ALLSITES",
+      "gameId": "allsites",
+      "hidden": false,
+      "displayName": {
+        "german": "Sechs Standorte",
+        "english": "Six Sites"
+      },
+      "description": {
+        "german": "Alle sechs Standorte freigeschaltet.",
+        "english": "Unlocked all six sites."
+      },
+      "icon": "assets/achievements/allsites.png",
+      "iconGray": "assets/achievements/allsites_gray.png"
+    },
+    {
+      "apiName": "ACH_BN1",
+      "gameId": "bn1",
+      "hidden": false,
+      "displayName": {
+        "german": "Neun Nullen",
+        "english": "Nine Zeros"
+      },
+      "description": {
+        "german": "Die erste Milliarde.",
+        "english": "Your first billion."
+      },
+      "icon": "assets/achievements/bn1.png",
+      "iconGray": "assets/achievements/bn1_gray.png"
+    },
+    {
+      "apiName": "ACH_GOLIATH",
+      "gameId": "goliath",
+      "hidden": false,
+      "displayName": {
+        "german": "Goliath",
+        "english": "Goliath"
+      },
+      "description": {
+        "german": "MONOLITH überholt.",
+        "english": "Overtook MONOLITH."
+      },
+      "icon": "assets/achievements/goliath.png",
+      "iconGray": "assets/achievements/goliath_gray.png"
+    },
+    {
+      "apiName": "ACH_PRODIGY",
+      "gameId": "prodigy",
+      "hidden": false,
+      "displayName": {
+        "german": "Vorzeitig",
+        "english": "Ahead of Schedule"
+      },
+      "description": {
+        "german": "MONOLITH schon vor 2022 überholt.",
+        "english": "Overtook MONOLITH before 2022."
+      },
+      "icon": "assets/achievements/prodigy.png",
+      "iconGray": "assets/achievements/prodigy_gray.png"
+    },
+    {
+      "apiName": "ACH_AI",
+      "gameId": "ai",
+      "hidden": false,
+      "displayName": {
+        "german": "Zweites Standbein",
+        "english": "Second Pillar"
+      },
+      "description": {
+        "german": "Fläche an eine KI-Firma vermietet.",
+        "english": "Rented out space to an AI company."
+      },
+      "icon": "assets/achievements/ai.png",
+      "iconGray": "assets/achievements/ai_gray.png"
+    },
+    {
+      "apiName": "ACH_TREASURE",
+      "gameId": "treasure",
+      "hidden": false,
+      "displayName": {
+        "german": "Schatzsucher",
+        "english": "Treasure Hunter"
+      },
+      "description": {
+        "german": "Alle Erinnerungsstücke gefunden.",
+        "english": "Found every keepsake."
+      },
+      "icon": "assets/achievements/treasure.png",
+      "iconGray": "assets/achievements/treasure_gray.png"
+    },
+    {
+      "apiName": "ACH_TALKER",
+      "gameId": "talker",
+      "hidden": false,
+      "displayName": {
+        "german": "Familienmensch",
+        "english": "Family Person"
+      },
+      "description": {
+        "german": "Mit drei Menschen aus deiner Familie geredet.",
+        "english": "Talked to three people from your family."
+      },
+      "icon": "assets/achievements/talker.png",
+      "iconGray": "assets/achievements/talker_gray.png"
+    },
+    {
+      "apiName": "ACH_OLDBOX",
+      "gameId": "oldbox",
+      "hidden": true,
+      "displayName": {
+        "german": "Der alte Kasten",
+        "english": "The Old Box"
+      },
+      "description": {
+        "german": "Dein allererster PC steht 2026 noch – und ist an.",
+        "english": "Your very first PC is still standing in 2026 – and switched on."
+      },
+      "icon": "assets/achievements/oldbox.png",
+      "iconGray": "assets/achievements/oldbox_gray.png"
+    }
+  ]
+}

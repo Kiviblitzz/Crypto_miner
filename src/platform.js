@@ -12,6 +12,19 @@ const okName = (n) => typeof n === 'string' && /^[a-z0-9_-]{1,40}$/.test(n);
 const has = (k) => !!D && typeof D[k] === 'function';
 const LOG_KEY = 'hashwerk_log', LOG_MAX = 60000;
 
+// Browser-Vollbild: Esc wird eine normale Spieltaste (Keyboard Lock). Sonst beendet Chrome mit demselben Esc das Vollbild UND das Spiel pausiert;
+// so schließt ein kurzes Esc nur Fenster bzw. öffnet die Pause, das Vollbild endet erst bei langem Halten. Nur, wenn es die API gibt
+// (nicht im eingebetteten Artifact, nicht in Firefox/Safari) – Fehler werden still geschluckt. Electron (eigenes Fenster-Vollbild): unverändert.
+if (!D && typeof document !== 'undefined') {
+  document.addEventListener('fullscreenchange', () => {
+    try {
+      const kb = typeof navigator !== 'undefined' ? navigator.keyboard : null;
+      if (document.fullscreenElement) kb?.lock?.(['Escape'])?.catch?.(() => {});
+      else kb?.unlock?.();
+    } catch (e) { /* ohne Keyboard Lock: wie bisher */ }
+  });
+}
+
 export const platform = {
   desktop: !!D,
   // ---------- Dateien (Spielstände, Einstellungen) ----------

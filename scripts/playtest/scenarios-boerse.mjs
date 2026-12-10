@@ -1,0 +1,201 @@
+// Börsen-Szenarien (Runde 2, Fixer „Börse“): Limit-Orders im Vermögen, Börsenpleite, Chart-Spitzen und Achsen, Gebühr und Optionen,
+// dazu die game.js-Funde aus „Bauen & Shop“ (PC ohne System, Kontingent, Sicherung). Format wie scenarios.mjs.
+import { toDay } from '../../src/data/history.js';
+import { fmtCoin } from '../../src/sim/game.js';
+
+// Abkürzung: Tutorial überspringen, PC läuft (Keller und Einbau über window.__hw)
+const quickStart = async (t) => {
+  await t.newGame('normal');
+  await t.hw(() => { const g = window.__hw.game, s = g.s; for (const k of Object.keys(s.loose || {})) g.pickUp(k); ['mobo', 'cpu', 'psu'].forEach((k) => g.installLoose(1, k)); g.startMining(1); if (s.letters) { s.letters.deniz = 1; s.letters.papa = 1; } });
+  t.note('Teile, Einbau und Einschalten über window.__hw (nicht Thema dieses Tests)');
+};
+const unlockTrading = async (t, day) => {
+  await t.hw((d) => { const g = window.__hw.game, s = g.s; s.day = d; for (const f of ['market', 'build', 'coins', 'buycoins', 'cold', 'autosell']) s.feat[f] ||= d; ((s.sk ||= {}).known ||= {}).limit = d; s.flags.tutor = 0; s.ev.open = null; s.ev.later = []; s.envelope = 0; g.dayUpdate(true); }, day);
+  t.note(`Datum ${new Date(day * 864e5).toISOString().slice(0, 10)}, Börse, Kaufen, Cold-Wallet, Auto-Verkauf und Limit-Orders über window.__hw`);
+};
+// Börse als Fenster öffnen und mitschreiben, was der Chart als Text zeichnet (Achsen, Etiketten)
+const chartTexts = (t) => t.hw(() => {
+  const mk = window.__hw.ui.mk, P = CanvasRenderingContext2D.prototype, orig = P.fillText, out = [];
+  P.fillText = function (txt, x, y) { out.push({ t: String(txt), x: Math.round(x), y: Math.round(y), base: this.textBaseline }); return orig.apply(this, arguments); };
+  try { mk.hov = null; mk.colKey = null; mk.chart(); } finally { P.fillText = orig; }
+  const L = mk.layout; return { texts: out, n: L?.n, cols: (L?.cols || []).map((k) => (k ? [k.lo[1], k.hi[1], k.hi[0]] : null)) };
+});
+const openMarket = (t, coin = 'BTC', range = 30) => t.hw(([c, r]) => { const ui = window.__hw.ui; ui.marketCoin = c; ui.range = r; if (!ui.mk.where) ui.mk.openTab('market'); else ui.mk.render(); }, [coin, range]);
+
+export const SCENARIOS_BOERSE = [
+  {
+    name: 'boerse-limit-vermoegen', title: 'Limit-Order: reservierte Coins zählen weiter zu Vermögen, „Du hast“ und Testhaken',
+    async run(t) {
+      await quickStart(t); await unlockTrading(t, toDay('2013-11-26'));
+      const r = await t.hw(() => {
+        const g = window.__hw.game, s = g.s, mk = window.__hw.ui.mk; s.wallet.BTC.ex = 12; s.wallet.BTC.cold = 0; g.dayUpdate(true);
+        const nw0 = g.netWorthFast(), cv0 = g.coinValue().all, tt0 = JSON.parse(window.render_game_to_text()).btc;
+        const ok = g.limitAdd('BTC', 6, 1150); mk.openTab('market');
+        return { ok, nw0, nw1: g.netWorthFast(), cv0, cv1: g.coinValue().all, hold: mk.hold('BTC'), tt0, tt1: JSON.parse(window.render_game_to_text()).btc, facts: mk.pg.querySelector('.mkp-facts').innerText };
+      });
+      t.check(r.ok, 'Limit-Order gesetzt');
+      t.check(Math.abs(r.nw1 - r.nw0) < 1, `Vermögen bleibt gleich (${Math.round(r.nw0)} → ${Math.round(r.nw1)} $)`);
+      t.check(Math.abs(r.cv1 - r.cv0) < 1, `Coin-Wert bleibt gleich (${Math.round(r.cv0)} → ${Math.round(r.cv1)} $)`);
+      t.check(r.hold.total >= 11.99 && Math.abs(r.hold.lim - 6) < 1e-9, `„Du hast“ zählt die Order mit (${r.hold.total} BTC, davon ${r.hold.lim} in der Order)`);
+      t.check(/davon 6,0+ in Limit-Order/.test(r.facts), `Text nennt die Order („${r.facts.replace(/\s+/g, ' ')}“)`);
+      t.check(Math.abs(r.tt1 - r.tt0) < 0.01, `render_game_to_text: btc bleibt (${r.tt0} → ${r.tt1})`);
+    },
+  },
+  {
+    name: 'boerse-limit-pleite', title: 'Börsenpleite trifft auch Coins in offenen Limit-Orders (sie liegen auf der Börse)',
+    async run(t) {
+      await quickStart(t); await unlockTrading(t, toDay('2014-02-23'));
+      const r = await t.hw(() => { const g = window.__hw.game, s = g.s; s.wallet.BTC.ex = 12; s.wallet.BTC.cold = 2; s.limits = []; g.limitAdd('BTC', 6, 99999); const k = Math.min(1, 0.7 * g.diff('exLoss')); g.exchangeCrash(0.7, 'Test'); return { lim: (s.limits || []).reduce((a, l) => a + l.n, 0), ex: s.wallet.BTC.ex, cold: s.wallet.BTC.cold, k }; });
+      t.check(Math.abs(r.lim - 6 * (1 - r.k)) < 1e-6 && Math.abs(r.ex - 6 * (1 - r.k)) < 1e-6, `Order und freie Coins verlieren gleich viel (Order ${r.lim.toFixed(3)}, frei ${r.ex.toFixed(3)} BTC, Verlust ${Math.round(r.k * 100)} %)`);
+      t.check(r.cold === 2, `Cold-Wallet bleibt heil (${r.cold} BTC)`);
+    },
+  },
+  {
+    name: 'boerse-chart-spitzen', title: 'Chart „Alles“ zeigt echte Hochs (Dez. 2013, Dez. 2017, Nov. 2021), Tooltip nennt den echten Tageswert',
+    async run(t) {
+      await quickStart(t);
+      for (const [day, peak, txt] of [[toDay('2014-01-05'), 1132, '1.132 $'], [toDay('2017-12-31'), 19190, '19.190 $'], [toDay('2021-12-20'), 67560, '67.560 $']]) {
+        await unlockTrading(t, day); await openMarket(t, 'BTC', 99999); await t.wait(300);
+        const c = await chartTexts(t), mx = Math.max(...c.cols.filter(Boolean).map((k) => k[1]));
+        t.check(mx >= peak * 0.999, `höchster gezeichneter Wert ${mx} $ ≈ echtes Hoch ${peak} $`);
+        const tip = await t.hw(() => { const mk = window.__hw.ui.mk, L = mk.layout; let bi = 0; L.cols.forEach((k, i) => { if (k && k.hi[1] > (L.cols[bi]?.hi[1] || 0)) bi = i; }); mk.hov = bi; mk.hovY = 0; mk.chart(); const s = mk.pg.querySelector('.mkp-tip').innerText; mk.hov = null; mk.chart(); return s; });
+        t.check(tip.includes(txt), `Tooltip an der Spitze: „${tip.replace(/\s+/g, ' ')}“`);
+      }
+    },
+  },
+  {
+    name: 'boerse-chart-achsen', title: 'Chart: Jahresstriche bei „Alles“, Monate bei „1 Jahr“, log. Achse ohne Überlappung, Limit-Linie mit Etikett',
+    async run(t) {
+      await quickStart(t); await unlockTrading(t, toDay('2017-12-31')); await openMarket(t, 'BTC', 99999); await t.wait(300);
+      const all = await chartTexts(t), years = all.texts.filter((q) => /^20\d\d$/.test(q.t)).map((q) => q.t);
+      t.check(years.length >= 3, `„Alles“: Jahreszahlen an der Achse (${years.join(' · ')})`);
+      await openMarket(t, 'BTC', 365); await t.wait(200);
+      const yr = await chartTexts(t), mons = yr.texts.filter((q) => /^(Jan\.|Feb\.|März|Apr\.|Mai|Juni|Juli|Aug\.|Sep\.|Okt\.|Nov\.|Dez\.|20\d\d)$/.test(q.t)).map((q) => q.t);
+      t.check(mons.length >= 4, `„1 Jahr“: Monate an der Achse (${mons.join(' · ')})`);
+      await unlockTrading(t, toDay('2021-05-20')); await openMarket(t, 'DOGE', 365); await t.wait(200);
+      const dg = await chartTexts(t), ax = dg.texts.filter((q) => / \$$/.test(q.t) && !q.t.startsWith('Limit')).sort((a, b) => a.y - b.y);
+      const close = ax.slice(1).filter((q, i) => q.y - ax[i].y < 11).map((q, i) => `${ax[i].t}/${q.t}`);
+      t.check(ax.length >= 2 && !close.length, `DOGE log. Achse: ${ax.map((q) => q.t).join(', ')} – nichts übereinander (${close.join(', ') || 'ok'})`);
+      await unlockTrading(t, toDay('2013-11-26'));
+      await t.hw(() => { const g = window.__hw.game, s = g.s; s.wallet.BTC.ex = 12; s.limits = []; g.limitAdd('BTC', 6, 1150); });
+      await openMarket(t, 'BTC', 30); await t.wait(200);
+      const lm = await chartTexts(t), lab = lm.texts.find((q) => q.t.startsWith('Limit'));
+      t.check(!!lab && lab.t === 'Limit 1.150 $', `Limit-Order als Linie mit Etikett im Chart („${lab?.t || '–'}“)`);
+      await t.shot('chart-limit');
+    },
+  },
+  {
+    name: 'boerse-gebuehr-optionen', title: 'Vorschau nennt die Gebühr; Optionen als kurze Zeilen mit Tooltip; 7-Tage-Schalter nur, wenn er wirkt',
+    async run(t) {
+      await quickStart(t); await unlockTrading(t, toDay('2013-11-26'));
+      await t.hw(() => { const g = window.__hw.game, s = g.s; s.cash = 1000; s.wallet.BTC.ex = 12; s.wallet.BTC.cold = 1; s.stats.sold = 1; s.payoutCold = false; s.autoSell.BTC = 0.5; s.limits = []; });
+      await openMarket(t, 'BTC', 30); await t.wait(200);
+      const sell = await t.hw(() => { const mk = window.__hw.ui.mk; mk.openPicker('sell'); const a = mk.pg.querySelector('.mkp-prev').innerText; mk.openPicker('limit'); const b = mk.pg.querySelector('.mkp-prev').innerText; mk.openPicker('buy'); const c = mk.pg.querySelector('.mkp-prev').innerText; mk.closePicker(); return { a, b, c }; });
+      t.check(/Gebühr 1,5 % \(−[\d.,]+ \$\)/.test(sell.a), `Verkaufen: „${sell.a.replace(/\s+/g, ' ')}“`);
+      t.check(/Gebühr 0,5 % \(−[\d.,]+ \$\)/.test(sell.b), `Limit: „${sell.b.replace(/\s+/g, ' ')}“`);
+      t.check(/Gebühr 1,5 %/.test(sell.c), `Kaufen: „${sell.c.replace(/\s+/g, ' ')}“`);
+      const opt = await t.hw(() => [...window.__hw.ui.mk.pg.querySelectorAll('.mkp-more .mkp-opt')].map((e) => ({ t: e.innerText.replace(/\s+/g, ' ').trim(), tip: e.title })));
+      t.check(opt.length >= 4 && opt.every((o) => o.tip.length > 10), `Optionen je mit Tooltip: ${opt.map((o) => `„${o.t}“`).join(', ')}`);
+      t.check(opt.some((o) => /Vom Geschürften gleich verkaufen: 50 %/.test(o.t)), 'Auto-Verkauf heißt „Vom Geschürften gleich verkaufen“');
+      t.check(opt.some((o) => /7-Tage-Schnitt/.test(o.t)), '7-Tage-Schalter da, solange Auto-Verkauf läuft und die Cold-Wallet-Auszahlung aus ist');
+      const off = await t.hw(() => { const s = window.__hw.game.s, mk = window.__hw.ui.mk; s.payoutCold = true; mk.render(); const a = mk.pg.querySelector('.mkp-more').innerText; s.payoutCold = false; s.autoSell.BTC = 0; mk.render(); const b = mk.pg.querySelector('.mkp-more').innerText; return { a, b }; });
+      t.check(!/7-Tage/.test(off.a), '7-Tage-Schalter weg, solange „Neue Coins gleich in die Cold-Wallet“ an ist');
+      t.check(!/7-Tage/.test(off.b), '7-Tage-Schalter weg bei Auto-Verkauf 0 %');
+      await t.shot('optionen');
+    },
+  },
+  {
+    name: 'boerse-ertrag-texte', title: '„schürft ≈ X/Tag“ wie die Gutschrift (coinRates), Text nach dem Verkauf aller Coins',
+    async run(t) {
+      await quickStart(t);
+      await t.hw(() => { const g = window.__hw.game; g.s.feat.market ||= g.s.day; g.s.stats.sold = 1; g.s.wallet.BTC.ex = 0; g.s.frac = 0.01; g.dayUpdate(true); });
+      await openMarket(t, 'BTC', 30); await t.wait(200);
+      const r = await t.hw(() => { const g = window.__hw.game, mk = window.__hw.ui.mk; mk.render(); return { rate: g.coinRates().BTC, facts: mk.pg.querySelector('.mkp-facts').innerText, act: mk.pg.querySelector('.mkp-act').innerText }; });
+      t.check(r.facts.includes(`≈ ${fmtCoin(r.rate)} BTC/Tag`), `Anzeige ≈ ${fmtCoin(r.rate)} BTC/Tag (${r.facts.replace(/\s+/g, ' ')})`);
+      t.check(/Alles verkauft\. Dein PC schürft weiter\./.test(r.act), `Nach dem Verkauf: „${r.act.replace(/\s+/g, ' ')}“`);
+    },
+  },
+  {
+    name: 'bauen-pc-ohne-system', title: '„Zwei PCs schürfen“ erst mit System; vorher sagt die Ziel-Zeile „System installieren“',
+    async run(t) {
+      await quickStart(t);
+      const r = await t.hw(() => {
+        const { game: g } = window.__hw, s = g.s; s.flags.sk2 = s.flags.sk2 || 1; s.flags.boughtGpu = 1; s.envelope = 0; s.stats.sold = 1;
+        g.findObj(1).parts.gpus.push('rhd5770');
+        const o = { uid: s.nextUid++, type: 'tower', x: 2.25, z: 0.75, rot: 0, coin: 'BTC', broken: false, bought: s.day, mode: 'auto', os: null, parts: { mobo: 'h55', cpu: 'cel33', psu: 'psu400', gpus: ['rhd5770'] } }; s.fac.kinder.objects.push(o); // wie ein Bausatz nach dem Einbau: ohne System (addObject prüft die Ziele schon vorher)
+        g.dayUpdate(true); g.checkGoals?.(); window.__hw.ui.goals?.();
+        const a = { rig2: !!s.goals.rig2, rigs: g.rigsAt('kinder'), blk: g.blocker()?.text || '', goal: document.getElementById('goals')?.innerText || '' };
+        o.os = 'linux'; g.dayUpdate(true); g.checkGoals?.();
+        return { ...a, rig2After: !!s.goals.rig2, blkAfter: g.blocker()?.text || '' };
+      });
+      t.check(!r.rig2 && r.rigs === 1, `ohne System: Ziel offen, ${r.rigs} PC zählt`);
+      t.check(r.blk === 'System installieren' && /System installieren/.test(r.goal), `Ziel-Zeile „${r.goal.replace(/\s+/g, ' ')}“`);
+      t.check(r.rig2After && !r.blkAfter, `mit System: „Zwei PCs schürfen!“ (rig2=${r.rig2After}), Hindernis weg`);
+    },
+  },
+  {
+    name: 'bauen-kontingent-sicherung', title: 'Kontingent leer: cloneWhy sagt „ausverkauft“; Sicherung raus: Ziel-Zeile nennt den nächsten Schritt',
+    async run(t) {
+      await quickStart(t);
+      const r = await t.hw(() => {
+        const { game: g } = window.__hw, s = g.s; s.day = Math.round(Date.UTC(2013, 6, 1) / 864e5); s.chapter = 1; s.flags.tutor = 0; s.cash = 15000; s.envelope = 0;
+        if (!s.unlocked.includes('keller')) s.unlocked.push('keller');
+        const o = g.addObject('keller', 'gla1', 4.25, 2.75, 0, undefined, true); const why0 = g.cloneWhy(o, false);
+        s.stock = { gla1: { m: g.monthKey(s.day), n: 99 } }; const why1 = g.cloneWhy(o, false);
+        s.fac.keller.tripped = true; const blk = g.blocker(); window.__hw.ui.goals?.(); const goal = document.getElementById('goals')?.innerText || ''; s.fac.keller.tripped = false;
+        return { why0, why1, blk, goal };
+      });
+      t.check(!r.why0, `Kontingent frei: kein Grund („${r.why0}“)`);
+      t.check(/^Kontingent: ausverkauft bis/.test(r.why1), `Kontingent leer: „${r.why1}“`);
+      t.check(r.blk?.kind === 'trip' && /Sicherung raus/.test(r.goal) && /ausschalten/.test(r.goal), `Ziel-Zeile bei Sicherung raus: „${r.goal.replace(/\s+/g, ' ')}“`);
+    },
+  },
+  // ---------- Geld & Alltag (Langlauf-Simulation) ----------
+  {
+    name: 'geld-papa-notfall', title: 'Sackgasse Kapitel 1/2: Strom gesperrt, Papa über seiner Grenze, keine Coins → Papa legt trotzdem aus',
+    async run(t) {
+      await quickStart(t);
+      const r = await t.hw(() => {
+        const { game: g, ui } = window.__hw, s = g.s; s.chapter = 1; s.envelope = 0; s.cash = 10; s.wallet.BTC.ex = 0; s.wallet.BTC.cold = 0; s.ev.open = null;
+        s.papaLoan = { total: 5000, left: 4900, paid: 100, since: 1, last: 0, help: 3 };
+        s.bills.open = { amt: 800, fee: 50, since: s.day - 40, stage: 3, due: s.day + 20, sites: ['kinder'], months: ['2012-04'], who: ['Herr Krause'] }; s.fac.kinder.cut = s.day; g.dayUpdate(true);
+        ui.goals?.(); const goal = document.getElementById('goals')?.innerText || '', why = g.papaHelpWhy(), ok = g.papaHelp();
+        return { goal, why, ok, open: !!s.bills.open, cut: !!s.fac.kinder.cut, left: g.papaLeft() };
+      });
+      t.check(/Papa fragen/.test(r.goal), `Ziel-Zeile zeigt den Ausweg („${r.goal.replace(/\s+/g, ' ')}“)`);
+      t.check(!r.why && r.ok && !r.open && !r.cut, `Papa legt aus, Strom wieder da (Darlehen ${Math.round(r.left)} $)`);
+    },
+  },
+  {
+    name: 'geld-mahnung-coins', title: 'Ignorierte Mahnung: reichen die Coins, wird damit bezahlt statt Strom aus',
+    async run(t) {
+      await quickStart(t);
+      const r = await t.hw(() => {
+        const { game: g } = window.__hw, s = g.s; s.chapter = 1; s.envelope = 0; s.cash = 5; s.wallet.BTC.ex = 50000; s.ev.open = null;
+        s.bills.open = { amt: 300, fee: 5, since: s.day - 20, stage: 1, due: s.day + 30, sites: ['kinder'], months: ['2011-02'], who: ['Herr Krause'] }; s.bills.open.ask = 1;
+        g.billsDay(s.day); const opened = s.ev.open?.id; s.ev.open.until = s.day - 1; g.advanceDay();
+        return { opened, open: !!s.bills.open, cut: !!s.fac.kinder.cut, btc: s.wallet.BTC.ex };
+      });
+      t.check(r.opened === 'mahnung', `Mahnung kam (${r.opened})`);
+      t.check(!r.open && !r.cut && r.btc < 50000, `ohne Antwort mit Coins bezahlt (offen=${r.open}, BTC ${r.btc.toFixed(1)})`);
+    },
+  },
+  {
+    name: 'geld-bank-aufschub', title: 'Bank: Aufschub höchstens 3×, wenn sonst nur die Insolvenz hilft',
+    async run(t) {
+      await quickStart(t);
+      const r = await t.hw(() => {
+        const { game: g, ui } = window.__hw, s = g.s, ok0 = g.insolvencyOk; g.insolvencyOk = () => true; const seen = [];
+        try {
+          for (let i = 0; i < 4; i++) {
+            s.ev.open = null; g.bankTalk(); ui.eventCard();
+            const labels = [...document.querySelectorAll('#modal button')].map((b) => b.innerText.replace(/\s+/g, ' ').trim()); const has = labels.some((l) => /Um Aufschub bitten/.test(l)); seen.push(has);
+            const idx = 6; if (has) g.chooseEvent(idx); s.day += 14;
+          }
+        } finally { g.insolvencyOk = ok0; ui.closeModal?.(); s.ev.open = null; }
+        return { seen, n: s.bankDefer?.n };
+      });
+      t.check(r.seen.slice(0, 3).every(Boolean) && !r.seen[3], `Aufschub 3× angeboten, beim 4. Mal nicht mehr (${r.seen.join(', ')}, Zähler ${r.n})`);
+    },
+  },
+];

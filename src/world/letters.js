@@ -1,7 +1,7 @@
 // Briefe auf dem Schreibtisch (Start ohne Handy): Deniz' Zettel und Papas Umschlag. Anschauen, E: lesen (UI.readLetter), dann sind sie weg.
 // Liegen in room.letterSpots (rooms.js), solange game.s.letters[who] noch 0 ist.
 import * as THREE from 'three';
-import { box, labelMat } from './models.js';
+import { box, labelMat, disposeTree } from './models.js';
 import { mat } from './materials.js';
 
 function letterModel(who) {
@@ -32,11 +32,11 @@ export function syncLetters(world) {
   if (!world.letterGroup) { world.letterGroup = new THREE.Group(); world.scene.add(world.letterGroup); }
   world.letterItems ||= {};
   const want = spots && s?.letters ? Object.keys(spots).filter((w) => w in s.letters && !s.letters[w]) : [];
-  for (const [who, g] of Object.entries(world.letterItems)) if (!want.includes(who) || g.userData.fac !== world.facId) { world.letterGroup.remove(g); delete world.letterItems[who]; }
+  for (const [who, g] of Object.entries(world.letterItems)) if (!want.includes(who) || g.userData.fac !== world.facId) { world.letterGroup.remove(g); disposeTree(g); delete world.letterItems[who]; } // Falz und Trefferfläche freigeben
   for (const who of want) {
     if (world.letterItems[who]) continue;
     const [x, y, z, ry] = spots[who], g = letterModel(who);
-    const hit = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.08, 0.2), new THREE.MeshBasicMaterial({ visible: false })); hit.position.y = 0.03; g.add(hit); // etwas größere Trefferfläche
+    const hit = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.14, 0.3), new THREE.MeshBasicMaterial({ visible: false })); hit.position.y = 0.05; g.add(hit); // deutlich größere, unsichtbare Trefferfläche (kleines Ding flach auf dem Tisch)
     g.position.set(x, y, z); g.rotation.y = ry; g.userData.fac = world.facId;
     g.traverse((m) => { m.userData.letter = who; });
     world.letterGroup.add(g); world.letterItems[who] = g;

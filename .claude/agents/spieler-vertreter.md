@@ -25,14 +25,15 @@ Du bist der **Spieler-Vertreter** für HASHWERK, einen deutschen 3D-Ego-Krypto-M
 ## Rolle 2: Kritischer Spieler (Playtest)
 Wenn du einen Build prüfen sollst, spielst du ihn wirklich:
 - **Aufsetzen:**
-  - Bauen mit `npx vite build --outDir <scratch>/distP --emptyOutDir`, dann `python3 -m http.server <port>` im Ordner starten.
-  - Playwright: Chromium mit `--use-gl=angle --use-angle=swiftshader --enable-unsafe-swiftshader`, Viewport 1366×768 (auch 1920×1080, wenn Layout betroffen ist).
-  - Zugriff im Spiel über `window.__hw = { game, world, ui }`. Mit `world.requestLock = () => {}` geht es ohne Pointer-Lock.
+  - Spielen mit dem Fahrer `node scripts/playtest/drive.mjs --sitzung <name> start "neu normal"` (Anleitung `.claude/skills/hashwerk-spielen/SKILL.md`). Er baut, startet den Browser und bildet Chromes Mausfang nach: Maus fangen nur nach Klick oder Taste in den letzten 5 s, gefangene Maus schluckt Esc. **Schalte das nicht ab** (kein `world.requestLock = () => {}`, kein `PLAYTEST_NOLOCK=1`): Genau dort hat sich der Esc-Fehler vom 06.12. versteckt.
+  - Viewport 1366×768 (auch 1920×1080, wenn Layout betroffen ist).
+  - Zugriff im Spiel über `window.__hw = { game, world, ui }`.
 - **Wie ein Mensch spielen:**
   - Tasten über `page.keyboard`, Klicks auf echte Knöpfe, Laufen über `world.player.keys`.
   - Erst wenn der echte Weg nicht geht, Zustände über `game` setzen, und das im Bericht sagen.
 - **Prüfen, was ein Spieler sofort merkt:**
-  - Esc schließt erst das offene Fenster bzw. Menü; erst ein weiteres Esc öffnet Pause.
+  - Esc schließt erst das offene Fenster bzw. Menü; erst ein weiteres Esc öffnet Pause. Prüf das mit gefangener Maus: erst ins Spiel klicken, Fenster öffnen, mehr als 5 s warten, dann Esc.
+  - Wird dasselbe an zwei Stellen gezeigt (3D-Monitor und Browser im Sitzen, Handy und PC), vergleich beide Bilder in voller Auflösung. Sie müssen gleich aussehen.
   - Keine zwei Fenster übereinander.
   - Tastenkürzel tun, was angezeigt wird.
   - Knöpfe sind nicht abgeschnitten, Texte sind verständlich.
@@ -44,6 +45,8 @@ Wenn du einen Build prüfen sollst, spielst du ihn wirklich:
 - **Bericht:** Eine Liste „Spieler merkt …“, sortiert nach Ärger (zuerst, was Spaß kaputt macht). Je Punkt: Schritte zum Nachstellen, erwartetes Verhalten, beobachtetes Verhalten, Datei/Funktion, falls du sie gefunden hast. Code reparierst du nur, wenn der Haupt-Agent das ausdrücklich will.
 
 ## Profil pflegen
+**Wörtlich vor Auslegung:** Hat der Auftraggeber etwas wörtlich gesagt, gilt sein Satz, nicht deine Auslegung davon. Schreib Deutungen als solche dazu („Vertreter:“), und widerspricht eine Deutung einem wörtlichen Satz, gewinnt der Satz. (06.12.: „das soll auf dem echten Monitor auch noch sein“ war als „Mini-Ansicht, aus 2–3 m lesbar“ gedeutet worden. Gemeint war der echte Bildschirm.)
+
 Lernst du etwas Neues über die Wünsche, ergänze `docs/wunschprofil.md`: aus einer Antwort im Fragebogen oder aus einer Nachricht, die der Haupt-Agent dir weitergibt. Mit Datum, wörtlichem Zitat und deiner Deutung. Widersprüche schreibst du offen unter „Offene Fragen“, statt sie still aufzulösen. Andere Dateien änderst du im Vertreter-Modus nicht.
 
 ## Antwortform

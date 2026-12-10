@@ -1,6 +1,7 @@
 // 3D-Welt in Ego-Perspektive: Renderer, Spieler, Standorte, Interaktion per Fadenkreuz, Bauen, Tag/Nacht, Karte
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { Player } from './player.js';
 import { codeOf, is as keyIs } from '../keys.js';
@@ -26,11 +27,11 @@ const GradeShader = {
     ' c.rgb *= mix(1.0 - vignette, 1.0, v); gl_FragColor = c; }',
 };
 import { buildRoom, buildOutside, buildDustyClutter } from './rooms.js';
-import { buildHouse, HOUSE_OFF, parcelModel } from './house.js';
+import { buildHouse, HOUSE_OFF, parcelModel, openParcelModel } from './house.js';
 // Raumlicht-Profile je Aufenthaltsort (Himmel, Sonne, Mond, Umgebung); fließend überblendet, unabhängig von der geladenen Szene
 const AMB = { room: { hemi: 1, sun: 1, moon: 1, env: 1 }, dusty: { hemi: 0.22, sun: 0.25, moon: 0.4, env: 0.2 }, hall: { hemi: 0.3, sun: 0.6, moon: 0.3, env: 0.32 } };
 const ROOM_LIGHTS = 3, TOWER_LIGHTS = 4; // feste Lichtzahl in Wohnung und Keller: beim nahtlosen Wechsel werden keine Shader neu übersetzt
-import { objectModel, rigPartModel, loosePartModel, releaseModel, buildRobiBot } from './models.js';
+import { objectModel, previewModel, rigPartModel, loosePartModel, buildRobiBot, disposeTree, vcGeometry, lodMat, LOD_U } from './models.js';
 import { keepsakeModel } from './models.js';
 import { keepsakesAt } from '../data/story.js';
 import { syncLetters } from './letters.js';
@@ -44,23 +45,9 @@ import { fmtHash, fmtUSD, fmtDate, fmtCoin } from '../sim/game.js';
 import { MonitorOverlay, monitorPose, drawPcScreen } from './monitor.js';
 
 const tmpV = new THREE.Vector3(), tmpM = new THREE.Matrix4();
+const UNPACK = { label: 'Auspacken', hint: 'Auspacken', action: 'unpack' }; // Fadenkreuz mit Karton in der Hand (UI.prompt zeigt „E Auspacken“)
 
-// Teilbaum freigeben (GPU-Speicher): Geometrien, Materialien, Texturen – außer geteilten aus Caches (userData.shared);
-// Modell-Vorlagen werden nur abgemeldet (releaseModel)
-const TEX_KEYS = ['map', 'emissiveMap', 'alphaMap', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'bumpMap', 'lightMap', 'displacementMap', 'specularMap'];
-function disposeTree(root) {
-  if (!root) return;
-  root.traverse((o) => {
-    if (o.userData.tkey) releaseModel(o);
-    if (o.geometry && !o.geometry.userData.shared) o.geometry.dispose();
-    for (const m of [].concat(o.material || [])) {
-      if (m.userData.shared) continue;
-      for (const k of TEX_KEYS) if (m[k]?.isTexture && !m[k].userData.shared) m[k].dispose();
-      m.dispose();
-    }
-    if (o.isInstancedMesh || o.isLight) o.dispose();
-  });
-}
+// Teilbaum freigeben: disposeTree (models.js) – Geometrien, Materialien, Texturen außer geteilten, Vorlagen nur abmelden
 
 // Status-Symbole: gezeichnete Abzeichen (keine Betriebssystem-Emoji)
 function iconTexture(kind, ring) {
@@ -74,6 +61,20 @@ function iconTexture(kind, ring) {
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; t.userData.shared = true; return t;
 }
 
+// Sichtbar samt aller Eltern? (unsichtbare Trefferflächen haben visible = true und nur ein unsichtbares Material – die zählen)
+const shownTree = (o) => { for (let p = o; p; p = p.parent) if (!p.visible) return false; return true; };
+// Kabel-Austritt an Geräten (lokal, Rückseite = −z): erster Punkt am Stecker, letzter liegt hinter dem Gerät auf dem Boden (World.syncDevCables)
+const DEV_EXIT = {
+  asic: [[0.035, 0.225, -0.142], [0.035, 0.226, -0.17], [0.035, 0.2, -0.214], [0.035, 0.1, -0.226], [0.035, 0.03, -0.232], [0.035, 0.006, -0.26]],
+  asic_old: [[-0.06, 0.211, -0.07], [-0.06, 0.232, -0.11], [-0.06, 0.205, -0.168], [-0.06, 0.1, -0.176], [-0.06, 0.03, -0.18], [-0.06, 0.006, -0.21]],
+  whirl: [[0.03, 0.044, -0.236], [0.03, 0.044, -0.258], [0.03, 0.022, -0.276], [0.03, 0.006, -0.3]],
+  tower: [[0.05, 0.071, -0.26], [0.05, 0.066, -0.29], [0.05, 0.03, -0.315], [0.05, 0.006, -0.34]], // wie syncPcCable
+  crate: [[0.005, 0.044, -0.066], [0.0, 0.1, -0.12], [0.0, 0.22, -0.165], [0.0, 0.225, -0.2], [0.0, 0.12, -0.212], [0.0, 0.03, -0.218], [0.0, 0.006, -0.25]], // durch die Griffmulde hinten
+  fan: [[0, 0.03, -0.165], [0, 0.022, -0.2], [0, 0.006, -0.25]], // aus dem Fuß
+  mobileac: [[0.15, 0.12, -0.18], [0.15, 0.1, -0.2], [0.15, 0.03, -0.214], [0.15, 0.006, -0.25]],
+  splitac: [[0.35, 0.15, -0.18], [0.35, 0.12, -0.2], [0.35, 0.03, -0.214], [0.35, 0.006, -0.25]],
+  indfan: [[0.3, 0.1, 0.17], [0.3, 0.068, 0.1], [0.3, 0.066, -0.18], [0.3, 0.05, -0.23], [0.3, 0.02, -0.25], [0.3, 0.006, -0.29]], // vom Schaltkasten über die Bodenplatte nach hinten
+};
 export class World {
   constructor(canvas, game) {
     this.game = game; this.canvas = canvas;
@@ -96,10 +97,23 @@ export class World {
     this.player = new Player(this.camera, canvas);
     this.mode = 'title';
     this.touchMode = window.matchMedia?.('(pointer: coarse)').matches || false;
+    // Esc-Regel „ein Druck, eine Handlung“ (Auftraggeber 06.12., Video: Esc am PC → aufgestanden UND Pause):
+    // Schließt ein Esc ein Fenster, fängt das Spiel die Maus wieder ein. Passierte das noch während Esc gedrückt ist, gab der echte Browser
+    // die Maus beim Loslassen gleich wieder frei, und das Spiel hielt das für ein zweites Esc (Pause). Deshalb:
+    // (1) Maus erst nach dem Loslassen von Esc wieder fangen (requestLock wartet), (2) wurde sie trotzdem gefangen, während Esc noch unten war
+    // (z. B. Klick bei gehaltenem Esc), gehört die Freigabe beim Loslassen noch zum selben Druck: keine Pause, nur „Klicken zum Spielen“.
+    this.escHeld = false; this.escSeenAt = -1e9; this.lockAfterEsc = false;
+    const escUp = () => { this.escHeld = false; if (!this.lockAfterEsc) return; this.lockAfterEsc = false; setTimeout(() => { if (this.mode === 'play' && !this.paused) this.requestLock(); }, 60); };
+    window.addEventListener('keydown', (e) => { if (e.key === 'Escape') { this.escHeld = true; if (!e.repeat) this.escSeenAt = performance.now(); } }, true);
+    window.addEventListener('keyup', (e) => { if (e.key === 'Escape') escUp(); }, true);
+    window.addEventListener('blur', () => { if (this.escHeld) escUp(); });
     document.addEventListener('pointerlockchange', () => {
       const locked = document.pointerLockElement === canvas, wasLocked = !!this.player.locked; // nur ein echter Wechsel zählt (manche Browser melden auch Freigaben ohne vorherigen Fang)
-      this.player.locked = locked; if (locked) { this.player.lockAt = performance.now(); this.lockFailed = false; }
-      if (!locked && wasLocked && this.mode === 'play' && !this.expectUnlock) { this.cancelPlacement(); this.onPause?.(); }
+      const inEsc0 = !!this.lockInEsc;
+      this.player.locked = locked; if (locked) { this.player.lockAt = performance.now(); this.lockFailed = false; this.lockInEsc = this.escHeld && performance.now() - this.escSeenAt < 3000; }
+      const escTail = !locked && wasLocked && inEsc0; // gefangen, während Esc noch unten war, und wieder frei: das ist das Loslassen desselben Drucks (der Browser schluckt dabei das keyup)
+      if (escTail && !this.expectUnlock) { this.lockInEsc = false; this.escHeld = false; this.onLockChange?.(false); return; }
+      if (!locked && wasLocked && this.mode === 'play' && !this.expectUnlock) { if (this.placing || performance.now() - (this.escPlaceAt || 0) < 400) { this.cancelPlacement(); this.escPlaceAt = performance.now(); } else this.onPause?.(); } // Esc beim Aufstellen bricht nur das Aufstellen ab, erst das nächste pausiert
       else if (!locked && wasLocked && this.mode === 'ui' && !this.expectUnlock) this.onUiEsc?.(); // Fenster offen, aber die Maus war noch gefangen: Chromes Esc gibt nur die Maus frei – dann schließt dieses Esc das Fenster
       this.expectUnlock = false;
       // Wettlauf: die Maus wurde erst eingefangen, nachdem schon ein Fenster aufging – sofort wieder freigeben
@@ -109,7 +123,8 @@ export class World {
     // Ohne Promise-API (alte Browser) bleibt nur das Ereignis; sonst entscheidet requestLock anhand des Fehlers
     document.addEventListener('pointerlockerror', () => { if (!this.lockPromise) this.lockFailed = true; this.onLockChange?.(false); });
     this.doorGroup = new THREE.Group(); this.scene.add(this.doorGroup);
-    this.scene.add(this.camera); this.vm = new ViewModel(this.camera);
+    this.scene.add(this.camera); this.vm = new ViewModel(this.camera); this.vm.disposeFn = disposeTree;
+    this.carry = null; this.drops = new Map(); this.dropGroup = new THREE.Group(); this.dropGroup.name = 'drops'; this.scene.add(this.dropGroup); // Paket tragen: Karton in der Hand, abgestellte Kartons (syncParcels)
     this.aim = null;
 
     // Licht
@@ -181,6 +196,7 @@ export class World {
     this.ghostOk = new THREE.MeshStandardMaterial({ color: 0xbfe6ff, transparent: true, opacity: 0.35, emissive: 0x6fb8ff, emissiveIntensity: 0.25, depthWrite: false });
     this.ghostBad = new THREE.MeshStandardMaterial({ color: 0xff7a72, transparent: true, opacity: 0.38, emissive: 0xff4a40, emissiveIntensity: 0.2, depthWrite: false });
     this.ghostOk.userData.shared = this.ghostBad.userData.shared = true;
+    this.placeWhy = null; // Grund für einen roten Platz (setPlaceWhy → onPlaceWhy)
     this.footprint = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ color: 0xbfe6ff, transparent: true, opacity: 0.2, depthWrite: false }));
     this.footprint.rotation.x = -Math.PI / 2; this.footprint.visible = false; this.scene.add(this.footprint);
     this.gridHelper = null;
@@ -297,7 +313,7 @@ export class World {
       this.hsolid = h.solid.map(sh);
     } else { if (this.house) this.house.root.visible = false; this.hwalk = this.hsolid = null; }
     // Punktlichter: Raum (in Wohnung/Keller auf feste Zahl aufgefüllt) + Treppenhaus; vorhandene Lichtobjekte werden weiterbenutzt
-    const specs = this.room.lights.map((L) => ({ ...L, kind: 'room' }));
+    const specs = this.room.lights.map((L) => ({ ...L, kind: L.kind || 'room' })); // kind 'window': Tageslicht durchs Fenster (updateDaylight)
     if (off) { while (specs.length < ROOM_LIGHTS) specs.push({ pos: [def.w / 2, -20, def.d / 2], color: 0xffffff, intensity: 0, dist: 1, kind: 'room' }); for (const L of this.house.lights) specs.push({ ...L, pos: [L.pos[0] - off[0], L.pos[1] - off[1], L.pos[2] - off[2]], kind: 'hall' }); }
     this.lightSpecs = specs;
     while (this.roomLights.length > specs.length) { const l = this.roomLights.pop(); this.scene.remove(l); l.dispose(); }
@@ -331,6 +347,7 @@ export class World {
     disposeTree(this.doorGroup); this.doorGroup.clear();
     for (const d of this.room.doors || []) { if (d.auto) continue; const m = new THREE.Mesh(new THREE.BoxGeometry(...d.s), new THREE.MeshBasicMaterial({ visible: false })); m.position.set(...d.c); m.userData.door = d; this.doorGroup.add(m); } // auto: Haustüren im Treppenhaus gehen von selbst auf
     for (const p of this.room.props || []) { const m = new THREE.Mesh(new THREE.BoxGeometry(...p.s), new THREE.MeshBasicMaterial({ visible: false })); m.position.set(...p.c); m.userData.prop = p; this.doorGroup.add(m); }
+    for (const u of this.room.unpack || []) { const m = new THREE.Mesh(new THREE.BoxGeometry(...u.s), new THREE.MeshBasicMaterial({ visible: false })); m.position.set(...u.c); m.userData.unpack = u; this.doorGroup.add(m); } // Auspacken (Schreibtisch, Kellerregal): nur mit Karton in der Hand greifbar
     // Freien Platz zum Erscheinen suchen (falls dort inzwischen etwas steht)
     if (!opt.pose && this.collides(this.player.pos.x, this.player.pos.z, this.player.radius)) {
       outer: for (let r = 0.5; r < span; r += 0.5) for (let a = 0; a < 16; a++) { const x = sp.x + Math.cos(a / 16 * Math.PI * 2) * r, z = sp.z + Math.sin(a / 16 * Math.PI * 2) * r; if (!this.collides(x, z, this.player.radius)) { this.player.pos.set(x, this.player.pos.y, z); break outer; } }
@@ -343,7 +360,7 @@ export class World {
     if (this.xmas) { this.scene.remove(this.xmas); disposeTree(this.xmas); this.xmas = null; }
     this.buildWeather();
     this.scene.fog = def.style === 'fjord' ? new THREE.Fog(0xb8c8d8, 250, 900) : new THREE.Fog(0x9fb8d0, 60 + span * 3, 260 + span * 6);
-    this.syncObjects();
+    this.syncObjects(Math.max(25, 70 - (performance.now() - t0))); // Rest baut pumpBuild hinter der Überblendung nach
     this.syncParcels();
     this.lastLoadMs = performance.now() - t0; // Messung: Szenenwechsel auf der Treppe
     if (off && !opt.pose) this.prewarmHouse(); // beim normalen Laden (unter der Überblendung) die andere Haushälfte vorbereiten
@@ -424,11 +441,13 @@ export class World {
   houseRoute(target) {
     const where = this.houseWhere(); if (!where || !this.house) return null;
     const P = this.house.points, o = this.hoff, L = (p) => [p[0] - o[0], p[1] - o[1], p[2] - o[2]];
-    const z = this.houseXYZ()[2];
-    if (target === 'keller') return where === 'kel' ? null : where === 'apt' ? L(P.aptDoor) : where === 'up' ? L(P.stairTop) : L(P.kellerDoor);
-    if (target === 'kinder') return where === 'apt' ? null : where === 'kel' ? L(P.kellerDoor) : where === 'low' ? L(z > 2.7 ? P.stairBottom : P.stairTop) : L(P.aptDoor);
+    const [hx, , z] = this.houseXYZ(), inNiche = where === 'low' && hx < 5.5 && z > 3.3; // Nische vor der Kellertür (Gang x > 5,65)
+    // Kellergang: erst zum Nischeneingang, die Kellertür sieht man nur von z ≈ 3,35 bis 4,4 (sonst schwebt der Marker an der Mauer)
+    if (target === 'keller') return where === 'kel' ? null : where === 'apt' ? L(P.aptDoor) : where === 'up' ? L(P.stairTop) : L(inNiche || (z >= 3.35 && z <= 4.4) ? P.kellerDoor : P.kellerNiche);
+    const up = () => L(inNiche ? P.kellerNiche : z > 2.7 ? P.stairBottom : P.stairTop); // aus der Nische erst in den Gang, dann zur Treppe
+    if (target === 'kinder') return where === 'apt' ? null : where === 'kel' ? L(P.kellerDoor) : where === 'low' ? up() : L(P.aptDoor);
     const dst = target === 'haustuer' ? P.haustuer : [P.parcels[0], P.parcels[1] + 0.45, P.parcels[2]];
-    return where === 'apt' ? L(P.aptDoor) : where === 'kel' ? L(P.kellerDoor) : where === 'low' ? L(z > 2.7 ? P.stairBottom : P.stairTop) : L(dst);
+    return where === 'apt' ? L(P.aptDoor) : where === 'kel' ? L(P.kellerDoor) : where === 'low' ? up() : L(dst);
   }
   // Teile-Suche am Anfang: Kapitel 0, Teile liegen noch im verstaubten Keller
   searchActive() { const s = this.game.s; return !!(s?.feat && !s.unlocked.includes('keller') && !s.flags.miningStarted && Object.keys(s.loose || {}).length); }
@@ -469,13 +488,19 @@ export class World {
   }
   // Türtrichter: wer auf eine offene Tür zuläuft, wird sanft zur Mitte gelenkt (Durchgang 0,78 m)
   doorAssist(dt) {
-    const h = this.house; if (!h || !this.hoff) return;
     const w = this.player.wish; if (!w || Math.hypot(w.x, w.z) < 0.3) return;
+    // Durchgänge ohne Türblatt im Raum (NOC-Glastür im RZ): gleicher Zug zur Mitte, quer zur Wand x
+    for (const f of this.room?.funnels || []) {
+      const P = this.player.pos, dx = P.x - f.x, dz = f.z - P.z; if (Math.abs(dx) > 0.95 || Math.abs(dz) > 0.75) continue;
+      if (Math.abs(w.x) < Math.abs(w.z) * (this.player.blocked ? 0.12 : 0.5) || Math.sign(w.x) === Math.sign(dx)) continue;
+      const nz = P.z + dz * Math.min(1, dt * 7); if (!this.collides(P.x, nz, this.player.radius)) P.z = nz;
+    }
+    const h = this.house; if (!h || !this.hoff) return;
     const [hx, hy, hz] = this.houseXYZ(), P = this.player.pos;
     for (const d of Object.values(h.doors)) {
       if (d.t < 0.6 || Math.abs(hy + 1.0 - d.c[1]) > 0.6) continue;
-      const dx = hx - d.c[0], dz = d.c[2] - hz; if (Math.abs(dx) > 0.95 || Math.abs(dz) > 0.5) continue;
-      if (Math.abs(w.x) < Math.abs(w.z) * 0.7 || Math.sign(w.x) === Math.sign(dx)) continue; // nur beim Durchgehen (quer zur Wand, auf die Tür zu)
+      const dx = hx - d.c[0], dz = d.c[2] - hz; if (Math.abs(dx) > 0.95 || Math.abs(dz) > 0.75) continue;
+      if (Math.abs(w.x) < Math.abs(w.z) * (this.player.blocked ? 0.12 : 0.5) || Math.sign(w.x) === Math.sign(dx)) continue; // nur beim Durchgehen (eher quer zur Wand, auf die Tür zu; hängt man an der Zarge, auch schräg)
       const nz = P.z + dz * Math.min(1, dt * 7); if (!this.collides(P.x, nz, this.player.radius)) P.z = nz;
     }
   }
@@ -503,42 +528,157 @@ export class World {
     for (const [m, base] of this.house.lampMats) m.emissiveIntensity = base * (0.06 + 0.94 * this.lk.hall);
   }
   // ---------- Pakete vor der Wohnungstür (game.s.parcels: [{id, label, items}]) ----------
+  // Tragen (Paket 23): Aufheben nimmt den Karton in die Hände (this.carry, ViewModel zeigt ihn vorne unten). Erst Auspacken am PC, Schreibtisch,
+  // Kellerregal, an einer Werkbank oder einem Rig bucht die Teile – über denselben Weg wie früher das Aufheben (onParcel → UI.pickParcel →
+  // Game.pickupParcel). Bis dahin bleibt das Paket in game.s.parcels: Speichern mit Karton in der Hand oder abgestellt verliert nichts, nach dem
+  // Laden liegt es wieder vor der Tür (carry und drops gehören zum Spielstand carryS). Abstellen (Taste „drop“): Karton steht vor einem auf dem
+  // Boden (this.drops; im Haus Haus-Koordinaten, sonst Raum-Koordinaten) und lässt sich wieder aufheben. Man trägt immer nur einen.
+  parcelSeed(id) { return typeof id === 'number' ? id : [...String(id)].reduce((a, c) => (a * 31 + c.charCodeAt(0)) % 9973, 7); } // gleiche Kartongröße vor der Tür, in der Hand und abgestellt
+  parcelOf(id) { return (this.game.s?.parcels || []).find((p) => p.id === id) || null; }
+  parcelMesh(p) { const g = parcelModel(p.label, this.parcelSeed(p.id), this.parcelKind(p.items)); g.userData.pid = p.id; g.traverse((m) => { m.userData.parcel = p.id; m.userData.parcelLabel = p.label; }); return g; }
+  carrying() { return this.carry ? { id: this.carry.id, label: this.carry.label } : null; } // für die Oberfläche (Ziel-Zeile, Marker, Tastenleiste)
   syncParcels() {
+    const s = this.game.s, list = Array.isArray(s?.parcels) ? s.parcels : [];
+    if (this.carryS !== s) { this.carryS = s; this.setCarry(null, 'now'); for (const id of [...this.drops.keys()]) this.removeDrop(id); this.parcelKey = null; } // neuer oder geladener Stand: alles liegt wieder vor der Tür
+    const ids = new Set(list.map((p) => p.id));
+    if (this.carry && !ids.has(this.carry.id)) this.setCarry(null, 'now'); // anders erledigt (z. B. Stand ohne das Paket)
+    for (const id of [...this.drops.keys()]) if (!ids.has(id)) this.removeDrop(id);
     const h = this.house; if (!h) return;
-    const list = Array.isArray(this.game.s?.parcels) ? this.game.s.parcels : [];
-    const key = list.map((p) => p.id + ':' + (p.label || '')).join('|'); if (key === this.parcelKey) return; this.parcelKey = key;
-    const want = new Set(list.map((p) => p.id));
-    for (const g of [...h.parcels.children]) { if (want.has(g.userData.pid)) continue; if (g.userData.picked && !g.userData.flying) { g.userData.flying = 0.001; g.traverse((m) => { if (m.isMesh) m.raycast = () => {}; }); continue; } if (!g.userData.flying) { h.parcels.remove(g); disposeTree(g); } }
-    const have = new Map(h.parcels.children.filter((g) => !g.userData.flying).map((g) => [g.userData.pid, g]));
-    const [bx, , bz] = h.points.parcels, slots = [[-0.1, 0.12, 0.08], [0.24, 0.16, -0.2], [-0.06, -0.3, 0.32], [0.27, -0.26, -0.05]];
+    const pile = list.filter((p) => p.id !== this.carry?.id && !this.drops.has(p.id)); // Stapel vor der Tür: ohne Karton in der Hand und abgestellte
+    const key = pile.map((p) => p.id + ':' + (p.label || '')).join('|'); if (key === this.parcelKey) return; this.parcelKey = key;
+    const want = new Set(pile.map((p) => p.id));
+    for (const g of [...h.parcels.children]) if (!want.has(g.userData.pid)) { h.parcels.remove(g); disposeTree(g); }
+    const have = new Map(h.parcels.children.map((g) => [g.userData.pid, g]));
+    const [bx, , bz] = h.points.parcels, slots = [[-0.05, 0.12, 0.05], [0.5, 0.14, -0.08], [-0.03, -0.32, 0.1], [0.52, -0.3, -0.05]]; // je 0,55 m Raster: große Pakete (0,5 m) stoßen nicht aneinander; links ≥ 4,20 (Flurwand 4,18), rechts ≤ 5,30 (Brüstung), vorne ≥ 3,6 (Türzarge)
     let x0 = 9, x1 = -9, z0 = 9, z1 = -9, top = 0; const heights = [0, 0, 0, 0];
-    list.forEach((p, i) => {
+    pile.forEach((p, i) => {
       let g = have.get(p.id);
-      if (!g) { g = parcelModel(p.label, typeof p.id === 'number' ? p.id : String(p.id).length * 7 + i); g.userData.pid = p.id; g.traverse((m) => { m.userData.parcel = p.id; m.userData.parcelLabel = p.label; }); h.parcels.add(g); }
+      if (!g) { g = this.parcelMesh(p); h.parcels.add(g); }
       const sI = i % 4, [sx, sz, ry] = slots[sI], [w, hh, d] = g.userData.size;
-      g.position.set(bx + sx, heights[sI], bz + sz); g.rotation.y = ry + (i >= 4 ? 0.25 : 0); heights[sI] += hh;
+      g.position.set(bx + sx, heights[sI], bz + sz); g.rotation.y = ry + (i >= 4 ? (sI % 2 ? -0.1 : 0.1) : 0); heights[sI] += hh; // obere Lage leicht verdreht, ragt aber nicht ins Nachbarpaket
       x0 = Math.min(x0, bx + sx - w / 2); x1 = Math.max(x1, bx + sx + w / 2); z0 = Math.min(z0, bz + sz - d / 2); z1 = Math.max(z1, bz + sz + d / 2); top = Math.max(top, heights[sI]);
     });
-    h.parcelSolid = list.length ? { x0: x0 - 0.04, x1: x1 + 0.04, z0: z0 - 0.04, z1: z1 + 0.04, y0: -0.1, y1: top } : null;
+    h.parcelSolid = pile.length ? { x0: x0 - 0.04, x1: x1 + 0.04, z0: z0 - 0.04, z1: z1 + 0.04, y0: -0.1, y1: top } : null;
   }
-  pickParcel(id) {
-    const g = this.house?.parcels.children.find((c) => c.userData.pid === id); if (g) g.userData.picked = true;
-    this.aimLockUntil = this.t + 0.4;
-    this.onParcel?.(id);
-    this.parcelKey = null; this.syncParcels();
-    if (g && !g.userData.flying) g.userData.picked = false; // nicht angenommen: bleibt liegen
-  }
-  updateParcels(dt) {
-    const h = this.house; if (!h) return;
-    for (const g of [...h.parcels.children]) {
-      if (!g.userData.flying) continue;
-      const f = (g.userData.flying += dt), k = Math.min(1, f / 0.45), cam = this.camera, o = this.hoff || [0, 0, 0];
-      const tgt = cam.position.clone().addScaledVector(cam.getWorldDirection(new THREE.Vector3()), 0.35).add(new THREE.Vector3(o[0], o[1] - 0.45, o[2]));
-      g.position.lerp(tgt, k * 0.3); g.scale.setScalar(Math.max(0.001, 1 - 1.5 * k)); g.rotation.y += dt * 4;
-      if (k >= 1) { h.parcels.remove(g); disposeTree(g); }
+  // Kartongröße nach Inhalt: Gehäuse kommt im hohen Karton (mit Teilen: zweiter Karton obendrauf), Miner und viele Teile im großen
+  parcelKind(items) {
+    if (!Array.isArray(items) || !items.length) return null;
+    let place = 0, dev = 0, mid = 0, n = 0;
+    for (const it of items) {
+      const k = it.n || 1; n += it.k === 'place' ? 1 : k;
+      if (it.k === 'place') { const d = PLACEABLE[it.type]; if (d?.kind === 'rig' || d?.kind === 'holder') place++; else dev++; if (it.kit && Object.values(it.kit).some((v) => (Array.isArray(v) ? v.length : v))) n++; } // Bausatz: Teile liegen im eigenen Karton bei
+      else if (it.k === 'dev') dev += k;
+      else if (it.k === 'part' && ['gpu', 'psu', 'mobo'].includes(PART[it.id]?.type)) mid += k;
     }
+    if (place) return n > 1 ? 'kit' : 'xl';
+    if (dev || n >= 4) return 'l';
+    return mid ? 'm' : 's';
   }
-  parcelsLying() { return (this.house?.parcels.children || []).filter((g) => !g.userData.flying).length; }
+  // Paket aufheben (Fadenkreuz, oder E am Marker ohne Ziel: UI.onNoAim mit dem ersten Paket der Liste). Ist das gewünschte schon in der Hand
+  // oder außer Reichweite, nimmt man das nächste erreichbare vom Stapel – aufgehoben wird nie aus der Ferne
+  pickParcel(id) {
+    const cand = [id, ...(this.house?.parcels.children || []).map((g) => g.userData.pid)];
+    for (const c of cand) { if (c === this.carry?.id || !this.parcelOf(c)) continue; const g = this.parcelGroup(c); if (g && this.inReach(g)) return this.takeParcel(c); }
+    return false;
+  }
+  parcelGroup(id) { const d = this.drops.get(id); if (d) return this.dropHere(d) ? d.g : null; return this.house && this.hoff ? this.house.parcels.children.find((g) => g.userData.pid === id) || null : null; }
+  inReach(g) { g.getWorldPosition(tmpV); const c = this.camera.position; return Math.hypot(tmpV.x - c.x, tmpV.z - c.z) < 2.6 && Math.abs(tmpV.y - c.y) < 2.2; }
+  // In die Hände nehmen. Trägt man schon einen, wird getauscht: der alte kommt dahin, wo der neue lag (vom Stapel: zurück auf den Stapel)
+  takeParcel(id) {
+    const p = this.parcelOf(id); if (!p || this.carry?.id === id) return false;
+    const old = this.carry, spot = this.drops.get(id) || null;
+    this.removeDrop(id);
+    if (old) { this.setCarry(null, 'now'); if (spot) this.addDrop(old.id, { ...spot }); }
+    this.setCarry(p);
+    this.aimLockUntil = this.t + 0.3; if (this.aim) { this.aim = null; this.onAim?.(null); }
+    this.parcelKey = null; this.syncParcels();
+    this.onSnap?.(); // kurzer Klack (UI: Einbau-Geräusch)
+    return true;
+  }
+  setCarry(p, how = 'drop') {
+    if (!p) { if (!this.carry) return; this.carry = null; this.vm.setCarry(null, null, how); this.onCarry?.(null); return; }
+    const g = this.parcelMesh(p); this.carry = { id: p.id, label: p.label, size: g.userData.size };
+    this.vm.setCarry(g, g.userData.size); this.onCarry?.(this.carrying());
+  }
+  // Auspacken: nur in einem Raum (nicht im Treppenhaus). Der Karton geht in der Hand auf und verschwindet, die Teile kommen ins Lager
+  unpackOk() { return !!this.carry && (!this.hoff || this.playerInRoom()); }
+  unpackCarry() {
+    const c = this.carry; if (!c || !this.unpackOk()) return false;
+    this.carry = null; this.vm.unpack(openParcelModel(c.size));
+    this.aimLockUntil = this.t + 0.5; if (this.aim) { this.aim = null; this.onAim?.(null); }
+    const r = this.onParcel?.(c.id); // derselbe Weg wie früher beim Aufheben (Teile ins Lager, Geräusch, Meldung „Ausgepackt: …“)
+    const back = !r && this.parcelOf(c.id); if (back) this.setCarry(back); else this.onCarry?.(null); // nicht angenommen: wieder in der Hand
+    this.parcelKey = null; this.syncParcels();
+    return !!r;
+  }
+  // E ohne Ziel mit Karton: steht man direkt vor PC, Schreibtisch, Regal oder Werkbank (Blick ungefähr hin), wird dort ausgepackt
+  unpackNear() {
+    if (!this.unpackOk() || !this.room) return false;
+    const P = this.player.pos, f = this.player.forward(new THREE.Vector3()), boxes = [...(this.room.unpack || []), ...(this.room.props || []).filter((p) => p.action === 'market' || p.action === 'techs')];
+    for (const o of this.game.facObjects(this.facId)) if (PLACEABLE[o.type]?.kind === 'rig') { const r = this.rectOf(o); boxes.push({ c: [(r.x0 + r.x1) / 2, 0, (r.z0 + r.z1) / 2], s: [r.x1 - r.x0, 1, r.z1 - r.z0] }); }
+    for (const b of boxes) {
+      const x0 = b.c[0] - b.s[0] / 2, x1 = b.c[0] + b.s[0] / 2, z0 = b.c[2] - b.s[2] / 2, z1 = b.c[2] + b.s[2] / 2;
+      const near = Math.hypot(Math.max(x0, Math.min(P.x, x1)) - P.x, Math.max(z0, Math.min(P.z, z1)) - P.z), dx = b.c[0] - P.x, dz = b.c[2] - P.z, dl = Math.hypot(dx, dz) || 1;
+      if (near < 0.85 && (dx * f.x + dz * f.z) / dl > 0.3) return this.unpackCarry();
+    }
+    return false;
+  }
+  // Abstellen: vor einem auf den Boden (eben, frei, nicht in Türen und nicht auf Stufen); am Stapel vor der Wohnungstür zurück auf den Stapel
+  dropCarry() {
+    const c = this.carry; if (!c || this.cine || this.placing) return false;
+    const spot = this.dropSpot(c.size);
+    if (!spot) { this.vm.nudge(); this.onCarryNote?.('Hier ist kein Platz für den Karton.'); return false; }
+    this.setCarry(null, 'drop'); if (!spot.pile) this.addDrop(c.id, spot);
+    this.parcelKey = null; this.syncParcels(); this.onSnap?.();
+    return true;
+  }
+  dropSpot([w, , d]) {
+    const P = this.player.pos, yaw = this.player.yaw, fx = -Math.sin(yaw), fz = -Math.cos(yaw), ry = yaw + Math.PI, o = this.hoff || [0, 0, 0];
+    const ca = Math.abs(Math.cos(ry)), sa = Math.abs(Math.sin(ry)), hx = (ca * w + sa * d) / 2, hz = (sa * w + ca * d) / 2, rr = Math.hypot(hx, hz);
+    const inRoom = !this.hoff || this.playerInRoom(), fac = inRoom ? this.facId : null;
+    if (!inRoom && this.house) { const [ax, ay, az] = this.houseXYZ(), pp = this.house.points.parcels; if (Math.abs(ay - pp[1]) < 0.3 && Math.hypot(ax - pp[0], az - pp[2]) < 1.6) return { pile: true }; }
+    const d0 = Math.max(0.62, rr + this.player.radius + 0.06);
+    for (const dist of [d0, d0 + 0.2]) {
+      const x = P.x + fx * dist, z = P.z + fz * dist, r = { x0: x - hx, x1: x + hx, z0: z - hz, z1: z + hz }, near = (a, m) => r.x1 > a.x0 - m && r.x0 < a.x1 + m && r.z1 > a.z0 - m && r.z0 < a.z1 + m;
+      let y = P.y;
+      if (inRoom) {
+        if (r.x0 < 0.02 || r.z0 < 0.02 || r.x1 > this.def.w - 0.02 || r.z1 > this.def.d - 0.02) continue;
+        if ((this.room.doors || []).some((dr) => near({ x0: dr.c[0] - dr.s[0] / 2, x1: dr.c[0] + dr.s[0] / 2, z0: dr.c[2] - dr.s[2] / 2, z1: dr.c[2] + dr.s[2] / 2 }, 0.45))) continue; // nicht vor die Tür
+      } else {
+        const g0 = this.groundAt(x, z, P.y); if (g0 == null) continue; y = g0;
+        if ([[r.x0, r.z0], [r.x1, r.z0], [r.x0, r.z1], [r.x1, r.z1]].some(([a, b]) => { const g = this.groundAt(a, b, g0); return g == null || Math.abs(g - g0) > 0.01; })) continue; // Stufe oder Kante
+        if ((this.hwalk || []).some((wk) => wk.door && near(wk, 0.3))) continue; // nicht in den Türdurchgang
+      }
+      if (Math.abs(y - P.y) > 0.05 || this.collides(x, z, rr)) continue;
+      return { x: x + (this.hoff ? o[0] : 0), y: y + (this.hoff ? o[1] : 0), z: z + (this.hoff ? o[2] : 0), ry, hx, hz, fac, house: !!this.hoff };
+    }
+    return null;
+  }
+  addDrop(id, spot) {
+    const p = this.parcelOf(id); if (!p) return;
+    const g = this.parcelMesh(p); g.rotation.y = spot.ry; this.dropGroup.add(g);
+    this.drops.set(id, { ...spot, g }); this.updateDrops();
+  }
+  removeDrop(id) { const d = this.drops.get(id); if (!d) return; this.drops.delete(id); this.dropGroup.remove(d.g); disposeTree(d.g); }
+  // Abgestellte Kartons: nur in der passenden Szene (Wohnung bzw. Keller nur dort, Treppenhaus in beiden, andere Standorte nur dort)
+  dropHere(d) { return d.house ? !!this.hoff && (!d.fac || d.fac === this.facId) : !this.hoff && d.fac === this.facId; }
+  dropPos(d) { const o = d.house && this.hoff ? this.hoff : [0, 0, 0]; return [d.x - o[0], d.y - o[1], d.z - o[2]]; }
+  updateDrops() {
+    this.dropGroup.visible = this.mode !== 'map' && this.mode !== 'title';
+    for (const d of this.drops.values()) { const on = this.dropHere(d); d.g.visible = on; if (on) d.g.position.set(...this.dropPos(d)); }
+  }
+  dropRects() { const out = []; for (const d of this.drops.values()) { if (!this.dropHere(d)) continue; const [x, y, z] = this.dropPos(d); out.push({ x0: x - d.hx, x1: x + d.hx, z0: z - d.hz, z1: z + d.hz, y }); } return out; } // Kollision und Aufstellen
+  updateParcels() {
+    if (this.carryS !== this.game.s) this.syncParcels(); // neuer oder geladener Stand
+    if (this.drops.size) this.updateDrops();
+  }
+  parcelsLying() { return this.house?.parcels.children.length || 0; } // Stapel vor der Wohnungstür (ohne Karton in der Hand, ohne abgestellte)
+  // Für Marker der Oberfläche: abgestellte Kartons in dieser Szene ({ id, pos: Oberkante in Szenen-Koordinaten }), nächster zuerst
+  dropMarks() {
+    const out = [], c = this.camera.position;
+    for (const [id, d] of this.drops) { if (!this.dropHere(d)) continue; const [x, y, z] = this.dropPos(d); out.push({ id, pos: [x, y + (d.g.userData.size?.[1] || 0.3) + 0.05, z], dist: Math.hypot(x - c.x, z - c.z) }); }
+    return out.sort((a, b) => a.dist - b.dist);
+  }
   // ---------- Aufwachen (neues Spiel): auf der Matratze liegen, Augen auf, blinzeln, aufsetzen, aufstehen ----------
   wakeUp(cb) {
     const wk = this.room?.wake;
@@ -574,17 +714,22 @@ export class World {
   }
 
   // ---------- Objekte ----------
-  objKey(o) { return JSON.stringify([o.type, o.parts, o.items?.map((i) => i.id)]); }
-  syncObjects() {
+  objKey(o) { return JSON.stringify([o.type, o.parts, o.items?.map((i) => i.id), PLACEABLE[o.type]?.winOnly ? o.z : 0]); } // Fensterabluft: Schlauchlänge hängt am Abstand zur Wand
+  // budget (ms): neue Geräte nur so lange bauen, Rest kommt in buildQueue und wird Bild für Bild nachgebaut (pumpBuild) –
+  // volle Hallen frieren beim Betreten sonst über eine Sekunde ein. Nächste Geräte zuerst.
+  syncObjects(budget = Infinity) {
     const objs = this.game.facObjects(this.facId);
-    const seen = new Set();
-    for (const o of objs) {
+    const seen = new Set(), t0 = performance.now(), p = this.player.pos;
+    const order = budget < Infinity ? objs.map((o) => [o, (o.x - p.x) ** 2 + (o.z - p.z) ** 2]).sort((a, b) => a[1] - b[1]).map((a) => a[0]) : objs;
+    this.buildQueue = [];
+    for (const o of order) {
       seen.add(o.uid);
       let e = this.entries.get(o.uid);
       const key = this.objKey(o);
       if (e && e.key === '__anim' && this.install?.uid === o.uid) { e.obj = o; continue; }
       let oldSp = null; // Status-Symbol beim Neuaufbau weiterverwenden (kein neues Material pro Umbau)
       if (e && e.key !== key) { this.objGroup.remove(e.group); oldSp = e.sprite; e.group.remove(oldSp); disposeTree(e.group); e = null; }
+      if (!e && !oldSp && performance.now() - t0 > budget) { this.buildQueue.push(o.uid); continue; }
       if (!e) { e = this.makeEntry(o, oldSp); this.entries.set(o.uid, e); this.objGroup.add(e.group); }
       e.group.position.set(o.x, 0, o.z); e.group.rotation.y = -o.rot * Math.PI / 2;
       e.obj = o;
@@ -593,11 +738,124 @@ export class World {
     for (const [uid, e] of this.entries) if (!seen.has(uid)) { this.objGroup.remove(e.group); disposeTree(e.group); this.entries.delete(uid); if (this.selected === uid) this.select(null); }
     // Deko, die es im alten Kinderzimmer noch nicht gab: weglassen, wo ein Gerät aus einem alten Spielstand steht
     for (const d of this.room.optional || []) { const r = d.r; d.o.visible = !objs.some((o) => { const a = this.rectOf(o); return a.x0 < r.x1 && a.x1 > r.x0 && a.z0 < r.z1 && a.z1 > r.z0; }); }
+    this.syncPcCable(objs); this.syncDevCables(objs, budget - (performance.now() - t0), order);
     this.updateStatus(); this.syncPeople(); if (this.ghostSpec && !this.ghost?.parent?.parent) this.applyGhost();
+  }
+  // Nachbauen, was syncObjects aus Zeitgründen liegen gelassen hat (pro Bild ein paar Millisekunden)
+  pumpBuild() { if (this.buildQueue?.length || this.cablesLeft) this.syncObjects(8); }
+  // Netzkabel vom Start-PC (Netzteil hinten) zur Steckdosenleiste unterm Schreibtisch: nur mit Netzteil und solange der Turm
+  // nahe am Tisch steht und mit der Rückseite dorthin zeigt (sonst lieber kein Kabel als eins quer durch den Raum)
+  syncPcCable(objs) {
+    const old = this.pcCable; if (old) { old.parent?.remove(old); old.geometry.dispose(); this.pcCable = null; }
+    const S = this.room?.strip, o = S && objs.find((q) => q.uid === 1 && q.type === 'tower'), e = o && this.entries.get(o.uid);
+    if (!o?.parts?.psu || !e || e.key === '__anim') return;
+    const a = -(o.rot || 0) * Math.PI / 2, c = Math.cos(a), sn = Math.sin(a);
+    const toW = ([x, y, z]) => [o.x + x * c + z * sn, y, o.z - x * sn + z * c], toL = ([x, y, z]) => { const dx = x - o.x, dz = z - o.z; return [dx * c - dz * sn, y, dx * sn + dz * c]; };
+    const local = [[0.05, 0.071, -0.26], [0.05, 0.066, -0.29], [0.05, 0.03, -0.315], [0.05, 0.006, -0.34]]; // aus dem Stecker an der Netzteilbuchse nach hinten auf den Boden
+    const f = toW(local[3]), v = S.via, dx = v[0] - f[0], dz = v[2] - f[2], dist = Math.hypot(dx, dz), back = [-sn, -c]; // Rückseite des Turms zeigt nach (−sin a, −cos a)
+    if (dist > 1.4 || (back[0] * dx + back[1] * dz) < -0.15 * dist) return;
+    const p = S.plug, floor = [];
+    for (let i = 1; i <= 3; i++) { const t = i / 4, q = [f[0] + dx * t, 0.006, f[2] + dz * t]; if (objs.some((u) => u !== o && (() => { const r = this.rectOf(u); return q[0] > r.x0 && q[0] < r.x1 && q[2] > r.z0 && q[2] < r.z1; })())) return; floor.push(q); }
+    const world = [...floor, v, [p[0] - 0.035, 0.006, 0.13], [p[0] - 0.004, 0.03, 0.1], [p[0], 0.056, 0.082], [p[0], 0.054, p[2] + 0.011]];
+    const pts = [...local, ...world.map(toL)].map((q) => new THREE.Vector3(...q)), curve = new THREE.CatmullRomCurve3(pts);
+    const geo = mergeGeometries([new THREE.TubeGeometry(curve, Math.min(120, Math.ceil(curve.getLength() / 0.02)), 0.0035, 5), new THREE.BoxGeometry(0.026, 0.018, 0.024).translate(0.05, 0.071, -0.248), new THREE.BoxGeometry(0.026, 0.026, 0.03).translate(...toL([p[0], p[1] + 0.013, p[2]]))]);
+    const m = new THREE.Mesh(geo, M.cable()); m.raycast = () => {}; m.receiveShadow = true; e.group.add(m); this.pcCable = m; // beide Stecker gehören zum Kabel
+  }
+  // Stromkabel frei stehender Geräte (Miner, Rigs mit Netzteil, Kühlung): hinten raus. Ist eine Wand nah (≤ 1,6 m in Hallen mit Kabeltrasse),
+  // läuft es gerade dorthin in eine Steckdose; sonst hoch in die Kabeltrasse unter der Decke statt quer über den Boden. Bodenkabel laufen nie
+  // unter Geräten, Möbeln, durch Türen oder über Laufwege (room.walkways, z. B. die gelbe Linie in der Werkstatt)
+  devExit(o) {
+    const def = PLACEABLE[o.type]; if (!def) return null;
+    if (def.kind === 'device') return DEV_EXIT[def.look] ? { pts: DEV_EXIT[def.look] } : null;
+    if (def.kind === 'rig') {
+      if (!o.parts?.psu) return null; // ohne Netzteil kein Netzkabel
+      if (o.type === 'tower') return { pts: DEV_EXIT.tower, plug: [0.05, 0.071, -0.248] };
+      if (o.type === 'crate') return { pts: DEV_EXIT.crate };
+      const px = (def.size[0] - 0.08) / 2 - 0.165; // Kaltgerätebuchse hinten am (ersten) Netzteil des Rahmens
+      return { pts: [[px, 0.166, -0.124], [px, 0.168, -0.15], [px, 0.17, -0.2], [px, 0.14, -0.232], [px, 0.07, -0.242], [px, 0.03, -0.246], [px, 0.006, -0.28]], plug: [px, 0.166, -0.13] };
+    }
+    if (def.kind === 'cooling') return DEV_EXIT[o.type] ? { pts: DEV_EXIT[o.type] } : null;
+    return null;
+  }
+  syncDevCables(objs, budget = Infinity, order = objs) {
+    const key = this.facId + '|' + objs.map((o) => `${o.uid}:${o.type}:${o.x}:${o.z}:${o.rot}:${o.parts?.psu ? 1 : 0}`).join(',');
+    const W = this.def.w, D = this.def.d, H = this.def.h, doors = this.room.doors || [], trays = this.room.trays?.length ? this.room.trays : null, walks = this.room.walkways || [];
+    const MAXF = trays ? 1.6 : 8; // mit Trasse nur kurze Bodenkabel (zur Wand direkt dahinter oder daneben)
+    const rects = objs.map((o) => [o, this.rectOf(o)]), blocked = this.room.blocked.filter((b) => !b.walk);
+    const inR = (r, x, z, m = 0.02) => x > r.x0 + m && x < r.x1 - m && z > r.z0 + m && z < r.z1 - m, t0 = performance.now();
+    this.cablesLeft = false;
+    for (const o of order) {
+      const e = this.entries.get(o.uid);
+      if (!e || e.key === '__anim' || e.devCableKey === key) continue;
+      const ex0 = this.devExit(o);
+      if (!ex0 || (this.pcCable && this.pcCable.parent === e.group)) { if (e.devCable) { e.devCable.parent?.remove(e.devCable); e.devCable.geometry.dispose(); e.devCable = null; } e.devCableKey = key; continue; } // Start-PC am Schreibtisch: hat sein eigenes Kabel (syncPcCable)
+      if (performance.now() - t0 > budget) { this.cablesLeft = true; break; }
+      if (e.devCable) { e.devCable.parent?.remove(e.devCable); e.devCable.geometry.dispose(); e.devCable = null; }
+      e.devCableKey = key;
+      const ex = ex0.pts;
+      const a = -(o.rot || 0) * Math.PI / 2, c = Math.cos(a), sn = Math.sin(a);
+      const toW = ([x, y, z]) => [o.x + x * c + z * sn, y, o.z - x * sn + z * c], toL = ([x, y, z]) => { const dx = x - o.x, dz = z - o.z; return [dx * c - dz * sn, y, dx * sn + dz * c]; };
+      const f = toW(ex[ex.length - 1]), back = [-sn, -c];
+      const walls = [[0, -1, 0, f[0]], [0, 1, 0, W - f[0]], [1, 0, -1, f[2]], [1, 0, 1, D - f[2]]] // [Achse (0 = x), dx, dz, Abstand]
+        .filter((w) => w[3] < MAXF && back[0] * w[1] + back[1] * w[2] > -0.3).sort((p, q) => p[3] - q[3]);
+      let path = null;
+      for (const [ax, dx, dz, dist] of this.room.raisedFloor ? [] : walls) { // Doppelboden (RZ): Strom kommt von unten, siehe unten
+        const end = ax === 0 ? [dx < 0 ? 0.03 : W - 0.03, f[2]] : [f[0], dz < 0 ? 0.03 : D - 0.03];
+        if (doors.some((d) => Math.abs(end[0] - d.c[0]) < d.s[0] / 2 + 0.15 && Math.abs(end[1] - d.c[2]) < d.s[2] / 2 + 0.15)) continue;
+        const x0 = Math.min(f[0], end[0]), x1 = Math.max(f[0], end[0]), z0 = Math.min(f[2], end[1]), z1 = Math.max(f[2], end[1]), hit = (r) => r.x1 >= x0 && r.x0 <= x1 && r.z1 >= z0 && r.z0 <= z1;
+        if (walks.some(hit)) continue; // nicht über den Laufweg
+        const nr = rects.filter(([u, r]) => u !== o && hit(r)).map(([, r]) => r), nb = blocked.filter(hit); // nur was am Weg liegt (volle Hallen: sonst Hunderte Geräte je Messpunkt)
+        const n = Math.max(2, Math.ceil(dist / 0.1)), pts = []; let ok = true;
+        for (let i = 1; i <= n && ok; i++) { const t = i / n, x = f[0] + (end[0] - f[0]) * t, z = f[2] + (end[1] - f[2]) * t; if (nr.some((r) => inR(r, x, z)) || nb.some((b) => inR(b, x, z, 0))) ok = false; pts.push([x, 0.006, z]); }
+        if (!ok) continue;
+        const wx = ax === 0 ? (dx < 0 ? 0.016 : W - 0.016) : end[0], wz = ax === 0 ? end[1] : (dz < 0 ? 0.016 : D - 0.016);
+        path = { ax, dx, dz, pts: [...pts.slice(0, -1), [end[0], 0.006, end[1]], [ax === 0 ? (end[0] + wx) / 2 : wx, 0.03, ax === 0 ? wz : (end[1] + wz) / 2], [wx, 0.1, wz], [wx, 0.27, wz]], wx, wz };
+        break;
+      }
+      const geos = [], parts = [], local = ex.map((q) => new THREE.Vector3(...q));
+      const inv = new THREE.Matrix4().makeRotationY(-a).multiply(new THREE.Matrix4().makeTranslation(-o.x, 0, -o.z));
+      if (ex0.plug) geos.push(new THREE.BoxGeometry(0.026, 0.018, 0.024).translate(...ex0.plug).deleteAttribute('uv')); // Kaltgerätestecker am Netzteil
+      if (path) {
+        const pts = [...local, ...path.pts.map((q) => new THREE.Vector3(...toL(q)))], curve = new THREE.CatmullRomCurve3(pts, false, 'centripetal');
+        geos.push(new THREE.TubeGeometry(curve, Math.min(200, Math.ceil(curve.getLength() / 0.03)), 0.004, 5).deleteAttribute('uv'));
+        const out = [path.ax === 0 ? -path.dx : 0, 0, path.ax === 0 ? 0 : -path.dz]; // zeigt von der Wand in den Raum
+        const sock = new THREE.BoxGeometry(path.ax === 0 ? 0.014 : 0.08, 0.08, path.ax === 0 ? 0.08 : 0.014), plug = new THREE.BoxGeometry(path.ax === 0 ? 0.026 : 0.034, 0.036, path.ax === 0 ? 0.034 : 0.026);
+        const wallX = path.ax === 0 ? (path.dx < 0 ? 0 : W) : path.wx, wallZ = path.ax === 0 ? path.wz : (path.dz < 0 ? 0 : D);
+        sock.translate(wallX + out[0] * 0.007, 0.3, wallZ + out[2] * 0.007); plug.translate(wallX + out[0] * 0.026, 0.29, wallZ + out[2] * 0.026);
+        sock.applyMatrix4(inv); plug.applyMatrix4(inv); sock.deleteAttribute('uv'); plug.deleteAttribute('uv');
+        geos.push(plug); parts.push([sock, M.white()]);
+      } else if (this.room.raisedFloor) { // RZ: durch eine Kabeldurchführung direkt hinterm Gerät in den Doppelboden (wie in echten Rechenzentren)
+        const [x, , z] = ex[ex.length - 1], curve = new THREE.CatmullRomCurve3([...local, new THREE.Vector3(x, 0.006, z - 0.05), new THREE.Vector3(x, -0.02, z - 0.07)]);
+        geos.push(new THREE.TubeGeometry(curve, 24, 0.004, 5).deleteAttribute('uv'));
+        parts.push([new THREE.BoxGeometry(0.12, 0.008, 0.07).translate(x, 0.004, z - 0.07).deleteAttribute('uv'), M.black()]); // Bürstenleiste im Bodenfeld
+      } else if (trays) { // hoch in die nächste Trasse: hinterm Gerät senkrecht nach oben, unter der Decke hinüber, in die Wanne
+        const t = trays.reduce((b, q) => (Math.abs(q.z - f[2]) < Math.abs(b.z - f[2]) ? q : b));
+        const p1 = ex[1], zb = ex[ex.length - 1][2], j = ((o.uid * 7919) % 9) * 0.011; // kleiner Versatz: parallele Kabel liegen nicht ineinander
+        const runY = H - t.y < 1 ? H - 0.05 - j : t.y + 0.14 + j, A = toW([p1[0], p1[1] + 0.05, zb]); // runY: bei niedriger Decke direkt darunter, sonst knapp über der Wanne
+        const near = [...local.slice(0, 2), new THREE.Vector3(p1[0], p1[1] + 0.02, (p1[2] + zb) / 2), new THREE.Vector3(p1[0], p1[1] + 0.05, zb), new THREE.Vector3(p1[0], p1[1] + 0.3, zb)];
+        const tx = Math.min(t.x1 - 0.15, Math.max(t.x0 + 0.15, A[0])), sz = Math.sign(t.z - A[2]) || 1, dzT = Math.abs(t.z - A[2]);
+        const far = [[A[0], p1[1] + 0.3, A[2]], [A[0], runY - 0.14, A[2]], [A[0], runY, A[2] + sz * Math.min(0.14, dzT / 2)]];
+        if (dzT > 0.3) far.push([A[0], runY, t.z - sz * 0.14]);
+        if (Math.abs(tx - A[0]) > 0.3) { const sx = Math.sign(tx - A[0]); far.push([A[0] + sx * 0.14, runY, t.z], [tx, runY, t.z]); } else far.push([A[0], runY, t.z]);
+        const last = far[far.length - 1]; far.push([last[0], t.y + 0.04, last[2] + 0.05]); // in die Wanne
+        const c1 = new THREE.CatmullRomCurve3(near, false, 'centripetal'), c2 = new THREE.CatmullRomCurve3(far.map((q) => new THREE.Vector3(...toL(q))), false, 'centripetal');
+        geos.push(new THREE.TubeGeometry(c1, 16, 0.004, 5).deleteAttribute('uv'), new THREE.TubeGeometry(c2, Math.min(90, Math.ceil(c2.getLength() / 0.08)), 0.0045, 5).deleteAttribute('uv'));
+        const box = new THREE.BoxGeometry(0.1, 0.05, 0.07).translate(last[0] + 0.1, t.y + 0.035, last[2] + 0.05).applyMatrix4(inv).deleteAttribute('uv'); // Steckdose auf der Trasse
+        parts.push([box, M.white()]);
+      } else { // keine freie Wand: Kabel endet als Rolle hinter dem Gerät
+        const [x, , z] = ex[ex.length - 1], curve = new THREE.CatmullRomCurve3([...local, new THREE.Vector3(x, 0.006, z - 0.12)]);
+        geos.push(new THREE.TubeGeometry(curve, 24, 0.004, 5).deleteAttribute('uv'), new THREE.TorusGeometry(0.06, 0.006, 5, 18).rotateX(Math.PI / 2).translate(x, 0.008, z - 0.18).deleteAttribute('uv'));
+      }
+      const all = [...geos.map((g) => [g, M.cable()]), ...parts]; // Kabel, Stecker und Steckdose: ein Mesh, ein Draw-Call
+      const m = new THREE.Mesh(vcGeometry(all), lodMat()); m.userData.sock = parts.length > 0; for (const [g] of all) g.dispose(); m.raycast = () => {}; m.receiveShadow = true; e.group.add(m); e.devCable = m;
+    }
   }
   updateStatus() {
     const sm = this.game.summary[this.facId]; if (!sm) return;
     const span = 6; const sc = 0.2;
+    // Große Hallen: ein Symbol je 2,5-m-Feld, am Gerät mit dem schlimmsten Zustand (sonst schwebt über vollen Rack-Reihen eine Wolke aus Symbolen)
+    const PRI = { power: 5, broken: 4, warn: 3, empty: 2, sleep: 1 }, cells = this.def.w * this.def.d > 150 ? new Map() : null;
+    const LG = M.ledGreen(), LG2 = M.ledGreen2(), LA = M.ledAmber();
     for (const [uid, e] of this.entries) {
       const a = sm.per.get(uid); const def = PLACEABLE[e.obj.type];
       let icon = null;
@@ -609,8 +867,11 @@ export class World {
       else if (a?.status === 'off' && e.obj.parts && !this.game.pcReady(e.obj)) icon = 'empty';
       else if (a?.status === 'idle' || a?.status === 'full' || a?.status === 'off') icon = 'sleep';
       e.running = !sm.tripped && a && a.watt > 0;
-
-      e.sprite.visible = !!icon && this.mode !== 'title' && !(this.focus && this.focusUid === uid);
+      const amber = !sm.tripped && (a?.status === 'idle' || a?.status === 'full'); // pausiert: gelb blinkende LEDs statt grün
+      if (!!e.ledAmber !== amber) { e.ledAmber = amber; e.group.traverse((m) => { if (!m.isMesh) return; if (amber && (m.material === LG || m.material === LG2)) { m.userData.ledOrig = m.material; m.material = LA; } else if (!amber && m.userData.ledOrig) { m.material = m.userData.ledOrig; delete m.userData.ledOrig; } }); }
+      let show = !!icon && this.mode !== 'title' && !(this.focus && this.focusUid === uid);
+      if (show && cells) { const k = Math.floor(e.obj.x / 2.5) + ',' + Math.floor(e.obj.z / 2.5), c = cells.get(k); if (!c || PRI[icon] > c.p) { if (c) c.e.sprite.visible = false; cells.set(k, { e, p: PRI[icon] }); } else show = false; }
+      e.sprite.visible = show;
       if (icon) { e.sprite.material.map = this.icons[icon]; const bb = e.group.userData.bbox; e.sprite.position.set(0, (bb ? bb.max.y : 1) + (e.obj.type === 'tower' ? 0.1 : 0.22), 0); e.sprite.scale.set(sc, sc, sc); }
     }
     // Glimmen in laufenden Tower-PCs (fester Pool, keine neuen Lichter pro Gerät)
@@ -620,6 +881,7 @@ export class World {
     if (this.heatMode) this.updateHeat();
     this.updateSolar(); this.updateSeason();
     this.syncParcels();
+    const now = performance.now(); if (now - (this._thumbAt || 0) > 2500) { this._thumbAt = now; this.prepThumbs(); } // Shop-Vorschaubilder im Leerlauf
   }
 
   // ---------- Auswahl ----------
@@ -710,7 +972,9 @@ export class World {
     for (const t of want) {
       if (this.looseItems[t]) continue;
       const [x, y, z, ry] = spots[t], g = loosePartModel(t, s.loose[t]);
-      g.position.set(x, y, z); g.rotation.y = ry; g.traverse((m) => { m.userData.loose = t; if (m.isMesh) { m.castShadow = true; } });
+      { const bb = new THREE.Box3().setFromObject(g), sz = bb.getSize(new THREE.Vector3()), c = bb.getCenter(new THREE.Vector3()); // größere, unsichtbare Trefferfläche fürs Fadenkreuz
+        const hit = new THREE.Mesh(new THREE.BoxGeometry(sz.x + 0.12, sz.y + 0.1, sz.z + 0.12), this.hitMat()); hit.position.copy(c); g.add(hit); }
+      g.position.set(x, y, z); g.rotation.y = ry; g.traverse((m) => { m.userData.loose = t; if (m.isMesh && m.material.visible) { m.castShadow = true; } });
       // Weicher Lichtfleck flach auf der Ablagefläche (kein zur Kamera gedrehtes Sprite mit harten Schnittkanten)
       const halo = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.5), new THREE.MeshBasicMaterial({ map: this.haloTex(), color: 0xffb547, transparent: true, opacity: 0.3, depthWrite: false, blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -4 }));
       halo.rotation.x = -Math.PI / 2; halo.position.set(x, y + 0.004, z); halo.raycast = () => {}; halo.renderOrder = 2; this.looseGroup.add(halo); g.userData.haloMesh = halo; g.userData.y0 = y;
@@ -720,6 +984,7 @@ export class World {
     this.looseGroup.visible = this.mode !== 'title';
     this.glow.selectedObjects = left; this.glow.enabled = left.length > 0 && this.mode !== 'title';
   }
+  hitMat() { if (!this._hitMat) { this._hitMat = new THREE.MeshBasicMaterial({ visible: false }); this._hitMat.userData.shared = true; } return this._hitMat; }
   haloTex() {
     if (this._halo) return this._halo; const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d');
     const gr = g.createRadialGradient(64, 64, 0, 64, 64, 64); gr.addColorStop(0, 'rgba(255,220,150,.9)'); gr.addColorStop(0.35, 'rgba(255,180,70,.35)'); gr.addColorStop(1, 'rgba(255,160,40,0)'); g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
@@ -765,12 +1030,12 @@ export class World {
       this.keepGroup.add(g, halo, glint); this.keepItems[k.id] = g;
     }
   }
-  dropKeep(id) { const g = this.keepItems?.[id]; if (!g) return; this.keepGroup.remove(g, g.userData.halo, g.userData.glint); delete this.keepItems[id]; }
+  dropKeep(id) { const g = this.keepItems?.[id]; if (!g) return; const { halo, glint } = g.userData; this.keepGroup.remove(g, halo, glint); disposeTree(g); disposeTree(halo); disposeTree(glint); delete this.keepItems[id]; } // samt Lichtfleck und Funkeln freigeben (sonst bleibt pro Standortwechsel Geometrie im GPU-Speicher)
   glintTex() {
     if (this._glint) return this._glint; const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d');
     const gr = g.createRadialGradient(32, 32, 0, 32, 32, 12); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(1, 'rgba(255,240,200,0)'); g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
     g.fillStyle = 'rgba(255,248,225,.9)'; for (const [w, h] of [[30, 2.2], [2.2, 30]]) { g.beginPath(); g.ellipse(32, 32, w, h, 0, 0, 7); g.fill(); }
-    this._glint = new THREE.CanvasTexture(c); this._glint.colorSpace = THREE.SRGBColorSpace; return this._glint;
+    this._glint = new THREE.CanvasTexture(c); this._glint.colorSpace = THREE.SRGBColorSpace; this._glint.userData.shared = true; return this._glint;
   }
   // Aufheben: wie die PC-Teile kurz zur Kamera fliegen lassen
   keepFx(id) {
@@ -808,7 +1073,7 @@ export class World {
   // Erstes Einschalten: Lüfter laufen hoch, der Monitor bootet den Miner
   powerOn(uid) {
     const e = this.entries.get(uid); if (e) e.spinK = 0;
-    this.bootPending = true; this.screensDirty = true; this.pulse(uid); const e2 = this.entries.get(uid), bb = e2?.group.userData.bbox; if (e2 && !this.focus) this.coinBurst(new THREE.Vector3(e2.group.position.x, (bb ? bb.max.y : 0.5) + 0.1, e2.group.position.z), 6);
+    this.bootPending = true; this.powerT = this.t; this.screensDirty = true; this.pulse(uid); const e2 = this.entries.get(uid), bb = e2?.group.userData.bbox; if (e2 && !this.focus) this.coinBurst(new THREE.Vector3(e2.group.position.x, (bb ? bb.max.y : 0.5) + 0.1, e2.group.position.z), 6);
   }
   // Kamera zum Monitor (Miner bootet). opt.page: Börse auf dem Monitor (Market.atPc) – Bildschirm füllt die Sicht, die Seite liegt als HTML darauf
   focusMonitor(opt = null) {
@@ -865,21 +1130,26 @@ export class World {
     this.scene.remove(this.placing.ghost); disposeTree(this.placing.ghost);
     if (this.placing.moveUid) { const e = this.entries.get(this.placing.moveUid); if (e) e.group.visible = true; }
     this.placing = null; this.gridHelper.visible = false; this.footprint.visible = false;
+    this.setPlaceWhy(null);
     this.onPlacing?.(false);
   }
   footprintOf(def, rot) { const [w, d] = def.size; return rot % 2 ? [d, w] : [w, d]; }
   rectOf(o) { const def = PLACEABLE[o.type]; const [w, d] = this.footprintOf(def, o.rot); return { x0: o.x - w / 2, x1: o.x + w / 2, z0: o.z - d / 2, z1: o.z + d / 2 }; }
-  canPlace(def, x, z, rot, ignoreUid) {
+  canPlace(def, x, z, rot, ignoreUid) { return !this.placeReason(def, x, z, rot, ignoreUid); }
+  // Warum der Platz rot ist (null = frei): steht am Geist in der Hinweiszeile (UI über onPlaceWhy)
+  placeReason(def, x, z, rot, ignoreUid) {
     const [w, d] = this.footprintOf(def, rot); const e = 0.001;
-    if (this.hoff && (!this.playerInRoom() || this.game.s.current !== this.facId)) return false; // im Treppenhaus wird nicht gebaut
+    if (this.hoff && (!this.playerInRoom() || this.game.s.current !== this.facId)) return 'Hier nicht'; // im Treppenhaus wird nicht gebaut
     const r = { x0: x - w / 2, x1: x + w / 2, z0: z - d / 2, z1: z + d / 2 };
-    if (r.x0 < -e || r.z0 < -e || r.x1 > this.def.w + e || r.z1 > this.def.d + e) return false;
+    if (r.x0 < -e || r.z0 < -e || r.x1 > this.def.w + e || r.z1 > this.def.d + e) return 'Hier nicht';
     const hit = (a) => a.x0 < r.x1 - e && a.x1 > r.x0 + e && a.z0 < r.z1 - e && a.z1 > r.z0 + e;
-    if (this.room.blocked.some(hit)) return false;
-    if (!this.placing?.template?.stock && this.game.crateRects?.(this.facId).some(hit)) return false; // Umzugskisten stehen im Weg (beim Auspacken nicht)
-    for (const o of this.game.facObjects(this.facId)) if (o.uid !== ignoreUid && hit(this.rectOf(o))) return false;
-    return true;
+    for (const o of this.game.facObjects(this.facId)) if (o.uid !== ignoreUid && hit(this.rectOf(o))) return 'Belegt';
+    const b = this.room.blocked.find(hit); if (b) return b.n && !b.walk ? 'Zu nah ' + b.n : 'Kein Stellplatz';
+    if (this.drops.size && this.dropRects().some((q) => Math.abs(q.y) < 0.3 && hit(q))) return 'Da steht ein Karton'; // abgestellter Karton (Paket tragen)
+    if (!this.placing?.template?.stock && this.game.crateRects?.(this.facId).some(hit)) return 'Zu nah an den Umzugskisten'; // Umzugskisten stehen im Weg (beim Auspacken nicht)
+    return this.game.spotWhy?.(def, this.facId, r, rot, ignoreUid) || null; // Fensterabluft nur am Fenster, Hydro-Miner nur mit Kühlwasser (src/sim/skills_strom.js)
   }
+  setPlaceWhy(why) { why ||= null; if (why === this.placeWhy) return; this.placeWhy = why; this.onPlaceWhy?.(why); }
   reach() { return Math.min(8, 3.2 + Math.max(this.def.w, this.def.d) * 0.06); }
   updatePlacement() {
     const p = this.placing; if (!p) return;
@@ -894,14 +1164,16 @@ export class World {
     p.x = x; p.z = z;
     const r = this.player.radius + 0.05, pr = this.player.pos;
     const cx = Math.max(x - w / 2, Math.min(pr.x, x + w / 2)), cz = Math.max(z - d / 2, Math.min(pr.z, z + d / 2));
-    p.valid = this.canPlace(p.def, x, z, p.rot, p.moveUid) && Math.hypot(pr.x - cx, pr.z - cz) > r;
+    const why = this.placeReason(p.def, x, z, p.rot, p.moveUid) || (Math.hypot(pr.x - cx, pr.z - cz) > r ? null : 'Du stehst im Weg');
+    p.valid = !why; this.setPlaceWhy(why);
     p.ghost.position.set(x, 0.002, z); p.ghost.rotation.y = -p.rot * Math.PI / 2;
     const m = p.valid ? this.ghostOk : this.ghostBad;
     p.ghost.traverse((o) => { if (o.isMesh) o.material = m; });
     this.footprint.position.set(x, 0.01, z); this.footprint.scale.set(w, d, 1); this.footprint.material.color.set(p.valid ? 0xbfe6ff : 0xff7a72);
   }
   confirmPlacement() {
-    const p = this.placing; if (!p || !p.valid) return;
+    const p = this.placing; if (!p) return;
+    if (!p.valid) { if (this.placeWhy) this.onPlaceWhy?.(this.placeWhy, true); return; } // Klick auf roten Platz: nicht still nichts tun (UI darf toasten)
     if (p.moveUid) {
       const o = this.game.findObj(p.moveUid); o.x = p.x; o.z = p.z; o.rot = p.rot;
       this.cancelPlacement(); this.syncObjects(); return;
@@ -921,9 +1193,11 @@ export class World {
     if (this.looseGroup) { this.looseGroup.visible = m !== 'title' && !!this.room?.looseSpots; this.glow.enabled = m !== 'title' && this.glow.selectedObjects.length > 0; }
     if (m !== 'play') { this.aim = null; this.onAim?.(null); if (!this.selected) this.selBox.visible = false; this.popups?.forEach((p) => (p.visible = false)); }
     this.onModeChange?.(m);
+    if (m !== 'play') this.onLockChange?.(!!document.pointerLockElement); // Hinweis „Klicken zum Spielen“ hängt auch am Modus: Fenster auf, ohne dass sich der Mausfang ändert (Maus war schon frei) → Hinweis weg
   }
   requestLock() {
     if (this.touchMode || this.mode !== 'play' || document.pointerLockElement === this.canvas) return;
+    if (this.escHeld && performance.now() - this.escSeenAt < 3000) { this.lockAfterEsc = true; return; } // Esc noch gedrückt: erst nach dem Loslassen fangen (sonst gibt der Browser die Maus beim Loslassen frei → Pause)
     // NotAllowed/Abort (z. B. zu kurz nach dem Verlassen, keine Nutzergeste) ist nur vorübergehend – nächster Klick versucht es erneut
     const fail = (err) => { if (err?.name !== 'NotAllowedError' && err?.name !== 'AbortError') this.lockFailed = true; this.onLockChange?.(false); };
     const plain = () => { if (this.mode !== 'play') return; try { const r = this.canvas.requestPointerLock(); this.lockPromise = !!(r && r.catch); if (this.lockPromise) r.catch(fail); } catch (e) { this.lockFailed = true; } };
@@ -938,7 +1212,7 @@ export class World {
     if (!inRoom && (!this.hwalk || !this.canStand(x, z, r, py))) return true;
     const hitRect = (a) => { const cx = Math.max(a.x0, Math.min(x, a.x1)), cz = Math.max(a.z0, Math.min(z, a.z1)); return (x - cx) ** 2 + (z - cz) ** 2 < r * r; };
     if (Math.abs(py) < 1.2) {
-      if (this.room.blocked.some(hitRect)) return true;
+      if (this.room.blocked.some((a) => !a.walk && hitRect(a))) return true; // walk: nur Stellplatz-Sperre (z. B. NOC-Glasraum im RZ), begehbar
       for (const o of this.game.facObjects(this.facId)) if (hitRect(this.rectOf(o))) return true;
     }
     if (this.hsolid) {
@@ -946,6 +1220,7 @@ export class World {
       for (const s of this.hsolid) if (s.y1 > y0 && s.y0 < y1 && hitRect(s)) return true;
       const ps = this.house.parcelSolid; if (ps && ps.y1 - o[1] > y0 && ps.y0 - o[1] < y1 && hitRect({ x0: ps.x0 - o[0], x1: ps.x1 - o[0], z0: ps.z0 - o[2], z1: ps.z1 - o[2] })) return true;
     }
+    if (this.drops.size) for (const q of this.dropRects()) if (Math.abs(q.y - py) < 0.6 && hitRect(q)) return true; // abgestellte Kartons
     return false;
   }
 
@@ -970,13 +1245,15 @@ export class World {
     c.addEventListener('contextmenu', (e) => e.preventDefault());
     // Tasten über die Belegung (keys.js); player.keys merkt sich gedrückte Tasten (code) fürs Laufen
     window.addEventListener('keydown', (e) => {
-      if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+      const tg = e.target; if (tg?.isContentEditable || tg?.tagName === 'TEXTAREA' || (tg?.tagName === 'INPUT' && /^(text|search|number|email|password|url|tel)$/.test(tg.type || 'text'))) return; // nur echte Textfelder schlucken Tasten (Regler, Auswahlfelder nicht)
       const c = codeOf(e);
       if (this.cine) return; // Aufwachen: keine Eingabe
       if (c) this.player.keys[c] = true;
       if (this.mode !== 'play' || this.paused) return; // im Pausenmenü keine Spieltasten
+      if (e.key === 'Escape' && (this.placing || performance.now() - (this.escPlaceAt || 0) < 400)) { this.cancelPlacement(); this.escPlaceAt = performance.now(); e.stopImmediatePropagation(); return; } // Esc beim Aufstellen: nur abbrechen (dasselbe Esc öffnet nicht noch die Pause)
       if (keyIs('rotate', e) && this.placing) { this.placing.rot = (this.placing.rot + 1) % 4; this.updatePlacement(); }
-      if (keyIs('use', e) && !this.placing) this.primaryAction();
+      if (keyIs('use', e) && !this.placing && !(e.repeat && (this.carry || this.aim?.parcel != null))) this.primaryAction(); // gehaltenes E: Karton nicht dauernd aufheben/tauschen
+      if (keyIs('drop', e) && !this.placing && !e.repeat) this.dropCarry(); // Karton abstellen
       if (keyIs('cancel', e) && this.placing) this.cancelPlacement();
       if (keyIs('lamp', e)) { const on = this.vm.toggleLamp(); this.onLamp?.(on); }
     });
@@ -986,7 +1263,10 @@ export class World {
   primaryAction() {
     if (this.cine) return;
     if (this.placing) { this.confirmPlacement(); return; }
-    const a = this.aim; if (!a) { this.onNoAim?.(); return; }
+    const a = this.aim;
+    if (a?.unpack) { this.unpackCarry(); return; } // Karton in der Hand, Blick auf PC, Schreibtisch, Regal, Werkbank
+    if (a?.swap != null) { this.takeParcel(a.swap); return; } // anderen Karton nehmen, den getragenen dorthin
+    if (!a) { if (this.carry && this.unpackNear()) return; this.onNoAim?.(); return; }
     if (a.keep) { this.onKeep?.(a.keep); return; }
     if (a.letter) { this.onLetter?.(a.letter); return; }
     if (a.parcel != null) { this.pickParcel(a.parcel); return; }
@@ -1001,13 +1281,18 @@ export class World {
     if (this.placing) { if (this.aim) { this.aim = null; this.onAim?.(null); } this.selBox.visible = false; this.outline.selectedObjects = []; return; }
     this.raycaster.setFromCamera(new THREE.Vector2(0, 0), this.camera);
     this.raycaster.far = this.reach() + 1.5;
-    const hits = this.raycaster.intersectObjects([...this.objGroup.children, ...this.doorGroup.children, ...(this.looseGroup?.children || []), this.room.root, ...(this.hoff && this.house ? this.house.aimables : [])], true);
+    const hits = this.raycaster.intersectObjects([...this.aimObjects(), ...this.doorGroup.children, ...(this.looseGroup?.children || []), this.room.root, ...(this.hoff && this.house ? this.house.aimables : []), ...(this.drops.size ? [this.dropGroup] : [])], true);
     { const extra = [...(this.keepGroup?.children || []), ...(this.letterGroup?.children || []), ...(this.papaGroup?.children || []), ...(this.people?.children || []).map((p) => p.userData.hit).filter(Boolean)]; if (extra.length) { hits.push(...this.raycaster.intersectObjects(extra, true)); hits.sort((a, b) => a.distance - b.distance); } } // Fundstücke und ansprechbare Personen
     this.raycaster.far = Infinity;
-    let aim = null; const looseHit = hits.some((x) => x.object.userData.loose);
-    const keepHit = hits.some((x) => x.object.userData.keep), papaHit = hits.some((x) => x.object.userData.prop?.papa);
-    for (const h of hits) {
-      const o = h.object; if (o.isSprite) continue;
+    const shown = hits.filter((x) => !x.object.isSprite && shownTree(x.object)); // ausgeblendete Gruppen (Kellerteile, solange man in der Wohnung ist) nicht greifbar – der Raycaster prüft „visible“ nicht
+    let aim = null; const looseHit = shown.some((x) => x.object.userData.loose);
+    const keepHit = shown.some((x) => x.object.userData.keep), papaHit = shown.some((x) => x.object.userData.prop?.papa);
+    const carry = this.unpackOk();
+    for (const h of shown) {
+      const o = h.object;
+      if (o.userData.unpack) { if (carry && h.distance < 2.2) { aim = { prop: UNPACK, unpack: true, dist: h.distance }; break; } continue; } // Auspack-Fläche: ohne Karton durchsichtig
+      if (carry && h.distance < 2.2 && (o.userData.prop?.action === 'market' || o.userData.prop?.action === 'techs' || (o.userData.uid != null && PLACEABLE[this.game.findObj(o.userData.uid)?.type]?.kind === 'rig'))) { aim = { prop: UNPACK, unpack: true, unpackUid: o.userData.uid ?? null, dist: h.distance }; break; } // Monitor, Werkbank, PC/Rig
+      if (o.userData.parcel != null && this.carry) { aim = { prop: { label: 'swap:' + o.userData.parcel, hint: 'Karton tauschen' }, swap: o.userData.parcel, dist: h.distance }; break; }
       if (o.userData.keep) { aim = { keep: o.userData.keep, dist: h.distance }; break; }
       if (o.userData.letter) { aim = { letter: o.userData.letter, dist: h.distance }; break; }
       if (o.userData.parcel != null) { aim = { parcel: o.userData.parcel, label: o.userData.parcelLabel, dist: h.distance }; break; }
@@ -1018,17 +1303,29 @@ export class World {
       if (o.userData.prop?.action === 'sleep' && this.game.s.feat && !this.game.s.flags.miningStarted) continue; // vor dem ersten PC gibt es nichts zu verschlafen
       if (o.userData.loose) { aim = { loose: o.userData.loose, dist: h.distance }; break; }
       if (o.userData.door) { aim = { door: o.userData.door, dist: h.distance }; break; }
-      if (o.userData.prop) { aim = { prop: o.userData.prop, dist: h.distance }; if (o.userData.prop.action === 'market' && this.bootPending) { this.bootT = this.t; this.bootPending = false; this.screensDirty = true; } break; }
+      if (o.userData.prop) { if (o.userData.prop.action === 'company') o.userData.prop.hint = this.game.s?.flags?.gmbh ? 'Firma' : 'Meine Bude'; aim = { prop: o.userData.prop, dist: h.distance }; if (o.userData.prop.action === 'market' && this.bootPending) { this.bootT = this.t; this.bootPending = false; this.screensDirty = true; } break; } // company: Hinweis = Fenstername (UI.budeName)
       if (o.userData.uid) { aim = { uid: o.userData.uid, dist: h.distance }; break; }
       if (o.isMesh && o.visible) break; // Wand/Möbel verdeckt
     }
     const akey = (a) => (a ? a.uid || (a.loose && 'loose:' + a.loose) || (a.keep && 'keep:' + a.keep) || (a.letter && 'letter:' + a.letter) || (a.parcel != null && 'parcel:' + a.parcel) || (a.door || a.prop)?.label : null), key = akey(aim), prev = akey(this.aim);
     this.aim = aim;
     if (key !== prev) this.onAim?.(aim);
-    const e = aim?.uid && this.entries.get(aim.uid), lp = aim?.loose && this.looseItems?.[aim.loose], pp = aim?.parcel != null && this.house?.parcels.children.find((g) => g.userData.pid === aim.parcel);
+    const e = (aim?.uid || aim?.unpackUid) && this.entries.get(aim.uid || aim.unpackUid), lp = aim?.loose && this.looseItems?.[aim.loose], pid = aim?.parcel ?? aim?.swap, pp = pid != null && this.parcelGroup(pid);
     this.outline.selectedObjects = e ? [e.group] : lp ? [lp] : pp ? [pp] : [];
     if (aim?.keep && this.keepItems?.[aim.keep]) this.outline.selectedObjects = [this.keepItems[aim.keep]]; else if (aim?.letter && this.letterItems?.[aim.letter]) this.outline.selectedObjects = [this.letterItems[aim.letter]]; else if (aim?.prop?.npc) this.outline.selectedObjects = [aim.prop.npc];
     if (!this.selected) this.selBox.visible = false;
+  }
+  // Geräte in Reichweite des Zielstrahls, je Gerät nur die gerade sichtbare LOD-Stufe (statt alle drei Stufen aller Geräte)
+  aimObjects() {
+    const out = [], cp = this.camera.position, far = this.raycaster.far;
+    for (const g of this.objGroup.children) {
+      const u = g.userData; if (u.rad == null) { const bb = u.bbox; u.rad = bb ? bb.min.distanceTo(bb.max) / 2 + bb.getCenter(tmpV).length() : 4; }
+      const dx = g.position.x - cp.x, dz = g.position.z - cp.z, r = far + u.rad; if (dx * dx + dz * dz > r * r) continue;
+      if (!g.isLOD) { out.push(g); continue; }
+      const cur = g.levels[g.getCurrentLevel()]?.object;
+      for (const c of g.children) if (c === cur || !g.levels.some((L) => L.object === c)) out.push(c); // Symbol, Roboter, Vorschau-Teil gehören dazu
+    }
+    return out;
   }
   pick() { return this.aim?.uid || null; }
   // Alte API (Rundgang) – Ego-Perspektive ist jetzt immer aktiv
@@ -1047,7 +1344,7 @@ export class World {
       let p = this.popups.find((q) => !q.visible);
       if (!p) { if (this.popups.length >= 14) break; const c = document.createElement('canvas'); c.width = 256; c.height = 64; const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; p = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false })); p.renderOrder = 15; p.userData.c = c; this.scene.add(p); this.popups.push(p); }
       const c = p.userData.c, g = c.getContext('2d'); g.clearRect(0, 0, 256, 64); g.fillStyle = 'rgba(38,28,22,.86)'; g.beginPath(); g.roundRect(14, 6, 228, 52, 26); g.fill();
-      g.font = '600 34px Fredoka, Nunito, Arial'; g.textAlign = 'center'; g.shadowColor = 'transparent'; const coin = u0?.coin || 'BTC', asCoin = !(this.game.s.autoSell?.[coin] > 0); const px = this.game.price(coin) || 1;
+      g.font = '600 34px Fredoka, Nunito, Arial'; g.textAlign = 'center'; g.shadowColor = 'transparent'; const coin = u0?.coin || 'BTC', asCoin = !!u0 && !(this.game.s.autoSell?.[coin] > 0); const px = this.game.price(coin) || 1;
       const per = 3.0 / ([Infinity, 4.0, 1.6, 0.5, 0.12][this.game.s.speed] || 4); // Anteil eines Tages pro Einblendung
       const txt = asCoin ? `+${fmtCoin((rev / px) * per)} ${coin}` : '+' + fmtUSD(rev * per); g.fillStyle = asCoin ? '#ffc640' : '#6fdc9c'; g.fillText(txt, 128, 44, 210); g.shadowColor = 'transparent';
       p.material.map.needsUpdate = true;
@@ -1057,9 +1354,16 @@ export class World {
     }
   }
   pulse(uid) { const e = this.entries.get(uid); if (!e || !this.outline) return; this.outline.selectedObjects = [e.group]; this.outline.pulsePeriod = 0.5; this.outline.visibleEdgeColor.set(0xffc23a); clearTimeout(this.pulseT); this.pulseT = setTimeout(() => { this.outline.pulsePeriod = 0; this.outline.visibleEdgeColor.set(0xffdda0); }, 1500); }
-  // Vorschaubild für den Bau-Katalog: Modell im kleinen Fotostudio rendern (einmal pro Typ)
+  // Vorschaubild für den Bau-Katalog: Modell im kleinen Fotostudio rendern (einmal pro Typ). Fehlt es noch, entsteht es sofort
+  // (synchron); normalerweise liegt es aber schon bereit, weil prepThumbs die Bilder im Leerlauf vorbereitet
   thumbnail(type, build = null) {
     this.thumbs ||= new Map(); if (this.thumbs.has(type)) return this.thumbs.get(type);
+    const job = this.thumbRender(type, build), r = this.renderer;
+    const px = new Uint8Array(job.W * job.H * 4); r.readRenderTargetPixels(this.thumbRT, 0, 0, job.W, job.H, px); r.setRenderTarget(job.prevT);
+    return this.thumbFinish(type, px, job);
+  }
+  // Modell ins Fotostudio stellen und in den Zwischenpuffer rendern (Pixel liest der Aufrufer)
+  thumbRender(type, build) {
     const W = 480, H = 320, r = this.renderer;
     if (!this.thumbScene) {
       const sc = (this.thumbScene = new THREE.Scene()); sc.environment = this.scene.environment;
@@ -1069,7 +1373,7 @@ export class World {
       this.thumbRT = new THREE.WebGLRenderTarget(W, H, { samples: 4 });
     }
     const def = PLACEABLE[type];
-    const model = build ? build() : objectModel({ type, parts: def.kind === 'rig' ? { mobo: null, cpu: null, psu: null, gpus: [] } : undefined, items: def.kind === 'holder' ? [] : undefined, rot: 0 });
+    const model = build ? build() : previewModel({ type, parts: def.kind === 'rig' ? { mobo: null, cpu: null, psu: null, gpus: [] } : undefined, items: def.kind === 'holder' ? [] : undefined, rot: 0 }); // nur die Nahstufe (kein LOD, keine neue Vorlage)
     this.thumbScene.add(model);
     const box = new THREE.Box3().setFromObject(model), size = box.getSize(new THREE.Vector3()), c = box.getCenter(new THREE.Vector3());
     const rad = size.length() / 2; let dist = rad / Math.sin(THREE.MathUtils.degToRad(15)) * 1.2;
@@ -1088,15 +1392,50 @@ export class World {
     }
     cam.position.copy(tgt).addScaledVector(dir, dist); cam.lookAt(tgt); cam.near = dist / 50; cam.far = dist * 4; cam.updateProjectionMatrix();
     const prevT = r.getRenderTarget(); r.setRenderTarget(this.thumbRT); r.setClearColor(0x000000, 0); r.clear(); r.render(this.thumbScene, this.thumbCam);
-    const px = new Uint8Array(W * H * 4); r.readRenderTargetPixels(this.thumbRT, 0, 0, W, H, px); r.setRenderTarget(prevT);
     this.thumbScene.remove(model); disposeTree(model);
-    const cv = document.createElement('canvas'); cv.width = W; cv.height = H; const g = cv.getContext('2d'), img = g.createImageData(W, H);
-    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const si = ((H - 1 - y) * W + x) * 4, di = (y * W + x) * 4; for (let k = 0; k < 3; k++) { const v = px[si + k] / 255, t = v / (1 + v * 0.6); img.data[di + k] = Math.min(255, Math.pow(t * 1.15, 1 / 2.2) * 255); } img.data[di + 3] = px[si + 3]; }
+    return { W, H, ext, prevT };
+  }
+  // Pixel → Bild: Tonkurve (Tabelle statt pow je Pixel), weicher Bodenschatten, PNG
+  thumbFinish(type, px, { W, H, ext }) {
+    if (!this.thumbLut) { this.thumbLut = new Uint8ClampedArray(256); for (let i = 0; i < 256; i++) { const v = i / 255, t = v / (1 + v * 0.6); this.thumbLut[i] = Math.min(255, Math.pow(t * 1.15, 1 / 2.2) * 255); } }
+    const L = this.thumbLut, cv = document.createElement('canvas'); cv.width = W; cv.height = H; const g = cv.getContext('2d'), img = g.createImageData(W, H), d = img.data;
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const si = ((H - 1 - y) * W + x) * 4, di = (y * W + x) * 4; d[di] = L[px[si]]; d[di + 1] = L[px[si + 1]]; d[di + 2] = L[px[si + 2]]; d[di + 3] = px[si + 3]; }
     g.putImageData(img, 0, 0);
     // Weicher Bodenschatten unter dem Objekt (hinter die Modellpixel gelegt)
     { const cx = W / 2, cy = H * 0.87, rx = Math.max(26, Math.min(W * 0.36, (ext[1] - ext[0]) / 2 * W / 2 * 0.95)), ry = rx * 0.2;
       g.save(); g.globalCompositeOperation = 'destination-over'; g.translate(cx, cy); g.scale(1, ry / rx); const sh = g.createRadialGradient(0, 0, 0, 0, 0, rx); sh.addColorStop(0, 'rgba(25,16,10,.55)'); sh.addColorStop(1, 'rgba(25,16,10,0)'); g.fillStyle = sh; g.beginPath(); g.arc(0, 0, rx, 0, 7); g.fill(); g.restore(); }
     const url = cv.toDataURL('image/png'); this.thumbs.set(type, url); return url;
+  }
+  // Vorschaubilder für alles, was der Shop gerade zeigen kann (Rubriken mit Bildern, Ausgepacktes), im Leerlauf vorbereiten:
+  // eins pro Leerlauf-Häppchen, Pixel per asynchronem Auslesen (kein „GPU stall due to ReadPixels“) – der erste Klick auf eine Rubrik hängt dann nicht
+  prepThumbs() {
+    const g = this.game, s = g.s; if (!s || this.mode === 'title') return;
+    this.thumbs ||= new Map(); const fac = s.current, want = new Set();
+    for (const c of ['rigs', 'asic', 'holder', 'cool', 'robo', 'decor']) for (const it of g.shopList(c, fac)) want.add(it.id);
+    for (const gr of g.stockGroups?.() || []) want.add(gr.e.type);
+    const q = (this.thumbQ ||= []); for (const id of want) if (!this.thumbs.has(id) && !q.includes(id) && PLACEABLE[id]) q.push(id);
+    this.thumbKick();
+  }
+  thumbKick() {
+    if (this.thumbBusy || !this.thumbQ?.length || this.thumbIdle) return;
+    const ric = window.requestIdleCallback || ((f) => setTimeout(() => f({ timeRemaining: () => 8, didTimeout: true }), 120));
+    this.thumbIdle = ric(() => { this.thumbIdle = null; this.thumbStep(); }, { timeout: 2500 });
+  }
+  thumbStep() {
+    const q = this.thumbQ; while (q.length && this.thumbs.has(q[0])) q.shift();
+    const type = q.shift(); if (!type) return;
+    const r = this.renderer;
+    try {
+      const job = this.thumbRender(type, null), px = new Uint8Array(job.W * job.H * 4);
+      if (r.capabilities.isWebGL2 && r.readRenderTargetPixelsAsync) {
+        this.thumbBusy = true;
+        const p = r.readRenderTargetPixelsAsync(this.thumbRT, 0, 0, job.W, job.H, px); r.setRenderTarget(job.prevT);
+        p.then(() => { if (!this.thumbs.has(type)) this.thumbFinish(type, px, job); }).catch(() => {}).finally(() => { this.thumbBusy = false; this.thumbKick(); });
+        return;
+      }
+      r.readRenderTargetPixels(this.thumbRT, 0, 0, job.W, job.H, px); r.setRenderTarget(job.prevT); this.thumbFinish(type, px, job);
+    } catch (e) { /* ohne Vorschau weiter (dann eben beim Öffnen) */ }
+    this.thumbKick();
   }
   // Kleine Münzen springen aus dem Gerät (Rückmeldung für Einkommen)
   coinBurst(pos, n) {
@@ -1195,8 +1534,8 @@ export class World {
     if (!this.weather) return;
     const d = new Date(this.game.s.day * 86400000), m = d.getUTCMonth();
     const fj = this.def.style === 'fjord';
-    const winter = fj ? (m >= 9 || m <= 3) : (m === 11 || m <= 1);
-    const snowing = winter && !this.empire && (fj || Math.sin(this.game.s.day * 0.7) > 0.1);
+    const winter = fj ? (m >= 10 || m <= 3) : (m === 11 || m <= 1); // Sogn: am Fjord selbst schneit es meist erst ab November
+    const snowing = winter && !this.empire && Math.sin(this.game.s.day * 0.7) > (fj ? -0.5 : 0.1); // nicht jeden Tag (Fjord: an etwa zwei von drei Tagen)
     this.snow.visible = snowing;
     if (snowing) {
       const p = this.snow.geometry.attributes.position, arr = p.array;
@@ -1250,16 +1589,19 @@ export class World {
     for (const id of ids) {
       const def = FACILITY[id]; const room = buildRoom(def, this.roomOpt(id));
       for (const wl of room.walls) wl.group.visible = wl.name === 'back' || wl.name === 'left';
+      if (room.ceil) room.ceil.visible = false; // von oben: Decke weg, sonst sieht man nichts vom Inneren
       room.root.position.set(x, 0, -def.d / 2); g.add(room.root);
       for (const o of this.game.facObjects(id)) { const m = objectModel(o); m.position.set(x + o.x, 0, -def.d / 2 + o.z); m.rotation.y = -o.rot * Math.PI / 2; g.add(m); }
       // Schild
       const c = document.createElement('canvas'); c.width = 512; c.height = 128; const cx = c.getContext('2d');
-      cx.fillStyle = 'rgba(38,28,22,0.88)'; cx.beginPath(); cx.roundRect(4, 4, 504, 120, 28); cx.fill(); cx.fillStyle = '#ffc23a'; cx.font = '700 54px Fredoka, Nunito, sans-serif'; cx.textAlign = 'center'; cx.fillText(def.name, 256, 62);
+      cx.fillStyle = 'rgba(38,28,22,0.88)'; cx.beginPath(); cx.roundRect(4, 4, 504, 120, 28); cx.fill(); cx.fillStyle = '#ffc23a'; cx.textAlign = 'center'; { let fs = 54; do cx.font = `700 ${fs}px Fredoka, Nunito, sans-serif`; while (cx.measureText(def.name).width > 470 && (fs -= 2) > 26); } cx.fillText(def.name, 256, 62); // lange Namen („Werkstatt hinterm Laden“) passen aufs Schild
       const sm = this.game.summary[id]; cx.fillStyle = '#f3e6d4'; cx.font = '600 26px Nunito, sans-serif';
       const sha = sm ? (sm.hashByAlgo.sha256 || 0) * sm.throttle : 0;
-      cx.fillText(`${def.w}×${def.d} m · ${sm ? (sm.watt / 1000).toFixed(sm.watt < 1e4 ? 2 : 0) : 0} kW${sha ? ' · ' + fmtHash(sha) : ''}`, 256, 106);
+      const de = (v, n = 0) => v.toLocaleString('de-DE', { minimumFractionDigits: n, maximumFractionDigits: n }), kw = sm ? sm.watt / 1000 : 0;
+      cx.fillText(`${de(def.w, def.w % 1 ? 1 : 0)} × ${de(def.d, def.d % 1 ? 1 : 0)} m · ${de(kw, kw && kw < 10 ? 2 : 0)} kW${sha ? ' · ' + fmtHash(sha) : ''}`, 256, 106);
       const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
-      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false })); const sc = Math.max(5, def.w * 0.3);
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true, opacity: 0 })); const sc = Math.max(5, def.w * 0.3); // blendet erst während der Kamerafahrt ein (sonst hängt das Schild groß über der Geldanzeige)
+      sp.userData.empireSign = true;
       sp.scale.set(sc, sc / 4, 1); sp.position.set(x + def.w / 2, def.h + sc * 0.25 + 1, -def.d / 2 - 0.5); sp.renderOrder = 20; g.add(sp);
       x += def.w + Math.max(3, def.w * 0.25); maxD = Math.max(maxD, def.d);
     }
@@ -1364,6 +1706,7 @@ export class World {
       const hit = (a) => a.x0 < r.x1 && a.x1 > r.x0 && a.z0 < r.z1 && a.z1 > r.z0;
       if (this.room.blocked.some(hit)) continue;
       if (this.game.facObjects(this.facId).some((o) => hit(this.rectOf(o)))) continue;
+      if (this.game.crateRects?.(this.facId).some((c) => hit({ x0: c.x0 - 0.15, x1: c.x1 + 0.15, z0: c.z0 - 0.15, z1: c.z1 + 0.15 }))) continue; // nicht in oder direkt an den Umzugskisten stehen
       return new THREE.Vector3(x, 0, z);
     }
     return new THREE.Vector3(this.def.w / 2, 0, this.def.d / 2);
@@ -1371,6 +1714,8 @@ export class World {
   updatePeople(dt) {
     if (!this.people) return;
     const paused = !this.game.s.speed;
+    { const hr = (this.game.s.frac ?? 0.5) * 24, night = hr >= 20 || hr < 7, talk = ['panic', 'proud'].includes(this.game.papaSt?.()); // nachts sind Familie und Deniz zu Hause (Papa bleibt, solange er dir etwas sagen will)
+      for (const p of this.people.children) { const who = p.userData.hit?.userData.prop?.who; if (who === 'papa' || who === 'opa' || who === 'deniz') p.visible = !night || (who === 'papa' && talk); } }
     for (const p of this.people.children) {
       const u = p.userData;
       if (u.static && u.work) { u.armR.rotation.x = -0.9 + Math.sin(this.t * 3) * 0.25; u.armL.rotation.x = -0.7 + Math.cos(this.t * 2.3) * 0.1; continue; }
@@ -1426,14 +1771,15 @@ export class World {
       if (j.ph === 'out') { j.ph = 'work'; j.t = 0; } else { e.botJob = null; b.rotation.y = 0; }
     }
   }
-  update() {
-    const dt = Math.min(0.05, this.clock.getDelta()); this.t += dt;
+  update(dtFix) { // dtFix: fester Schritt aus den Tests (advanceTime), sonst Echtzeit
+    const real = this.clock.getDelta(), dt = Math.min(0.05, dtFix ?? real); this.t += dt;
     this.updateRobots(dt);
     const s = this.game.s;
     // Kamera / Spieler
     if (this.mode === 'map') {
       if (this.transition) { const tr = this.transition; tr.t += dt / tr.dur; const k = tr.t >= 1 ? 1 : 1 - Math.pow(1 - tr.t, 3); this.camera.position.lerpVectors(tr.from, tr.to, k); this.camera.lookAt(this.controls.target); if (tr.t >= 1) this.transition = null; }
       else this.controls.update();
+      if (this.empire) { const a = this.transition ? Math.min(1, Math.max(0, (this.transition.t - 0.15) / 0.25)) : 1; for (const c of this.empire.children) if (c.userData.empireSign) c.material.opacity = a; }
     } else if (this.mode === 'title') {
       this.camera.lookAt(this.controls.target);
     } else if (this.cine) {
@@ -1442,7 +1788,7 @@ export class World {
       if (this.mode === 'play' && !this.paused && !(this.fc?.seat && this.focusK > 0)) { // vom Monitor-Stuhl erst aufstehen, dann laufen
         const scale = this.def.tier >= 3 ? 1.6 : 1;
         this.player.update(dt, (x, z, r) => this.collides(x, z, r), scale, this.hoff ? (x, z, y) => this.groundAt(x, z, y) : null);
-        if (this.hoff) { this.doorAssist(dt); this.player.apply(); this.checkHouseSwitch(); }
+        if (this.hoff || this.room?.funnels) { this.doorAssist(dt); this.player.apply(); if (this.hoff) this.checkHouseSwitch(); }
         if (this.placing) this.updatePlacement(); else this.updateAim();
       } else this.player.apply();
       // Weiche Fahrt zur Nahansicht und zurück
@@ -1464,27 +1810,36 @@ export class World {
         if (this.outline && !this.outline.pulsePeriod) this.outline.edgeStrength = 1.15 - 0.7 * k;
       } else { this.fc = null; if (this.focusLight) this.focusLight.intensity = 0; if (this.outline) this.outline.edgeStrength = 1.15; }
     }
-    this.vm.update(dt, { moving: this.player.moving && this.mode === 'play', bob: this.player.bob, placing: !!this.placing, visible: (this.mode === 'play' || this.mode === 'ui') && !this.cine, uiOpen: this.mode === 'ui' });
+    this.vm.update(dt, { moving: this.player.moving && this.mode === 'play', bob: this.player.bob, placing: !!this.placing, visible: (this.mode === 'play' || this.mode === 'ui') && !this.cine, uiOpen: this.mode === 'ui', focus: this.focusK > 0 });
     this.monOverlay?.update(); // Börsen-Seite auf dem Monitor folgt der Kamera
-    this.updateHouseDoors(dt); this.updateZone(dt); this.updateParcels(dt);
+    this.updateHouseDoors(dt); this.updateZone(dt); this.updateParcels();
     // Tag/Nacht
-    // Optik-Uhr: Licht folgt der Spielzeit gedämpft (höchstens ein Tag pro 90 s) – kein Flackern bei hohem Tempo
-    if (this.mode === 'title' || this.visFrac == null) this.visFrac = s.frac;
-    else { const df = (s.frac - this.visFrac + 1) % 1; this.visFrac = (this.visFrac + Math.min(df, dt / 90)) % 1; }
-    this.updateDaylight(this.visFrac);
+    // Optik-Uhr: Licht folgt der Spielzeit weich, hängt aber nie mehr als eine Spielstunde hinterher; bei Tagen pro Sekunde
+    // läuft es höchstens einen Tag in 4 s (kein Flackern). Neuer oder geladener Stand: sofort die Spielzeit
+    if (this.mode === 'title' || this.visFrac == null || this.visS !== s) { this.visFrac = s.frac; this.visS = s; }
+    else {
+      const df = (s.frac - this.visFrac + 1) % 1, H = 1 / 24, fast = (s.speed || 0) >= 5;
+      let step = df <= H ? Math.min(df, dt * Math.max(1 / 90, df * 3)) : Math.min(df, dt / 4);
+      if (df > H && !fast) step = Math.max(step, df - H);
+      this.visFrac = (this.visFrac + step) % 1;
+    }
+    this.pumpBuild(); this.updatePower(dt); this.updateDaylight(this.visFrac);
     this.updatePeople(dt); this.updateSmoke(dt); this.updateWeather(dt); this.updatePopups(dt); this.updateInstall(dt); this.updateLoose(dt); this.updateDusty(dt); this.updateLamp(dt); if (this.ghostMat) { this.ghostMat.opacity = 0.1; this.ghostLine.opacity = 0.52 + 0.04 * Math.sin(this.t * 4); }
     this.updateKeep(dt); updatePapa(this, dt);
     // Lüfter & LEDs
     const fanSpeed = 28 * dt;
     for (const e of this.entries.values()) {
+      const lv = e.group.isLOD ? e.group.getCurrentLevel() : 0; // LOD-Stufe aus dem letzten Bild (0 = nah)
+      if (e.devCable) e.devCable.visible = lv < 2; // 4-mm-Kabel ist aus der Ferne unsichtbar: kein Draw-Call
       if (!e.group.userData.fans.length) continue;
       const def = PLACEABLE[e.obj.type];
       const run = e.running && !this.game.s.paused; e.spinK = run ? Math.min(1, (e.spinK ?? 1) + dt / 1.4) : Math.max(0, (e.spinK ?? 0) - dt / 2.5);
-      if (e.spinK > 0) { const spd = (def.kind === 'cooling' ? fanSpeed * 0.5 : fanSpeed) * e.spinK * e.spinK; for (const f of e.group.userData.fans) f.rotateZ(spd); }
+      if (e.spinK > 0 && lv === 0) { const spd = (def.kind === 'cooling' ? fanSpeed * 0.5 : fanSpeed) * e.spinK * e.spinK; for (const f of e.group.userData.fans) f.rotateZ(spd); } // Lüfter gibt es nur in der Nahstufe
     }
     const blink = (Math.sin(this.t * 7) > 0.2) ? 3.5 : 0.6, blink2 = (Math.sin(this.t * 5.3 + 1) > -0.3) ? 3 : 0.4;
-    M.ledGreen().emissiveIntensity = blink; M.ledGreen2().emissiveIntensity = blink2; M.ledAmber().emissiveIntensity = blink2 * 0.9;
-    M.rgb().emissive.setHSL(0.07 + 0.05 * Math.sin(this.t * 0.6), 0.95, 0.55); { let on = false; for (const e of this.entries.values()) if (e.running) { on = true; break; } const tgt = on && this.mode !== 'title' ? 2.2 : this.mode === 'title' ? 0.6 : 0.15; M.rgb().emissiveIntensity += (tgt - M.rgb().emissiveIntensity) * Math.min(1, dt * 3); }
+    const pw = this.pw ?? 1; M.ledGreen().emissiveIntensity = blink * pw; M.ledGreen2().emissiveIntensity = blink2 * pw; M.ledAmber().emissiveIntensity = blink2 * 0.9 * pw;
+    M.rgb().emissive.setHSL(0.07 + 0.05 * Math.sin(this.t * 0.6), 0.95, 0.55); { let on = false; for (const e of this.entries.values()) if (e.running) { on = true; break; } const tgt = (on && this.mode !== 'title' ? 2.2 : this.mode === 'title' ? 0.6 : 0.15) * pw; M.rgb().emissiveIntensity += (tgt - M.rgb().emissiveIntensity) * Math.min(1, dt * 3); }
+    if (this.skipRender) return; // Tests (advanceTime): Zwischenschritte ohne Bild
     // Rendern: ist das Fenster nicht aktiv (z. B. der Chat daneben), reichen wenige Bilder pro Sekunde; hinter Menüs reichen 30
     const now = performance.now(); this.fpsTick(now);
     const menu = !!document.body.dataset.modal || document.body.classList.contains('show-build') || !document.getElementById('modal')?.classList.contains('hidden') || this.paused || document.body.classList.contains('settings-open'); // auch Pause und Einstellungen
@@ -1496,6 +1851,25 @@ export class World {
     if (this.quality === 'low') { const r = this.renderer; r.render(this.scene, this.camera); if (this.vm.root.visible) { r.autoClear = false; r.clearDepth(); r.render(this.vm.scene, this.vmCam); r.autoClear = true; } } else this.composer.render();
   }
 
+  // Sicherung raus (Strom des Standorts gekappt): Licht flackert kurz und geht aus, nur das Notlicht über dem Ausgang bleibt; LEDs, Bildschirme und
+  // Lampen werden dunkel, Lüfter laufen aus (e.running). Wieder an: kurz flackern, dann volles Licht
+  updatePower(dt) {
+    const off = !!this.game.summary?.[this.facId]?.tripped && this.mode !== 'title' && !this.empire;
+    if (off !== this.pwOff) { const first = this.pwOff == null || this.pwFac !== this.facId; this.pwOff = off; this.pwFac = this.facId; this.pwT = first ? 9 : 0; this.screensDirty = true; if (!first) this.onPowerChange?.(off); } // beim Betreten ohne Flackern; onPowerChange: Haken für den Ton (UI)
+    const t = (this.pwT = (this.pwT || 0) + dt), EMERG = 0; // ganz aus: das Notlicht ist eine eigene Leuchte (Licht-Art 'emerg', rooms.js exitSign)
+    let f;
+    if (off) f = t < 0.75 ? (Math.sin(t * 57) * Math.sin(t * 19 + 1.3) > -0.15 ? 1 - t * 0.5 : 0.1) : EMERG;
+    else f = t < 0.4 ? (Math.sin(t * 64 + 0.5) > -0.2 ? Math.min(1, 0.3 + t * 2) : EMERG) : 1;
+    if (f === this.pw && this.lampFac === this.room) return; this.pw = f;
+    this.lampBase ||= new Map();
+    if (!this.lampMats || this.lampFac !== this.room) { // Lampen-Materialien des Raums (Röhren, Schirme, Glühbirnen) und Geräte-Leuchten
+      this.lampFac = this.room; const set = new Set([M.tube(), M.lampShade(), M.ledWhite(), M.ledBlue(), M.ledRed(), M.screen()]);
+      this.room?.root.traverse((o) => { for (const m of [].concat(o.material || [])) if (/^(bareBulb|fairyBulb)$/.test(m.name)) set.add(m); });
+      this.lampMats = [...set];
+    }
+    for (const m of this.lampMats) { if (!this.lampBase.has(m)) this.lampBase.set(m, m.emissiveIntensity); m.emissiveIntensity = this.lampBase.get(m) * f; }
+    LOD_U.power.value = f; // Leuchten der zusammengefügten Fern-Stufen
+  }
   updateDaylight(frac) {
     const hour = frac * 24;
     const elev = Math.sin(((hour - 6.5) / 13) * Math.PI); // >0 tagsüber
@@ -1530,11 +1904,17 @@ export class World {
     this.scene.environmentIntensity = 0.25 + day * 0.2;
     // Aufenthaltsort (Raum, Treppenhaus, verstaubter Keller)
     { const a = this.amb; this.hemi.intensity *= a.hemi; this.sun.intensity *= a.sun; this.moon.intensity *= a.moon; this.scene.environmentIntensity *= a.env; }
+    const pw = this.pw ?? 1, shut = !!this.room?.windowless; // Sicherung raus: Raumlampen flackern und gehen aus (updatePower), Fenster und Treppenhaus bleiben
+    const dark = (1 - pw) * (shut ? 1 : 1 - Math.min(1, day * 2)); // abends fehlt auch das Streulicht der Lampen; ohne Fenster (Werkstatt, Halle, RZ) auch tagsüber
+    this.hemi.intensity *= 1 - 0.7 * dark; this.scene.environmentIntensity *= 1 - 0.7 * dark;
+    if (shut) { this.sun.intensity *= 1 - 0.85 * dark; this.moon.intensity *= 1 - 0.85 * dark; } // ohne Schatten (Stufe niedrig) schiene die Sonne sonst durchs Dach
     if (this.house) for (const m of this.house.glass) m.emissiveIntensity = 0.06 + day * 0.48;
     const lampK = 0.75 + (1 - day) * 0.6;
     this.renderer.toneMappingExposure = 0.98 + (1 - day) * 0.08;
-    if (this.vm?.hemi) { this.vm.hemi.intensity = 0.45 + day * 0.95; this.vm.key.intensity = 0.35 + day * 1.25; this.vm.hemi.color.set(day > 0.2 ? 0xfff6ea : 0xffd8a8); }
-    this.roomLights?.forEach((l, i) => { const L = this.lightSpecs[i]; if (L) l.intensity = L.intensity * lampK * (L.kind === 'hall' ? this.lk.hall : this.lk.room); });
+    if (this.vm?.hemi) { this.vm.hemi.intensity = (0.45 + day * 0.95) * (1 - 0.6 * dark); this.vm.key.intensity = (0.35 + day * 1.25) * (1 - 0.6 * dark); this.vm.hemi.color.set(day > 0.2 ? 0xfff6ea : 0xffd8a8); }
+    const winK = 0.04 + 0.86 * Math.min(1, day * 1.6); // Fensterlicht: tagsüber hell, nachts fast aus (die Lampen bleiben)
+    const emerg = Math.max(0, 1 - pw * 2.5); // Notlicht über dem Ausgang: nur ohne Strom (Akku)
+    this.roomLights?.forEach((l, i) => { const L = this.lightSpecs[i]; if (L) l.intensity = L.kind === 'emerg' ? L.intensity * emerg : L.intensity * (L.kind === 'window' ? winK : lampK) * (L.kind === 'hall' ? this.lk.hall : this.lk.room) * (L.kind === 'room' ? pw : 1); });
   }
 
   // Großer Bildschirm im Rechenzentrum
@@ -1542,12 +1922,13 @@ export class World {
     if (!this.room) return;
     for (const sc of this.room.screens) {
       const g = sc.canvas.getContext('2d'), W = sc.canvas.width, H = sc.canvas.height;
-      if (sc.kind === 'pc') { drawPcScreen(this, sc); sc.tex.needsUpdate = true; continue; } // Monitor in der Wohnung: Börse im Kleinen, beim Booten die Konsole (monitor.js)
+      if (sc.kind === 'pc') { if (drawPcScreen(this, sc) !== false) sc.tex.needsUpdate = true; continue; } // Monitor in der Wohnung: derselbe Bildschirm wie beim Hinsetzen (monitor.js), neu hochgeladen nur, wenn sich etwas geändert hat
       const s = this.game.s; g.fillStyle = '#04101c'; g.fillRect(0, 0, W, H);
+      if (this.game.summary?.[this.facId]?.tripped) { g.fillStyle = '#010203'; g.fillRect(0, 0, W, H); sc.tex.needsUpdate = true; continue; } // Sicherung raus: NOC-Wand dunkel
       g.fillStyle = '#7fe3ff'; g.font = 'bold 54px Arial'; g.fillText('HASHWERK · NOC', 40, 80);
       g.font = '34px monospace'; g.fillStyle = '#cfe';
       const btcH = this.game.algoHash('sha256');
-      const lines = [`Datum        ${fmtDate(s.day)}`, `Hashrate     ${fmtHash(btcH)}`, `BTC-Kurs     ${fmtUSD(this.game.price('BTC'))}`, `Netzanteil   ${(btcH / this.game.netHash('BTC') * 100).toFixed(4)} %`, `Vermögen     ${fmtUSD(this.game.netWorth())}`];
+      const lines = [`Datum        ${fmtDate(s.day)}`, `Hashrate     ${fmtHash(btcH)}`, `BTC-Kurs     ${fmtUSD(this.game.price('BTC'))}`, `Netzanteil   ${(btcH / this.game.netHash('BTC') * 100).toLocaleString('de-DE', { minimumFractionDigits: 4, maximumFractionDigits: 4 })} %`, `Vermögen     ${fmtUSD(this.game.netWorth())}`];
       lines.forEach((l, i) => g.fillText(l, 40, 160 + i * 62));
       const hist = s.stats.history.slice(-120); if (hist.length > 2) { const mx = Math.max(...hist.map((x) => x.n)) || 1; g.strokeStyle = '#38f39a'; g.lineWidth = 4; g.beginPath(); hist.forEach((p, i) => { const x = 620 + (i / (hist.length - 1)) * 370, y = 460 - (p.n / mx) * 300; i ? g.lineTo(x, y) : g.moveTo(x, y); }); g.stroke(); }
       sc.tex.needsUpdate = true;
