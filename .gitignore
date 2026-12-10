@@ -9,3 +9,8 @@ playtest-drive
 release
 play/hashwerk-artifact.html
 scripts/sim/out/
+
+# Umbau 10.12.2026
+tools/blender/.venv/
+playtest-out-basis/
+playtest-basis.log
