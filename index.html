@@ -6,23 +6,23 @@
   <style>
     #laden {
       position: fixed; inset: 0; z-index: 90; display: grid; place-items: center;
-      background: #0c0e12; color: #fff6e6; text-align: center;
+      background: var(--glass-raised, #231d19); color: var(--text, #f6efe6); text-align: center;
       font: 600 15px/1.4 Nunito, system-ui, sans-serif;
     }
     #laden > div { width: min(280px, 85vw); }
     #laden strong { font: 700 clamp(28px, 8vw, 42px)/1 Fredoka, system-ui, sans-serif; letter-spacing: .04em; }
     #laden progress {
       appearance: none; display: block; width: 100%; height: 4px; margin: 20px 0 10px;
-      border: 0; border-radius: 2px; overflow: hidden; background: #363b43; accent-color: #ff8a1f;
+      border: 0; border-radius: 2px; overflow: hidden; background: var(--surface-3, #4a3f36); accent-color: var(--accent, #ff8a1f);
     }
-    #laden progress::-webkit-progress-bar { background: #363b43; }
-    #laden progress::-webkit-progress-value { background: #ff8a1f; }
-    #laden progress::-moz-progress-bar { background: #ff8a1f; }
+    #laden progress::-webkit-progress-bar { background: var(--surface-3, #4a3f36); }
+    #laden progress::-webkit-progress-value { background: var(--accent, #ff8a1f); }
+    #laden progress::-moz-progress-bar { background: var(--accent, #ff8a1f); }
     #laden[inert] { pointer-events: none; }
     #laden:not([inert]) ~ #splash { visibility: hidden; }
   </style>
   <title>HASHWERK – Von der Einzimmerbude zur Milliarde</title>
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='14' fill='%2316181d'/><path d='M18 14v36M46 14v36M18 32h28' stroke='%23ffb000' stroke-width='8' stroke-linecap='round'/></svg>" />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='14' fill='%23231d19'/><path d='M18 14v36M46 14v36M18 32h28' stroke='%23ff8a1f' stroke-width='8' stroke-linecap='round'/></svg>" />
   <link rel="stylesheet" href="/src/fonts.css" /><!-- Nunito und Fredoka lokal (@fontsource), keine Verbindung zu Google -->
   <link rel="stylesheet" href="/src/style.css" />
   <!-- Fenster-CSS in Kaskadenreihenfolge: Vite bündelt diese Links zwischen style.css und skala.css. -->
@@ -48,7 +48,7 @@
   <div id="heat"></div>
   <div id="hud">
     <header id="top">
-      <div class="brand">HASH<span>WERK</span></div>
+      <div class="brand hw-logo" aria-label="HASHWERK" role="img"></div>
       <div id="rbox"><div id="date" class="pill"></div><div class="stat" id="st-btc"></div><div id="speed" class="pill"></div></div>
       <div class="stats">
         <div class="stat" id="st-cash"></div>
@@ -80,38 +80,18 @@
   </div>
   <div id="tut" class="hidden"></div>
   <div id="featcards"></div>
-  <div id="pause" class="hidden"><div class="pause-card"><div class="pause-brand"><svg class="pause-coin" viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="62" r="50" fill="#a86400"/><circle cx="60" cy="58" r="50" fill="#ffd25c"/><circle cx="60" cy="58" r="40" fill="#ffc23a"/><path d="M45 36v44M75 36v44M45 58h30" stroke="#8a4f00" stroke-width="11" stroke-linecap="round" transform="translate(0 2)"/><path d="M45 36v44M75 36v44M45 58h30" stroke="#fff6d8" stroke-width="11" stroke-linecap="round"/></svg><svg class="pause-logo" viewBox="0 0 330 70" role="img" aria-label="HASHWERK"><g font-family="Fredoka, Nunito, Arial Rounded MT Bold, sans-serif" font-weight="700" font-size="56" stroke-linejoin="round" paint-order="stroke"><text x="6" y="54" fill="#5c3410" stroke="#2a1606" stroke-width="6" transform="translate(0 3)">HASH<tspan fill="#7a4300">WERK</tspan></text><text x="6" y="54" fill="#fff6e6" stroke="#2a1606" stroke-width="4">HASH<tspan fill="#ffc23a">WERK</tspan></text></g></svg></div><button id="pause-resume" class="btn big primary"><span class="bi"><svg viewBox="0 0 24 24" width="20" height="20"><path d="M8 5.5v13l10.5-6.5z" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></span><span class="bt">Weiterspielen</span></button><button id="pause-settings" class="btn big"><span class="bi"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v2.6M12 18.6v2.6M21.2 12h-2.6M5.4 12H2.8M18.5 5.5l-1.8 1.8M7.3 16.7l-1.8 1.8M18.5 18.5l-1.8-1.8M7.3 7.3L5.5 5.5"/></svg></span><span class="bt">Einstellungen</span></button><button id="pause-menu" class="btn big"><span class="bi"><svg viewBox="0 0 24 24" width="20" height="20"><path d="M4 11l8-6.5 8 6.5v8.5a1 1 0 0 1-1 1h-4.5v-5h-5v5H5a1 1 0 0 1-1-1z" fill="currentColor"/></svg></span><span class="bt">Hauptmenü</span></button><button id="pause-quit" class="btn big hidden"><span class="bi"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 4H5.5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1H10M15 8l4 4-4 4M19 12H9"/></svg></span><span class="bt">Beenden</span></button><div class="pause-set"></div><div class="pause-note">Dein Spielstand wird automatisch gespeichert.<small>Alle Namen fiktiv · Spiel, keine Anlageberatung · Kurse: Mt.Gox (bis 2011), Bitstamp (ab 2012) · Hashrate: aus der Blockchain</small></div></div></div>
+  <div id="pause" class="hidden"><div class="pause-card"><div class="pause-brand hw-logo" aria-label="HASHWERK" role="img"></div><button id="pause-resume" class="btn big primary"><span class="bi"><svg viewBox="0 0 24 24" width="20" height="20"><path d="M8 5.5v13l10.5-6.5z" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></span><span class="bt">Weiterspielen</span></button><button id="pause-settings" class="btn big"><span class="bi"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v2.6M12 18.6v2.6M21.2 12h-2.6M5.4 12H2.8M18.5 5.5l-1.8 1.8M7.3 16.7l-1.8 1.8M18.5 18.5l-1.8-1.8M7.3 7.3L5.5 5.5"/></svg></span><span class="bt">Einstellungen</span></button><button id="pause-menu" class="btn big"><span class="bi"><svg viewBox="0 0 24 24" width="20" height="20"><path d="M4 11l8-6.5 8 6.5v8.5a1 1 0 0 1-1 1h-4.5v-5h-5v5H5a1 1 0 0 1-1-1z" fill="currentColor"/></svg></span><span class="bt">Hauptmenü</span></button><button id="pause-quit" class="btn big hidden"><span class="bi"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 4H5.5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1H10M15 8l4 4-4 4M19 12H9"/></svg></span><span class="bt">Beenden</span></button><div class="pause-set"></div><div class="pause-note">Dein Spielstand wird automatisch gespeichert.<small>Alle Namen fiktiv · Spiel, keine Anlageberatung · Kurse: Mt.Gox (bis 2011), Bitstamp (ab 2012) · Hashrate: aus der Blockchain</small></div></div></div>
   <div id="fade"></div>
-  <div id="modal" class="hidden"><div class="modal-card"><button class="modal-x" title="Schließen">✕</button><div class="modal-body"></div></div></div>
+  <div id="modal" class="hidden"><div class="modal-card w-l" role="dialog" aria-modal="true" tabindex="-1"><button class="modal-x" type="button" aria-label="Schließen (Esc)" title="Schließen (Esc)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5.5 5.5l13 13M18.5 5.5l-13 13"/></svg><kbd>Esc</kbd></button><div class="modal-body"></div></div></div>
   <div id="splash">
     <div class="splash-inner">
-      <div class="logo-wrap">
-        <svg class="logo-coin" viewBox="0 -10 132 132" aria-hidden="true">
-          <defs>
-            <radialGradient id="lgCoin" cx="38%" cy="32%" r="75%"><stop offset="0" stop-color="#fff2b8"/><stop offset=".45" stop-color="#ffc83d"/><stop offset="1" stop-color="#d68a00"/></radialGradient>
-            <linearGradient id="lgRim" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffe08a"/><stop offset="1" stop-color="#a86400"/></linearGradient>
-          </defs>
-          <ellipse cx="60" cy="108" rx="36" ry="7" fill="rgba(0,0,0,.35)"/>
-          <g transform="translate(29 -3) scale(.8)"><g class="logo-pick"><path d="M101 20 L80 55" stroke="#2a1606" stroke-width="14" stroke-linecap="round"/><path d="M101 20 L80 55" stroke="#c4864a" stroke-width="8" stroke-linecap="round"/><path d="M80 12 Q102 6 116 30" stroke="#2a1606" stroke-width="16" stroke-linecap="round" fill="none"/><path d="M80 12 Q102 6 116 30" stroke="#efe3cf" stroke-width="10" stroke-linecap="round" fill="none"/></g></g>
-          <circle cx="60" cy="58" r="48" fill="#e2a03c" stroke="#2a1606" stroke-width="4"/>
-          <circle cx="60" cy="56" r="41" fill="#ffc65a" stroke="#69401f" stroke-width="2.5"/>
-          <circle cx="60" cy="56" r="34" fill="none" stroke="#c07a00" stroke-width="3" stroke-dasharray="4 5" opacity=".55"/>
-          <path d="M47 36v40M73 36v40M47 56h26" stroke="#8a4f00" stroke-width="10" stroke-linecap="round"/>
-          <path d="M47 34v40M73 34v40M47 54h26" stroke="#fff6d8" stroke-width="10" stroke-linecap="round"/>
-
+      <div class="logo-wrap hw-logo" aria-label="HASHWERK" role="img">
+        <svg class="logo-coin" viewBox="0 0 64 64" aria-hidden="true">
+          <circle id="lgRim" cx="32" cy="33" r="28" fill="var(--accent-edge, #a8550a)"/>
+          <circle id="lgCoin" cx="32" cy="30" r="26" fill="var(--accent, #ff8a1f)"/>
+          <path class="logo-pick" d="M22 18v24m20-24v24M22 30h20" fill="none" stroke="var(--ink, #21150c)" stroke-width="6" stroke-linecap="round"/>
         </svg>
-        <svg class="logo-svg" viewBox="0 0 352 236" role="img" aria-label="HASHWERK">
-          <defs>
-            <linearGradient id="lgCream" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#ffe9c7"/></linearGradient>
-            <linearGradient id="lgAmber" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffda79"/><stop offset="1" stop-color="#f3ae36"/></linearGradient>
-          </defs>
-          <g transform="rotate(-1.5 235 118)" font-family="Fredoka, Nunito, Arial Rounded MT Bold, sans-serif" font-weight="700" font-size="112" stroke-linejoin="round" paint-order="stroke">
-            <text x="10" y="104" fill="#5c3410" stroke="#2a1606" stroke-width="3" transform="translate(0 3)">HASH</text>
-            <text x="10" y="104" fill="url(#lgCream)" stroke="#2a1606" stroke-width="3">HASH</text>
-            <text x="10" y="214" fill="#7a4300" stroke="#2a1606" stroke-width="3" transform="translate(0 3)">WERK</text>
-            <text x="10" y="214" fill="url(#lgAmber)" stroke="#2a1606" stroke-width="3">WERK</text>
-          </g>
-        </svg>
+        <span class="hw-word logo-svg"><b id="lgCream">HASH</b><span id="lgAmber">WERK</span></span>
       </div>
       <div class="splash-btns">
         <button id="btn-continue" class="btn big hidden"><span class="bi"><svg viewBox="0 0 24 24" width="20" height="20"><path d="M8 5.5v13l10.5-6.5z" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></span><span class="bt">Weiterspielen</span></button>
@@ -123,6 +103,17 @@
       <div class="disclaimer"><span id="ver"></span> · <button id="btn-feedback" type="button">Feedback</button><br>Alle Namen fiktiv · Spiel, keine Anlageberatung.</div>
     </div>
   </div>
+  <script>
+    // Dieselbe Münze und Wortmarke in Pause und HUD.
+    const wortmarke = document.querySelector('#splash .hw-logo');
+    for (const ziel of document.querySelectorAll('.pause-brand.hw-logo, .brand.hw-logo')) {
+      const [muenze, wort] = Array.from(wortmarke.children, teil => teil.cloneNode(true));
+      muenze.setAttribute('class', 'pause-coin');
+      wort.classList.replace('logo-svg', 'pause-logo');
+      ziel.append(muenze, wort);
+      ziel.querySelectorAll('[id]').forEach(teil => teil.removeAttribute('id'));
+    }
+  </script>
   <script type="module" src="/src/main.js"></script>
 </body>
 </html>

@@ -84,7 +84,7 @@ Reihenfolge: Szene → GTAO → Auswahl-Kontur → Hände → Bloom → Tone Map
 
 ## 8. HUD und Ton
 
-- HUD: dunkles Glas (`rgba(18,20,24,0.72)`, Unschärfe 12 px), 12 px Radius, eine Akzentfarbe (Orange). Schrift Fredoka für Zahlen und Titel, Nunito für Text. Höchstens eine Zeile je Hinweis.
+- Für das HUD und die übrige Oberfläche gilt der Look „Werkstatt-Etikett“ aus [UI-Look und Chats](ui-look.md).
 - Alarme: eine Zeile oben Mitte mit Symbol, Ort und Handgriff. Rot nur für „jetzt handeln“.
 - Ton: weiter 100 % Synthese. Neu: Positions-Ton (Geräte summen dort, wo sie stehen), Raumhall je Standort, eigene Klänge für Schalter, Druckluft, schleifenden Lüfter, Alarm.
 

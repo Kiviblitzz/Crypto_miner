@@ -1,5 +1,5 @@
 .skills .sk-top b { font: 600 18px var(--font-fun); }
-.skills .sk-bar > div { height: 100%; border-radius: 999px; background: linear-gradient(90deg, #ffb000, #ffd25c); }
+.skills .sk-bar > div { height: 100%; border-radius: 999px; background: var(--accent); }
 .skills .sk-learn div + div { margin-top: 1px; }
 .skills .sk { min-height: 96px !important; padding: 12px !important; }
 .skills .sk-row > span:last-child { font-weight: 700; color: var(--text); }
@@ -13,7 +13,7 @@
 .skt-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .skt-head h2 { margin: 0 6px 0 2px; font-size: 17px; }
 .skh-bar { width: 54px; height: 5px; border-radius: 999px; background: rgba(255,255,255,.1); overflow: hidden; flex: none; }
-.skh-bar i { display: block; height: 100%; border-radius: 999px; background: linear-gradient(90deg, #ffb000, #ffd25c); }
+.skh-bar i { display: block; height: 100%; border-radius: 999px; background: var(--accent); }
 .skh-pts { display: flex; align-items: center; gap: 8px; background: rgba(255,255,255,.05); border-radius: 999px; padding: 4px 12px; font-size: 13px; }
 .skh-pts.has { box-shadow: inset 0 0 0 1px rgba(255,176,0,.55); } .skh-pts.has b { color: var(--acc); }
 .skh-pts .skh-bar { width: 90px; } .skh-pts em { font-style: normal; color: var(--dim); font-size: 11px; }
@@ -33,7 +33,7 @@
 .skn.st-soon .skn-sym, .skn.st-wip .skn-sym, .skn.st-auto .skn-sym { opacity: .42; filter: grayscale(1); }
 .skn.st-soon .skn-c, .skn.st-wip .skn-c, .skn.st-auto .skn-c { stroke-dasharray: 4 3; }
 .skn.part .skn-c { fill-opacity: .18; }
-.skn-stage { font: 800 10.5px var(--font); fill: #d9e2ee; pointer-events: none; paint-order: stroke; stroke: #080b11; stroke-width: 3px; }
+.skn-stage { font: 800 10.5px var(--font); fill: #d9e2ee; pointer-events: none; paint-order: stroke; stroke: var(--well); stroke-width: 3px; }
 .skn-pulse { animation: skpulse 1.8s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
 @keyframes skpulse { 0%, 100% { stroke-opacity: .15; transform: scale(.94); } 50% { stroke-opacity: .85; transform: scale(1.06); } }
 .skn.pop .skn-in { animation: skpop .6s cubic-bezier(.2,1.6,.4,1); }
@@ -42,7 +42,7 @@
 @keyframes skburst { from { opacity: .9; transform: scale(1); } to { opacity: 0; transform: scale(2.4); } }
 .skn.reveal .skn-in { animation: skreveal 1s ease-out .35s backwards; }
 @keyframes skreveal { from { opacity: 0; transform: scale(.3); filter: blur(4px); } to { opacity: 1; transform: scale(1); filter: none; } }
-.skt-tip { position: absolute; z-index: 3; width: min(310px, calc(100% - 16px)); background: rgba(14,18,26,.97); border: 1px solid rgba(255,255,255,.08); border-radius: var(--r-md); padding: 10px 12px; box-shadow: 0 12px 34px rgba(0,0,0,.5); font-size: 13px; cursor: default; }
+.skt-tip { position: absolute; z-index: 3; width: min(310px, calc(100% - 16px)); background: var(--glass-strong); border: 1px solid rgba(255,255,255,.08); border-radius: var(--r-md); padding: 10px 12px; box-shadow: 0 12px 34px rgba(0,0,0,.5); font-size: 13px; cursor: default; }
 .skt-tip.dock { left: 8px !important; right: 8px; bottom: 8px; top: auto !important; width: auto; max-height: 56%; overflow-y: auto; }
 .tp-h { display: flex; gap: 10px; align-items: center; }
 .tp-sym { width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; font-size: 21px; background: rgba(255,255,255,.05); box-shadow: inset 0 0 0 2px var(--c, #555); flex: none; font-family: "Noto Color Emoji", "Apple Color Emoji", "Segoe UI Emoji", sans-serif; }
@@ -57,7 +57,7 @@
 /* Fähigkeiten: #modal hat links und rechts 28 px Rand – 98vw ragte rechts hinaus (bei 1366 px: links 28, rechts 0) */
 @media (min-width: 721px) { .modal-card.skt-card { width: min(1500px, calc(100vw - 56px)); } }
 .skt-view {
-  background-color: #111318;
+  background-color: var(--well);
   background-image: linear-gradient(var(--surface-1) 1px, transparent 1px), linear-gradient(90deg, var(--surface-1) 1px, transparent 1px);
 }
 .skt-e.on { opacity: .90; }

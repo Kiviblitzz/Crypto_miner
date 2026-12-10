@@ -76,7 +76,7 @@
 #splash .disclaimer b { color: #ffc65a; }
 #splash .disclaimer button { background: none; border: 0; padding: 0; font: inherit; color: #ffc65a; text-decoration: underline; cursor: pointer; }
 #splash .disclaimer button:hover, #splash .disclaimer button:focus-visible { color: #fff; }
-#splash { background: linear-gradient(90deg, rgba(12, 14, 18, .90), rgba(12, 14, 18, .62) 34%, rgba(12, 14, 18, .12) 72%, transparent) !important; }
+#splash { background: linear-gradient(90deg, var(--glass), var(--scrim) 34%, color-mix(in srgb, var(--scrim) 22%, transparent) 72%, transparent) !important; }
 #pause .pause-card { background: linear-gradient(160deg, var(--surface-1), transparent 55%), var(--glass-raised) !important; border-radius: var(--r-lg); box-shadow: var(--hl), var(--sh-2); }
 :is(#splash .splash-btns, #pause .pause-card) .btn:not(:disabled),
 :is(#splash .splash-btns, #pause .pause-card) .btn.primary:not(:disabled):is(:hover, :active) {

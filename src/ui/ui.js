@@ -31,6 +31,57 @@ import { BUDE_METHODS, MONTH_RE } from './bude.js';
 const $ = (s) => document.querySelector(s);
 const h = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; };
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const focusable = 'button, a[href], input, select, textarea, [tabindex]';
+const controls = root => [...root.querySelectorAll(focusable)].filter(el =>
+  !el.matches(':disabled, [tabindex="-1"]') && !el.closest('[inert]') && el.checkVisibility({ visibilityProperty: true }));
+
+// Dock und Reiter bauen ihre Knöpfe neu. Auch deren Ersatz kann den Fokus zurückbekommen.
+function focusTarget(el) {
+  if (!el || el === document.body) return () => {};
+  const scope = el.closest('[id]') || document.body;
+  const index = el.id ? -1 : controls(scope).indexOf(el);
+  return () => {
+    const root = document.getElementById(scope.id) || scope;
+    const target = el.isConnected ? el : el.id ? document.getElementById(el.id) : controls(root)[index];
+    if (target?.checkVisibility({ visibilityProperty: true })) target.focus({ preventScroll: true });
+  };
+}
+
+function tabKeys(e) {
+  if (e.defaultPrevented || !['ArrowLeft', 'ArrowRight'].includes(e.key) || e.altKey || e.ctrlKey || e.metaKey) return;
+  const selector = '[role="tablist"], .tabs, .mkb-tabs';
+  const tabs = e.target.closest?.(selector);
+  if (!tabs) return;
+  const buttonsOf = list => [...list.querySelectorAll('button, [role="tab"]')].filter(el =>
+    !el.matches(':disabled, [aria-disabled="true"]') && el.checkVisibility({ visibilityProperty: true }));
+  const buttons = buttonsOf(tabs);
+  if (!buttons.length) return;
+  const current = buttons.findIndex(b => b === e.target || (e.target === tabs && b.matches('.on, [aria-selected="true"]')));
+  const step = e.key === 'ArrowLeft' ? -1 : 1;
+  const start = current < 0 && step < 0 ? 0 : current;
+  const next = (start + step + buttons.length) % buttons.length;
+  const root = tabs.closest('#modal, .mkb, #settings') || document;
+  const group = [...root.querySelectorAll(selector)].indexOf(tabs);
+  e.preventDefault();
+  e.stopPropagation();
+  buttons[next].click();
+  const live = tabs.isConnected ? tabs : root.querySelectorAll(selector)[group];
+  if (live) buttonsOf(live)[next]?.focus({ preventScroll: true });
+}
+
+function amountKeys(e) {
+  if (e.defaultPrevented || e.repeat || e.altKey || e.ctrlKey || e.metaKey || !/^[123]$/.test(e.key)) return;
+  if (e.target.closest?.('input, textarea, select, [contenteditable="true"]')) return;
+  const area = document.querySelector('#modal:not(.hidden)') || document.querySelector('#mkwin, #mon3d .mkb');
+  if (!area || document.querySelector('body.settings-open, #pause:not(.hidden), .sv-back:not(.hidden)')) return;
+  const row = [...area.querySelectorAll('.mkp-chips[data-g="k"], .chips[data-g="k"]')].find(el => el.checkVisibility({ visibilityProperty: true }));
+  const button = row?.querySelectorAll('button')[Number(e.key) - 1];
+  if (button && !button.disabled) {
+    e.preventDefault();
+    e.stopPropagation();
+    button.click();
+  }
+}
 // Standorte im Satz: „steht jetzt in der Lagerhalle“, „Spar … für die Halle“
 const FAC_IN = { kinder: 'in der Wohnung', keller: 'im Keller', werkstatt: 'in der Werkstatt', halle: 'in der Lagerhalle', rz: 'im Rechenzentrum', fjord: 'in der Fjordhalle' };
 const RENT_NAME = { keller: 'Kellermiete', werkstatt: 'Werkstattmiete', halle: 'Hallenmiete', rz: 'RZ-Miete', fjord: 'Hallenmiete' };
@@ -96,6 +147,16 @@ export class UI {
     window.addEventListener('resize', () => this.dockFit());
     world.onLockChange = (locked) => { $('#clickhint').classList.toggle('hidden', locked || this.w.mode !== 'play' || this.w.touchMode || !!this.paused); };
     $('#modal .modal-x').onclick = () => this.closeModal();
+    document.addEventListener('keydown', tabKeys);
+    document.addEventListener('keydown', amountKeys);
+    $('#modal').addEventListener('keydown', e => {
+      if (e.key !== 'Tab') return;
+      const items = controls(e.currentTarget), first = items[0], last = items.at(-1);
+      if (e.shiftKey ? document.activeElement === first : document.activeElement === last) {
+        e.preventDefault();
+        (e.shiftKey ? last : first).focus();
+      }
+    });
     $('#modal').addEventListener('pointerdown', (e) => { if (e.target.id === 'modal') this.closeModal(); });
     { const m = $('#modal'), card = m.querySelector('.modal-card'); new MutationObserver(() => this.fitModal()).observe(m, { attributes: true, attributeFilter: ['class'] }); // auf/zu: Fenster und Kontostand sortieren (fitModal)
       if (window.ResizeObserver) new ResizeObserver(() => { cancelAnimationFrame(this.fitRaf); this.fitRaf = requestAnimationFrame(() => this.fitModal()); }).observe(card); // Inhalt wächst (neu gezeichnet)
@@ -313,6 +374,7 @@ export class UI {
     this.osWiz = null; // Installer bricht mit dem Schließen des Inspektors ab
     this.flushMsgs?.(hadLv ? 7200 : 3000); this.keysHint(); this.evPill();
     if (this.w.mode === 'ui' || this.w.mode === 'play') this.w.setMode('play');
+    this.restoreModalFocus();
   }
   // Pause → „Hauptmenü“: speichern, dann neu laden – dort Weiterspielen oder Neues Spiel
   toTitle() { if (!this.g.save()) { this.toast('Speichern fehlgeschlagen – bleib lieber hier.', 'bad', 3000); return; } location.reload(); }
@@ -549,11 +611,36 @@ export class UI {
   // Nie zwei Fenster übereinander: ein neues Fenster schließt Shop und Inspektor. child: Unterfenster des Inspektors (Teile-Auswahl, Umzug) –
   // der Inspektor wartet ausgeblendet und kommt beim Schließen zurück (Esc schließt genau das oberste Fenster).
   openModal(node, cls = '', kind = null, child = false) {
+    const m = $('#modal'), card = m.querySelector('.modal-card');
+    const opened = m.classList.contains('hidden'), current = document.activeElement;
+    if (opened || (!card.contains(current) && current !== document.body)) this.modalOpener = focusTarget(current);
+    let previous;
+    if (!opened && this.modalKind === kind && card.contains(current)) previous = focusTarget(current);
+    else if (!opened && this.modalParent?.kind === kind) {
+      previous = this.modalParent.focus;
+      this.modalParent = null;
+    } else if (!opened && card.contains(current)) this.modalParent = { kind: this.modalKind, focus: focusTarget(current) };
     document.getElementById('lvup')?.remove();
     if (document.body.classList.contains('show-build')) document.body.classList.remove('show-build');
     const sub = child && !!this.inspUid; if (this.inspUid) { if (sub) $('#inspector').classList.add('hidden'); else this.closeInspector(); }
     this.modalBack = sub ? 'insp' : kind === 'phone' && this.modalKind === 'phone' && this.modalBack === 'company' ? 'company' : null; // Handy aus der Bude: Reiterwechsel im Handy bleibt dieselbe Ebene (Esc → Bude)
-    this.openUI(); const m = $('#modal'); m.classList.remove('hidden'); const card = m.querySelector('.modal-card'); card.className = 'modal-card ' + cls; card.classList.toggle('device-card', child); card.scrollTop = 0; /* neues Fenster beginnt oben (reCompany stellt die Position selbst wieder her) */ const b = m.querySelector('.modal-body'); b.innerHTML = ''; b.append(node); this.modalKind = kind; document.body.dataset.modal = kind || ''; this.dock(); this.fitModal(); }
+    this.openUI();
+    m.classList.remove('hidden');
+    card.className = 'modal-card ' + cls;
+    const widths = { phone: 'w-s', event: 'w-s', config: 'w-l', ranking: 'w-l', skills: 'w-xl', breakerbox: 'w-m' };
+    if (!card.matches('.w-s, .w-m, .w-l, .w-xl')) card.classList.add(widths[kind] || (card.classList.contains('narrow') ? 'w-m' : 'w-l'));
+    card.classList.toggle('device-card', child);
+    card.scrollTop = 0;
+    card.querySelector('.modal-body').replaceChildren(node);
+    const title = node.querySelector('h2, .ch, .tk-n b, .lt-h');
+    card.setAttribute('aria-label', title?.textContent.trim() || document.title);
+    this.modalKind = kind;
+    document.body.dataset.modal = kind || '';
+    this.dock();
+    this.fitModal();
+    previous?.();
+    if (!previous || !card.contains(document.activeElement)) (controls(node)[0] || controls(card)[0] || card).focus({ preventScroll: true });
+  }
   // Großes Fenster und Kontostand oben links nie übereinander (1366×768: „Meine Bude“ unter der BTC-Zeile): das Fenster rutscht unter die Anzeige
   // und scrollt dann; reicht der Platz dafür nicht, tritt die Anzeige zurück. Gilt für jedes Fenster in #modal, nicht nur für eins.
   fitModal() {
@@ -563,13 +650,36 @@ export class UI {
     const scale = uiSkala(), x0 = card.offsetLeft, x1 = x0 + card.offsetWidth, y0 = card.offsetTop, y1 = y0 + card.offsetHeight; let b = 0; // offset*: ohne die Einblend-Animation (transform)
     for (const e of document.querySelectorAll('#top .stat')) { const q = e.getBoundingClientRect(); if (q.width && q.height && getComputedStyle(e).visibility !== 'hidden' && q.right / scale > x0 && q.left / scale < x1 && q.bottom / scale > y0 && q.top / scale < y1) b = Math.max(b, q.bottom / scale); }
     if (b) {
-      const top = Math.ceil(b + 12), room = innerHeight / scale - top - Math.max(12, parseFloat(getComputedStyle(m).paddingBottom) || 0);
+      const edge = parseFloat(getComputedStyle(m).paddingBottom);
+      const top = Math.ceil(b + edge), room = innerHeight / scale - top - edge;
       if (room >= Math.min(card.offsetHeight, 420)) { m.style.paddingTop = `${top}px`; if (room < card.offsetHeight) card.style.maxHeight = `${Math.floor(room)}px`; }
       else document.body.classList.add('modal-hud-off');
     }
     card.scrollTop = st; // kurzes Zurücksetzen beim Messen verschiebt die Scroll-Position nicht
   }
-  closeModal() { const wasEvent = this.modalKind === 'event', back = this.modalBack; this.modalBack = null; if (back === 'insp' && this.inspUid) $('#inspector').classList.remove('hidden'); $('#modal').classList.add('hidden'); this.modalKind = null; document.body.dataset.modal = ''; this.dock(); const cb = this.onModalClose; this.onModalClose = null; cb?.(); if (wasEvent && this.g.s.ev?.open) this.evSnooze = this.g.s.ev.open.key; else if (this.g.s.ev?.open) setTimeout(() => this.tryEvent(), 500); this.evPill(); if (!this.inspUid && !document.body.classList.contains('show-build') && $('#modal').classList.contains('hidden') && (this.w.mode === 'ui')) this.w.setMode('play'); }
+  closeModal() {
+    const wasEvent = this.modalKind === 'event', back = this.modalBack;
+    this.modalBack = null;
+    if (back === 'insp' && this.inspUid) $('#inspector').classList.remove('hidden');
+    $('#modal').classList.add('hidden');
+    this.modalKind = null;
+    document.body.dataset.modal = '';
+    this.dock();
+    const cb = this.onModalClose;
+    this.onModalClose = null;
+    cb?.();
+    if (wasEvent && this.g.s.ev?.open) this.evSnooze = this.g.s.ev.open.key;
+    else if (this.g.s.ev?.open) setTimeout(() => this.tryEvent(), 500);
+    this.evPill();
+    if (!this.inspUid && !document.body.classList.contains('show-build') && $('#modal').classList.contains('hidden') && this.w.mode === 'ui') this.w.setMode('play');
+    this.restoreModalFocus();
+  }
+  restoreModalFocus() {
+    if (!$('#modal').classList.contains('hidden')) return;
+    this.modalOpener?.();
+    this.modalOpener = null;
+    this.modalParent = null;
+  }
   story(title, html, btn = 'Los geht’s') {
     const n = h(`<div class="story"><div class="ch">${esc(title)}</div><p>${html}</p><div class="row" style="justify-content:flex-end"><button class="btn primary">${btn}</button></div></div>`);
     n.querySelector('button').onclick = () => this.closeModal();

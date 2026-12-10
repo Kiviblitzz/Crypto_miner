@@ -144,7 +144,7 @@ body.mk-win:not(.at-monitor) #toasts {
   z-index: 4;
   border: 1px solid #ffffff24;
   border-radius: 12px;
-  background: rgba(18, 20, 24, .92);
+  background: var(--glass);
   color: #fff;
   font-size: 13px;
   font-variant-numeric: tabular-nums;

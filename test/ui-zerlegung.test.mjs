@@ -1,9 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { registerHooks } from 'node:module';
-import postcss from 'postcss';
 import { parseAst } from 'rollup/parseAst';
 
 const read = (path) => readFileSync(new URL('../' + path, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
@@ -73,37 +71,6 @@ test('Alle bisherigen UI-Methoden sind genau einmal definiert und am Prototyp er
 });
 
 // Quelle: git show e7ae9752912611b333b4630f73d03e32e97d3c07:src/style.css.
-// Jeder Eintrag ist ein vollständiger Originalblock. Dadurch zählen auch identische Kopien,
-// die Selektorliste, alle Deklarationen und der komplette Inhalt jeder @-Regel.
-function cssRules(name) {
-  const css = read(name === 'style' ? 'src/style.css' : `src/ui/${name}.css`);
-  return postcss.parse(css).nodes.filter(node => node.type !== 'comment')
-    .map(node => css.slice(node.source.start.offset, node.source.end.offset));
-}
-
-const digest = rules => createHash('sha256').update(JSON.stringify(rules)).digest('hex');
-const originalOrder = {
-  style: '14005273eb64fdcbea4bbb86150d59e5ac931f11664f8dd35b00369ca19d547a',
-  hud: 'f0c0375491b4d873a3787dc3ee9442afa135fb5039e101d56595e3f9330b8787',
-  shop: 'cab8a44c242c1458d1ef026057453e2b615bcd63c5f67723ad1de915210bb284',
-  nachrichten: '77a09f65adb3acda7f3812a606a718699a93c6aa85605bdb51c2d740a4bf9b43',
-  inspektor: 'd55b2ab0ec4465153e6605dbd9f29003bf8944aea6c64f0d55f3738ee47ab35b',
-  bude: 'ae96aecb3dd4f189a17182cf1ef41906f89ac12c7154f1eb993c6dc496f2ecbc',
-  baum: '5eb1b4693743c6531d220095275b860f7c2e0ef5119343e0c9b636df967c14b1',
-  menue: 'd44ec465e4853a44d3602b00c48b37e518eba9404e26373cff12812db22901f7',
-};
-
-test('Alle 1713 CSS-Blöcke einschließlich Media-Queries und Keyframes sind wortgleich vorhanden', () => {
-  const rules = ['style', ...windows].flatMap(cssRules);
-  assert.equal(rules.length, 1713);
-  assert.equal(digest(rules.sort()), 'e0fcbe46dfb3aca9787c71e0bbe98e3e84eb7a76f8cd5caee326cb682b894607');
-});
-
-test('Jede CSS-Datei enthält ihre Blöcke in der Reihenfolge des Originals', () => {
-  for (const [file, hash] of Object.entries(originalOrder)) {
-    assert.equal(digest(cssRules(file)), hash, file + '.css');
-  }
-});
 
 test('Die Fenster-Stylesheets laden zwischen Basis und Skala in fester Reihenfolge', () => {
   const links = [...read('index.html').matchAll(/<link\b[^>]*\brel="stylesheet"[^>]*\bhref="([^"]+)"/g)];

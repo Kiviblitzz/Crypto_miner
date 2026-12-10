@@ -29,7 +29,7 @@ body:has(#pause:not(.hidden)) #top, body:has(#pause:not(.hidden)) #goals, body:h
 @keyframes omBob { 0%, 100% { transform: translate(-50%, 0); } 50% { transform: translate(-50%, -5px); } }
 #xpbox .xi { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; background: rgba(255,176,0,.2); color: var(--acc); }
 @keyframes xpUp { 0% { opacity: 0; transform: translateY(12px) scale(.9); } 12% { opacity: 1; transform: translateY(0) scale(1); } 75% { opacity: 1; transform: translateY(-14px); } 100% { opacity: 0; transform: translateY(-26px); } }
-#lvup .lv-ic { width: 64px; height: 64px; margin: -52px auto 8px; border-radius: 50%; display: grid; place-items: center; background: linear-gradient(180deg, #ffd25c, #ffb000); color: #4a2a00; box-shadow: 0 4px 0 #a66313, 0 10px 20px rgba(0,0,0,.35); }
+#lvup .lv-ic { width: 64px; height: 64px; margin: -52px auto 8px; border-radius: 50%; display: grid; place-items: center; background: var(--accent); color: #4a2a00; box-shadow: 0 4px 0 #a66313, 0 10px 20px rgba(0,0,0,.35); }
 #lvup .lv-t1 { font: 700 12px var(--font); letter-spacing: .12em; text-transform: uppercase; color: var(--acc); }
 #lvup .lv-t2 { font: 700 26px var(--font-fun); color: var(--text); margin-top: 2px; }
 #lvup .lv-t3 { font: 600 15px var(--font); color: var(--text2); margin-top: 4px; }
@@ -104,8 +104,8 @@ body[data-modal="market"] :is(#st-cash, #st-profit, #st-wallet) { visibility: hi
 @media (min-width: 721px) {
   #st-cash .v { font-size: 32px !important; }
   #goals, body.has-wallet #goals { top: max(126px, calc(var(--notice-top, 120px) / var(--ui-skala, 1) + 10px)) !important; }
-  #rbox { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; position: absolute; top: -4px; right: -4px; padding: 10px 12px; border-radius: 16px; background: rgba(38,28,22,.62); backdrop-filter: blur(10px); box-shadow: 0 4px 14px rgba(0,0,0,.2); }
-  #rbox > #date, #rbox > #st-btc, #rbox > #speed { position: static !important; grid-area: auto !important; margin: 0 !important; background: none !important; box-shadow: none !important; backdrop-filter: none !important; padding: 0 !important; }
+  #rbox { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; position: absolute; top: -4px; right: -4px; padding: 10px 12px; border-radius: 16px; background: rgba(38,28,22,.62); box-shadow: 0 4px 14px rgba(0,0,0,.2); }
+  #rbox > #date, #rbox > #st-btc, #rbox > #speed { position: static !important; grid-area: auto !important; margin: 0 !important; background: none !important; box-shadow: none !important; padding: 0 !important; }
   #rbox > #st-btc { display: flex !important; }
 }
 #goals .goal.wait > div:last-child, #goals .goal.bonus > div:last-child { display: block !important; white-space: normal !important; }
@@ -192,7 +192,7 @@ body.cine #msgmark, body:has(#modal:not(.hidden)) #msgmark { display: none !impo
 #st-wallet.rise .wrate, #st-profit.rise .v { display: inline-block; animation: riseglow 1.5s ease-out; }
 @keyframes riseglow { 0% { transform: scale(1); } 18% { transform: scale(1.10); text-shadow: 0 0 10px rgba(61, 220, 132, .42); } 100% { transform: scale(1); } }
 #st-wallet .wrate { transform-origin: left center; }
-.hcard { position: fixed; left: 50%; bottom: 118px; transform: translateX(-50%); z-index: 34; min-width: 300px; max-width: min(560px, calc(100vw - 40px)); padding: 14px 22px 15px; border-radius: 18px; background: var(--glass-strong); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); box-shadow: var(--soft); text-align: center; animation: hcin .35s cubic-bezier(.2,.7,.2,1); transition: opacity .45s, transform .45s; }
+.hcard { position: fixed; left: 50%; bottom: 118px; transform: translateX(-50%); z-index: 34; min-width: 300px; max-width: min(560px, calc(100vw - 40px)); padding: 14px 22px 15px; border-radius: 18px; background: var(--glass-strong); box-shadow: var(--soft); text-align: center; animation: hcin .35s cubic-bezier(.2,.7,.2,1); transition: opacity .45s, transform .45s; }
 .hcard.out { opacity: 0; transform: translate(-50%, 12px); }
 @keyframes hcin { from { opacity: 0; transform: translate(-50%, 16px); } to { opacity: 1; transform: translate(-50%, 0); } }
 .hcard .hc-k { font: 700 12px var(--font); letter-spacing: .6px; color: var(--acc); }
@@ -221,7 +221,6 @@ body[data-modal="intro"] .hcard, body:has(#pause:not(.hidden)) .hcard, .hcard.wa
 #objmark .om-in::after { border-top-color: var(--glass); }
 #msgmark svg, #pausetag { color: var(--accent-hover); }
 #keys span { color: var(--text2); }
-#dock button { backdrop-filter: none; -webkit-backdrop-filter: none; }
 #dock button.on { box-shadow: inset 0 0 0 1px var(--acc-line) !important; color: var(--accent-hover) !important; }
 #goals .goal.done .ck { background: var(--good); border-color: var(--good); color: var(--ink); }
 #goals .goal.block .ck { background: var(--bad) !important; border-color: var(--bad) !important; box-shadow: 0 0 0 3px var(--bad-soft) !important; }
@@ -251,10 +250,7 @@ body.aiming #crosshair { background-color: var(--accent); box-shadow: 0 0 0 2px 
 @media (min-width: 721px) {
   #rbox { background: var(--glass-raised); border-radius: var(--r-md); box-shadow: var(--hl), var(--sh-1); }
   #top :is(#st-profit, #st-wallet) { background: var(--glass-raised); border-radius: var(--r-sm); }
-  #rbox, #sites .site, #keys, #prompt, #objmark .om-in, body[data-mode="ui"] #dock { backdrop-filter: var(--blur); }
 }
-#goals .goal, .toast, .featcard, .hcard, #hint, #clickhint { backdrop-filter: var(--blur); }
-#goals .goal, .toast, .hcard { -webkit-backdrop-filter: var(--blur); }
 body:is([data-modal="skills"], [data-modal="market"], .mk-win, .at-monitor, .show-build, .settings-open) #toasts .location-toast { display: none; }
 body.lowfx :is(#st-cash.flash .v, #st-wallet.bump .v, #st-wallet.rise .wrate, #st-profit.rise .v) { text-shadow: none !important; }
 
@@ -272,7 +268,6 @@ body.lowfx :is(#st-cash.flash .v, #st-wallet.bump .v, #st-wallet.rise .wrate, #s
   padding: 6px 12px;
   border-radius: var(--r-md);
   background: var(--glass-raised);
-  backdrop-filter: var(--blur);
   color: var(--text);
   box-shadow: inset 0 0 0 1px var(--alarm-status, var(--line)), var(--sh-1);
   font: 700 13px/1.35 var(--font-ui);

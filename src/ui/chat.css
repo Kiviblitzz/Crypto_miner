@@ -1,5 +1,5 @@
 /* Chats (src/ui/chat.js): Messenger wie um 2010 – Liste mit Gesichtern, Verlauf mit Sprechblasen. Maße in em (am Monitor wächst die Schrift mit). */
-.chat { --ch-them: #2a2b31; --ch-me: #2f6a47; --ch-line: rgba(255, 255, 255, .07); --ch-dim: #a99f93; --ch-text: #f5efe6; --ch-gold: #f0b54a;
+.chat { --ch-them: var(--bubble-them); --ch-me: var(--bubble-me); --ch-line: rgba(255, 255, 255, .07); --ch-dim: var(--dim); --ch-text: var(--text); --ch-gold: var(--accent);
   color: var(--ch-text); font-family: var(--font); line-height: 1.35; text-align: left; box-sizing: border-box; }
 .chat button { font: inherit; color: inherit; border: 0; background: none; cursor: pointer; margin: 0; text-align: left; -webkit-tap-highlight-color: transparent; }
 .chat-list { display: flex; flex-direction: column; gap: .2em; padding: .9em 1em 1.2em; }
