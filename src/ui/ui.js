@@ -23,7 +23,7 @@ import { Tipps } from './tipps.js'; // Tipps beim ersten Mal, Hilfe in der Pause
 import { jobRows, jobsPane, jobList } from './jobs.js'; // Aufträge (game.jobs): Zeilen unterm Ziel, Logbuch-Reiter
 import { geraeteSecs, geraeteStats, lentSec, stockFrom } from './geraete.js'; // Pool/Solo, Vermieten, Dual-Mining, Heizungs-Miner
 import { stromRows, stromSec, stromCool, stromHydro, stromInsp, stromBadge } from './strom.js'; // Stromtarif, Elektrik mit Opa, Sensoren, Fensterabluft, Hydro-Kühlkreislauf
-import { initBetrieb, updateBetriebHUD, betriebCompany, betriebInspect } from './betrieb.js';
+import { initBetrieb, updateBetriebHUD, betriebCompany, betriebInspect, openBreakerBox } from './betrieb.js';
 import { ekTop, ekCat, ekUsedOk, ekUsedView, ekDevRow, ekTplBox, ekCfgSave, ekLastBuild, ekStockCard } from './einkauf.js'; // Lager, Vorbestellen, Gebrauchtmarkt, Serie, FPGA-Bausatz
 
 const $ = (s) => document.querySelector(s);
@@ -95,7 +95,7 @@ function faceSvg(who) {
 export class UI {
   constructor(game, world) {
     this.g = game; this.w = world; this.cat = 'rigs'; this.marketCoin = 'BTC'; this.lastBuildDay = -1;
-    initBetrieb(this);
+    initBetrieb({ g: game, sites: () => this.sites(), audio: { alarm: kind => this.audio?.alarm(kind) } });
     this.mk = new Market(this); // Browser „Shop | Börse“ (market.js): Fenster und PC-Monitor
     this.dock(); this.speedBar();
     this.tipps = new Tipps(this, SPEEDS);
@@ -106,6 +106,7 @@ export class UI {
     world.onPlaceWhy = (why, click) => { this.placeWhyTxt = why || null; this.drawHint(); if (click && why) { const e = $('#hint'); e.classList.remove('nope'); void e.offsetWidth; e.classList.add('nope'); this.audio?.bad?.(); } }; // roter Platz: Grund in der Hinweiszeile, Klick darauf rüttelt sie
     world.onAim = (aim) => { document.body.classList.toggle('aiming', !!aim); this.prompt(aim); };
     world.onInteract = (uid) => this.openInspector(uid);
+    world.onPlaceInfo = () => this.modeHint();
     world.onDoor = (door) => this.travel(door);
     world.onParcel = (id) => this.pickParcel(id); // Paket vor der Wohnungstür aufheben (die Welt zeigt die Kartons: world.syncParcels)
     world.onProp = (p) => this.useProp(p);
@@ -812,12 +813,13 @@ export class UI {
       const build = o.type === 'tower' && o.parts && !this.g.s.flags.miningStarted, first = this.g.isFirstPc(o), need = first ? this.g.firstNeed().length : 4, miss = build ? (first ? this.g.firstMissing(o) : this.g.pcMissing(o)).length : 0;
       const gp = !build && def.kind === 'rig' && o.parts?.mobo && o.parts.gpus.length < this.g.rigGpuCap(o) ? this.g.bagList('gpu') : []; // passende Karte im Lager und ein Platz frei: „Grafikkarte einbauen“ wie in der Ziel-Zeile
       const gpOk = gp.length && gp.some((b) => !this.g.psuWhy(o, b.id));
-      if (gp.length) { html = `${kbd('use')}Grafikkarte einbauen${gpOk ? '' : '<div class="st">Netzteil zu schwach</div>'}`; el.innerHTML = html; el.classList.remove('hidden'); return; }
+      if (gp.length) { html = `${kbd('use')}Grafikkarte einbauen${gpOk ? '' : '<div class="st">Netzteil zu schwach</div>'}`; el.innerHTML = this.w.betrieb.prompt(aim, html); el.classList.remove('hidden'); return; }
       html = build ? `${kbd('use')}${miss ? 'Teile einbauen' : 'PC einschalten'}<div class="st">${need - miss} von ${need} Teilen eingebaut</div>` : `${kbd('use')}${esc(o.type === 'tower' ? (this.g.facObjects('kinder').find((x) => x.type === 'tower')?.uid === o.uid ? 'Dein PC' : 'Mining-PC') : (def.short || def.name.replace(/[-‑]Gehäuse|\s*\(.*\)/g, '')))}${st ? `<div class="st">${st}</div>` : line ? `<div class="ln">${line}</div>` : ''}`;
     }
-    el.innerHTML = html; el.classList.remove('hidden');
+    el.innerHTML = this.w.betrieb.prompt(aim, html); el.classList.remove('hidden');
   }
   useProp(p) {
+    if (p.action === 'breaker') { openBreakerBox(this, this.w.facId); return; }
     if (p.action === 'talk') { this.talk(p.who); return; }
     if (p.action === 'papaRig') { papaRig(this); return; } // Papas Miner auf der Werkbank
     if (p.action === 'crate') { this.placeFromStock(p.key); return; } // Umzugskiste auspacken
@@ -2091,7 +2093,7 @@ export class UI {
   hint(text) { this.hintBase = text || ''; this.drawHint(); }
   drawHint() { const e = $('#hint'); if (!e) return; const t = this.hintBase || '', why = this.hintKind === 'place' ? this.placeWhyTxt : null; if (!t && !why) { e.classList.add('hidden'); return; } e.innerHTML = `${why ? `<b class="hint-why">${esc(why)}</b>${t ? ' · ' : ''}` : ''}${esc(t)}`; e.classList.remove('hidden'); }
   // Hinweis unten für Karte bzw. Platzieren – Tasten nach der Belegung (refreshKeys zeichnet neu)
-  modeHint() { this.hint(this.hintKind === 'empire' ? `Ziehen = drehen · Rad = Zoom · ${K('map')} = zurück` : this.hintKind === 'place' ? `Klick = setzen · ${K('rotate')} = drehen · Rechtsklick/Esc = abbrechen` : null); }
+  modeHint() { this.hint(this.hintKind === 'empire' ? `Ziehen = drehen · Rad = Zoom · ${K('map')} = zurück` : this.hintKind === 'place' ? this.w.betrieb.placeHint() : null); }
 
   // ---------- Kern-Kreislauf: Belegung, Fertig-PCs, Bausätze, Teile-Lager, Einbau ----------
   // Windows-Lizenz, die ein Bausatz hier noch kostet (ohne Linux und ohne Automatik) – gehört in die Amortisation

@@ -40,6 +40,41 @@ test('Figur hat drei Meshstufen, einen Skin und benannte Anbauteile', async () =
   assert.ok(bounds.max[1] >= 1.70 && bounds.max[1] <= 1.80, 'Körperhöhe');
 });
 
+test('Nahstufe hat geometrische Augen und behält Höhe und Hand-Slot', async () => {
+  const file = await readFile(datei);
+  const gltf = JSON.parse(file.toString('utf8', 20, 20 + file.readUInt32LE(12)));
+  const node = name => gltf.nodes.find(n => n.name === name);
+  const body = gltf.meshes[node('koerper').mesh];
+  for (const name of ['figur_haut', 'figur_hose', 'figur_schuh']) {
+    const detail = body.primitives.find(p => gltf.materials[p.material].name === name);
+    assert.ok(detail?.attributes.COLOR_0 !== undefined, name);
+  }
+  const slot = node('slot_hand_r');
+  assert.ok(new Vector3(...slot.translation).distanceTo(new Vector3(0, .051662, 0)) < .00001);
+  const person = (await checkAssets()).find(model => model.name === 'person');
+  const height = person.bounds.max[1] - person.bounds.min[1];
+  assert.ok(Math.abs(height / 1.782 - 1) <= .02, height);
+  assert.ok(person.triangles[0] <= 9000);
+  assert.deepEqual(person.triangles.slice(1), [1908, 594]);
+
+  const data = file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength);
+  const { scene } = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parseAsync(data, '');
+  const eyes = scene.getObjectByName('koerper').children.find(mesh =>
+    mesh.material.name === 'figur_streifen');
+  assert.ok(eyes?.isSkinnedMesh && !eyes.material.map);
+  const { position, color, skinIndex } = eyes.geometry.attributes;
+  for (const side of [-1, 1]) {
+    let white = 0, dark = 0;
+    for (let i = 0; i < color.count; i++) {
+      if (side * position.getX(i) <= 0) continue;
+      assert.equal(eyes.skeleton.bones[skinIndex.getX(i)].name, 'head');
+      if (color.getX(i) > .85) white++;
+      if (color.getX(i) < .15) dark++;
+    }
+    assert.ok(white > 0 && dark > 0, 'Augenweiß und Iris auf Seite ' + side);
+  }
+});
+
 test('Figurenclips laufen nahtlos und die Beine schwingen gegengleich', async () => {
   const file = await readFile(datei);
   const data = file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength);
@@ -48,6 +83,7 @@ test('Figurenclips laufen nahtlos und die Beine schwingen gegengleich', async ()
   assert.deepEqual(animations.map(clip => clip.name).sort(), Object.keys(seconds).sort());
   for (const clip of animations) {
     assert.ok(Math.abs(clip.duration - seconds[clip.name]) <= .05, clip.name);
+    assert.ok(Math.abs(clip.duration - seconds[clip.name]) < .00001, clip.name);
     for (const track of clip.tracks) {
       const size = track.getValueSize();
       const first = track.values.slice(0, size);

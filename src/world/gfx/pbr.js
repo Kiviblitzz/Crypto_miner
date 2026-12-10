@@ -47,8 +47,8 @@ const relief = {
   brick(u,v,n,f) { return edge(v*8)<0.054 || edge(u*4 + Math.floor(v*8)*0.5)<0.026 ? 0.10+0.1*f : 0.53+0.23*n+0.12*f; },
   corrugated(u,v,n,f) { return 0.5+0.38*wave(u*12)+0.04*f; },
   carpet(u,v,n,f) { return 0.25+0.28*f+0.13*n+0.12*Math.abs(wave(u*64)*wave(v*72)); },
-  alu(u,v,n,f) { return 0.48+0.085*wave(v*81+n*0.25)+0.055*wave(v*49)+0.04*f; },
-  painted(u,v,n,f) { const rim=Math.min(edge(u),edge(v)); return rim<0.015*n && f>0.42 ? 0.18 : 0.57+0.07*f; },
+  alu(u,v,n,f) { return 0.50+0.018*wave(v*64+n*0.15)+0.008*f; },
+  painted(u,v,n,f) { return 0.55+0.024*f; },
   steel(u,v,n,f) { return 0.46+0.16*f+0.09*n; },
   plastic(u,v,n,f) { return 0.5+0.095*f+0.04*n; },
   gloss(u,v,n,f) { return 0.53+0.023*f+0.025*n; },
@@ -63,17 +63,17 @@ export function surfacePixels(kind, size) {
   const random = seeded(kind), broad = noiseLayer(7, random), fine = noiseLayer(73, random);
   const height = new Float32Array(size*size), color = new Uint8Array(size*size*4), roughness = new Uint8Array(color.length);
   const pattern = relief[kind];
+  const smooth = ['alu','steel','painted','plastic','gloss'].includes(kind);
   for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
     const u = (x+0.5)/size, v = (y+0.5)/size, n = broad(u,v), f = fine(u,v);
     const p = y*size+x, i = p*4, h = height[p] = pattern(u,v,n,f);
-    const worn = kind === 'painted' && h < 0.3;
     const value = Math.min(255, Math.max(34, 178 + h*82 + (n-0.5)*22 + (f-0.5)*12));
     // Raufaser hat fast einfarbigen Anstrich. Das Streiflicht zeichnet die Körnung.
-    const shade = kind === 'plaster' ? 234 + (value-222)*0.22 : kind === 'perforated' && h < 0.1 ? 66 : value;
+    const shade = smooth ? 249 + 5*n : kind === 'plaster' ? 234 + (value-222)*0.22 : kind === 'perforated' && h < 0.1 ? 66 : value;
     color[i] = color[i+1] = color[i+2] = shade; color[i+3] = 255;
-    roughness[i] = worn ? 255 : shade;
-    roughness[i+1] = Math.min(255, 207 + f*28 + n*18 - (worn ? 64 : 0));
-    roughness[i+2] = worn || kind === 'pcb' && h > 0.8 || kind === 'brick' && h < 0.22 ? 255 : 0; roughness[i+3] = 255;
+    roughness[i] = shade;
+    roughness[i+1] = smooth ? 246 + 5*f + 4*n : Math.min(255, 207 + f*28 + n*18);
+    roughness[i+2] = kind === 'pcb' && h > 0.8 || kind === 'brick' && h < 0.22 ? 255 : 0; roughness[i+3] = 255;
   }
   return { color, normal: heightToNormal(height, size, size / 96), roughness };
 }

@@ -6,9 +6,11 @@
 //  3. Erklärungen an den Zahlen oben (Maus drüber): Kontostand, Gewinn/Tag, Bitcoin-Bestand, Kurs, Vermögen, Hashrate, Datum/Tempo.
 // Gesehen-Stand im Spielstand (s.tipps, alte Stände werden beim ersten Blick übernommen), „Tipps aus“ fürs ganze Gerät (Datei 'tipps').
 import { TIPPS, TIPP, TIPP_PRIO, TIPP_THEMEN } from '../data/tipps.js';
-import { kbd, is as keyIs, ACTION } from '../keys.js';
+import { kbd, is as keyIs, keyLabel, ACTION } from '../keys.js';
 import { fmtUSD, fmtNum, fmtCoin, fmtHash, fmtDate } from '../sim/game.js';
 import { FACILITY, START_DAY } from '../data/world.js';
+import { PLACEABLE } from '../data/hardware.js';
+import { carryKg } from '../world/betrieb3d.js';
 import { ALGO_LABEL } from '../data/coins.js';
 import { siteIn } from '../data/bills.js';
 import { inHeatwave } from '../data/history.js';
@@ -22,7 +24,7 @@ const esc = (t) => String(t ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<
 const safe = (f, d = false) => { try { return f(); } catch (e) { return d; } };
 const obj = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
 const FILE = 'tipps';
-const URGENT = new Set(['sicherung', 'hitze', 'kaputt']); // dürfen kurz nach einem anderen Tipp kommen
+const URGENT = new Set(['schalter', 'abschaltung', 'instabil', 'kaputt', 'kreisvoll', 'bremse', 'hitze']); // dürfen kurz nach einem anderen Tipp kommen
 const GAP = 60, GAP_URGENT = 8, START = 8; // Sekunden: Abstand zwischen zwei Tipps, Ruhe nach dem Laden
 const BULB = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.6 10.8c.7.6 1.1 1.3 1.1 2.2h5c0-.9.4-1.6 1.1-2.2A6 6 0 0 0 12 3z"/></svg>';
 
@@ -33,6 +35,19 @@ export class Tipps {
     this.held = {}; this.lastS = null; this.card = null; this.cardId = null; this.vis = 0; this.dur = 0; this.lastEnd = -1e9; this.startAt = performance.now();
     this.win = { since: 0, closedAt: -1e9 }; this.wasSleeping = false; this.help = null;
     this.off = !!safe(() => JSON.parse(platform.read(FILE) || '{}').off);
+    const g = ui.g;
+    g.on('incident', (e) => {
+      const s = g.s;
+      if (s.speed <= 3 || s.flags?.noBrake || e.fac !== s.current || !g.incidentNeedsHand(e)) return;
+      // main.js bremst im nächsten Listener desselben Ereignisses.
+      queueMicrotask(() => { if (g.s === s && s.speed === 3) this.st().did.braked = 1; });
+    });
+    g.on('incidentDone', (e) => {
+      const s = g.s, f = s.fac[e.fac], b = f?.breakers?.[e.ck];
+      // Im Kasten-Fenster steht die Simulation. Außerhalb davon wird nur vor Ort von Hand zurückgelegt.
+      const vonHand = ui.modalKind === 'breakerbox' || (e.fac === s.current && !f?.lastw);
+      if (e.kind === 'breaker' && vonHand && b?.h === 0.6 && !b.tripped) this.st().did.resetBreaker = 1;
+    });
     window.addEventListener('keydown', (e) => this.onKey(e), true); // vor main.js: Esc/Enter gehören zuerst der Karte
     setInterval(() => { try { this.tick(); } catch (e) { console.warn('Tipps:', e); } }, 1000);
     this.pauseButton();
@@ -46,10 +61,11 @@ export class Tipps {
   // ---------- Stand im Spielstand ----------
   st() { const s = this.ui.g?.s; if (!s) return null; if (s !== this.lastS) this.attach(s); return s.tipps; }
   attach(s) {
-    this.lastS = s; this.held = {}; this.closeCard(true); this.startAt = performance.now(); this.wasSleeping = false;
+    this.lastS = s; this.held = {}; this.overload = null; this.closeCard(true); this.startAt = performance.now(); this.wasSleeping = false;
     const fresh = !s.tipps || typeof s.tipps !== 'object';
     const t = (s.tipps = fresh ? { v: 1, seen: {}, did: {} } : s.tipps);
     t.v = 1; t.seen = obj(t.seen); t.did = obj(t.did);
+    if (Number.isFinite(t.seen.sicherung)) t.seen.anschluss ??= t.seen.sicherung;
     for (const k of Object.keys(t.seen)) if (!TIPP[k] || !Number.isFinite(t.seen[k])) delete t.seen[k];
     if (fresh && (s.day || 0) - START_DAY > 30 && (s.flags?.miningStarted || !s.feat)) { t.did.fast = 1; t.did.sleeps = 2; } // alter Stand: wer so weit ist, kennt Vorspulen und Schlafen
     if (fresh) { const c = this.ctx(); for (const T of TIPPS) if (safe(() => T.kennt?.(c))) t.seen[T.id] = -(s.day || 1); } // Bekanntes still übernehmen (negativ = ohne Karte, steht trotzdem in der Hilfe)
@@ -58,13 +74,40 @@ export class Tipps {
   // ---------- Lage ----------
   ctx(help = false) {
     const ui = this.ui, g = ui.g, s = g.s, w = ui.w, t = obj(s.tipps), did = obj(t.did);
-    const sum = g.summary || {}; let hot = null, tripped = null, load = null, broken = false, robi = false;
+    const sum = g.summary || {}; let load = null, broken = false, robi = false, umgesteckt = false, gewartet = false;
     for (const id of s.unlocked || []) {
       const sm = sum[id], f = s.fac?.[id]; if (!sm || !f || f.mothball) continue;
-      if (sm.tripped && !tripped) tripped = id;
-      if (!sm.tripped && sm.temp > 38 && (!hot || sm.temp > hot.temp)) hot = { id, temp: sm.temp };
-      const kw = (sm.watt || 0) / 1000, cap = sm.capKw || 0; if (cap > 0 && !sm.tripped) { const share = kw / cap; if (!load || share > load.share) load = { id, kw, cap, share }; }
-      for (const o of f.objects || []) { if (o.broken || (Array.isArray(o.items) && o.items.some((i) => i?.b))) broken = true; if (o.type === 'robi') robi = true; }
+      const kw = (sm.watt || 0) / 1000, cap = sm.capKw || 0; if (cap > 0) { const share = kw / cap; if (!load || share > load.share) load = { id, kw, cap, share }; }
+      for (const o of f.objects || []) {
+        if (o.broken || (Array.isArray(o.items) && o.items.some((i) => i?.b))) broken = true;
+        if (o.type === 'robi') robi = true;
+        if (Number.isInteger(o.ck)) umgesteckt = true;
+        if (o.serv) gewartet = true;
+      }
+    }
+    const id = s.current, sm = sum[id], per = sm?.per, kreise = sm?.circuits || [];
+    const ueberlast = (k) => !k.tripped && k.r > 1;
+    const letzterKreis = this.overload?.fac === id && kreise[this.overload.ck];
+    const kreisvoll = sm?.tripped ? null : (letzterKreis && ueberlast(letzterKreis) ? letzterKreis : kreise.find(ueberlast))?.i ?? null;
+    const stufenZustand = new Set(), taste = (a) => !!ACTION[a] && keyLabel(a) !== '–';
+    let geraete = 0, einlassMax = 0, gedrosselt = false, staubMax = 0, unten = false, tragbar = false;
+    const aim = w.aim;
+    for (const o of s.fac?.[id]?.objects || []) {
+      const kind = PLACEABLE[o.type]?.kind;
+      if (o.uid === aim?.uid && aim.dist < 2.2) {
+        unten = (o.type === 'shelf' || o.type === 'rack') && !!o.items?.length;
+        tragbar = taste('carry') && carryKg(o) > 0;
+      }
+      if (kind !== 'rig' && kind !== 'device' && kind !== 'holder') continue;
+      geraete++;
+      const a = per?.get(o.uid);
+      if (!a) continue;
+      if (!sm.tripped && a.watt > 0 && a.units?.length) {
+        einlassMax = Math.max(einlassMax, a.tIn ?? 0);
+        if (a.thr < 1) gedrosselt = true;
+      }
+      staubMax = Math.max(staubMax, a.dust ?? 0);
+      if (a.st && a.st !== 'ok') stufenZustand.add(a.st);
     }
     const mx = ui.speedMax?.() || 1, lab = (v) => this.speeds.find((x) => x.v === v)?.l || `${v}`;
     const p1 = safe(() => g.price('BTC'), 0) || 0, p0 = safe(() => g.price('BTC', s.day - 7), 0) || p1;
@@ -79,7 +122,9 @@ export class Tipps {
       k: (a) => kbd(a),
       waitParcel: !!s.orders?.length && !s.parcels?.length, waitDate: !!$('#goals .goal.wait'),
       night: !(ui.tooEarly?.() ?? true), bedHere: !!bed, bett: bed?.label || 'Bett',
-      did, hot, tripped, load, broken, robi, jobs: jobList(g),
+      did, load, broken, robi, jobs: jobList(g),
+      kreise, kreisvoll, geraete, offen: (kind) => !!s.inc?.some((e) => e.open && e.fac === id && e.kind === kind),
+      einlassMax, gedrosselt, staubMax, stufenZustand, umgesteckt, gewartet, unten, tragbar, taste, datum: fmtDate,
       fee: safe(() => g.tradeFee(), 0) || 0,
       drop: p0 > 0 ? Math.max(0, 1 - p1 / p0) : 0, held: (safe(() => g.coinsHeld('BTC'), 0) || 0) * p1,
       billSoon: owed <= 0 && dl <= 4 && (safe(() => g.billEstimate(), 0) || 0) >= 1,
@@ -108,10 +153,13 @@ export class Tipps {
     const stop = !$('#modal')?.classList.contains('hidden') || !!ui.mk?.where; // Fenster, bei denen die Uhr steht
     if (stop) { if (!this.win.since) this.win.since = now; } else if (this.win.since) { if (now - this.win.since > 8000) this.win.closedAt = now; this.win.since = 0; }
     if ((s.speed || 0) >= 3) t.did.fast = 1;
+    if (ui.w.placing?.carried) t.did.carry = 1;
     if (ui.sleeping && !this.wasSleeping) t.did.sleeps = (t.did.sleeps || 0) + 1; this.wasSleeping = !!ui.sleeping;
     if (this.card) { this.cardTick(); return; }
     if (!$('#splash')?.classList.contains('hidden') || ui.paused || ui.w.mode === 'title') return; // Haltezeiten zählen nur im Spiel
-    const c = this.ctx(); if (c.tripped) t.did.trip = 1;
+    const c = this.ctx();
+    if (this.overload?.fac !== s.current || this.overload?.ck !== c.kreisvoll) delete this.held.kreisvoll;
+    this.overload = c.kreisvoll == null ? null : { fac: s.current, ck: c.kreisvoll };
     let pick = null;
     for (const id of TIPP_PRIO) {
       const T = TIPP[id]; if (!T || t.seen[id] != null) continue;
@@ -155,6 +203,9 @@ export class Tipps {
   escSoft() { return this.live() ? this.closeCard() : false; }
   onKey(e) {
     if (this.help && e.key === 'Escape' && !this.ui.settings?.isOpen?.()) { e.preventDefault(); e.stopImmediatePropagation(); this.helpOff(); return; } // Hilfe: Esc zurück in die Pause
+    if (!e.repeat && keyIs('crouch', e) && this.calm() && !e.target?.closest?.('input, textarea, select, [contenteditable="true"]')) {
+      const t = this.st(); if (t) t.did.crouch = 1;
+    }
     if (!this.card || e.repeat || !(e.key === 'Escape' || keyIs('tip', e)) || !this.live()) return;
     const tg = e.target; if (tg?.closest?.('input, textarea, select, [contenteditable="true"]')) return;
     e.preventDefault(); e.stopImmediatePropagation(); this.closeCard();
@@ -203,7 +254,7 @@ export class Tipps {
     const ui = this.ui, ok = (a) => !ui.keyOk || ui.keyOk(a), mx = ui.speedMax?.() || 1;
     const NAME = { sprint: 'Rennen (halten)', company: ui.budeName?.() || ACTION.company.name, rotate: 'Drehen beim Aufstellen' };
     const L = [[['fwd', 'left', 'back', 'right'].map((a) => kbd(a)).join(''), 'Laufen'], [kbd('sprint'), NAME.sprint], [kbd('use'), ACTION.use.name]];
-    for (const a of ['lamp', 'heat', 'goal', 'drop', 'rotate', 'phone', 'build', 'market', 'skills', 'company', 'ranking', 'map', 'speed', 'halt']) if (ok(a)) L.push([kbd(a), NAME[a] || ACTION[a].name]);
+    for (const a of ['crouch', 'lamp', 'heat', 'goal', 'drop', 'carry', 'rotate', 'phone', 'build', 'market', 'skills', 'company', 'ranking', 'map', 'speed', 'halt']) if (ACTION[a] && ok(a)) L.push([kbd(a), NAME[a] || ACTION[a].name]);
     if (mx > 2) L.push([`${kbd('sp1')}–${kbd('sp' + mx)}`, 'Tempo direkt']);
     L.push(['<kbd>Esc</kbd>', 'Menü, zurück']);
     return h(`<section class="hl-ctl"><h3>Steuerung</h3><div class="hl-keys">${L.map(([k, l]) => `<div class="hl-k"><span class="hk">${k}</span><span>${esc(l)}</span></div>`).join('')}</div></section>`);

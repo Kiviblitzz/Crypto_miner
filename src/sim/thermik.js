@@ -12,7 +12,29 @@ function index(f, x, z) {
 function face(f, o, sign) {
   const [dx, dz] = FRONT[(o.rot || 0) & 3], depth = PLACEABLE[o.type]?.size[1] ?? f.cell;
   const step = sign * (depth / 2 + f.cell / 2 - 1e-6);
-  return index(f, o.x + dx * step, o.z + dz * step);
+  const end = index(f, o.x + dx * step, o.z + dz * step);
+  if (!f.walls) return end;
+  // Steht der Vorhang direkt am Gehäuse, bleiben Einlass und Auslass davor.
+  let i = index(f, o.x, o.z);
+  const stride = sign * (dx + dz * f.nx);
+  while ((end - i) * stride > 0) {
+    const next = i + stride;
+    if (f.walls[Math.min(i, next)] & (dx ? 1 : 2)) break;
+    i = next;
+  }
+  return i;
+}
+function curtainEdges(f, o) {
+  const alongZ = (o.rot || 0) & 1, { cell, nx, nz } = f;
+  const edge = Math.round((alongZ ? o.x : o.z) / cell);
+  if (edge <= 0 || edge >= (alongZ ? nx : nz)) return;
+  const count = Math.max(1, Math.round(PLACEABLE.vorhang.size[0] / cell));
+  const start = Math.round((alongZ ? o.z : o.x) / cell - count / 2);
+  const walls = f.walls ||= new Uint8Array(nx * nz);
+  for (let j = Math.max(0, start); j < Math.min(start + count, alongZ ? nz : nx); j++) {
+    if (alongZ) walls[j * nx + edge - 1] |= 1;
+    else walls[(edge - 1) * nx + j] |= 2;
+  }
 }
 // Beim Aufstellen auch die Einlässe der Nachbarn frei halten.
 export function placementScore(f, o, intakes) {
@@ -44,6 +66,7 @@ export function solveField({ w, d, cell, baseCool, objects }) {
   const jets = Array(n);
   let heat = 0, cool = baseCool;
   for (const o of objects) {
+    if (o.type === 'vorhang') { curtainEdges(f, o); continue; }
     heat += o.heat || 0; cool += (o.cool || 0) * (o.type === 'fan' ? 0.3 : 1);
     const size = PLACEABLE[o.type]?.size || [cell, cell], sw = size[(o.rot || 0) & 1], sd = size[1 - ((o.rot || 0) & 1)];
     for (let z = Math.max(0, Math.ceil((o.z - sd / 2) / cell - 0.5)); z < nz && (z + 0.5) * cell < o.z + sd / 2; z++)
@@ -56,15 +79,17 @@ export function solveField({ w, d, cell, baseCool, objects }) {
   for (let i = 0; i < n; i++) {
     const x = i % nx, z = Math.floor(i / nx);
     g[i] = baseCool / 24 * (1 / n + ((x === 0 || x === nx - 1 || z === 0 || z === nz - 1) ? 1 / wall : 0));
-    if (x + 1 < nx) east[i] = mix * (solid[i] || solid[i + 1] ? 0.45 : 1);
-    if (z + 1 < nz) south[i] = mix * (solid[i] || solid[i + nx] ? 0.45 : 1);
+    if (x + 1 < nx && !(f.walls?.[i] & 1)) east[i] = mix * (solid[i] || solid[i + 1] ? 0.45 : 1);
+    if (z + 1 < nz && !(f.walls?.[i] & 2)) south[i] = mix * (solid[i] || solid[i + nx] ? 0.45 : 1);
   }
   function ray(i, dx, dz, steps, flow, sink) {
     const cells = [i];
     for (let j = 0; j < steps; j++) {
       const x = i % nx + dx, z = Math.floor(i / nx) + dz, k = z * nx + x;
       if (x < 0 || x >= nx || z < 0 || z >= nz || solid[k]) break;
-      (dx ? east : south)[Math.min(i, k)] += flow / (1 + j);
+      const edges = dx ? east : south, edge = Math.min(i, k);
+      if (!edges[edge]) break;
+      edges[edge] += flow / (1 + j);
       i = k; cells.push(i);
     }
     if (sink) for (const k of cells) g[k] += sink / cells.length;

@@ -30,3 +30,29 @@
 .betrieb-inspect { display: grid; gap: 8px; margin: 10px 0; }
 .betrieb-inspect > button { justify-self: start; }
 .betrieb-meters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+
+.heat-scale {
+  position: fixed;
+  right: 28px;
+  bottom: 76px;
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 10px 6px;
+  border: 1px solid #ffffff24;
+  border-radius: 12px;
+  background: rgba(18, 20, 24, .72);
+  color: #fff;
+  font-size: 13px;
+  pointer-events: none;
+}
+.heat-scale::before {
+  content: '';
+  position: absolute;
+  inset: 7px 10px auto;
+  height: 3px;
+  border-radius: 3px;
+  background: linear-gradient(90deg, #2b6cff calc(50% - var(--heat-half)), #ffc53d, #ff3b1f calc(50% + var(--heat-half)));
+}
+.heat-scale.isothermal::before { background: #ffc53d; }
+.heat-scale[hidden], body:not([data-mode="play"]) .heat-scale { display: none; }

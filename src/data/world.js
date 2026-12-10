@@ -65,6 +65,11 @@ const halvPlus = (s, g) => s.day >= toDay('2016-07-10') && s.day < toDay('2017-0
 const btcShare = (s, h, g) => { const own = h.algoHash('sha256'), net = g.netHash('BTC'); return own > 0 ? own / (net + own) : 0; };
 
 // Kapitel & Ziele (check bekommt den Spielzustand + Hilfsfunktionen)
+const BETRIEBSBONUS = [
+  { id: 'b2pflege', text: T`Alle Geräte über 80 % Zustand am Monatsende`, check: (s, h, g) => g.advancing && new Date(s.day * 864e5).getUTCDate() === 1 && g.fleetIntact(g.liveSites(), 80), reward: { xp: { hw: 25 }, text: T`Papa: „Hier schleift ja gar nichts mehr.“` } },
+  { id: 'b2schalter', streak: 7, text: T`Eine Woche ohne gefallenen Schalter`, check: (s, h, g) => s.unlocked.includes('keller') && g.jobDayOk({ kind: 'noTrip' }), reward: { xp: { hw: 30 }, text: T`Opa nickt. „Die Leitungen halten.“` } },
+  { id: 'b3einlass', text: T`Kein Einlass über 32 °C bei mindestens 15 kW`, check: (s, h, g) => g.liveSites().some((site) => g.summary?.[site]?.watt >= 15000 && g.jobDayOk({ kind: 'cool', site, arg: 32 })), reward: { xp: { hw: 50 }, text: T`Deniz: „So bleibt die Ansaugseite kühl.“` } },
+];
 export const CHAPTERS = [
   {
     title: 'Kapitel 1 – Die erste Bude', unlock: 'keller', minDate: '2011-01-01', site: 'kinder', // volle Wohnung: Herr Krause gibt den Hobbyraum im Keller sofort frei, sonst über die Feiertage
@@ -102,7 +107,7 @@ export const CHAPTERS = [
     ],
     waitText: 'Papas Untermieter Zweirad Öztürk zieht erst im Sommer 2012 aus der Werkstatt aus.', // Jahreszeit statt Monat: Schwer zieht 30 Tage später um (Game.chMinDate), die Zeile davor nennt den echten Monat
     bonus: [
-      { id: 'b2schalter', streak: 7, text: T`Eine Woche ohne gefallenen Schalter`, check: (s, h, g) => s.unlocked.includes('keller') && g.jobDayOk({ kind: 'noTrip' }), reward: { xp: { hw: 30 }, text: T`Opa nickt. „Die Leitungen halten.“` } },
+      ...BETRIEBSBONUS,
       { id: 'b2fuse', streak: 60, text: '60 Tage ohne Sicherungsausfall', check: (s, h, g) => s.unlocked.includes('keller') && g.jobDayOk({ kind: 'noTrip', site: 'keller' }) && (g.summary?.keller?.watt || 0) >= 3000, reward: { rel: { opa: 1 }, text: 'Opa: „Sauber verkabelt, Junge.“' } },
       { id: 'b2ltc', text: '50.000 Litecoin geschürft', check: (s) => (s.stats.coins?.LTC || 0) >= 5e4, progress: (s) => [s.stats.coins?.LTC || 0, 5e4, 'coin'], reward: { rel: { deniz: 1 }, xp: { mining: 60 }, text: 'Deniz hatte den richtigen Riecher' } },
       { id: 'b2cold', text: '100 Bitcoin in der Cold-Wallet', check: (s) => s.wallet.BTC.cold >= 100, progress: (s) => [s.wallet.BTC.cold, 100, 'coin'], reward: { rel: { mama: 1 }, text: 'Mama: „Endlich legst du mal was zurück.“' } },
@@ -127,7 +132,7 @@ export const CHAPTERS = [
     ],
     waitText: 'Die alte Halle in Lindental-Nord wird erst im Sommer 2015 frei – der Vormieter zieht später aus.',
     bonus: [
-      { id: 'b3einlass', text: T`Kein Einlass über 32 °C bei mindestens 15 kW`, check: (s, h, g) => Object.values(g.summary || {}).some((sm) => !sm.tripped && sm.rev > 0 && sm.watt >= 15000 && sm.tMax <= 32), reward: { xp: { hw: 50 }, text: T`Deniz: „So bleibt die Werkstatt kühl.“` } },
+      ...BETRIEBSBONUS,
       { id: 'b3cold', until: '2014-02-23', text: 'Hälfte der Coins in der Cold-Wallet', check: (s, h, g) => { const v = g.coinValue(); return v.all >= 1e4 && v.coldShare >= 0.5; }, reward: { rel: { papa: 1 }, text: 'Papa: „Wie früher bei der Sparkasse.“' } },
       { id: 'b3top', until: '2014-05-31', text: 'Über 1.000 $ verkauft', check: (s) => !!s.stats.sold1000, reward: { rel: { opa: 1 }, xp: { trade: 120 }, text: 'Opa: „Oben verkaufen. Kluger Junge.“' } },
       { id: 'b3eff', text: 'Flotte unter 2.500 J/TH', check: (s, h, g) => h.algoHash('sha256') >= 1e12 && g.fleetJTH() <= 2500, progress: (s, h, g) => [g.fleetJTH(), 2500, 'jth'], reward: { mod: [{ key: 'fail', mult: 0.95 }], xp: { hw: 80 }, text: 'Kühlere Miner: 5 % weniger Ausfälle' } },
@@ -151,6 +156,7 @@ export const CHAPTERS = [
     ],
     waitText: 'Ein Rechenzentrum in Frankfurt wird frei. Mit voller Halle bekommst du es früher, sonst ab Oktober 2017.',
     bonus: [
+      ...BETRIEBSBONUS,
       { id: 'b4bear', until: '2016-01-07', text: '2015 mit Gewinn abgeschlossen', check: (s) => { const Y = s.stats.y?.[2015]; return !!Y && Y.nw1 != null && Y.rev - Y.elec - Y.fix > 0; }, reward: { rel: { papa: 1 }, text: 'Papa: „Wer im Winter verdient, schafft alles.“' } },
       { id: 'b4plus', streak: 90, text: 'Halle 90 Tage im Plus', check: (s, h, g) => facNet(g, 'halle') > 0, reward: { mod: [{ key: 'rent', mult: 0.8, fac: 'halle' }], text: 'Der Vermieter senkt die Hallenmiete um 20 %' } },
       { id: 'b4eff', text: 'Flotte unter 150 J/TH', check: (s, h, g) => h.algoHash('sha256') >= 1e14 && g.fleetJTH() <= 150, progress: (s, h, g) => [g.fleetJTH(), 150, 'jth'], reward: { rel: { deniz: 1 }, text: 'Deniz: „Effizienz ist alles.“' } },
@@ -173,6 +179,7 @@ export const CHAPTERS = [
     ],
     waitText: 'Das Wasserkraftwerk in Sogn liefert erst ab Sommer 2020 Strom für die Fjordhalle.',
     bonus: [
+      ...BETRIEBSBONUS,
       { id: 'b5y18', until: '2019-01-07', text: 'Krypto-Winter 2018 ohne Verlust', check: (s) => { const Y = s.stats.y?.[2018]; return !!Y && Y.nw1 != null && Y.rev - Y.elec - Y.fix >= 0; }, reward: { mod: [{ key: 'elec', mult: 0.95, fac: 'rz' }], text: 'Neuer Stromvertrag: −5 % Strom im RZ' } },
       { id: 'b5eff', text: 'Flotte unter 60 J/TH', check: (s, h, g) => h.algoHash('sha256') >= 5e15 && g.fleetJTH() <= 60, progress: (s, h, g) => [g.fleetJTH(), 60, 'jth'], reward: { rel: { deniz: 1 }, text: 'Deniz rahmt das Datenblatt ein' } },
       { id: 'b5fam', text: 'Familie hält zusammen', check: (s) => ['papa', 'mama', 'opa', 'deniz'].every((k) => (s.rel?.[k] || 0) >= 2), reward: { rel: { mama: 1 }, text: 'Sonntagsessen bei Brandts' } },
@@ -195,6 +202,7 @@ export const CHAPTERS = [
     bonus: [
       // eh1 war bis v0.52 Pflichtziel (s.goals.eh1): wer es so schon geschafft hat, bekommt den Bonus nicht noch einmal
       { id: 'eh1', from: (s) => !s.goals?.eh1, text: '1 EH/s geschafft', check: (s, h) => h.algoHash('sha256') >= 1e18, progress: (s, h) => [h.algoHash('sha256'), 1e18, 'hash'], reward: { rel: { deniz: 1 }, text: 'Deniz: „Eine Trillion Hashes pro Sekunde!“' } },
+      ...BETRIEBSBONUS,
       { id: 'b6mono', text: 'MONOLITH überholt', check: (s, h) => h.algoHash('sha256') > h.monolithHash(), progress: (s, h) => [h.algoHash('sha256'), h.monolithHash(), 'hash'], reward: { rel: { deniz: 1 }, text: 'Deniz: „Kral guckt jetzt von hinten zu.“' } }, // früher das Hauptziel
       // China-Bann (21.05.2021): die halbe Netz-Hashrate geht offline – wer jetzt aufrüstet, schürft jeden hundertsten Block (Überraschung, kein Muss für den Sieg)
       { id: 'b6china', from: (s) => s.day >= toDay('2021-05-21'), until: '2021-12-31', text: '1 % der Bitcoin-Hashrate', check: (s, h, g) => btcShare(s, h, g) >= 0.01, progress: (s, h, g) => [h.algoHash('sha256'), g.netHash('BTC') / 99, 'hash'], reward: { rel: { deniz: 1 }, xp: { mining: 200 }, text: 'Deniz: „Jeder hundertste Block ist unserer.“' } },

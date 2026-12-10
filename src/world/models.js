@@ -850,14 +850,25 @@ export function buildRobiBot() {
   cyl(r, 0.005, 0.005, 0.12, dark, 0, 0.33, -0.04, 6); sph(r, 0.015, glow, 0, 0.395, -0.04);
   return r;
 }
+function arcadeScreen() {
+  return labelMat('arcadeScr', 256, 220, (g, w, h) => {
+    g.fillStyle = '#05050f'; g.fillRect(0, 0, w, h); g.textAlign = 'center'; g.font = 'bold 60px Arial';
+    g.fillStyle = '#ffd400'; g.fillText('BLOCK', w / 2, 80);
+    g.fillStyle = '#ff3d7f'; g.fillText('BUSTER', w / 2, 150);
+    g.fillStyle = '#5dff9c'; g.font = '18px Arial'; g.fillText('INSERT COIN', w / 2, 200);
+  }, 1.2);
+}
 export function buildDecor(type) {
-  const asset = glbModel(type === 'robi' ? 'robot' : 'decor', type);
+  const asset = glbModel(type === 'robi' ? 'robot' : PLACEABLE[type]?.kind === 'betrieb' ? 'betrieb' : 'decor', type);
   if (asset) {
     if (type === 'robi') asset.getObjectByName('bot')?.removeFromParent();
     if (type === 'neon') {
       const yellow = asset.getObjectByName('led_gelb');
       if (yellow) yellow.material = mat('neonGelb', { color: 0x2a1a0a, emissive: 0xffc53d, emissiveIntensity: 3 });
     }
+    if (type === 'arcade') asset.traverse(node => {
+      if (node.isMesh && node.material.name === 'bildschirm') node.material = arcadeScreen();
+    });
     return asset;
   }
   const root = new THREE.Group();
@@ -930,8 +941,7 @@ export function buildDecor(type) {
     for (const x of [-0.27, 0.3]) { const m = new THREE.Mesh(sg, side); m.position.x = x; root.add(m); }
     box(root, 0.54, 1.75, 0.5, side, 0, 0, -0.05, 0, 0.01);
     box(root, 0.54, 0.84, 0.02, side, 0, 0, 0.29, 0, 0.005); box(root, 0.54, 0.15, 0.1, M.black(), 0, 1.6, 0.25, 0, 0.008);
-    const t = labelMat('arcadeScr', 256, 220, (g, w, h) => { g.fillStyle = '#05050f'; g.fillRect(0, 0, w, h); g.textAlign = 'center'; g.font = 'bold 60px Arial'; g.fillStyle = '#ffd400'; g.fillText('BLOCK', w / 2, 80); g.fillStyle = '#ff3d7f'; g.fillText('BUSTER', w / 2, 150); g.fillStyle = '#5dff9c'; g.font = '18px Arial'; g.fillText('INSERT COIN', w / 2, 200); }, 1.2);
-    const sc = plane(root, 0.46, 0.4, t, 0, 1.25, 0.2, -0.08); sc.rotation.x = -0.08;
+    const sc = plane(root, 0.46, 0.4, arcadeScreen(), 0, 1.25, 0.2, -0.08); sc.rotation.x = -0.08;
     const cp = box(root, 0.58, 0.05, 0.22, M.black(), 0, 0.9, 0.28, 0, 0.01); cp.rotation.x = 0.25;
     cyl(root, 0.007, 0.007, 0.06, X.chrome(), -0.13, 0.98, 0.3, 10); sph(root, 0.02, M.ledRed(), -0.13, 1.02, 0.3);
     for (let i = 0; i < 3; i++) cyl(root, 0.022, 0.022, 0.016, [M.ledRed(), M.ledBlue(), M.ledGreen2()][i], 0.03 + i * 0.065, 0.965, 0.31 - i * 0.004, 16);

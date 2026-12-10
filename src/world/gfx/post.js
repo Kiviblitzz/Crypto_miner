@@ -5,8 +5,8 @@ export const LOOK = {
   kinder:    { exposure:1.26, warm:0.034, saturation:0.97 },
   keller:    { exposure:1.12, warm:-0.045, saturation:0.85 },
   werkstatt: { exposure:1.24, warm:0.042, saturation:0.94 },
-  halle:     { exposure:1.20, warm:-0.006, saturation:0.93 },
-  rz:        { exposure:1.16, warm:-0.037, saturation:0.90 },
+  halle:     { exposure:1.20 * Math.SQRT2, warm:-0.006, saturation:0.93 },
+  rz:        { exposure:1.16 * Math.SQRT2, warm:-0.037, saturation:0.90 },
   fjord:     { exposure:1.23, warm:-0.023, saturation:0.96 },
 };
 

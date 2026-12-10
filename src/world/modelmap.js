@@ -1,4 +1,11 @@
 // GLB-Namen und Einbaumaße. Diese Tabelle braucht kein Three.js.
+const ROOM_FURNITURE = [
+  'pallet_boxes', 'pallet_jack', 'fire_extinguisher', 'lamp_highbay', 'cable_tray', 'duct_segment',
+  'locker', 'tool_trolley', 'ladder', 'traffic_cone', 'barrier_post', 'ups_cabinet', 'gas_cylinders',
+  'pipe_valve', 'turbine_housing', 'roller_door', 'washing_machine', 'boiler', 'bookshelf', 'rug',
+  'trash_bin', 'pizza_boxes', 'drinks_crate', 'bicycle', 'drying_rack', 'tool_cabinet', 'solder_station',
+  'parts_drawers', 'stool', 'coffee_machine', 'wall_clock', 'ceiling_lamp',
+];
 const MODELS = {
   rig: { tower: 'pc_tower', crate: 'rig_crate', frame6: 'rig_frame6', frame8: 'rig_frame8', frame12: 'rig_frame12' },
   device: { asic: 'asic_s9', asic_old: 'asic_old', whirl: 'asic_whirl', hydro: 'asic_hydro', fpga: 'fpga_board', usb: 'usb_hub' },
@@ -9,7 +16,9 @@ const MODELS = {
   },
   decor: { plant: 'plant', lamp: 'floor_lamp', sofa: 'sofa', aquarium: 'aquarium', fridge: 'fridge_drinks', arcade: 'arcade', neon: 'neon_sign' },
   robot: { robi: 'robi' },
+  betrieb: { lastwaechter: 'load_guard', vorhang: 'aisle_curtain' },
   furniture: {
+    ...Object.fromEntries(ROOM_FURNITURE.map(type => [type, type])),
     desk: 'desk', chair: 'chair_office', bed: 'bed', wardrobe: 'wardrobe', desklamp: 'desk_lamp',
     radiator: 'radiator', kitchenette: 'kitchenette', movingboxes: 'box_cardboard', openbox: 'box_cardboard_open',
     workbench: 'workbench', shelf_cellar: 'shelf_cellar', keyboard_mouse: 'keyboard_mouse',
@@ -29,7 +38,7 @@ const quarter = Math.PI / 2;
 const uprightGpu = { rotation: [quarter, quarter, 0], position: [0, -.021, -.13] };
 export const RIG_MOUNTS = {
   tower: {
-    gpuSlots: 3, gpu: { rotation: [0, -quarter, 0], position: [-.015, 0, .077] },
+    gpuSlots: 3, gpu: { rotation: [0, -quarter, 0], position: [-.040, 0, .077] },
     mobo: { rotation: [0, 0, quarter] },
     cpu: { rotation: [0, 0, quarter] },
     psu: { position: [0, -.043, 0] },

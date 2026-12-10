@@ -4,6 +4,7 @@ import { SaveStore } from './sim/saves.js';
 import { preloadAssets } from './world/assets.js';
 import { World } from './world/world.js';
 import { UI } from './ui/ui.js';
+import { setHold } from './ui/betrieb.js';
 import { CHAPTERS, DIFFICULTY } from './data/world.js';
 import { ACHIEVEMENTS } from './data/achievements.js';
 import { PLACEABLE } from './data/hardware.js';
@@ -49,10 +50,11 @@ world.loadFacility('kinder');
 const ui = new UI(game, world);
 world.onGfxAuto = (q) => ui.toast(`Grafik auf „${q === 'medium' ? 'Mittel' : 'Niedrig'}“ gestellt – läuft flüssiger.`, 'info', 5000);
 const audio = new Audio(); ui.audio = audio;
+world.betrieb.audio = audio; world.betrieb.onHold = setHold; audio.setRoom(world.def.style);
 window.addEventListener('pointerdown', () => audio.init(), { once: true });
 window.addEventListener('keydown', () => audio.init(), { once: true });
 initSettings({ game, world, ui, audio }); // Einstellungen (Grafik, Ton, Steuerung, Tasten, Sprache): anwenden, Knöpfe in Titelbild und Pause
-world.player.onStep = (run) => { audio.step(run); ui.steps = (ui.steps || 0) + 1; }; // Schritte zählen: Deniz schreibt, sobald man sich in der Bude umgesehen hat (ui.ideaTick)
+world.player.onStep = (run, strength) => { world.betrieb.step(strength); ui.steps = (ui.steps || 0) + 1; };
 window.__hw = { game, world, ui, store, crash, gfx }; // Debug/Tests
 document.body.dataset.mode = 'title';
 if (world.touchMode) initTouch(world, ui);
@@ -170,6 +172,7 @@ function onKey(e) {
   if (world.cine) { e.preventDefault(); return; } // Aufwachen (World.wakeUp): keine Eingabe
   if (ui.mg) { e.preventDefault(); return; } // Mini-Spiel hat eigene Tasten (Esc bricht nur es ab)
   const act = actionOf(e);
+  if (act === 'use' && e.repeat) return;
   if (ui.sleeping) { e.preventDefault(); return; } // Schlafszene
   if (ui.paused && e.key !== 'Escape') return; // Pause-Menü: nur Esc
   if (act === 'speed') { e.preventDefault(); if (e.target?.tagName === 'BUTTON') e.target.blur(); ui.speedNext(); return; } // Leertaste: nächste freigeschaltete Tempo-Stufe (ein angeklickter Knopf verliert den Fokus, sonst löst ihn das Loslassen noch mal aus)
@@ -218,8 +221,10 @@ document.addEventListener('change', (e) => { const t = e.target; if (t?.matches?
 // Spielschleife
 game.on('incident', (e) => {
   const s = game.s;
+  world.betrieb.incident(e);
   if (s.speed > 3 && !s.flags.noBrake && e.fac === s.current && game.incidentNeedsHand(e)) ui.setSpeed(3);
 });
+game.on('incidentDone', () => world.betrieb.updateMarkers());
 let last = performance.now();
 let screenTimer = 0;
 let manual = false; // Tests (src/testhooks.js): advanceTime treibt das Spiel in festen Schritten, die Echtzeit-Schleife wartet
@@ -253,6 +258,7 @@ function frame(now, dtFix) {
   screenTimer -= dt; if (world.screensDirty) { world.screensDirty = false; screenTimer = 0; } if (screenTimer <= 0) { screenTimer = s.speed >= 3 ? 0.4 : 1.0; world.updateStatus(); world.drawScreens(); if (!splashOrbit) ui.tutorial(); const sm = game.summary[s.current]; if (sm) audio.setLoad(sm.watt, !sm.tripped && !splashOrbit); if (world.aim) ui.prompt(world.aim); }
   if (world.mode === 'play' && !splashOrbit && !ui.paused && !world.cine && ui.anyPanelOpen()) ui.openUI(); // Regel: Fenster offen ⇒ Maus frei (Fenster-Modus). Sonst schluckt der Browser das Esc, gibt nur die Maus frei, und das Spiel pausiert hinter dem offenen Fenster
   if (now - (loop.lw || 0) > 100) { loop.lw = now; ui.liveWallet(); } ui.objMarker(); // Bitcoin-Zähler reicht 10× pro Sekunde (liest das Layout)
+  world.betrieb.companyOpen = ui.modalKind === 'company';
   world.update(dtFix);
   if (!splashOrbit) saves.tick(); // Autosave morgens und beim Standortwechsel
 }

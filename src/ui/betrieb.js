@@ -2,7 +2,7 @@ import { dayToDate } from '../data/history.js';
 import { FACILITY } from '../data/world.js';
 import { PLACEABLE } from '../data/hardware.js';
 import { zoneOf } from '../sim/stromkreis.js';
-import { conditionStage } from '../sim/zustand.js';
+import { conditionStage, needsCleaning } from '../sim/zustand.js';
 import { T, dateShort, num } from '../i18n/index.js';
 import { playMinigame } from './minigame.js';
 import './betrieb.css';
@@ -123,7 +123,11 @@ export function openBreakerBox(ui, facId) {
   let mainHtml, listHtml;
   const draw = () => {
     const sm = g.summary[facId] ?? g.facSummary(facId), f = g.s.fac[facId], cap = sm.capKw * 1000;
-    const nextMain = `<div class="betrieb-line"><b>${esc(T`Hauptanschluss`)}</b><span>${watts(sm.watt, cap)}</span></div>${load(sm.watt / cap)}${f.lastw ? `<div>${esc(T`Lastwächter aktiv`)}</div>` : ''}${grace(g) ? `<div>${esc(T`Schonfrist bis ${dateShort(dayToDate(g.s.flags.opsGrace))}: bis dahin fällt nichts aus.`)}</div>` : ''}`;
+    const mainState = sm.mainTrip ? T`raus` : T`an`;
+    const mainHelp = sm.mainTrip ? `<div>${esc(T`Zu viel Last am Haus. Schalte Geräte aus oder drossle sie, dann kommt der Strom von selbst zurück.`)}</div>` : '';
+    const nextMain = `<div class="breaker ${sm.mainTrip ? 'tripped' : 'on'}"><div class="breaker-data">
+      <div class="betrieb-line"><b>${esc(T`Hauptanschluss · ${mainState}`)}</b><span>${watts(sm.watt, cap)}</span></div>
+      ${load(sm.watt / cap)}${mainHelp}</div></div>${f.lastw ? `<div>${esc(T`Lastwächter aktiv`)}</div>` : ''}${grace(g) ? `<div>${esc(T`Schonfrist bis ${dateShort(dayToDate(g.s.flags.opsGrace))}: bis dahin fällt nichts aus.`)}</div>` : ''}`;
     if (nextMain !== mainHtml) { main.innerHTML = nextMain; mainHtml = nextMain; }
     const devices = sm.circuits.map(() => []);
     for (const o of f.objects) {
@@ -135,8 +139,9 @@ export function openBreakerBox(ui, facId) {
       const excess = demand - c.cap;
       const reason = excess > 0 ? `<div class="neg">${esc(T`Bis zu ${num(excess / 1000, 1, { maximumFractionDigits: 2 })} kW zu viel – erst ein Gerät umstecken oder drosseln`)}</div>` : '';
       const count = devices[c.i].length, label = count === 1 ? T`${num(count)} Gerät` : T`${num(count)} Geräte`;
-      return `<div class="breaker ${c.tripped ? 'tripped' : 'on'}"><div class="breaker-data">
-        <div class="betrieb-line"><b>${esc(T`${c.name} · ${c.tripped ? T`gefallen` : T`an`}`)}</b><span>${watts(c.watt, c.cap)}</span></div>
+      const state = sm.mainTrip ? T`ohne Strom` : c.tripped ? T`gefallen` : T`an`;
+      return `<div class="breaker ${c.tripped ? 'tripped' : sm.mainTrip ? '' : 'on'}"><div class="breaker-data">
+        <div class="betrieb-line"><b>${esc(T`${c.name} · ${state}`)}</b><span>${watts(c.watt, c.cap)}</span></div>
         ${load(c.r)}<div class="betrieb-line"><span>${esc(label)}</span>${c.tripped ? `<button type="button" class="btn small" data-reset="${c.i}">${esc(T`Schalter rein`)}</button>` : ''}</div>${reason}</div></div>`;
     }).join('');
     if (nextList !== listHtml) {
@@ -176,12 +181,14 @@ export function betriebInspect(ui, o, facId, sm, a) {
   const [tone, label] = { ok: ['ok', T`läuft rund`], fan: ['warn', T`Lüfter schleift`], unstable: ['bad', T`instabil`], broken: ['bad', T`defekt`] }[stage];
   const zone = zoneOf(o.x, FACILITY[facId].w, sm.circuits.length);
   const targets = sm.circuits.filter((n) => n.i !== c.i && Math.abs(n.i - zone) <= 1);
+  const canClean = needsCleaning(o), canSwap = g.knows('lueftertausch');
+  const fanLabel = !broken && g.canReplaceFan(o) ? (canSwap ? T`Lüfter tauschen` : T`Lüfterservice · ${num(g.repairCost(o))} $`) : '';
   const panel = h(`<section class="betrieb-inspect"><div class="betrieb-line"><b>${esc(T`Zustand`)}</b><span class="chip ${tone}">${esc(label)}</span></div>
     <div class="betrieb-meters">${meter(T`Einlass`, T`${num(tIn, 1)} °C`, tIn / 46, tIn <= 27 ? 'ok' : tIn <= 32 ? 'warn' : 'bad')}${meter(T`Staub`, pct(dust), dust, dust >= 0.8 ? 'bad' : dust > 0.15 ? 'warn' : 'ok')}${meter(T`Zustand`, pct(hp / 100), hp / 100, tone)}</div>
     <div class="betrieb-line"><span>${esc(T`Stromkreis ${c.name} · ${pct(c.r)}`)}</span>${targets.length ? `<button class="btn small" data-umstecken aria-expanded="false">${esc(T`Umstecken`)}</button>` : ''}</div>
     ${targets.length ? `<div class="betrieb-actions hidden" data-kreise>${targets.map((n) => `<button class="btn small" data-ck="${n.i}">${esc(T`Kreis ${n.name} · ${n.tripped ? T`gefallen` : pct(n.r)}`)}</button>`).join('')}</div>` : ''}
     ${sm.tripped || c.tripped ? `<button class="btn small" data-kasten>${esc(T`Sicherungskasten`)}</button>` : ''}
-    <div class="betrieb-actions">${dust > 0.15 ? `<button class="btn small" data-clean>${esc(T`Sauber machen`)}</button>` : ''}${stage === 'fan' ? `<button class="btn small" data-fan>${esc(T`Lüfter tauschen`)}</button>` : ''}</div></section>`);
+    <div class="betrieb-actions">${canClean ? `<button class="btn small" data-clean>${esc(T`Sauber machen`)}</button>` : ''}${fanLabel ? `<button class="btn small" data-fan>${esc(fanLabel)}</button>` : ''}</div></section>`);
   stats.after(panel);
   const plug = panel.querySelector('[data-umstecken]');
   if (plug) plug.onclick = () => plug.setAttribute('aria-expanded', !panel.querySelector('[data-kreise]').classList.toggle('hidden'));
@@ -192,6 +199,11 @@ export function betriebInspect(ui, o, facId, sm, a) {
   if (clean) clean.onclick = () => { if (g.cleanDevice(o.uid)) { ui.audio?.dustPuff?.(); ui.inspectStats(); } };
   const fan = panel.querySelector('[data-fan]');
   if (fan) fan.onclick = async () => {
+    if (!g.knows('lueftertausch')) {
+      if (g.repair(o.uid)) ui.inspectStats();
+      else ui.toast(T`Nicht genug Geld.`, 'bad');
+      return;
+    }
     const game = playMinigame(ui, { kind: 'luefter', easy: g.knows('luefter'), title: T`Lüfter tauschen` });
     const caption = document.querySelector('#mg .mg-k');
     if (caption) caption.textContent = T`Wartung`;

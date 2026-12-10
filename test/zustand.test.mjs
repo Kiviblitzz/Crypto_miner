@@ -25,6 +25,8 @@ test('Zustandsstufen, Druckluft, Lüftertausch, Wartung und Reparatur', () => {
   assert.ok(Math.abs(read().units[0].h / h - 0.85) < 1e-8);
   const xp = g.s.sk.ep; assert.ok(g.cleanDevice(o.uid)); assert.equal(o.dust, 0); assert.ok(g.s.sk.ep > xp);
   assert.equal(g.cleanDevice(o.uid), false);
+  assert.equal(g.replaceFan(o.uid, { ok: true }), false);
+  g.s.sk.known.lueftertausch = g.s.day;
   assert.equal(g.replaceFan(o.uid, { ok: false }), false);
   assert.ok(g.repairSelf(o.uid, { kind: 'luefter', ok: true })); assert.equal(o.hp, 70);
   g.s.sk.known.wartung = g.s.day; assert.ok(g.service(o.uid)); assert.equal(o.hp, 100);
@@ -46,6 +48,8 @@ test('Robi putzt ab Werkstatt mit seinem Fahrtenbudget', () => {
   const [g, o] = workshop(); const bot = g.addObject('werkstatt', 'robi', 1, 1, 0, null, true);
   const batch = [o]; for (let i = 0; i < g.roboJobs(bot) + 1; i++) batch.push(g.addObject('werkstatt', 's3', 2, 2, 0, null, true));
   batch.forEach((v) => { v.dust = 1; }); g.robotDay();
+  assert.ok(batch.every((v) => v.dust === 1));
+  g.s.sk.known.robo_putzt = g.s.day; g.robotDay();
   assert.equal(batch.filter((v) => !v.dust).length, g.roboJobs(bot));
 });
 test('Schonfrist schützt auch einen überlasteten Anschluss und einen heißen Einlass', () => {

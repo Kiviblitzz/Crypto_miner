@@ -15,6 +15,14 @@ const shown = (sel) => visible(sel) && getComputedStyle(document.querySelector(s
 const round = (v, d = 0) => (Number.isFinite(v) ? Math.round(v * 10 ** d) / 10 ** d : v);
 
 export function installTestHooks({ game, world, ui, crash, gfx, step, setManual }) {
+  // Teilstücke addieren sich; null oder 0 lässt die Taste ohne kurzen Druck los.
+  window.__hw.hold = (uid, seconds) => {
+    const b = world.betrieb, aim = uid === 'breaker' ? { prop: b.boxProp } : { uid };
+    if (!(seconds > 0) || !Number.isFinite(seconds)) { b.cancelHold(); return null; }
+    if (b.hold && !b.matches(aim)) b.cancelHold();
+    if (b.beginHold(aim)) b.advanceHold(seconds, aim);
+    return b.hold?.p ?? null;
+  };
   window.advanceTime = (ms) => {
     setManual(true);
     const n = Math.max(1, Math.round((Number(ms) || 0) / (1000 / 60)));
@@ -40,6 +48,8 @@ function snapshot(game, world, ui, crash, gfx) {
     power: { watt: round(sm.watt), temp: round(sm.temp, 1), tMax: round(sm.tMax, 1), tripped: !!sm.tripped, circuits: sm.circuits || [] },
     devices: Array.from(sm.per || [], ([uid, a]) => ({ uid, ck: a.ck, tIn: round(a.tIn, 1), tDev: round(a.tDev, 1), now: round(game.devTemp(uid), 1), thr: round(a.thr, 3), dust: round(a.dust, 3), hp: round(a.hp, 2), st: a.st })),
     incidents: s.inc || [],
+    openIncidents: (s.inc || []).filter(e => e.open),
+    holdProgress: world.betrieb.hold?.p ?? null, carryLoad: p?.load ?? 0, carriedUid: world.placing?.carried?.uid ?? null,
     goal: rawText('#goals'), goalHidden: !shown('#goals'), prompt: visible('#objmark') ? textOf('#objmark .om-t', 80) : '', crosshair: visible('#prompt') ? textOf('#prompt', 80) : '', // prompt = Ziel-Marker/Randpfeil, crosshair = Hinweis am Fadenkreuz
     toasts: [...document.querySelectorAll('#toasts .toast')].map((e) => e.innerText.replace(/\s+/g, ' ').trim().slice(0, 120)).slice(-5),
     player: p ? { x: round(p.pos.x, 2), y: round(p.pos.y, 2), z: round(p.pos.z, 2), yaw: (((round((p.yaw * 180) / Math.PI)) % 360) + 360) % 360, pitch: round((p.pitch * 180) / Math.PI), moving: !!p.moving } : null,

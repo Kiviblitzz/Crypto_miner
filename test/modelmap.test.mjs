@@ -35,6 +35,20 @@ test('Jedes Gehäuse hat Plätze für seine volle Bestückung', () => {
   }
 });
 
+test('Raumausstattung ist über den Möbeltyp als GLB verfügbar', () => {
+  const types = [
+    'pallet_boxes', 'pallet_jack', 'fire_extinguisher', 'lamp_highbay', 'cable_tray', 'duct_segment',
+    'locker', 'tool_trolley', 'ladder', 'traffic_cone', 'barrier_post', 'ups_cabinet', 'gas_cylinders',
+    'pipe_valve', 'turbine_housing', 'roller_door', 'washing_machine', 'boiler', 'bookshelf', 'rug',
+    'trash_bin', 'pizza_boxes', 'drinks_crate', 'bicycle', 'drying_rack', 'tool_cabinet', 'solder_station',
+    'parts_drawers', 'stool', 'coffee_machine', 'wall_clock', 'ceiling_lamp', 'workbench', 'shelf_cellar',
+  ];
+  for (const type of types) {
+    assert.equal(assetFor('furniture', type), type);
+    assert.ok(existsSync(new URL('../src/assets/models/' + type + '.glb', import.meta.url)), type);
+  }
+});
+
 test('Jede Karte im Katalog hat ein Modell für ihre Lüfterzahl', () => {
   const expected = ['gpu_blower', 'gpu_dual', 'gpu_triple'];
   for (const { id, look } of GPUS) {

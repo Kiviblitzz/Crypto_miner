@@ -36,8 +36,11 @@ import { SCENARIOS_ECHT } from './scenarios-echt.mjs';
 import { SCENARIOS_MENUE_C } from './scenarios-menue-c.mjs';
 import { SCENARIOS_GERAETE } from './scenarios-geraete.mjs'; // Pool/Solo, Vermieten, Dual-Mining, Heizungs-Miner
 import { SCENARIOS_STROM } from './scenarios-strom.mjs'; // Stromtarif, Elektrik mit Opa, Sensoren, Fensterabluft, Trockenkühler
+import { SCENARIOS_WELTBETRIEB } from './scenarios-weltbetrieb.mjs';
 import { SCENARIOS_MODELLE } from './scenarios-modelle.mjs';
 import { SCENARIOS_BETRIEB } from './scenarios-betrieb.mjs';
+import { SCENARIOS_TIPPS_BETRIEB } from './scenarios-tipps-betrieb.mjs';
+import { SCENARIOS_PROGRESSION } from './scenarios-progression.mjs';
 import { SCENARIOS_EINKAUF } from './scenarios-einkauf.mjs'; // Lager, Vorbestellen, Gebrauchtmarkt, Serienbau, FPGA-Bausatz
 import { SCENARIOS_PRUEFER6B } from './scenarios-pruefer6b.mjs'; // Funde des Code-Prüfers nach Runde 6b
 
@@ -450,8 +453,11 @@ export const SCENARIOS = [
   ...SCENARIOS_MENUE_C,
   ...SCENARIOS_GERAETE,
   ...SCENARIOS_STROM,
+  ...SCENARIOS_WELTBETRIEB,
   ...SCENARIOS_MODELLE,
   ...SCENARIOS_BETRIEB,
+  ...SCENARIOS_TIPPS_BETRIEB,
+  ...SCENARIOS_PROGRESSION,
   ...SCENARIOS_EINKAUF,
   ...SCENARIOS_PRUEFER6B,
 ];

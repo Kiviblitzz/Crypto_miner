@@ -124,6 +124,7 @@ export function assignLamps(w) {
     if (!spec) return;
     l.position.set(...spec.pos); l.color.set(spec.color); l.distance = spec.dist;
     if (l.isSpotLight) {
+      l.angle = spec.angle ?? 1.35;
       l.target.position.copy(l.position); l.target.position.y -= 1;
       if (spec.aim) l.target.position.set(...spec.aim);
       if (l.userData.spec !== spec) l.shadow.needsUpdate = l.castShadow;

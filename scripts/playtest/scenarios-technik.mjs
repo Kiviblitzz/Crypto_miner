@@ -125,8 +125,9 @@ export const SCENARIOS_TECHNIK = [
         await t.shot(id);
         if (id === 'kinder') {
           const time = await t.hw(() => window.__hw.game.s.frac);
-          for (const [frac, label] of [[0.52,'tag'],[0.02,'nacht']]) {
+          for (const [frac, label] of [[13/24,'tag'],[22/24,'nacht']]) {
             await t.hw(f => { window.__hw.game.s.frac = window.__hw.world.visFrac = f; },frac);
+            await t.hw(() => { const w = window.__hw.world; w.updateDaylight(w.visFrac); w.renderFrame(); });
             await t.shot('wohnung-'+label);
           }
           await t.hw(f => { window.__hw.game.s.frac = window.__hw.world.visFrac = f; },time);
@@ -138,6 +139,8 @@ export const SCENARIOS_TECHNIK = [
       for (const id of ids) {
         await site(t,id); await t.advance(80);
         const frame = await drawCalls(t), extra = frame.programs.filter(id => !warmed.has(id));
+        if (extra.length) t.note(await t.hw(ids => window.__hw.world.renderer.info.programs
+          .filter(p => ids.includes(p.id)).map(p => 'Programm ' + p.id + ' · ' + (p.name || p.cacheKey.split(',')[0])).join(', '), extra));
         t.check(extra.length === 0, id + ' · ' + extra.length + ' neu kompilierte Programme nach dem Vorwärmen');
         t.check(frame.programs.length === warmed.size, id + ' · Programme im warmen Rundgang ' + warmed.size + ' → ' + frame.programs.length);
       }

@@ -12,8 +12,11 @@
 //              (auch für alte Spielstände ohne Tipp-Stand: dort wird alles Bekannte still als gesehen übernommen)
 //   hilfe(c) → Text für die Hilfe in der Pause (ohne die Lage von eben); fehlt er, steht dort text(c)
 // Kontext c (ui/tipps.js ctx): g, s, has(f), mining, speed, speedMax, stufen, k(aktion), lesson, waitParcel, waitDate, night, bedHere, bett,
-//   did { fast, sleeps, trip }, hot, tripped, load, broken, robi, jobs, fee, drop, held, billSoon, lossShown, walletShown, closedLong,
+//   did { fast, sleeps, resetBreaker, braked, crouch, carry }, load, broken, robi, jobs, fee, drop, held, billSoon, lossShown, walletShown, closedLong,
 //   pointsFree, facIn(id, groß), bude, usd(v), num(v, d), esc(t), hilfe (true in der Hilfe)
+// Betrieb am aktuellen Standort: kreise, kreisvoll (Kreisnummer oder null), geraete, offen(kind),
+//   einlassMax, gedrosselt, staubMax, stufenZustand, umgesteckt, gewartet, unten, tragbar, taste(aktion), datum(tag)
+import { T } from '../i18n/index.js';
 
 export const TIPP_THEMEN = [
   ['zeit', 'Zeit & Schlafen'],
@@ -21,7 +24,13 @@ export const TIPP_THEMEN = [
   ['strom', 'Strom & Hitze'],
   ['geraete', 'Geräte & Fähigkeiten'],
   ['orte', 'Standorte & Aufträge'],
+  ['betrieb', T`Farm-Betrieb`],
 ];
+
+const unbekannt = () => false;
+const staubHandgriff = (c) => c.g.knows('druckluft')
+  ? T`Ein Rack putzt du am Stück.`
+  : T`Von Hand putzt du ein Gerät oder einen Einschub.`;
 
 export const TIPPS = [
   // ---------- Zeit ----------
@@ -81,34 +90,94 @@ export const TIPPS = [
   },
   // ---------- Strom und Hitze ----------
   {
-    id: 'hitze', thema: 'strom', titel: 'Zu heiß',
-    wann: (c) => c.mining && !!c.hot && c.lesson !== 'heat',
+    id: 'hitze', thema: 'strom', titel: T`Zu heiß`,
+    wann: (c) => c.mining && c.gedrosselt && !c.offen('hot') && c.lesson !== 'heat',
     halten: 4,
-    text: (c) => `${c.num(c.hot.temp, 0)} °C ${c.facIn(c.hot.id)}. Ab 38 °C drosseln die Geräte und schürfen langsamer. Lüfter helfen – oder verteil die Geräte auf mehrere Räume.`,
-    hilfe: (c) => `Ab 38 °C drosseln die Geräte und schürfen langsamer. Lüfter helfen – oder verteil die Geräte auf mehrere Räume.${c.has('heat') ? ` Wo es heiß wird, zeigt das Wärmebild (${c.k('heat')}).` : ''}`,
+    text: () => T`Ab 38 °C am Gerät regelt es runter und schürft langsamer. Kühlt es ab, steigt die Hashrate wieder.`,
+    hilfe: (c) => TIPP.hitze.text(c),
   },
   {
-    id: 'anschluss', thema: 'strom', titel: 'Strom wird knapp',
+    id: 'anschluss', thema: 'strom', titel: T`Strom wird knapp`,
     // Opa Heinz warnt einmal im Anlernen (Lektion company) – hier kommen die echten Zahlen dazu
-    wann: (c) => c.mining && !!c.load && c.load.share >= 0.85 && !c.tripped && c.lesson !== 'company',
+    wann: (c) => c.mining && !!c.load && c.load.share >= 0.85 && c.lesson !== 'company',
     halten: 4,
-    kennt: (c) => !!c.did.trip,
-    text: (c) => `${c.facIn(c.load.id, true)} laufen ${c.num(c.load.kw, 2)} von ${c.num(c.load.cap, 2)} kW. Was drüber geht, wirft die Sicherung raus.${c.has('company') ? ` Stärkeren Anschluss gibt’s unter „${c.bude}“ (${c.k('company')}).` : ''}`,
-    hilfe: (c) => `Jeder Standort hat einen Stromanschluss mit fester Leistung. Was drüber geht, wirft die Sicherung raus.${c.has('company') ? ` Stärkeren Anschluss gibt’s unter „${c.bude}“ (${c.k('company')}).` : ''}`,
+    text: (c) => T`${c.facIn(c.load.id, true)} ziehen die Geräte ${c.num(c.load.kw, 2)} kW bei ${c.num(c.load.cap, 2)} kW Anschlussleistung. ${TIPP.anschluss.hilfe(c)}`,
+    hilfe: (c) => c.has('company')
+      ? T`Ist der Hauptanschluss überlastet, steht der ganze Standort, bis du Last wegnimmst. Ausbauen kannst du ihn unter „${c.bude}“ (${c.k('company')}).`
+      : T`Ist der Hauptanschluss überlastet, steht der ganze Standort, bis du Last wegnimmst.`,
   },
   {
-    id: 'sicherung', thema: 'strom', titel: 'Sicherung raus',
-    wann: (c) => !!c.tripped,
-    halten: 1.5,
-    text: (c) => `${c.facIn(c.tripped, true)} ziehen die Geräte mehr Strom, als der Anschluss schafft – jetzt steht alles. Schalt eins aus${c.has('company') ? ` oder hol dir unter „${c.bude}“ (${c.k('company')}) einen stärkeren Anschluss` : ''}.`,
-    hilfe: (c) => `Ziehen die Geräte mehr Strom, als der Anschluss schafft, fliegt die Sicherung – dann steht alles. Schalt eins aus${c.has('company') ? ` oder hol dir unter „${c.bude}“ (${c.k('company')}) einen stärkeren Anschluss` : ''}.`,
+    id: 'kreise', thema: 'strom', titel: T`Stromkreise`,
+    wann: (c) => c.kreise?.length > 1 && c.geraete >= 3,
+    halten: 4,
+    kennt: (c) => !!c.umgesteckt,
+    text: () => T`Jede Zone im Raum hat ihren eigenen Stromkreis. Verteil die Geräte auf mehrere Zonen, damit sich die Last nicht in einer Ecke stapelt.`,
+    hilfe: (c) => TIPP.kreise.text(c),
+  },
+  {
+    id: 'schalter', thema: 'strom', titel: T`Schalter`,
+    wann: (c) => !!c.kreise?.some((k) => k.tripped),
+    halten: 2,
+    kennt: (c) => !!c.did?.resetBreaker,
+    text: (c) => T`Ein Stromkreis ist raus. Nimm erst Last vom Kreis, sonst fliegt der Schalter gleich wieder. Geh zum Kasten und halte ${c.k('use')}, um ihn zurückzulegen.`,
+    hilfe: (c) => T`Ist ein Stromkreis raus, nimm erst Last vom Kreis. Am Kasten legst du den Schalter mit ${c.k('use')} (halten) zurück. Ein Klick auf die Alarmzeile öffnet den Kasten auch.`,
+  },
+  {
+    id: 'kreisvoll', thema: 'strom', titel: T`Stromkreis am Limit`,
+    wann: (c) => c.kreisvoll != null,
+    halten: 4,
+    kennt: (c) => !!c.umgesteckt,
+    text: () => T`Ein Kreis zieht schon eine Weile zu viel Strom. Bei stärkerer Überlast kann der Schalter fallen. Steck im Inspektor Geräte auf den Nachbarkreis um oder drossle sie.`,
+    hilfe: (c) => TIPP.kreisvoll.text(c),
+  },
+  {
+    id: 'einlass', thema: 'strom', titel: T`Warme Luft am Einlass`,
+    wann: (c) => c.einlassMax > 32 && !c.offen?.('hot') && c.lesson !== 'heat',
+    halten: 4,
+    kennt: unbekannt,
+    text: (c) => c.has?.('heat')
+      ? T`Ein Gerät saugt zu warme Luft an, oft die Abluft vom Nachbarn. Dreh die Geräte oder lass mehr Platz. Mit ${c.k('heat')} siehst du die warmen Stellen.`
+      : T`Ein Gerät saugt zu warme Luft an, oft die Abluft vom Nachbarn. Dreh die Geräte oder lass mehr Platz.`,
+    hilfe: (c) => T`Warme Abluft kann im nächsten Einlass landen. Dreh die Geräte oder lass mehr Platz. Das Wärmebild (${c.k('heat')}) zeigt die warmen Stellen.`,
   },
   // ---------- Geräte ----------
   {
     id: 'kaputt', thema: 'geraete', titel: 'Etwas ist kaputt',
     wann: (c) => c.mining && c.broken,
     halten: 3,
-    text: (c) => `Ein Gerät ist kaputt – du erkennst es am roten Ausrufezeichen. Hingehen, anschauen, ${c.k('use')}: Selbst reparieren ist billiger, reparieren lassen geht immer.`,
+    text: (c) => T`Ein Gerät ist defekt. Schau es an und öffne mit ${c.k('use')} den Inspektor. Dort kannst du es selbst reparieren oder reparieren lassen.`,
+  },
+  {
+    id: 'staub', thema: 'geraete', titel: T`Staub`,
+    wann: (c) => c.staubMax > 0.4,
+    halten: 3,
+    kennt: unbekannt,
+    text: (c) => T`Staub macht Geräte wärmer. Schau hin und halte ${c.k('use')}. ${staubHandgriff(c)}`,
+    hilfe: (c) => T`Schau hin und halte ${c.k('use')}. ${staubHandgriff(c)} Im Inspektor geht’s auch über „Sauber machen“.`,
+  },
+  {
+    id: 'luefter', thema: 'geraete', titel: T`Lüfter schleift`,
+    wann: (c) => !!c.stufenZustand?.has('fan'),
+    halten: 3,
+    kennt: unbekannt,
+    text: () => T`Ein Lüfter schleift und das Gerät wird wärmer. Im Inspektor findest du „Lüfter tauschen“.`,
+    hilfe: (c) => TIPP.luefter.text(c),
+  },
+  {
+    id: 'instabil', thema: 'geraete', titel: T`Gerät läuft instabil`,
+    wann: (c) => !!c.stufenZustand?.has('unstable'),
+    halten: 3,
+    kennt: (c) => !!c.gewartet,
+    text: () => T`Ein Gerät läuft instabil und kann bald ausfallen. Mit der Fähigkeit „Wartung“ kannst du es im Inspektor warten. Ist es defekt, hilft eine Reparatur.`,
+    hilfe: (c) => TIPP.instabil.text(c),
+  },
+  {
+    id: 'abschaltung', thema: 'geraete', titel: T`Wegen Hitze aus`,
+    wann: (c) => !!c.offen?.('hot'),
+    halten: 1,
+    kennt: unbekannt,
+    text: () => T`Ein Gerät war zu heiß und hat sich selbst abgeschaltet. Es startet wieder, wenn es lange genug kühl bleibt. Führ die warme Abluft an den Einlässen vorbei.`,
+    hilfe: (c) => TIPP.abschaltung.text(c),
   },
   {
     id: 'punkte', thema: 'geraete', titel: 'Fähigkeitspunkte',
@@ -139,7 +208,40 @@ export const TIPPS = [
     text: (c) => `${c.jobs[0]?.from ? `${c.esc(c.jobs[0].from)} hat` : 'Da ist'} einen Auftrag für dich. Unterm Ziel siehst du, wie weit du bist und wie viele Tage bleiben.${c.has('ranking') ? ` Alles dazu im Logbuch (${c.k('ranking')}).` : ''}`,
     hilfe: (c) => `Manchmal hat jemand einen Auftrag für dich. Unterm Ziel siehst du, wie weit du bist und wie viele Tage bleiben.${c.has('ranking') ? ` Alles dazu im Logbuch (${c.k('ranking')}).` : ''}`,
   },
+  // ---------- Betrieb ----------
+  {
+    id: 'bremse', thema: 'betrieb', titel: T`Zeitraffer gebremst`,
+    wann: (c) => !!c.did?.braked && !c.s?.flags?.noBrake,
+    halten: 1,
+    kennt: (c) => !!c.s?.flags?.noBrake,
+    text: () => T`Der Zeitraffer bremst, wenn du vor Ort eingreifen musst. Unter „Einstellungen → Spiel“ kannst du „Zeitraffer bei Alarm bremsen“ ausschalten.`,
+    hilfe: (c) => TIPP.bremse.text(c),
+  },
+  {
+    id: 'schonfrist', thema: 'betrieb', titel: T`Schonfrist`,
+    wann: (c) => c.s?.flags?.opsGrace > c.s?.day,
+    halten: 2,
+    kennt: unbekannt,
+    text: (c) => T`Bis zum ${c.datum(c.s.flags.opsGrace)} greift die Schonfrist. Schalter, Hitze und Verschleiß legen dir bis dahin keine Geräte lahm. Zeit zum Umstellen.`,
+    hilfe: () => T`Ältere Spielstände bekommen zwei Wochen Schonfrist für den Umbau. In der Zeit bleiben Schalter drin und Geräte fallen weder durch Hitze noch durch Verschleiß aus.`,
+  },
+  {
+    id: 'ducken', thema: 'betrieb', titel: T`Ducken`,
+    wann: (c) => !!c.unten && !!c.taste?.('crouch'),
+    halten: 1,
+    kennt: (c) => !!c.did?.crouch,
+    text: (c) => T`Halte ${c.k('crouch')}, um dich zu ducken. So siehst du besser in die unteren Fächer.`,
+    hilfe: (c) => TIPP.ducken.text(c),
+  },
+  {
+    id: 'tragen', thema: 'betrieb', titel: T`Geräte tragen`,
+    wann: (c) => !c.lesson && !!c.tragbar && !!c.taste?.('carry'),
+    halten: 4,
+    kennt: (c) => !!c.did?.carry,
+    text: (c) => c.taste?.('carry') ? T`Schau ein tragbares Gerät an und heb es mit ${c.k('carry')} auf. Such dir mit der Vorschau einen Platz und drück die Taste nochmal zum Absetzen.` : '',
+    hilfe: (c) => TIPP.tragen.text(c),
+  },
 ];
 export const TIPP = Object.fromEntries(TIPPS.map((t) => [t.id, t]));
 // Reihenfolge, wenn mehrere gleichzeitig passen: Dringendes zuerst
-export const TIPP_PRIO = ['sicherung', 'hitze', 'kaputt', 'anschluss', 'auftraege', 'vorspulen', 'nacht', 'abrechnung', 'kurs', 'zahlen', 'gebuehr', 'punkte', 'standorte', 'robi', 'fenster'];
+export const TIPP_PRIO = ['schalter', 'abschaltung', 'instabil', 'kaputt', 'kreisvoll', 'bremse', 'schonfrist', 'einlass', 'hitze', 'luefter', 'staub', 'kreise', 'anschluss', 'auftraege', 'vorspulen', 'nacht', 'abrechnung', 'kurs', 'zahlen', 'gebuehr', 'punkte', 'standorte', 'robi', 'fenster', 'ducken', 'tragen'];

@@ -134,7 +134,7 @@ export const SKILL_METHODS = {
   skillsOpenN() { let n = 0; for (const k of SKILLS) if (k.play && this.skillWays(k.id).some((w) => w.ok)) n++; return n; },
 
   // ---------- Sperren mit Ausweg (nur mit s.flags.sk2) ----------
-  skillLock(def) { if (!this.skOn() || !def?.skill || this.knows(def.skill)) return ''; return `Erst lernen: ${SKILL[def.skill]?.name || def.skill} (${K('skills')})`; },
+  skillLock(def) { if (!def?.skill || this.knows(def.skill) || (!this.skOn() && def.kind !== 'betrieb')) return ''; return `Erst lernen: ${SKILL[def.skill]?.name || def.skill} (${K('skills')})`; },
 
   // ---------- Betriebssystem (Nr. 5, 6, 18, 32) ----------
   osNeed(o) { return this.skOn() && isRig(o) && o.os === null; },
@@ -280,6 +280,14 @@ export const SKILL_METHODS = {
   roboStage(o) { return 1 + (o?.mods?.steck ? 1 : 0) + (o?.mods?.loet ? 1 : 0); },
   roboJobs(o) { return ROBO.jobs[this.roboStage(o) - 1] || ROBO.jobs[0]; },
   robiIn(facId) { return (this.s.fac[facId]?.objects || []).filter((o) => o.type === 'robi'); },
+  poweredRobis(id) {
+    const sm = this.summary?.[id], f = this.s.fac[id];
+    if (!sm || sm.tripped) return [];
+    return this.robiIn(id).filter(o => {
+      const a = sm.per.get(o.uid);
+      return o.mode !== 'off' && a?.watt > 0 && !f.breakers[a.ck]?.tripped;
+    });
+  },
   roboModWhy(o, m) { const M = ROBO.mods[m]; if (!M || o?.type !== 'robi') return 'Geht nicht'; if (o.mods?.[m]) return 'Schon eingebaut'; if (M.after && !o.mods?.[M.after]) return `Erst den ${ROBO.mods[M.after].name} nachrüsten`; if (!this.knows(M.skill)) return `Erst „${SKILL[M.skill].name}“ lernen (${K('skills')})`; if (!this.canAfford(M.price)) return `Kostet ${M.price.toLocaleString('de-DE')} $`; return ''; },
   roboMod(uid, m) { const o = this.findObj(uid); if (!o || this.roboModWhy(o, m)) return false; const M = ROBO.mods[m]; this.s.cash -= M.price; this.s.stats.spentHW += M.price; (o.mods ||= {})[m] = this.s.day || 1; this.dayUpdate(true); this.emit('objects', this.facOf(uid)); return true; },
   // Jeden Tag je Standort: alle Robis dort teilen sich die Fahrten. USB-Stick an neue Rigs (alle), Riser/Karte tauschen und Bausätze einbauen (Greifarm),
@@ -288,10 +296,15 @@ export const SKILL_METHODS = {
     const s = this.s;
     for (const fid of s.unlocked) {
       const f = s.fac[fid]; if (f.mothball || f.cut || this.diyOff(fid)) continue;
-      const bots = this.robiIn(fid).filter((o) => o.mode !== 'off' && !f.breakers?.[this.circuitOf(o, fid)]?.tripped); if (!bots.length) continue;
+      const bots = this.poweredRobis(fid); if (!bots.length) continue;
       const B = bots.map((b) => ({ b, n: this.roboJobs(b), steck: !!b.mods?.steck, loet: !!b.mods?.loet }));
       const free = (need) => B.some((q) => q.n > 0 && (!need || q[need])), take = (need) => { const q = B.find((x) => x.n > 0 && (!need || x[need])); if (q) q.n--; return q; };
       const go = (q, o, kind) => this.emit('robo', fid, q.b.uid, o.uid, kind);
+      if (this.knows('robo_schalter')) for (const c of this.summary[fid].circuits) {
+        if (free('') && c.tripped && this.resetBreaker(fid, c.i)) {
+          this.emit('robo', fid, take('').b.uid, null, 'breaker', c.i);
+        }
+      }
       for (const o of [...f.objects]) {
         if (!free('')) break;
         if (this.osNeed(o) && this.knows('linux')) { const q = take(''); if (q) { o.os = 'linux'; go(q, o, 'usb'); } continue; }
@@ -301,7 +314,7 @@ export const SKILL_METHODS = {
       }
       if (this.knows('psumod')) for (const o of f.objects) { if (!free('loet')) break; const ov = isRig(o) && !o.psuMod && !o.broken && this.rigOverload(o); if (!ov || ov.w > ov.cap * PSUMOD.cap || !this.canAfford(PSUMOD.cost)) continue; s.cash -= PSUMOD.cost; o.psuMod = 1; go(take('loet'), o, 'loet'); }
       for (const o of this.kitsOpen(fid)) { if (!free('steck')) break; if (this.assembleKit(o.uid)) go(take('steck'), o, 'steck'); }
-      if (FACILITY[fid].tier >= 2) for (const o of f.objects) {
+      if (this.knows('robo_putzt') && FACILITY[fid].tier >= 2) for (const o of f.objects) {
         if (!free('')) break;
         if (o.dust >= 0.2 && this.cleanDevice(o.uid, true)) go(take(''), o, 'clean');
       }

@@ -12,6 +12,7 @@ export const ACTIONS = [
   { id: 'sprint', name: 'Rennen (halten)', group: 'move', def: ['ShiftLeft', 'ShiftRight'] },
   { id: 'crouch', name: 'Ducken (halten)', group: 'move', def: ['KeyV'] },
   { id: 'use', name: 'Benutzen', group: 'act', def: ['KeyE'] },
+  { id: 'carry', name: 'Tragen / Absetzen', group: 'act', def: ['KeyZ'] },
   { id: 'lamp', name: 'Taschenlampe', group: 'act', def: ['KeyF'] },
   { id: 'heat', name: 'Wärmebild', group: 'act', def: ['KeyI'] },
   { id: 'goal', name: 'Ziel erledigen', group: 'act', def: ['KeyG'] }, // G bezahlt das Ziel, stellt das Gehäuse auf, holt aufgeschobene Entscheidungen zurück (ui.goalActionKey); ID bleibt (gespeicherte Belegungen)

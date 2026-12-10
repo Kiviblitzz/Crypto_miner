@@ -9,6 +9,7 @@ import { JOBS, JOB, JOB_QUIET, JOB_GAP, JOB_MAX, JOB_EXPIRE } from '../data/auft
 import { CHAPTERS, FACILITY } from '../data/world.js';
 import { PLACEABLE, PART, FIRST_ASIC_DAY } from '../data/hardware.js';
 import { toDay } from '../data/history.js';
+import { hourOffset } from './thermik.js';
 
 const REL_NAME = { papa: 'Papa', mama: 'Mama', opa: 'Opa', deniz: 'Deniz' };
 const nf = (d) => new Intl.NumberFormat('de-DE', { maximumFractionDigits: d, minimumFractionDigits: 0 });
@@ -50,6 +51,15 @@ export const JOB_METHODS = {
   // ---------- Messen ----------
   jobStockGpu() { let n = 0; for (const [id, k] of Object.entries(this.s.bag || {})) if (PART[id]?.type === 'gpu') n += k; return n; },
   jobSites(j) { return j.site ? (this.s.unlocked.includes(j.site) && !this.siteGone?.(j.site) ? [j.site] : []) : this.liveSites(); },
+  fleetIntact(sites, minHp = 0) {
+    let found = false;
+    for (const id of sites) for (const o of this.facObjects(id)) {
+      if (o.items ? !o.items.length : !['rig', 'device'].includes(PLACEABLE[o.type]?.kind)) continue;
+      found = true;
+      if ((o.hp ?? 100) <= minHp || o.broken || o.items?.some((it) => it.b)) return false;
+    }
+    return found;
+  },
   jobSiteHash(id, algo = 'sha256') { const sm = this.summary?.[id]; return sm && !sm.tripped ? (sm.hashByAlgo[algo] || 0) * sm.throttle : 0; },
   jobElecShare() {
     const rev = this.dailyProfit().rev; let elec = 0;
@@ -62,8 +72,13 @@ export const JOB_METHODS = {
     const day = s.day - (this.advancing ? 1 : 0);
     const record = (id) => s.fac[id]?.opsDay?.day === day ? s.fac[id].opsDay : null;
     if (j.kind === 'noTrip') return sites.every((id) => !record(id)?.trip && !this.summary?.[id]?.tripped && !s.fac[id]?.breakers?.some((b) => b.tripped));
-    if (j.kind === 'cool') return sites.every((id) => { const sm = this.summary?.[id]; return !!sm && !sm.tripped && Object.values(sm.hashByAlgo || {}).some((h) => h > 0) && Math.max(sm.tMax, record(id)?.tMax ?? -Infinity) <= j.arg; }); // nur, während dort etwas schürft (alles aus zählt nicht)
-    if (j.kind === 'intact') return sites.every((id) => { const ob = (s.fac[id]?.objects || []).filter((o) => { const k = PLACEABLE[o.type]?.kind; return k === 'rig' || k === 'device' || k === 'holder'; }); return !record(id)?.broken && s.fac[id].lastFailure !== day && ob.length > 0 && !ob.some((o) => o.hp <= 0 || o.broken || (o.items && o.items.some((it) => it.b))); });
+    if (j.kind === 'cool') return sites.every((id) => {
+      const sm = this.summary?.[id];
+      if (!sm || sm.tripped || !Object.values(sm.hashByAlgo).some((h) => h > 0)) return false;
+      const now = sm.tMax + hourOffset(this.advancing ? 24 : s.opsHours);
+      return Math.max(sm.tMax, now, record(id)?.tMax ?? -Infinity) <= j.arg;
+    });
+    if (j.kind === 'intact') return sites.every((id) => !record(id)?.broken && s.fac[id].lastFailure !== day && this.fleetIntact([id]));
     return false;
   },
   // Stand eines Auftrags: [jetzt, Ziel, Text]. a: aktiver Eintrag (Serien), sonst Stand ohne Serie

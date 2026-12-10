@@ -1,4 +1,15 @@
 import { PLACEABLE } from '../../src/data/hardware.js';
+import { FACILITIES } from '../../src/data/world.js';
+
+// Blick auf die Ausstattungsseite jedes Raums: Spieler-X/Z, Ziel-X/Z und Neigung.
+const ROOM_VIEWS = {
+  kinder: [1.32, 1.53, 2.45, 3.35, -.11],
+  keller: [5.92, 3.35, .2, 1.6, -.08],
+  werkstatt: [4.85, 3.15, 1.53, .2, -.06],
+  halle: [15.05, 9.2, 23.1, 13.42, .12],
+  rz: [22.7, 8.5, 17.76, .2, .08],
+  fjord: [7.6, 12.52, -.9, 11.6, .08],
+};
 
 const place = async (t, site, type, parts) => {
   const uid = await t.hw(({ site, type, parts, size }) => {
@@ -29,6 +40,37 @@ function separate(cards, axis) {
   const sorted = cards.map(c => c.bounds).sort(([a], [b]) => a[axis] - b[axis]);
   return sorted.every(([min], i) => i === 0 || sorted[i - 1][1][axis] < min[axis]);
 }
+
+async function werkstattMitFigur(t) {
+  await t.newGame('normal');
+  await t.hw(() => {
+    const { game, ui, world } = window.__hw;
+    ui.resume();
+    if (!game.s.unlocked.includes('werkstatt')) game.s.unlocked.push('werkstatt');
+    ui.switchSite('werkstatt', { quiet: true });
+    game.s.frac = .5;
+    game.s.speed = 0;
+    const deniz = world.people.children.find(p => p.userData.hit?.userData.prop.who === 'deniz');
+    deniz.position.set(5, 0, 3);
+    deniz.rotation.y = 0;
+    world.player.setPose(5, 6, 0, Math.atan2(.9 - 1.62, 3));
+  });
+  await t.advance(100);
+}
+
+const figurStand = t => t.hw(() => {
+  const { world } = window.__hw;
+  const p = world.people.children.find(o => o.userData.hit?.userData.prop.who === 'deniz');
+  const knochen = [];
+  let skelett = false, kapseln = 0;
+  p.traverse(o => {
+    if (o.isSkinnedMesh && o.skeleton.bones.length) skelett = true;
+    if (o.isBone) knochen.push(o.position.toArray().concat(o.quaternion.toArray()));
+    if (o.geometry?.type === 'CapsuleGeometry') kapseln++;
+  });
+  world.updateAim();
+  return { asset: p.userData.asset ?? null, skelett, knochen, kapseln, getroffen: world.aim?.prop?.npc === p };
+});
 
 export const SCENARIOS_MODELLE = [
   {
@@ -206,6 +248,181 @@ export const SCENARIOS_MODELLE = [
       t.check(worst.assets === 40, `${worst.assets} von 40 Geräten zeigen das GLB`);
       t.check(worst.calls > 0 && worst.calls < 1000, `Draw-Calls unter 1000 (${worst.calls})`);
       t.check(worst.triangles > 0 && worst.triangles < 1500000, `Dreiecke unter 1,5 Mio. (${worst.triangles})`);
+    },
+  },
+  {
+    name: 'figur-glb', title: 'Deniz in der Werkstatt hat ein animiertes Skelett und bleibt ansprechbar',
+    quality: 'medium',
+    async run(t) {
+      await werkstattMitFigur(t);
+      const start = await figurStand(t);
+      if (!t.check(start.asset === 'person' && start.skelett, 'Deniz verwendet das GLB mit Skelett')) return;
+      await t.advance(2000);
+      const ende = await figurStand(t);
+      const bewegt = ende.knochen.some((werte, i) => werte.some((wert, j) => Math.abs(wert - start.knochen[i][j]) > .0001));
+      t.check(bewegt, 'Mindestens ein Knochen hat sich nach 2 s bewegt');
+      t.check(ende.getroffen, 'Das Fadenkreuz trifft Deniz');
+      await t.shot('deniz-aus-3-m');
+    },
+  },
+  {
+    name: 'figur-fallback', title: 'Werkstatt zeigt bei fehlendem Figurenmodell die Kapsel-Figur',
+    async run(t) {
+      let blockiert = 0;
+      // Eine leere Antwort löst den Ladefehler aus, ohne einen HTTP-Fehler zu melden.
+      await t.page.route(/\/person(?:-[^/]+)?\.glb(?:\?.*)?$/, route => {
+        blockiert++;
+        return route.fulfill({ contentType: 'application/octet-stream', body: '' });
+      });
+      await t.reload();
+      await werkstattMitFigur(t);
+      const r = await figurStand(t);
+      t.check(blockiert > 0, 'Das Figurenmodell konnte nicht geladen werden');
+      t.check(!r.asset && !r.skelett && r.kapseln > 0, 'Deniz verwendet die alte Kapsel-Figur');
+      t.check(r.getroffen, 'Die Ersatzfigur ist ansprechbar');
+    },
+  },
+  {
+    name: 'raum-deko', title: 'Sechs eingerichtete Standorte mit freiem Raster und freien Wegen',
+    async run(t) {
+      await t.newGame('normal');
+      const all = new Set();
+      for (const { id } of FACILITIES) {
+        const result = await t.hw(({ id, view }) => {
+          const { game, ui, world } = window.__hw;
+          if (!game.s.unlocked.includes(id)) game.s.unlocked.push(id);
+          if (world.facId !== id) ui.switchSite(id, { quiet: true });
+          const { room, def, player } = world;
+          const [x, z, tx, tz, pitch] = view;
+          player.setPose(x, z, 0, pitch); player.lookAtPoint(tx, tz); player.apply();
+
+          const eps = .002;
+          const overlap = (a, b) => a.x0 < b.x1 - eps && a.x1 > b.x0 + eps
+            && a.z0 < b.z1 - eps && a.z1 > b.z0 + eps;
+          const reserved = room.blocked.filter(rect => !rect.decor);
+          const cells = [];
+          for (let z = 0; z < def.d; z += def.grid) for (let x = 0; x < def.w; x += def.grid) {
+            const cell = { x0: x, z0: z, x1: x + def.grid, z1: z + def.grid };
+            if (!reserved.some(r => overlap(r, cell))) cells.push(cell);
+          }
+
+          // Korridor mit Spielerradius ab Startpunkt zu Tür und Stromkasten.
+          const targets = [...room.doors, ...room.props.filter(p => p.action === 'breaker')];
+          const way = [];
+          for (const { c: [x, , z], s: [w, , d] } of targets) {
+            way.push({ x0: x - w / 2, x1: x + w / 2, z0: z - d / 2, z1: z + d / 2 });
+            const dx = x - room.spawn.x, dz = z - room.spawn.z;
+            const n = Math.ceil(Math.hypot(dx, dz) / .1);
+            for (let i = 0; i <= n; i++) {
+              const px = room.spawn.x + dx * i / n, pz = room.spawn.z + dz * i / n, r = player.radius + .05;
+              way.push({ x0: px - r, x1: px + r, z0: pz - r, z1: pz + r });
+            }
+          }
+          const assets = [], grid = [], paths = [], shadow = [];
+          const clearance = Math.min(def.h - .3, id === 'fjord' ? 3.2 : 2.2);
+          for (const node of room.decor) {
+            const { asset, bbox } = node.userData;
+            if (!asset || !node.visible) continue;
+            assets.push(asset);
+            node.updateMatrixWorld(true);
+            const { min, max } = bbox.clone().applyMatrix4(node.matrixWorld);
+            if (['ceiling_lamp', 'lamp_highbay', 'cable_tray', 'duct_segment'].includes(asset)) {
+              node.traverse(mesh => { if (mesh.isMesh && mesh.castShadow) shadow.push(asset); });
+            }
+            if (min.y >= clearance) continue;
+            const rect = { x0: Math.max(0, min.x), z0: Math.max(0, min.z),
+              x1: Math.min(def.w, max.x), z1: Math.min(def.d, max.z) };
+            if (rect.x1 - rect.x0 <= eps || rect.z1 - rect.z0 <= eps) continue;
+            if (cells.some(cell => overlap(rect, cell))) grid.push(asset);
+            if (way.some(r => overlap(rect, r))) paths.push(asset);
+          }
+          return { assets, grid, paths, shadow };
+        }, { id, view: ROOM_VIEWS[id] });
+        for (const asset of result.assets) all.add(asset);
+        t.check(result.assets.length >= 6, `${id} · ${result.assets.length} Ausstattungsmodelle`);
+        t.check(!result.grid.length, `${id} · Raster frei${result.grid.length ? ' bis auf ' + result.grid.join(', ') : ''}`);
+        t.check(!result.paths.length, `${id} · Wege frei${result.paths.length ? ' bis auf ' + result.paths.join(', ') : ''}`);
+        t.check(!result.shadow.length, `${id} · Deckenmodelle werfen keine Schatten`);
+        await t.page.waitForFunction(() => Number(getComputedStyle(document.getElementById('fade')).opacity) < .02);
+        await t.shot(id);
+      }
+      t.check(all.size === 33, `${all.size} Ausstattungsmodelle im Rundgang (32 neue und die Werkbank)`);
+    },
+  },
+  {
+    name: 'raum-deko-budget', title: 'Renderbudget aller Standorte mit je 40 ASICs', quality: 'high',
+    async run(t) {
+      await t.newGame('normal');
+      for (const { id } of FACILITIES) {
+        const view = ROOM_VIEWS[id];
+        const ids = await t.hw(({ id, view }) => {
+          const { game, ui, world } = window.__hw, s = game.s;
+          if (!s.unlocked.includes(id)) s.unlocked.push(id);
+          if (world.facId !== id) ui.switchSite(id, { quiet: true });
+          const { room, def } = world, spots = [], ids = [];
+          const [ex, ez, tx, tz] = view;
+          const cx = (ex + tx) / 2, cz = (ez + tz) / 2;
+          // Synthetische Renderlast. In der Wohnung enger als im Bauraster.
+          for (let z = .25; z <= def.d - .25; z += id === 'kinder' ? .31 : .5) {
+            for (let x = .25; x <= def.w - .25; x += id === 'kinder' ? .29 : .5) {
+              if (!room.blocked.some(r => r.x0 < x + .24 && r.x1 > x - .24 && r.z0 < z + .24 && r.z1 > z - .24)) {
+                spots.push({ x, z, distance: Math.hypot(x - cx, z - cz) });
+              }
+            }
+          }
+          spots.sort((a, b) => a.distance - b.distance);
+          s.fac[id].objects = spots.slice(0, 40).map(({ x, z }) => {
+            const uid = s.nextUid++; ids.push(uid);
+            return { uid, type: 's19', x, z, rot: 0, coin: 'auto', broken: false, bought: s.day };
+          });
+          game.dayUpdate(true); world.syncObjects();
+          return ids;
+        }, { id, view });
+        await t.page.waitForFunction(ids => ids.every(id => window.__hw.world.entries.has(id)), ids);
+        const measured = await t.hw(({ ids, view }) => {
+          const w = window.__hw.world, info = w.renderer.info, auto = info.autoReset;
+          const visible = w.room.decor.filter(node => node.visible);
+          const { x, z, look } = w.room.spawn;
+          const stats = { calls: 0, triangles: 0, decorCalls: 0, decorTriangles: 0 };
+          const measure = () => {
+            w.shadowDirty = true;
+            w.shadowReset = false;
+            w.shadowCursor = 0;
+            const frames = [];
+            for (let i = 0; i < (w.shadowOrder?.length ?? 5); i++) {
+              info.reset(); w.renderFrame();
+              frames.push({ calls: info.render.calls, triangles: info.render.triangles });
+            }
+            return frames;
+          };
+          try {
+            info.autoReset = false;
+            for (const [px, pz, tx, tz, pitch] of [view, [x, z, ...look, 0]]) {
+              w.player.setPose(px, pz, 0, pitch); w.player.lookAtPoint(tx, tz); w.player.apply();
+              w.renderFrame();
+              const full = measure();
+              for (const node of visible) node.visible = false;
+              const base = measure();
+              for (const node of visible) node.visible = true;
+              for (let i = 0; i < full.length; i++) {
+                stats.calls = Math.max(stats.calls, full[i].calls);
+                stats.triangles = Math.max(stats.triangles, full[i].triangles);
+                stats.decorCalls = Math.max(stats.decorCalls, full[i].calls - base[i].calls);
+                stats.decorTriangles = Math.max(stats.decorTriangles, full[i].triangles - base[i].triangles);
+              }
+            }
+            return { ...stats, quality: w.quality, devices: ids.filter(id => w.entries.get(id)?.group.userData.asset === 'asic_s9').length };
+          } finally {
+            for (const node of visible) node.visible = true;
+            info.autoReset = auto; w.shadowDirty = true;
+          }
+        }, { ids, view });
+        const { calls, triangles, decorCalls, decorTriangles, quality, devices } = measured;
+        t.note(`${id} · ${devices} S19 · ${calls} Draw-Calls · ${triangles} Dreiecke · Ausstattung +${decorCalls} / +${decorTriangles}`);
+        t.check(quality === 'high' && devices === 40, `${id} · Hoch, ${devices} von 40 S19 als GLB`);
+        t.check(calls > 0 && calls <= 1000 && triangles > 0 && triangles <= 1500000, `${id} · Renderbudget eingehalten`);
+        t.check(decorCalls <= 120 && decorTriangles <= 150000, `${id} · Ausstattungsbudget eingehalten`);
+      }
     },
   },
 ];

@@ -20,13 +20,15 @@ const money = (v) => `${Math.round(v).toLocaleString('de-DE')} $`;
 const NS = 'http://www.w3.org/2000/svg';
 const sv = (tag, a = {}) => { const e = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(a)) e.setAttribute(k, v); return e; };
 // Äste: Richtung in Grad (0 = rechts, im Uhrzeigersinn) und Farbe. Software und Reparatur liegen nebeneinander, dazwischen Robi.
-const BRANCH = { sof: { a: -90, c: '#38c8ff' }, tun: { a: -30, c: '#ff8a3d' }, kst: { a: 30, c: '#4fd6c8' }, sch: { a: 90, c: '#8fd16b' }, ges: { a: 150, c: '#c58cff' }, rep: { a: 210, c: '#ffb000' } };
+const BRANCH = { sof: { a: -90, c: '#38c8ff' }, tun: { a: -39, c: '#ff8a3d' }, kst: { a: 13, c: '#4fd6c8' }, sch: { a: 64, c: '#8fd16b' }, ges: { a: 116, c: '#c58cff' }, betrieb: { a: 167, c: '#ed99ad' }, rep: { a: 219, c: '#ffb000' } };
+const sector = 180 / Object.keys(BRANCH).length;
 const CAT_COLOR = Object.fromEntries(Object.entries(BRANCH).map(([k, v]) => [k, v.c]));
 // Knoten mit Stufen: ein Symbol, unten „1/3“; liegt zwischen zwei Ästen (Winkel a)
 const GROUPS = { robo: { ids: ['robo_usb', 'robo_steck', 'robo_loet'], name: 'Robi', cat: 'rep', a: -120 } };
 const GROUP_OF = Object.fromEntries(Object.entries(GROUPS).flatMap(([g, G]) => G.ids.map((id) => [id, g])));
 const SYM = { start: '⭐', bauen: '🔧', riser: '🔌', cpustart: '🖥️', gpuminer: '🎮', windows: '🪟', linux: '🐧', image: '💾', fpga: '🧩', asic: '⛏️', firmware: '📟', fernwartung: '📡', skript: '📜', takt: '⏱️', biosmod: '🧬', autotuning: '🎛️', luefter: '🌀', asictakt: '⚙️', wasser: '💧', immersion: '🛢️', lastman: '⚡', abwaerme: '♨️', wartung: '🧹', loeten: '🔥', stecken: '🔍', hashboard: '💠', psumod: '🔋', boerse: '💱', limit: '📈', cold: '🧊', robo: '🤖' };
 Object.assign(SYM, { pool: '🎲', vermieten: '☁️', dual: '🔀', heizung: '🏠' }); // Fähigkeiten „Geräte“ (src/ui/geraete.js)
+Object.assign(SYM, { druckluft: '💨', lueftertausch: '🪛', lastwaechter: '🔌', kaltgang: '🚪', robo_putzt: '🧽', robo_schalter: '🎚️' });
 Object.assign(SYM, { lager: '📦', vorbestellen: '📅', gebraucht: '♻️', serie: '📋', fpgakit: '🪛' }); // Fähigkeiten „Einkauf“ (src/ui/einkauf.js)
 const ORDER = { robo_usb: '2015-09-01', robo_steck: '2016-06-01', robo_loet: '2017-03-01', windows: '2010-11-01', wartung: '2010-10-20', loeten: '2010-11-15', stecken: '2011-03-01', gpuminer: '2010-10-25', boerse: '2010-11-01' }; // nur die Reihenfolge am Ast (nicht sichtbar)
 const ICON = {
@@ -51,7 +53,7 @@ function layout() {
   const placed = [N.start], done = new Set(['start']), todo = Object.values(N).filter((n) => n.id !== 'start').sort((a, b) => a.t - b.t);
   while (todo.length) {
     const i = todo.findIndex((n) => n.par.every((p) => done.has(p))); const n = todo.splice(i < 0 ? 0 : i, 1)[0];
-    const B = n.group ? { a: GROUPS[n.id].a, w: 12 } : { a: BRANCH[n.cat].a, w: 26 }, ps = n.par.map((p) => N[p]).filter((p) => p.id !== 'start'), own = ps.filter((p) => p.cat === n.cat || n.group), rel = (a) => ((a - B.a + 540) % 360) - 180;
+    const B = n.group ? { a: GROUPS[n.id].a, w: 12 } : { a: BRANCH[n.cat].a, w: sector - 4 }, ps = n.par.map((p) => N[p]).filter((p) => p.id !== 'start'), own = ps.filter((p) => p.cat === n.cat || n.group), rel = (a) => ((a - B.a + 540) % 360) - 180;
     let pref = B.a + (own.length ? own : ps).reduce((s, p) => s + rel(p.a), 0) / Math.max(1, (own.length ? own : ps).length); pref = ps.length ? Math.max(B.a - B.w, Math.min(B.a + B.w, pref)) : B.a; // Eltern in anderen Ästen: an den Rand zu ihnen hin
     let r = Math.max(R0, ...n.par.map((p) => (N[p].r || 0) + STEP)), ok = false;
     for (let tries = 0; tries < 30 && !ok; tries++, r += 24) {
@@ -148,7 +150,7 @@ function drawTree(ui) {
   const defs = sv('defs'); defs.innerHTML = '<filter id="skglow" filterUnits="userSpaceOnUse" x="-3000" y="-3000" width="6000" height="6000"><feGaussianBlur stdDeviation="3.2" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter><radialGradient id="skstart"><stop offset="0" stop-color="#ffe9a8"/><stop offset="1" stop-color="#b87a12"/></radialGradient>'; root.append(defs);
   // Äste als schwache Sektoren, so weit wie aufgedeckt, mit Namen an der Spitze
   const vr = {}; for (const cat of Object.keys(BRANCH)) vr[cat] = Math.max(R0 - 10, ...Object.values(N).filter((n) => n.cat === cat && !n.group && F.vis.has(n.id)).map((n) => n.r)) + 46;
-  for (const [cat, B] of Object.entries(BRANCH)) { const r = vr[cat] + 40, a0 = (B.a - 30) * RAD, a1 = (B.a + 30) * RAD; root.append(sv('path', { d: `M0,0 L${Math.cos(a0) * r},${Math.sin(a0) * r} A${r},${r} 0 0 1 ${Math.cos(a1) * r},${Math.sin(a1) * r} Z`, fill: B.c, 'fill-opacity': 0.035, class: 'skt-sec' })); }
+  for (const [cat, B] of Object.entries(BRANCH)) { const r = vr[cat] + 40, a0 = (B.a - sector) * RAD, a1 = (B.a + sector) * RAD; root.append(sv('path', { d: `M0,0 L${Math.cos(a0) * r},${Math.sin(a0) * r} A${r},${r} 0 0 1 ${Math.cos(a1) * r},${Math.sin(a1) * r} Z`, fill: B.c, 'fill-opacity': 0.035, class: 'skt-sec' })); }
   for (const [cat, B] of Object.entries(BRANCH)) { const r = vr[cat] + 18, cx = Math.cos(B.a * RAD), t = sv('text', { x: cx * r, y: Math.sin(B.a * RAD) * r + 4, class: 'skt-lane', fill: B.c, 'text-anchor': cx > 0.3 ? 'start' : cx < -0.3 ? 'end' : 'middle' }); t.textContent = SKILL_CAT[cat].name; root.append(t); }
   // Linien: leuchten in der Astfarbe, wenn der Weg frei ist (gelernt → gelernt/lernbar), sonst gedimmt und gestrichelt
   const eg = sv('g', { class: 'skt-edges' }); root.append(eg);

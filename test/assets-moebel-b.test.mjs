@@ -19,7 +19,7 @@ const masse = {
   dust_bunny: [null, null, null],
   fridge_drinks: [.5, .85, .5],
   aquarium: [1, 1.1, .4],
-  arcade: [.5, 1.7, .6],
+  arcade: [.5, 1.7, .474], // flacher: passt an die Wand (Brief 13)
 };
 const melder = {
   floor_lamp: ['led_bulb'],

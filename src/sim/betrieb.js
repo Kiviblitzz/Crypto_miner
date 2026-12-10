@@ -6,8 +6,8 @@ export const BETRIEB_METHODS = {
   incidentNeedsHand(e) {
     const f = this.s.fac[e.fac];
     if (!e.open || !f) return false;
-    if (e.kind === 'breaker') return !f.lastw;
-    if (e.kind === 'dust' && this.robiIn(e.fac).some((o) => this.summary?.[e.fac]?.per.get(o.uid)?.watt > 0)) return false;
+    if (e.kind === 'breaker') return !(f.lastw || (this.knows('robo_schalter') && this.poweredRobis(e.fac).length));
+    if (e.kind === 'dust' && this.knows('robo_putzt') && this.poweredRobis(e.fac).length) return false;
     return true;
   },
   syncIncidents() {
@@ -45,9 +45,6 @@ export const BETRIEB_METHODS = {
   opsStep(hours) {
     const s = this.s;
     if (!Number.isFinite(hours) || hours <= 0) return;
-    for (const id of s.unlocked) {
-      if (this.summary?.[id]?.lastw !== !!s.fac[id].lastw) this.refreshOpsSites([id]);
-    }
     // Direkte Aufrufe dürfen über Mitternacht hinausgehen. Der normale Bildtakt
     // endet genau an der Tagesgrenze und ruft dort selbst advanceDay auf.
     while (hours > 24 - s.opsHours + 1e-9) {

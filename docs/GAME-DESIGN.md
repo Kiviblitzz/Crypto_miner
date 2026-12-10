@@ -157,7 +157,7 @@ Wartung gibt +40. Ein kleiner Rest-Zufall bleibt (0,0002 je Tag). In Kapitel 0 s
 ## 9. Progression und Balancing
 
 - **Neuer Ast „Betrieb“** im Fähigkeiten-Baum: Druckluft (ganzes Rack auf einmal), Lüftertausch, Lastwächter, Kaltgang-Einhausung (Vorhang zum Hinstellen, trennt Gänge), Robi putzt, Robi legt Schalter um. Regeln des Baums bleiben.
-- **Betriebsziele** als Bonusziele ab Kapitel 2, nie als Pflicht (keine Sackgasse): „Eine Woche ohne gefallenen Schalter“, „Kein Einlass über 32 °C bei mindestens 15 kW“.
+- **Betriebsziele** als freiwillige Bonusziele ab Kapitel 2. „Eine Woche ohne gefallenen Schalter“, „Kein Einlass über 32 °C bei mindestens 15 kW“ und „Alle Geräte über 80 % Zustand am Monatsende“ bringen einmalig Erfahrung.
 - **Aufträge:** Die Arten `noTrip`, `cool`, `intact` rechnen mit den neuen Größen.
 - **Schwierigkeit:** Entspannt = Staub und Verschleiß halb so schnell. Schwer = 1,3-fach.
 - **Leitplanke:** Der Balance-Langlauf bleibt ohne P0/P1. Die Bots putzen monatlich und legen Schalter zurück. Kapitel-Daten liegen innerhalb ±15 % der Basis.

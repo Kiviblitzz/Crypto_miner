@@ -3,6 +3,9 @@
 // (Tiefenpuffer geleert), damit die Hände nie in Wände oder Geräte hineinragen.
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { hasAsset, assetScene } from './assets.js';
+import { objectModel } from './models.js';
+import { batchByMaterial } from './betrieb3d.js';
 
 const capsule = (r, len, seg = 10) => { const g = new THREE.CapsuleGeometry(r, len, 4, seg); g.rotateX(Math.PI / 2); return g; };
 
@@ -69,7 +72,9 @@ export class ViewModel {
     const tj = new THREE.Group(); tj.position.z = -0.034; tj.rotation.y = side * 0.35; th.add(tj);
     const t2 = new THREE.Mesh(capsule(0.009, 0.018, 10), skin); t2.position.z = -0.012; tj.add(t2);
     const tn = new THREE.Mesh(new RoundedBoxGeometry(0.012, 0.003, 0.012, 2, 0.0014), nail); tn.position.set(0, 0.008, -0.02); tj.add(tn);
-    return g;
+    const arm = new THREE.Group(); batchByMaterial(g, arm);
+    g.traverse(o => o.geometry?.dispose());
+    return arm;
   }
   setTablet(text) {
     const g = this.tabCanvas.getContext('2d');
@@ -85,6 +90,32 @@ export class ViewModel {
     this.tabTex.needsUpdate = true;
   }
   toggleLamp() { this.lampOn = !this.lampOn; this.lamp.intensity = this.lampOn ? 15 : 0; return this.lampOn; }
+  setCleaning(on) {
+    if (on && !this.can) {
+      this.can = hasAsset('air_can') ? assetScene('air_can', { lod: 0 }) :
+        new THREE.Mesh(new THREE.CylinderGeometry(.033, .033, .18, 12).translate(0, .09, 0), this.mats.cuffM);
+      this.can.rotation.set(-.22, Math.PI - .45, -.12);
+      this.trigger = this.can.getObjectByName('trigger');
+      if (this.trigger) this.trigger.rotation.x -= .20;
+      this.root.add(this.can);
+    }
+    if (this.can) this.can.visible = on;
+  }
+  carryDevice(o) {
+    const model = objectModel(o), size = model.userData.bbox.getSize(new THREE.Vector3());
+    const scale = Math.min(1, .50 / size.x, .38 / size.y, .48 / size.z);
+    model.scale.setScalar(scale); size.multiplyScalar(scale);
+    // Die gebackene mittlere Stufe enthält Gehäuse, Etiketten und Bestückung.
+    if (model.isLOD) {
+      let level = Math.min(1, model.levels.length - 1), meshes = 0;
+      model.levels[level].object.traverse(m => { if (m.isMesh) meshes++; });
+      if (meshes > 8) level = model.levels.length - 1;
+      model.autoUpdate = false;
+      model.levels.forEach((part, i) => { part.object.visible = i === level; });
+    }
+    this.setCarry(model, size.toArray(), 'now');
+    return model;
+  }
   // ---------- Karton tragen (World.setCarry) ----------
   // g: Karton (house.parcelModel), size [b, h, t]; null = Hände frei. how beim Weglegen: 'drop' (sinkt schnell weg) | 'now' (sofort weg, z. B. Laden)
   setCarry(g, size, how = 'drop') {
@@ -137,9 +168,10 @@ export class ViewModel {
     const sway = Math.sin(this.t * 1.6) * 0.004, walkX = moving ? Math.sin(bob * 0.5) * 0.012 : 0, walkY = moving ? Math.abs(Math.cos(bob * 0.5)) * 0.012 : 0;
     const low = uiOpen ? 0.12 : 0;
     // Rechte Hand: ruhig unten rechts, beim Bauen zum Tablet
-    this.right.visible = this.raise > 0.05; // Hände nur beim Bauen (Tablet), sonst freie Sicht
+    this.right.visible = this.raise > 0.05 || !!this.can?.visible;
     this.right.position.set(0.205 + walkX, -0.212 + sway + walkY - low + this.raise * 0.02, -0.34);
     this.right.rotation.set(0.18 + this.raise * 0.2, -0.22 - this.raise * 0.2, 0.14);
+    if (this.can?.visible) this.can.position.set(.19 + walkX, -.29 + sway + walkY, -.49);
     this.left.visible = this.tablet.visible = this.raise > 0.05;
     this.left.position.set(-0.2 + walkX, -0.255 + sway + walkY + this.raise * 0.03, -0.4);
     this.left.rotation.set(0.35, 0.25, -0.1);

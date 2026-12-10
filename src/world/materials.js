@@ -96,9 +96,6 @@ function detailColor(shader) {
          float metresPerPixel = vViewPosition.z * fwidth(vViewPosition.y / vViewPosition.z);
          diffuseColor.a *= smoothstep(.10,.95,.012 / max(.00001,metresPerPixel));
        #endif
-       #ifdef HW_BARE_EDGE
-         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.34,.36,.38), texelRoughness.b*.85);
-       #endif
        #ifdef HW_MORTAR
          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.37,.32,.27), texelRoughness.b*.83);
        #endif
@@ -109,7 +106,7 @@ function detailColor(shader) {
 }
 // Kleine Höhen an harten Oberflächen. Maßstab und Profil der Fugen bleiben im Normalbild erhalten.
 const reliefScale = { plaster:0.14, concrete:0.19, epoxy:0.17, tiles:0.23, brick:0.34, corrugated:0.56,
-  wood:0.25, laminate:0.18, alu:0.23, gloss:0.08, plastic:0.15, steel:0.20, painted:0.31 };
+  wood:0.25, laminate:0.18, alu:0.06, gloss:0.04, plastic:0.04, steel:0.045, painted:0.06 };
 const roughRange = { plastic: [0.55,0.7], gloss: [0.48,0.54], painted: [0.40,0.50], alu: [0.31,0.4], concrete: [0.93,0.95] };
 export function mat(key, params) {
   if (matCache.has(key)) return matCache.get(key);
@@ -122,14 +119,12 @@ export function mat(key, params) {
     const [min, max] = p.transparent ? [0.05, 0.96] : roughRange[kind] || [0.14, 0.96];
     p.roughness = THREE.MathUtils.clamp(p.roughness ?? 0.7, min, max);
     p.metalness = kind === 'alu' || kind === 'corrugated' ? 1 : 0;
-    if (kind === 'painted') { p.metalness = 1; p.metalnessMap = tile.roughness; }
     if (kind === 'steel' && /steel|stahl|grill/i.test(key)) p.metalness = 1;
   }
   const m = physical ? new THREE.MeshPhysicalMaterial(p) : new THREE.MeshStandardMaterial(p);
   if (kind) {
     m.normalScale.setScalar(reliefScale[kind] ?? 0.32);
     if (!p.map) m.defines.HW_DETAIL_COLOR = '';
-    if (kind === 'painted') m.defines.HW_BARE_EDGE = '';
     if (key === 'steelRod') m.defines.HW_THIN_ROD = '';
     if (kind === 'brick') m.defines.HW_MORTAR = '';
     if (kind === 'pcb') m.defines.HW_TRACK = '';
@@ -142,13 +137,13 @@ export const M = {
   black: () => mat('black', { color: 0x15161a, roughness: 0.55, metalness: 0.2 }),
   blackGloss: () => mat('blackGloss', { color: 0x0d0e11, roughness: 0.25, metalness: 0.4 }),
   darkMetal: () => mat('darkMetal', { color: 0x30343b, roughness: 0.45, metalness: 0.7 }),
-  alu: () => mat('alu', { color: 0x9da3ab, roughness: 0.42, metalness: 0.8 }),
+  alu: () => mat('alu', { color: 0xdce1e5, roughness: 0.34, metalness: 1 }),
   aluDark: () => mat('aluDark', { color: 0x7d838c, roughness: 0.4, metalness: 0.8 }),
-  steel: () => mat('steel', { color: 0x5a6068, roughness: 0.5, metalness: 0.75 }),
-  steelRod: () => mat('steelRod', { map:surface('steel'), color:0x5a6068, roughness:0.5, transparent:true, depthWrite:false }),
+  steel: () => mat('steel', { color: 0xa6afb8, roughness: 0.42, metalness: 1 }),
+  steelRod: () => mat('steelRod', { map:surface('steel'), color:0xa6afb8, roughness:0.42, transparent:true, depthWrite:false }),
   white: () => mat('white', { color: 0xeeeeea, roughness: 0.5, metalness: 0.05 }),
   offwhite: () => mat('offwhite', { color: 0xd9d6cf, roughness: 0.6 }),
-  copper: () => mat('copper', { color: 0xc87a4a, roughness: 0.3, metalness: 0.9 }),
+  copper: () => mat('copper', { color: 0xf1ba98, roughness: 0.34, metalness: 1 }),
   crimson: () => mat('crimson', { color: 0xb3122a, roughness: 0.35, metalness: 0.45 }),
   verdant: () => mat('verdant', { color: 0x63c624, roughness: 0.35, metalness: 0.3 }),
   shroudDark: () => mat('shroudDark', { color: 0x1c1e22, roughness: 0.35, metalness: 0.55 }),
@@ -209,7 +204,7 @@ const named = {
   alu: M.alu, stahl: M.steel, kunststoff_schwarz: M.black,
   kunststoff_grau: () => mat('plasticGrey', { color: 0x8a8f96, roughness: 0.55 }),
   kunststoff_weiss: M.white, gummi: M.rubber, glas: M.glass, pcb_gruen: M.pcbGreen, pcb_schwarz: M.pcbBlack,
-  kupfer: M.copper, gold: () => mat('gold', { color: 0xd8a640, roughness: 0.32, metalness: 1 }),
+  kupfer: M.copper, gold: () => mat('gold', { color: 0xffdc87, roughness: 0.32, metalness: 1 }),
   holz: () => mat('holz', { map: TEX.wood([1,1]), roughness: 0.66 }),
   stoff: () => mat('stoff', { color: 0x90877d, roughness: 0.91 }),
   karton: () => mat('karton', { color: 0xb69670, roughness: 0.89 }),

@@ -24,7 +24,7 @@ test('Schalter bleibt bis zum Handgriff offen, Hausmeister braucht sechs Stunden
   assert.equal(s.inc.find((e) => e.kind === 'breaker').open, false);
 });
 test('Lastwächter entlastet den Kreis und legt vorhandene Schalter zurück', () => {
-  const g = loadedCellar(), f = g.s.fac.keller; f.lastw = true; g.dayUpdate(true);
+  const g = loadedCellar(), f = g.s.fac.keller; g.addObject('keller', 'lastwaechter', 3, 3, 0, null, true);
   assert.ok(g.summary.keller.circuits[0].r <= 1.13);
   g.opsStep(5); assert.equal(f.breakers[0].tripped, false);
   f.breakers[0].tripped = true; g.dayUpdate(true); g.opsStep(1);

@@ -3,9 +3,11 @@ import { PLACEABLE } from '../data/hardware.js';
 import { T } from '../i18n/index.js';
 
 const isDevice = (o) => ['rig', 'device', 'holder'].includes(PLACEABLE[o?.type]?.kind);
+export const needsCleaning = (o, limit = 0.15) => isDevice(o) && (o.dust > limit || !!o.items?.some(it => it.dust > limit));
+const dustGain = (factor, mul, days) => 0.004 * factor * mul * days;
 export const conditionStage = (hp, broken) => broken || hp <= 0 ? 'broken' : hp < 20 ? 'unstable' : hp < 40 ? 'fan' : 'ok';
 export function conditionAfter(o, temp, dustFactor, mul, days) {
-  const dust = Math.min(1, (o.dust ?? 0) + 0.004 * dustFactor * mul * days);
+  const dust = Math.min(1, (o.dust ?? 0) + dustGain(dustFactor, mul, days));
   const hp = Math.max(0, (o.hp ?? 100) - (0.02 + 0.05 * Math.max(0, temp - 32) / 6) * mul * days);
   return { dust, hp };
 }
@@ -20,7 +22,7 @@ export const ZUSTAND_METHODS = {
       o.hp = Math.min(100, Math.max(0, Number.isFinite(o.hp) ? o.hp : old ? 90 : 100));
     };
     for (const f of Object.values(s.fac)) {
-      f.lastw = !!f.lastw;
+      f.lastw = f.objects.some((o) => o.type === 'lastwaechter');
       f.breakers = (Array.isArray(f.breakers) ? f.breakers : []).map((b) => ({
         h: Math.max(0, Math.min(1, Number(b?.h) || 0)), tripped: !!b?.tripped,
         away: Math.max(0, Math.min(6, Number(b?.away) || 0)),
@@ -60,6 +62,12 @@ export const ZUSTAND_METHODS = {
     const mul = a.wearFactor ??= this.fx('fail', id) * this.wearMul(o, id);
     const hp = o.hp ?? 100, dust = o.dust ?? 0;
     Object.assign(o, conditionAfter(o, temp, FACILITY[id].dustFactor, mul, hours / 24));
+    if (o.items?.[0]?.dust != null) {
+      const gain = dustGain(FACILITY[id].dustFactor, mul, hours / 24);
+      let total = 0;
+      for (const it of o.items) total += (it.dust = Math.min(1, (it.dust ?? 0) + gain));
+      o.dust = total / o.items.length;
+    }
     o.runHours = (o.runHours || 0) + hours;
     let slotFailed = false;
     if (o.runHours >= 24 - 1e-9) {
@@ -76,15 +84,24 @@ export const ZUSTAND_METHODS = {
     return this.conditionChange(o, id, hp, dust) || slotFailed;
   },
   cleanDevice(uid, quiet = false) {
-    const o = this.findObj(uid); if (!isDevice(o) || !(o.dust > 0)) return false;
-    const id = this.facOf(uid), dust = o.dust; o.dust = 0;
+    const o = this.findObj(uid); if (!needsCleaning(o, 0)) return false;
+    const id = this.facOf(uid), dust = o.dust;
+    if (o.items?.length > 1 && !this.knows('druckluft')) {
+      // Erst beim einzelnen Putzen unterscheiden sich die Einschübe im Staub.
+      for (const it of o.items) it.dust ??= dust;
+      const dirtiest = o.items.reduce((a, b) => a.dust >= b.dust ? a : b);
+      dirtiest.dust = 0;
+      o.dust = o.items.reduce((sum, it) => sum + it.dust, 0) / o.items.length;
+    } else o.dust = 0;
+    if (!o.dust && o.items) for (const it of o.items) delete it.dust;
     if (dust >= 0.05 && !quiet) this.addEp('w', 3);
-    this.finishIncident('dust', id, uid);
+    if (o.dust < 0.8) this.finishIncident('dust', id, uid);
     if (!quiet) { this.dayUpdate(true); this.emit('objects', id); }
     return true;
   },
+  canReplaceFan(o) { return isDevice(o) && !o.broken && o.hp > 0 && o.hp < 40; },
   replaceFan(uid, res) {
-    const o = this.findObj(uid); if (!isDevice(o) || !res?.ok || o.broken || !(o.hp > 0 && o.hp < 40)) return false;
+    const o = this.findObj(uid); if (!res?.ok || !this.knows('lueftertausch') || !this.canReplaceFan(o)) return false;
     o.hp = 70; this.restored(o); this.addEp('w', 10);
     this.dayUpdate(true); this.emit('objects', this.facOf(uid)); return true;
   },

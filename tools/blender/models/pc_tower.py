@@ -72,8 +72,8 @@ def _tower(lod):
         panel("Chipsatz-Kühler", (.070, .095, .216), (.012, .036, .029), "alu")
         slats("RAM-Sockel", (.073, .027, .315), (.009, .005, .119),
               "kunststoff_schwarz", (4, 2)[lod], .009, axis=1)
-        slats("PCIe-Sockel", (.074, .089, .194), (.007, .104, .006),
-              "kunststoff_schwarz", (3, 2)[lod], .021, axis=2)
+        slats("PCIe-Sockel", (.074, .089, .179), (.007, .104, .006),
+              "kunststoff_schwarz", 3, .044, axis=2)
         if lod == 0:
             for y in (-.039, .159):
                 for z in (.128, .394):
@@ -89,6 +89,6 @@ def build():
     empty("slot_mobo", (.078, .064, .264))
     empty("slot_psu", (.006, .119, .061))
     empty("slot_cpu", (.066, .095, .316))
-    for i, z in enumerate((.226, .180, .134)):
+    for i, z in enumerate((.215, .171, .127)):
         empty(f"slot_gpu{i}", (.028, .077, z))
 

@@ -1,7 +1,6 @@
-// Möbel fürs Kinderzimmer (und Wiederverwendung): von Hand modelliert aus weichen, abgerundeten Teilen.
-// Jedes Möbel ist lokal um (0,0,0) gebaut, Unterkante y=0.
+// Möbel aus GLBs oder aus von Hand modellierten Teilen.
 import * as THREE from 'three';
-import { M, mat } from './materials.js';
+import { M, TEX, mat } from './materials.js';
 import { box, boxC, soft, cyl, sph, lathe, tube, rod, plane, X, labelMat, glbModel } from './models.js';
 import { FURNITURE_PLACEMENT } from './modelmap.js';
 
@@ -12,7 +11,7 @@ export function furniture(type) {
   const asset = glbModel('furniture', type);
   const keys = asset && type === 'desk' ? glbModel('furniture', 'keyboard_mouse') : null;
   if (asset && (type !== 'desk' || keys)) {
-    const { yaw = 0, scale } = FURNITURE_PLACEMENT[type];
+    const { yaw = 0, scale } = FURNITURE_PLACEMENT[type] ?? {};
     g.userData.asset = asset.userData.asset;
     asset.rotation.y = yaw;
     if (scale) asset.scale.set(...scale);
@@ -26,10 +25,42 @@ export function furniture(type) {
         const clone = asset.clone(true);
         clone.position.set(x, y, z); clone.scale.setScalar(s); clone.rotation.y = ry; g.add(clone);
       }
+    } else if (type === 'wall_clock') {
+      asset.traverse(node => {
+        if (/^hand_h(?:_lod[12])?$/.test(node.name)) node.rotateZ(55 * Math.PI / 180);
+        if (/^hand_m(?:_lod[12])?$/.test(node.name)) node.rotateZ(-Math.PI / 3);
+      });
+    } else if (type === 'ceiling_lamp' || type === 'lamp_highbay') {
+      asset.traverse(node => {
+        if (node.isMesh && /^led_bulb/.test(node.name)) {
+          node.material = type === 'ceiling_lamp' ? M.lampShade() : M.tube();
+        }
+      });
     }
     return g;
   }
-  if (type === 'bed') {
+  if (type === 'washing_machine') {
+    box(g, .6, .85, .58, M.white(), 0, 0, 0, 0, .012);
+    cyl(g, .21, .21, .022, M.alu(), 0, .42, .286, 24, 'z');
+    cyl(g, .173, .173, .009, M.window(), 0, .42, .299, 24, 'z');
+  } else if (type === 'boiler') {
+    box(g, .6, 1.6, .6, M.offwhite(), 0, 0, 0, 0, .02);
+    box(g, .5, .15, .02, M.darkMetal(), 0, 1.24, .3);
+    cyl(g, .05, .05, .7, M.copper(), 0, 1.95, 0, 10);
+  } else if (type === 'workbench') {
+    const wood = mat('workbench', { color: 0x7a5a3a, roughness: .8 });
+    box(g, 2, .06, .7, wood, 0, .84, 0);
+    for (const x of [-.92, .92]) box(g, .06, .84, .64, M.steel(), x, 0, 0);
+    box(g, 1.85, .66, .035, wood, 0, 1.1, -.3);
+  } else if (type === 'roller_door') {
+    const shutter = mat('rolltorW', { map: TEX.corrugated([1, 8], '#6e7b88'),
+      roughness: .5, metalness: .6, side: THREE.DoubleSide });
+    plane(g, 3, 3.201, shutter, 0, 3.201 / 2, .248);
+  } else if (type === 'lamp_highbay') {
+    cyl(g, .018, .018, 1.09, M.steel(), 0, -.545, 0, 10);
+    cyl(g, .11, .225, .3, M.darkMetal(), 0, -1.24, 0, 16);
+    cyl(g, .2, .2, .03, M.tube(), 0, -1.39, 0, 16);
+  } else if (type === 'bed') {
     // Kopfende bei -Z
     const wood = mat('bedWood', { color: 0xb48c63, roughness: 0.6 }), woodL = mat('bedWoodL', { color: 0xc49e74, roughness: 0.6 });
     for (const [a, b] of C4) box(g, 0.07, 0.34, 0.07, wood, a * 0.465, 0, b * 0.965, 0, 0.012);
@@ -218,7 +249,7 @@ export function furniture(type) {
     // schmutziges Geschirr in der Spüle
     cyl(g, 0.1, 0.1, 0.012, M.white(), 0.22, 0.896, -0.04, 24); cyl(g, 0.1, 0.1, 0.012, M.white(), 0.24, 0.91, -0.02, 24);
     lathe(g, [[0, 0], [0.034, 0], [0.038, 0.09], [0, 0.09]], mat('mug2', { color: 0x3a6b8a, roughness: 0.35 }), 0.36, 0.89, -0.12, 18);
-  } else if (type === 'beercrate') {
+  } else if (type === 'beercrate' || type === 'drinks_crate') {
     // Bierkiste als Nachttisch: Wecker, Handyladekabel, Wasserflasche
     const red = mat('crateRed', { color: 0x9c2a20, roughness: 0.55 });
     box(g, 0.3, 0.3, 0.4, red, 0, 0, 0, 0, 0.012);
@@ -240,13 +271,13 @@ export function furniture(type) {
     box(g, 0.4, 0.3, 0.34, c, 0, 0, 0, 0, 0.006);
     for (const [z, rx] of [[-0.17, -0.7], [0.17, 0.7]]) { const f = box(g, 0.4, 0.004, 0.16, c, 0, 0.3, z + Math.sign(z) * 0.05, 0, 0); f.rotation.x = rx; }
     soft(g, 0.32, 0.12, 0.28, mat('boxStuff', { color: 0x6a5a8a, roughness: 0.9 }), 0, 0.2, 0, 0.03);
-  } else if (type === 'barebulb') {
+  } else if (type === 'barebulb' || type === 'ceiling_lamp') {
     // Nackte Glühbirne am Kabel (Ursprung an der Decke)
     cyl(g, 0.0035, 0.0035, 0.42, M.cable(), 0, -0.21, 0, 6);
     cyl(g, 0.022, 0.02, 0.06, mat('bulbSocketOld', { color: 0x2a2622, roughness: 0.5 }), 0, -0.45, 0, 14);
     cyl(g, 0.04, 0.04, 0.01, M.white(), 0, -0.004, 0, 16);
     sph(g, 0.033, mat('bareBulb', { color: 0x6a5a40, emissive: 0xffc878, emissiveIntensity: 2.6, roughness: 0.2 }), 0, -0.505, 0, 1, 1.2, 1, 16, 12);
-  } else if (type === 'pizzabox') {
+  } else if (type === 'pizzabox' || type === 'pizza_boxes') {
     box(g, 0.33, 0.04, 0.33, mat('pizzaBox', { color: 0xcfb48a, roughness: 0.9 }), 0, 0, 0, 0, 0.004);
     box(g, 0.18, 0.002, 0.12, mat('pizzaPrint', { color: 0xb8322a, roughness: 0.8 }), 0.02, 0.04, 0.03, 0, 0);
     box(g, 0.33, 0.04, 0.33, mat('pizzaBox', { color: 0xcfb48a, roughness: 0.9 }), 0.03, 0.042, -0.02, 0.15, 0.004);

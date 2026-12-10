@@ -1,8 +1,10 @@
 from math import cos, sin, tau
 
+import bpy
 from mathutils import Vector
 
 from lib import box, build_levels, cylinder, empty, fan, mesh, ring, slats, tube
+from lib.geometry import join
 from lib.nachtrag import branch
 from lib.technik_b import duese, panels
 
@@ -40,6 +42,23 @@ def corrugated(name, start, end, lower, upper, depth, count, material):
     mesh(name, verts, [(i, i + 2, i + 3, i + 1) for i in range(0, len(verts) - 2, 2)], material)
 
 
+def intake_filters(lod):
+    count = (12, 3)[lod]
+    parts = [box("Filterbett", (0, -1.451, 1.494), (1.275, .029, 1.390), "kunststoff_schwarz", 0)]
+    for z in (.805, 2.183):
+        parts.append(box("Filterrahmen", (0, -1.467, z), (1.29, .029, .040), "stahl", 0))
+    for blade in slats("Ansauglamelle", (0, -1.462, 1.490), (1.233, .030, .026),
+                       "alu", count, (.116, .49)[lod], axis=2):
+        blade.rotation_euler.x = -.35
+        parts.append(blade)
+    model = join(parts, "Ansaugfilter")
+    for i, x in enumerate(MODULES):
+        grille = model if i == 0 else model.copy()
+        if i:
+            bpy.context.collection.objects.link(grille)
+        grille.parent = empty("Filtermodul", (x, 0, 0))
+
+
 def detail(lod):
     shell = panels(lod, "blech_weiss", .008 if lod == 0 else 0)
     dark = "blech_schwarz"
@@ -59,11 +78,11 @@ def detail(lod):
                         shell("Twistlock-Öffnung", (x, y * 1.073, z), (.074, .008, .053), dark)
     if lod < 2:
         slats("Dachsicke", (0, 0, 2.886), (.044, 2.723, .020),
-              "alu", (34, 13)[lod], (.348, .88)[lod])
+              "alu", (27, 11)[lod], (.44, 1.06)[lod])
         for start, end in (((-6.066, -1.390), (6.066, -1.390)),
                            ((6.066, 1.390), (-6.066, 1.390))):
             for lower, upper in ((.215, .745), (2.250, 2.745)):
-                corrugated("Längswand", start, end, lower, upper, .068, (46, 13)[lod], "blech_weiss")
+                corrugated("Längswand", start, end, lower, upper, .068, (32, 10)[lod], "blech_weiss")
         corrugated("Stirnwand", (6.184, -1.310), (6.184, 1.310),
                    .219, 2.743, .032, (12, 6)[lod], "blech_weiss")
     else:
@@ -79,15 +98,9 @@ def detail(lod):
             for i in range(9):
                 box("Feldpfosten", ((i - 4) * 1.45, side * 1.441, 1.495),
                     (.082, .087, 1.539), "stahl", 0)
+    if lod < 2:
+        intake_filters(lod)
     for i, x in enumerate(MODULES):
-        if lod < 2:
-            # Das dunkle Filterbett liegt hinter den nach außen gekanteten Lamellen.
-            box("Filterfeld", (x, -1.451, 1.494), (1.275, .029, 1.390), "kunststoff_schwarz", 0)
-            for z in (.805, 2.183):
-                box("Filterrahmen", (x, -1.467, z), (1.29, .029, .040), "stahl", 0)
-            for blade in slats("Ansauglamelle", (x, -1.462, 1.490), (1.233, .030, .026),
-                              "alu", (12, 3)[lod], (.116, .49)[lod], axis=2):
-                blade.rotation_euler.x = -.35
         if lod == 0:
             rotor = fan(f"e{i}", (x, 1.448, 1.495), 1.267, .062,
                         (0, 1, 0), lod, blades=6, frame=False)
@@ -159,7 +172,7 @@ def roof(lod):
         for i, x in enumerate((-1.34, 0, 1.34)):
             name, at = f"r{unit * 3 + i}", (center + x, 0, 3.27)
             if lod < 2:
-                guard = ring("Einlaufring", at, .623, .536, .045, "stahl", (22, 10)[lod])
+                guard = ring("Einlaufring", at, .623, .536, .045, "stahl", (22, 8)[lod])
                 if unit == i == 0:
                     first_guard = guard.data
                 else:
@@ -173,11 +186,13 @@ def roof(lod):
     for y, material in ((-.10, "kupfer"), (.10, "stahl")):
         outer = y * 5.5
         tube("Vorlauf" if y < 0 else "Rücklauf",
-             [(-6.202, y, .88), (-6.202, y, 2.78), (-6.18, y, 2.97),
+             [(-6.198, y, .88), (-6.198, y, 2.78), (-6.18, y, 2.97),
               (-6.02, outer, 3.03), (-4.44, outer, 3.10)], .043, material, (8, 6, 4)[lod])
+        tube("Dachverteiler", [(-.30, outer, 3.10), (.30, outer, 3.10)],
+             .043, material, (8, 6, 4)[lod])
         if lod < 2:
             for z in (1.16, 2.61):
-                cylinder("Rohrschelle", (-6.200, y, z), .047, .052, "blech_schwarz", (12, 8)[lod])
+                cylinder("Rohrschelle", (-6.194, y, z), .047, .052, "blech_schwarz", (12, 8)[lod])
 
 
 def build():

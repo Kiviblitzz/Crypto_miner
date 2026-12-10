@@ -1,0 +1,224 @@
+// Dieselben Handgriffe wie im Spiel. Nur Raum, Geräte und Ausgangsblick sind vorbereitet.
+async function cellar(t) {
+  await t.newGame('normal');
+  await t.hw(() => {
+    const { game: g, ui } = window.__hw, s = g.s;
+    g.readLetter('deniz'); g.readLetter('papa'); s.feat = null; s.flags.tutor = 0;
+    s.flags.miningStarted = true; s.flags.sk2 = 1; s.chapter = 2; s.speed = 0;
+    s.ev.open = null; s.ev.later = []; if (!s.unlocked.includes('keller')) s.unlocked.push('keller');
+    ui.tipps?.setOn(false); ui.resume(); g.dayUpdate(true); ui.switchSite('keller', { quiet: true });
+  });
+  t.note('Keller freigeschaltet, Spielzeit angehalten. Die Handgriffe laufen in Echtzeit.');
+  await t.advance(100);
+}
+async function tower(t, dust = 0) {
+  return t.hw(dust => {
+    const { game: g, world: w } = window.__hw;
+    const o = g.addObject('keller', 'tower', 2.25, 2.25, 0,
+      { mobo: 'h55', cpu: 'cel33', psu: 'psu650', gpus: ['rhd5870'] }, true);
+    o.mode = 'on'; o.os = 'xp'; o.dust = dust; g.refreshOpsSites(['keller']);
+    w.syncObjects(); return o.uid;
+  }, dust);
+}
+async function aim(t, target) {
+  await t.hw(target => {
+    const { world: w } = window.__hw;
+    const box = target === 'breaker', e = w.entries.get(target);
+    const center = box ? w.betrieb.boxPos : e.group.userData.bbox.getCenter(w.player.pos.clone()).add(e.group.position);
+    const x = center.x - (box ? 1.2 : 0), z = center.z + (box ? 0 : 1.35);
+    const pitch = Math.atan2(center.y - 1.62, Math.hypot(center.x - x, center.z - z));
+    w.player.setPose(x, z, Math.atan2(x - center.x, z - center.z), pitch);
+    w.scene.updateMatrixWorld(true); w.updateAim();
+  }, target);
+  await t.advance(50);
+}
+async function speed(t) {
+  await t.page.keyboard.down('KeyD'); await t.advance(550);
+  const v = await t.hw(() => window.__hw.world.player.speed);
+  await t.page.keyboard.up('KeyD'); return v;
+}
+
+export const SCENARIOS_WELTBETRIEB = [
+  { name: 'putzen-halten', title: 'Halten putzt, Loslassen bricht ab, kurzer Druck öffnet den Inspektor',
+    async run(t) {
+      await cellar(t); const uid = await tower(t, .6); await aim(t, uid);
+      t.check((await t.state()).aim === uid && /halten/i.test(await t.page.locator('#prompt').innerText()), 'Staubiges Gerät zeigt den Handgriff');
+      await t.page.keyboard.down('KeyE'); await t.advance(600);
+      const half = await t.state();
+      t.check(half.holdProgress > .4 && half.holdProgress < .6 && await t.page.locator('#holdring').isVisible(), 'Halber Ring in der Mitte der Aktion');
+      await t.page.keyboard.up('KeyE');
+      t.check(await t.hw(id => window.__hw.game.findObj(id).dust === .6, uid) && !(await t.page.locator('#holdring').isVisible()) && !(await t.state()).paused, 'Abbruch lässt den Staub und schließt den Ring');
+      await t.hw(id => window.__hw.hold(id, 1.2), uid);
+      t.check(await t.hw(id => window.__hw.game.findObj(id).dust < .05, uid) && !(await t.page.locator('#holdring').isVisible()), 'Ganzer Handgriff putzt das Gerät und beendet den Ring');
+      t.check(await t.hw(() => window.__hw.world.betrieb.puff?.visible && !window.__hw.world.vm.can.visible), 'Staubwolke sichtbar, Dose weg');
+      await t.advance(650); await t.press('KeyE');
+      t.check(await t.hw(id => window.__hw.ui.inspUid === id, uid), 'Kurzes E öffnet weiterhin den Inspektor');
+    } },
+  { name: 'kasten-im-raum', title: 'Schalter fällt unter Last, Leuchte wechselt, E öffnet den Kasten, Esc schließt ihn',
+    async run(t) {
+      await cellar(t);
+      const uid = await t.hw(() => {
+        const { game: g } = window.__hw;
+        let uid;
+        for (const x of [1.25, 2.25]) { const o = g.addObject('keller', 's17', x, 2.25, 0, null, true); o.mode = 'on'; uid = o.uid; }
+        g.refreshOpsSites(['keller']); g.s.fac.keller.breakers[0].h = .98; g.opsStep(.03); return uid;
+      });
+      await aim(t, 'breaker');
+      const lamps = () => t.hw(() => {
+        const b = window.__hw.world.betrieb;
+        return b.box.children.map(m => m.material.color?.getHex());
+      });
+      t.check((await t.state()).openIncidents.some(e => e.kind === 'breaker' && e.ck === 0) && (await lamps()).includes(0xff4d4f), 'Gefallener Kreis A hat einen offenen Vorfall und eine rote Leuchte');
+      t.check(await t.hw(id => window.__hw.world.entries.get(id).lampState === 'dark', uid), 'Gerät am gefallenen Kreis ist dunkel');
+      await t.press('KeyE');
+      t.check((await t.state()).window === 'breakerbox', 'Kurzes E am gefallenen Kasten öffnet das Fenster');
+      await t.press('Escape'); const back = await t.state();
+      t.check(!back.modal && !back.paused && back.screen === 'play', 'Ein Esc schließt genau das Kasten-Fenster');
+      await aim(t, 'breaker'); await t.hold('KeyE', 850);
+      t.check(!(await t.state()).openIncidents.some(e => e.kind === 'breaker') && !(await lamps()).includes(0xff4d4f) && (await lamps()).includes(0x3ddc84), 'Schalter zurück, Vorfall geschlossen und Leuchte grün');
+    } },
+  { name: 'kasten-hauptschalter', title: 'Hauptanschluss fällt sofort und kehrt nach dem Abschalten von selbst zurück',
+    async run(t) {
+      await cellar(t);
+      const uid = await t.hw(() => {
+        const { game: g } = window.__hw;
+        g.s.flags.opsGrace = 0;
+        const miners = [1.25, 2.25, 4.25, 5.25].map(x => g.addObject('keller', 's9', x, 2.25, 0, null, true));
+        for (const o of miners) o.mode = 'on';
+        g.refreshOpsSites(['keller']);
+        return miners.at(-1).uid;
+      });
+      t.check(await t.hw(() => {
+        const sm = window.__hw.game.summary.keller;
+        return sm.mainTrip && sm.circuits.every(c => !c.tripped);
+      }), 'Nur der Hauptanschluss ist gefallen');
+      await aim(t, 'breaker'); await t.press('KeyE');
+      const main = t.page.locator('.breaker-main'), circuits = t.page.locator('.breaker-list .breaker b');
+      t.check(await main.locator('.tripped').isVisible() && /Hauptanschluss · raus/.test(await main.innerText()), 'Hauptanschluss zeigt die rote Marke und „raus“');
+      t.check((await main.innerText()).includes('Zu viel Last am Haus. Schalte Geräte aus oder drossle sie, dann kommt der Strom von selbst zurück.'), 'Kasten erklärt die automatische Rückkehr');
+      t.check((await circuits.allTextContents()).join(', ') === 'A · ohne Strom, B · ohne Strom', 'Beide Kreise melden „ohne Strom“');
+      await t.shot('hauptschalter-raus');
+      await t.hw(uid => {
+        const g = window.__hw.game;
+        g.findObj(uid).mode = 'off'; g.refreshOpsSites(['keller']);
+      }, uid);
+      await main.getByText('Hauptanschluss · an', { exact: true }).waitFor({ state: 'visible', timeout: 5000 });
+      t.check((await circuits.allTextContents()).join(', ') === 'A · an, B · an', 'Nach Abschalten sind Hauptanschluss und beide Kreise wieder an');
+    } },
+  { name: 'waermebild-feld', title: 'Die Bodentextur ist am Auslass des laufenden Towers wärmer',
+    async run(t) {
+      await cellar(t); const uid = await tower(t); await t.press('KeyI'); await t.advance(250);
+      const result = await t.hw(id => {
+        const { game: g, world: w } = window.__hw, b = w.betrieb, o = g.findObj(id), f = g.thermalField('keller');
+        const mesh = b.floor, tex = mesh?.material.map;
+        if (!w.heatMode || !mesh?.parent.visible || !tex?.isDataTexture) return null;
+        const warmth = z => {
+          // Die UV-Abbildung der gezeichneten Fläche ablesen (rot=0 saugt auf +Z).
+          const attribute = mesh.geometry.attributes, uv = attribute.uv, pos = attribute.position;
+          const localZ = (z - mesh.position.z) / mesh.scale.z;
+          const v = uv.getY(0) + (localZ - pos.getZ(0)) / (pos.getZ(2) - pos.getZ(0)) * (uv.getY(2) - uv.getY(0));
+          const i = Math.floor((o.x - f.ox) / f.cell) + Math.floor(v * tex.image.height) * tex.image.width;
+          const p = i * 4, rgb = tex.image.data;
+          return rgb[p] - rgb[p + 2] + (rgb[p] === 255 ? 197 - rgb[p + 1] : 0);
+        };
+        return { watt: g.summary.keller.per.get(id).watt, out: warmth(o.z - .5), inlet: warmth(o.z + .5), arrows: b.exhaust.count,
+          size: tex.image.width === f.nx && tex.image.height === f.nz };
+      }, uid);
+      t.check(result?.size && result.watt > 0 && result.arrows > 0, 'Wärmefeld und Abluftpfeil im aktiven Raum');
+      t.check(result && result.out > result.inlet, 'Abluft wärmer als Ansaugseite in der gerenderten Textur');
+    } },
+  { name: 'waermebild-skala', title: 'Warmer Keller zeigt Temperaturunterschiede und freie Schilder',
+    async run(t) {
+      await cellar(t);
+      await t.hw(() => {
+        const { game: g, world: w } = window.__hw;
+        for (const [x, type, mode] of [[2.25, 's17', 'on'], [4.75, 's17', 'on'], [3.5, 's3', 'off']]) {
+          const o = g.addObject('keller', type, x, 2.25, 0, null, true);
+          o.mode = mode;
+          if (mode === 'off') { o.dust = .85; g.startIncident('dust', 'keller', o.uid); }
+        }
+        g.refreshOpsSites(['keller']); w.syncObjects();
+        w.player.setPose(3.5, 4.65, 0, -.34);
+      });
+      await t.press('KeyI'); await t.advance(300);
+      const result = await t.hw(() => {
+        const { game: g, world: w } = window.__hw, b = w.betrieb, cam = w.camera;
+        const rgb = b.floor.material.map.image.data, m = cam.matrixWorld.clone(), v = cam.position.clone();
+        let min = Infinity, max = -Infinity;
+        for (let i = 0; i < rgb.length; i += 4) {
+          const contrast = rgb[i] - rgb[i + 2];
+          min = Math.min(min, contrast); max = Math.max(max, contrast);
+        }
+        const rect = (pos, width, height) => {
+          const ndc = (x, y) => pos.clone().applyMatrix4(cam.matrixWorldInverse)
+            .add(v.set(x, y, 0)).applyMatrix4(cam.projectionMatrix);
+          const lo = ndc(-width / 2, -height / 2), hi = ndc(width / 2, height / 2);
+          return {
+            left: (lo.x + 1) * innerWidth / 2, right: (hi.x + 1) * innerWidth / 2,
+            top: (1 - hi.y) * innerHeight / 2, bottom: (1 - lo.y) * innerHeight / 2,
+          };
+        };
+        const labels = [], bubbles = [], baseLabels = [];
+        for (let i = 0; i < b.temps.count; i++) {
+          b.temps.getMatrixAt(i, m);
+          const { width, height } = b.temps.geometry.parameters;
+          labels.push(rect(cam.position.clone().setFromMatrixPosition(m), width, height));
+          const o = b.hotList[i], y = w.entries.get(o.uid).group.userData.bbox.max.y;
+          baseLabels.push(rect(cam.position.clone().set(o.x, y + .23, o.z), width, height));
+        }
+        for (const e of w.entries.values()) if (e.sprite.visible) {
+          bubbles.push(rect(e.sprite.getWorldPosition(cam.position.clone()), e.sprite.scale.x, e.sprite.scale.y));
+        }
+        for (let i = 0; i < b.markers.count; i++) {
+          b.markers.getMatrixAt(i, m);
+          const { width, height } = b.markers.geometry.parameters;
+          bubbles.push(rect(cam.position.clone().setFromMatrixPosition(m), width, height));
+        }
+        const overlaps = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+        const onScreen = r => r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight;
+        return { temp: g.summary.keller.temp, warmest: max - min, arrows: b.exhaust.count,
+          labels: labels.filter(onScreen).length, bubbles: bubbles.filter(onScreen).length, markers: b.markers.count,
+          wouldOverlap: baseLabels.some(a => bubbles.some(b => overlaps(a, b))),
+          blocked: labels.some(a => bubbles.some(b => overlaps(a, b))) };
+      });
+      t.check(result.temp > 38 && result.warmest > 100, 'Warmer Raum hat deutlich verschiedene Farben im Bodenraster');
+      t.check(result.arrows === 2, 'Nur die zwei laufenden Geräte zeigen Abluft');
+      t.check(result.labels >= 2 && result.bubbles >= 2 && result.markers && result.wouldOverlap && !result.blocked, 'Sichtbare Temperatur-Schilder und Statusblasen haben getrennte Bildschirmrechtecke');
+      const scale = t.page.locator('.heat-scale');
+      t.check(await scale.isVisible() && new Set(await scale.locator('span').allTextContents()).size === 2, 'Skala zeigt die beiden Ecktemperaturen');
+      await t.shot('warmer-keller');
+    } },
+  { name: 'aufstellen-kreis', title: 'Aufstellgeist zeigt Zone B, projizierte Last und das zuvor benutzte Wärmebild',
+    async run(t) {
+      await cellar(t); await t.press('KeyI'); await t.press('KeyI');
+      await t.hw(() => {
+        const w = window.__hw.world; w.player.setPose(5.25, 3.65, 0, -.76);
+        w.scene.updateMatrixWorld(true); w.startPlacement('s9');
+      }); await t.advance(100);
+      const result = await t.hw(() => {
+        const { world: w, game: g } = window.__hw, p = w.placing;
+        return { info: p.info, valid: p.valid, r: g.summary.keller.circuits[1].r, heat: w.heatMode,
+          zones: w.betrieb.zones?.visible, arrows: w.betrieb.placeArrows.visible && w.betrieb.placeArrows.children.length };
+      });
+      t.check(result.valid && result.info?.name === 'B' && result.info.r > result.r && /Kreis B/.test(await t.page.locator('#hint').innerText()), 'Freier Platz in B meldet die zusätzliche Last am Geist und im Hinweis');
+      t.check(result.heat && result.zones && result.arrows === 2, 'Wärmebild, Kreisstreifen und beide Luftpfeile sind sichtbar');
+      await t.press('KeyX'); t.check(await t.hw(() => !window.__hw.world.heatMode && !window.__hw.world.betrieb.zones.visible), 'Abbruch räumt die Vorschau auf');
+    } },
+  { name: 'tragen', title: 'Tower tragen bremst den Spieler, unterbricht das Mining und behält seine UID',
+    async run(t) {
+      await cellar(t); const uid = await tower(t); await aim(t, uid);
+      const walk = await speed(t); await aim(t, uid); await t.press('KeyZ');
+      const half = await t.state();
+      t.check(half.carriedUid === uid && half.carryLoad > 0 && await t.hw(() => !!window.__hw.world.vm.box), 'Tower sichtbar in der Hand und Gewicht am Spieler');
+      t.check(await t.hw(id => window.__hw.game.summary.keller.per.get(id).watt === 0, uid), 'Getragener Tower zieht keinen Strom');
+      await t.press('KeyX');
+      t.check(await t.hw(id => { const { game: g, world: w } = window.__hw, o = g.findObj(id); return !w.placing && !w.player.load && o.x === 2.25 && o.z === 2.25 && g.summary.keller.per.get(id).watt > 0; }, uid), 'Abbrechen stellt den Tower am alten Platz wieder an');
+      await aim(t, uid); await t.press('KeyZ'); const laden = await speed(t);
+      t.check(laden > 0 && laden < walk, 'Mit Tower ist der Spieler langsamer');
+      await t.press('KeyR'); await t.advance(100);
+      t.check(await t.hw(() => window.__hw.world.placing?.valid), 'Gedrehter Geist findet einen freien Rasterplatz');
+      await t.press('KeyZ');
+      t.check(await t.hw(id => { const { game: g, world: w } = window.__hw, o = g.findObj(id); return !w.placing && !w.player.load && (o.x !== 2.25 || o.z !== 2.25) && o.rot === 1 && g.summary.keller.per.get(id).watt > 0; }, uid), 'Dasselbe Gerät steht gedreht am neuen Platz und läuft');
+    } },
+];
+

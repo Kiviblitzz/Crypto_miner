@@ -424,6 +424,7 @@ export class Game {
   canAfford(usd) { return Number.isFinite(usd) && usd >= 0 && Number.isFinite(this.s.cash) && this.s.cash >= usd; }
   addObject(facId, type, x, z, rot, parts, free = false) {
     const def = PLACEABLE[type];
+    if (!free && def.kind === 'betrieb' && (!this.s.unlocked.includes(facId) || !this.placeableAllowed(def, facId))) return null;
     if (!free && this.stockLeft(def) < 1) return null; // Kontingent erschöpft
     if (!free && this.skillLock(def)) return null; // z. B. FPGA erst mit der Fähigkeit
     if (!free && !this.slotOk(facId, def)) return null; // alle Stellplätze belegt
@@ -985,6 +986,7 @@ export class Game {
     this.dayUpdate(true); this.emit('objects', this.facOf(uid));
   }
   repairCost(o) {
+    if (this.canReplaceFan(o) && !o.items?.some((it) => it.b)) return 35;
     if (o.items) { let c = 0; for (const it of o.items) if (it.b) c += this.itemPrice(PLACEABLE[it.id]) * 0.08; return Math.round(c * this.fx('repair')); }
     let base = this.itemPrice(PLACEABLE[o.type]);
     if (o.parts) for (const pid of this.partIds(o)) base += this.itemPrice(PART[pid]);
@@ -995,7 +997,11 @@ export class Game {
   repair(uid) {
     const o = this.findObj(uid); if (!o) return false;
     const c = this.repairCost(o); if (!this.canAfford(c)) return false;
-    if (!(o.broken || o.items?.some((it) => it.b))) return false;
+    if (!(o.broken || o.items?.some((it) => it.b))) {
+      if (!this.canReplaceFan(o)) return false;
+      this.s.cash -= c; o.hp = 70; this.restored(o);
+      this.dayUpdate(true); this.emit('objects', this.facOf(uid)); return true;
+    }
     this.s.cash -= c; o.hp = 85; this.restored(o); o.broken = false; delete o.defect; delete o.wreck; delete o.fa; delete o.far; if (o.items) o.items.forEach((it) => { it.b = 0; delete it.fa; delete it.far; }); // „Reparieren lassen“: Händler-Service zum vollen Preis
     this.dayUpdate(true); this.emit('objects', this.facOf(uid)); return true;
   }
@@ -1331,6 +1337,7 @@ export class Game {
   // Facility-Zusammenfassung
   facSummary(facId, day = this.s.day, shed = null) {
     const f = this.s.fac[facId], fd = FACILITY[facId];
+    f.lastw = f.objects.some((o) => o.type === 'lastwaechter');
     const roomCool = fd.baseCool * this.fx('cool', facId);
     let watt = 0, heat = 0, rev = 0; const per = new Map(); const hashByAlgo = {};
     const elecP = this.elecPrice(facId, day);
@@ -1339,6 +1346,8 @@ export class Game {
     const circuits = this.circuitList(facId);
     for (const o of f.objects) {
       if (['rig', 'device', 'holder'].includes(PLACEABLE[o.type].kind)) { o.hp ??= 100; o.dust ??= 0; }
+      if (o.items?.length === 0) o.dust = 0;
+      else if (o.items?.[0]?.dust != null) o.dust = o.items.reduce((sum, it) => sum + (it.dust ??= 0), 0) / o.items.length;
       const ck = this.circuitOf(o, facId), reason = this.circuitSupply(o, circuits[ck], shed);
       const note = f.cut ? 'Strom abgestellt – Rechnung offen' : diy ? this.diyNote() : f.mothball ? 'Eingemottet' : reason;
       const a = note ? { watt: 0, cool: 0, heat: 0, units: [], status: 'off', note } : this.analyze(o, day, elecP, facId);

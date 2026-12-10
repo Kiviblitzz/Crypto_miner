@@ -41,7 +41,7 @@ test('Kurzschluss und Lastwächter reagieren auch zwischen zwei vollen Stunden',
   g.dayUpdate(true); assert.ok(g.summary.werkstatt.circuits[0].r > 2);
   g.opsStep(0.01); assert.ok(s.fac.werkstatt.breakers[0].tripped);
   assert.equal(s.inc.find((e) => e.fac === 'werkstatt').hour, 0);
-  s.fac.werkstatt.lastw = true; g.opsStep(0.01); assert.ok(!s.fac.werkstatt.breakers[0].tripped);
+  g.addObject('werkstatt', 'lastwaechter', 5, 5, 0, null, true); g.opsStep(0.01); assert.ok(!s.fac.werkstatt.breakers[0].tripped);
   assert.ok(g.summary.werkstatt.circuits[0].r <= 1.13);
 });
 test('Der Wärmespeicher integriert auch kurze Lastwechsel', () => {
@@ -55,7 +55,7 @@ test('Ein soeben aktivierter Lastwächter fängt die Überlast vor dem Auslösen
   const g = cellar(), f = g.s.fac.keller; g.s.opsHours = 0;
   f.objects[3].x = 2.75; g.dayUpdate(true);
   assert.ok(g.summary.keller.circuits[0].r > 1.45);
-  f.lastw = true; g.opsStep(2);
+  g.addObject('keller', 'lastwaechter', 3, 3, 0, null, true); g.opsStep(2);
   assert.ok(!g.s.inc.some((v) => v.kind === 'breaker'));
   assert.ok(g.summary.keller.circuits[0].r <= 1.13);
 });

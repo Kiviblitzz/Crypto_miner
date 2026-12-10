@@ -1,12 +1,14 @@
 // 3D-Welt in Ego-Perspektive: Renderer, Spieler, Standorte, Interaktion per Fadenkreuz, Bauen, Tag/Nacht, Karte
 import * as THREE from 'three';
-import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { Player } from './player.js';
 import { codeOf, is as keyIs } from '../keys.js';
 import { get as getPrefs, set as setPrefs } from '../prefs.js';
 import { ViewModel } from './viewmodel.js';
+import { Weltbetrieb } from './betrieb3d.js';
+import { hasAsset, assetScene, assetClips } from './assets.js';
+import { makePerson, syncPeople, updatePeople, disposePeople, begruessePerson } from './figuren.js';
 import { RoomProbes } from './gfx/envprobe.js';
 import { setupSun, shadowQuality, updateShadows, deviceShadows, createLamps, assignLamps } from './gfx/shadows.js';
 import { GradeShader, LOOK, skyFragment, protectScreen, DirectGrade } from './gfx/post.js';
@@ -39,7 +41,7 @@ import { PLACEABLE, PART } from '../data/hardware.js';
 import { fmtHash, fmtUSD, fmtDate, fmtCoin } from '../sim/game.js';
 import { MonitorOverlay, monitorPose, drawPcScreen } from './monitor.js';
 
-const tmpV = new THREE.Vector3(), tmpM = new THREE.Matrix4();
+const tmpV = new THREE.Vector3(), tmpM = new THREE.Matrix4(), crosshair = new THREE.Vector2();
 const UNPACK = { label: 'Auspacken', hint: 'Auspacken', action: 'unpack' }; // Fadenkreuz mit Karton in der Hand (UI.prompt zeigt „E Auspacken“)
 
 // Teilbaum freigeben: disposeTree (models.js) – Geometrien, Materialien, Texturen außer geteilten, Vorlagen nur abmelden
@@ -107,7 +109,7 @@ export class World {
       this.player.locked = locked; if (locked) { this.player.lockAt = performance.now(); this.lockFailed = false; this.lockInEsc = this.escHeld && performance.now() - this.escSeenAt < 3000; }
       const escTail = !locked && wasLocked && inEsc0; // gefangen, während Esc noch unten war, und wieder frei: das ist das Loslassen desselben Drucks (der Browser schluckt dabei das keyup)
       if (escTail && !this.expectUnlock) { this.lockInEsc = false; this.escHeld = false; this.onLockChange?.(false); return; }
-      if (!locked && wasLocked && this.mode === 'play' && !this.expectUnlock) { if (this.placing || performance.now() - (this.escPlaceAt || 0) < 400) { this.cancelPlacement(); this.escPlaceAt = performance.now(); } else this.onPause?.(); } // Esc beim Aufstellen bricht nur das Aufstellen ab, erst das nächste pausiert
+      if (!locked && wasLocked && this.mode === 'play' && !this.expectUnlock) { if (this.placing || this.betrieb?.hold || performance.now() - (this.escPlaceAt || 0) < 400) { this.betrieb.cancelHold(); this.cancelPlacement(); this.escPlaceAt = performance.now(); } else this.onPause?.(); } // Esc beim Aufstellen bricht nur das Aufstellen ab, erst das nächste pausiert
       else if (!locked && wasLocked && this.mode === 'ui' && !this.expectUnlock) this.onUiEsc?.(); // Fenster offen, aber die Maus war noch gefangen: Chromes Esc gibt nur die Maus frei – dann schließt dieses Esc das Fenster
       this.expectUnlock = false;
       // Wettlauf: die Maus wurde erst eingefangen, nachdem schon ein Fenster aufging – sofort wieder freigeben
@@ -198,6 +200,7 @@ export class World {
     this.footprint.rotation.x = -Math.PI / 2; this.footprint.visible = false; this.scene.add(this.footprint);
     this.gridHelper = null;
     this.clock = new THREE.Clock(); this.t = 0; this.transition = null;
+    this.betrieb = new Weltbetrieb(this, hasAsset('breaker_box') && assetScene('breaker_box', { lod: 0 }));
     this.bindInput();
     window.addEventListener('resize', () => this.resize()); this.resize();
     game.on('objects', (fac) => { if (fac === this.facId) this.syncObjects(); });
@@ -314,6 +317,7 @@ export class World {
     // Wohnung und Keller bleiben gebaut (Zwischenspeicher): der Wechsel auf der Treppe kostet dann kaum Zeit
     const built = this.buildFacRoom(id, dusty);
     this.room = built.room; this.outside = built.outside; this.scene.add(this.room.root); this.screensDirty = true;
+    this.betrieb.load();
     this.dustBulb = dusty ? this.room.dustBulb || null : null; this.dustPts = dusty ? this.room.dustPts || null : null;
     this.syncLoose();
     this.syncKeep(); syncLetters(this); this._layouts = {}; this.papaKey = null; this.papaAnim = null; syncPapa(this); // Raster neu (Umzug: Papas Ecke)
@@ -371,7 +375,7 @@ export class World {
     }
     for (const wl of this.room.walls) wl.group.visible = true;
     this.room.ceil.visible = true;
-    if (this.people) { this.scene.remove(this.people); disposeTree(this.people); this.people = null; }
+    if (this.people) { disposePeople(this.people); this.people = null; }
     this.popups?.forEach((p) => (p.visible = false));
     if (this.xmas) { this.scene.remove(this.xmas); disposeTree(this.xmas); this.xmas = null; }
     this.buildWeather();
@@ -390,7 +394,8 @@ export class World {
     let built = ck && this.roomCache.get(ck);
     if (built) return built;
     const room = buildRoom(def, this.roomOpt(id));
-    if (dusty) { const dc = buildDustyClutter(def); room.root.add(dc.group); room.blocked.push(...dc.blocked); room.dustPts = dc.group.userData.dust; for (const L of room.lights) { L.intensity *= 0.3; L.dist = 3.6; L.color = 0xffc98a; } room.lights.splice(1); room.lights.push({ pos: [6.45, 1.9, 3.85], color: 0xffd9a8, intensity: 0.35, dist: 3.2 }); const bl = room.bulbs || []; if (bl[1]) bl[1].material = mat('bulbDead', { color: 0x4a443c, roughness: 0.3 }); if (bl[0]) { bl[0].material = bl[0].material.clone(); bl[0].material.userData.shared = false; room.dustBulb = bl[0]; } room.props = []; }
+    if (id === 'keller') room.root.traverse(m => { if (m.material?.name === 'fusebox') m.parent.visible = false; });
+    if (dusty) { const dc = buildDustyClutter(def); room.root.add(dc.group); room.blocked.push(...dc.blocked); room.dustPts = dc.group.userData.dust; for (const L of room.lights) { L.intensity *= 0.3; L.dist = 3.6; L.color = 0xffc98a; } room.lights.splice(1); room.lights.push({ pos: [6.45, 1.9, 3.85], color: 0xffd9a8, intensity: 0.35, dist: 3.2 }); const bl = room.bulbs || []; if (bl[1]) bl[1].material = mat('bulbDead', { color: 0x4a443c, roughness: 0.3 }); if (bl[0]) { bl[0].material = bl[0].material.clone(); bl[0].material.userData.shared = false; room.dustBulb = bl[0]; } room.props = room.props.filter(p => p.action === 'breaker'); }
     built = { room, outside: buildOutside(room.outside, def, off) };
     if (ck) {
       room.cached = true; this.roomCache.set(ck, built);
@@ -763,6 +768,7 @@ export class World {
       if (!e) { e = this.makeEntry(o, oldSp); this.entries.set(o.uid, e); this.objGroup.add(e.group); }
       e.group.position.set(o.x, 0, o.z); e.group.rotation.y = -o.rot * Math.PI / 2;
       e.obj = o;
+      if (this.placing?.moveUid === o.uid) e.group.visible = false;
       if (o.type === 'robi' && !e.bot) { e.bot = buildRobiBot(); e.bot.position.set(0.24, 0, 0); e.bot.traverse((m) => { m.userData.uid = o.uid; }); e.group.add(e.bot); }
     }
     for (const [uid, e] of this.entries) if (!seen.has(uid)) { this.objGroup.remove(e.group); disposeTree(e.group); this.entries.delete(uid); if (this.selected === uid) this.select(null); }
@@ -885,7 +891,7 @@ export class World {
     const span = 6; const sc = 0.2;
     // Große Hallen: ein Symbol je 2,5-m-Feld, am Gerät mit dem schlimmsten Zustand (sonst schwebt über vollen Rack-Reihen eine Wolke aus Symbolen)
     const PRI = { power: 5, broken: 4, warn: 3, empty: 2, sleep: 1 }, cells = this.def.w * this.def.d > 150 ? new Map() : null;
-    const LG = M.ledGreen(), LG2 = M.ledGreen2(), LA = M.ledAmber();
+    this.betrieb.syncBox(sm.circuits); this.betrieb.updateMarkers(); this.betrieb.updateHotLights(sm);
     for (const [uid, e] of this.entries) {
       const a = sm.per.get(uid); const def = PLACEABLE[e.obj.type];
       let icon = null;
@@ -897,8 +903,7 @@ export class World {
       else if (a?.status === 'off' && e.obj.parts && !this.game.pcReady(e.obj)) icon = 'empty';
       else if (a?.status === 'idle' || a?.status === 'full' || a?.status === 'off') icon = 'sleep';
       e.running = !sm.tripped && a && a.watt > 0;
-      const amber = !sm.tripped && (a?.status === 'idle' || a?.status === 'full'); // pausiert: gelb blinkende LEDs statt grün
-      if (!!e.ledAmber !== amber) { e.ledAmber = amber; e.group.traverse((m) => { if (!m.isMesh) return; if (amber && (m.material === LG || m.material === LG2)) { m.userData.ledOrig = m.material; m.material = LA; } else if (!amber && m.userData.ledOrig) { m.material = m.userData.ledOrig; delete m.userData.ledOrig; } }); }
+      this.betrieb.status(e, a, sm);
       let show = !!icon && this.mode !== 'title' && !(this.focus && this.focusUid === uid);
       if (show && cells) { const k = Math.floor(e.obj.x / 2.5) + ',' + Math.floor(e.obj.z / 2.5), c = cells.get(k); if (!c || PRI[icon] > c.p) { if (c) c.e.sprite.visible = false; cells.set(k, { e, p: PRI[icon] }); } else show = false; }
       e.sprite.visible = show;
@@ -1102,12 +1107,6 @@ export class World {
     }
   }
   keepThumb(id) { return this.thumbnail('keep:' + id, () => keepsakeModel(id, true)); }
-  // Ansprechbare Personen: unsichtbare Trefferbox mit Requisite {action:'talk', who}
-  talkHit(p, who) {
-    this._talkGeo ||= new THREE.BoxGeometry(0.56, 1.8, 0.46); this._talkMat ||= new THREE.MeshBasicMaterial({ visible: false });
-    const m = new THREE.Mesh(this._talkGeo, this._talkMat); m.position.y = 0.9;
-    m.userData.prop = { action: 'talk', who, label: 'talk:' + who + ':' + p.id, hint: '', npc: p }; p.add(m); p.userData.hit = m;
-  }
   // Erstes Einschalten: Lüfter laufen hoch, der Monitor bootet den Miner
   powerOn(uid) {
     const e = this.entries.get(uid); if (e) e.spinK = 0;
@@ -1154,20 +1153,22 @@ export class World {
     this.cancelPlacement();
     const def = PLACEABLE[type];
     const src = moveUid ? this.game.findObj(moveUid) : template ? template : { type, parts: def.kind === 'rig' ? { mobo: null, cpu: null, psu: null, gpus: [] } : undefined, items: def.kind === 'holder' ? [] : undefined };
-    const ghost = objectModel(src);
-    ghost.traverse((m) => { if (m.isMesh) { m.material = this.ghostOk; m.castShadow = false; } });
+    const model = objectModel(src), ghost = this.betrieb.makeGhost(model); disposeTree(model);
     this.scene.add(ghost);
     this.vm.setTablet(moveUid ? 'Verschieben: ' + def.name : def.name);
     this.placing = { type, def, ghost, rot: moveUid ? this.game.findObj(moveUid).rot : template ? template.rot : 0, moveUid, template, valid: false, x: 0, z: 0 };
     if (moveUid) { const e = this.entries.get(moveUid); if (e) e.group.visible = false; }
     this.gridHelper.visible = true; this.footprint.visible = true;
+    this.updateAim();
+    this.betrieb.beginPlacement(this.placing);
     this.onPlacing?.(true);
   }
   cancelPlacement() {
     if (!this.placing) return;
     this.scene.remove(this.placing.ghost); disposeTree(this.placing.ghost);
     if (this.placing.moveUid) { const e = this.entries.get(this.placing.moveUid); if (e) e.group.visible = true; }
-    this.placing = null; this.gridHelper.visible = false; this.footprint.visible = false;
+    const old = this.placing; this.placing = null; this.betrieb.endPlacement(old);
+    this.gridHelper.visible = false; this.footprint.visible = false;
     this.setPlaceWhy(null);
     this.onPlacing?.(false);
   }
@@ -1191,12 +1192,12 @@ export class World {
   reach() { return Math.min(8, 3.2 + Math.max(this.def.w, this.def.d) * 0.06); }
   updatePlacement() {
     const p = this.placing; if (!p) return;
-    const [w, d] = this.footprintOf(p.def, p.rot); const g = this.def.grid;
-    this.raycaster.setFromCamera(new THREE.Vector2(0, 0), this.camera);
+    const w = p.def.size[p.rot & 1], d = p.def.size[1 - (p.rot & 1)], g = this.def.grid;
+    this.camera.updateMatrixWorld(); this.raycaster.setFromCamera(crosshair, this.camera);
     const maxD = this.reach() + Math.max(w, d) / 2;
     const pl = this.player.pos;
     let hit = this.raycaster.ray.intersectPlane(this.floorPlane, tmpV);
-    if (!hit || Math.hypot(tmpV.x - pl.x, tmpV.z - pl.z) > maxD) { const f = this.player.forward(); tmpV.set(pl.x + f.x * maxD, 0, pl.z + f.z * maxD); }
+    if (!hit || Math.hypot(tmpV.x - pl.x, tmpV.z - pl.z) > maxD) { this.player.forward(tmpV).multiplyScalar(maxD).add(pl); tmpV.y = 0; }
     let x = Math.round((tmpV.x - w / 2) / g) * g + w / 2, z = Math.round((tmpV.z - d / 2) / g) * g + d / 2;
     x = Math.min(Math.max(x, w / 2), this.def.w - w / 2); z = Math.min(Math.max(z, d / 2), this.def.d - d / 2);
     p.x = x; p.z = z;
@@ -1205,16 +1206,16 @@ export class World {
     const why = this.placeReason(p.def, x, z, p.rot, p.moveUid) || (Math.hypot(pr.x - cx, pr.z - cz) > r ? null : 'Du stehst im Weg');
     p.valid = !why; this.setPlaceWhy(why);
     p.ghost.position.set(x, 0.002, z); p.ghost.rotation.y = -p.rot * Math.PI / 2;
-    const m = p.valid ? this.ghostOk : this.ghostBad;
-    p.ghost.traverse((o) => { if (o.isMesh) o.material = m; });
-    this.footprint.position.set(x, 0.01, z); this.footprint.scale.set(w, d, 1); this.footprint.material.color.set(p.valid ? 0xbfe6ff : 0xff7a72);
+    this.betrieb.placement(p);
+    this.footprint.position.set(x, 0.028, z); this.footprint.scale.set(w, d, 1);
   }
   confirmPlacement() {
     const p = this.placing; if (!p) return;
     if (!p.valid) { if (this.placeWhy) this.onPlaceWhy?.(this.placeWhy, true); return; } // Klick auf roten Platz: nicht still nichts tun (UI darf toasten)
     if (p.moveUid) {
-      const o = this.game.findObj(p.moveUid); o.x = p.x; o.z = p.z; o.rot = p.rot;
-      this.cancelPlacement(); this.syncObjects(); return;
+      const o = this.game.findObj(p.moveUid);
+      if (o) { o.x = p.x; o.z = p.z; o.rot = p.rot; delete o.ck; }
+      this.cancelPlacement(); if (o && !p.carried) this.game.refreshOpsSites([this.facId]); return;
     }
     const o = this.onPlace?.(p.type, p.x, p.z, p.rot, p.template); if (!o) return;
     const again = this.onPlaced?.(o, p) === true || !!(this.player.keys.ShiftLeft || this.player.keys.ShiftRight); // Rigs/Miner: gleich noch einen setzen, solange Geld und Platz reichen
@@ -1224,6 +1225,7 @@ export class World {
   // ---------- Modi & Pointer Lock ----------
   setMode(m) {
     this.mode = m;
+    if (m !== 'play') this.betrieb?.cancelHold();
     this.player.enabled = m === 'play';
     this.controls.enabled = m === 'map';
     if (m === 'play') { clearTimeout(this.lockT); this.lockT = setTimeout(() => { if (this.mode === 'play' && !this.paused) this.requestLock(); }, 0); } // erst nach dem laufenden Tastendruck: öffnet der gleich ein Fenster (resume → openUI), wird die Maus gar nicht erst eingefangen
@@ -1288,15 +1290,16 @@ export class World {
       if (this.cine) return; // Aufwachen: keine Eingabe
       if (c) this.player.keys[c] = true;
       if (this.mode !== 'play' || this.paused) return; // im Pausenmenü keine Spieltasten
-      if (e.key === 'Escape' && (this.placing || performance.now() - (this.escPlaceAt || 0) < 400)) { this.cancelPlacement(); this.escPlaceAt = performance.now(); e.stopImmediatePropagation(); return; } // Esc beim Aufstellen: nur abbrechen (dasselbe Esc öffnet nicht noch die Pause)
+      if (e.key === 'Escape' && (this.placing || this.betrieb.hold || performance.now() - (this.escPlaceAt || 0) < 400)) { this.betrieb.cancelHold(); this.cancelPlacement(); this.escPlaceAt = performance.now(); e.stopImmediatePropagation(); return; } // Esc beim Aufstellen: nur abbrechen (dasselbe Esc öffnet nicht noch die Pause)
       if (keyIs('rotate', e) && this.placing) { this.placing.rot = (this.placing.rot + 1) % 4; this.updatePlacement(); }
-      if (keyIs('use', e) && !this.placing && !(e.repeat && (this.carry || this.aim?.parcel != null))) this.primaryAction(); // gehaltenes E: Karton nicht dauernd aufheben/tauschen
+      if (keyIs('use', e) && !this.placing && !e.repeat && !this.betrieb.beginHold(this.aim)) this.primaryAction();
+      if (keyIs('carry', e) && !e.repeat) this.betrieb.carry();
       if (keyIs('drop', e) && !this.placing && !e.repeat) this.dropCarry(); // Karton abstellen
       if (keyIs('cancel', e) && this.placing) this.cancelPlacement();
       if (keyIs('lamp', e)) { const on = this.vm.toggleLamp(); this.onLamp?.(on); }
     });
-    window.addEventListener('keyup', (e) => { const c = codeOf(e); if (c) this.player.keys[c] = false; });
-    window.addEventListener('blur', () => { this.player.keys = {}; });
+    window.addEventListener('keyup', (e) => { const c = codeOf(e); if (c) this.player.keys[c] = false; if (keyIs('use', e)) this.betrieb.releaseHold(); });
+    window.addEventListener('blur', () => { this.player.keys = {}; this.betrieb.cancelHold(); });
   }
   primaryAction() {
     if (this.cine) return;
@@ -1310,14 +1313,17 @@ export class World {
     if (a.parcel != null) { this.pickParcel(a.parcel); return; }
     if (a.loose) this.onLoose?.(a.loose);
     else if (a.door) this.onDoor?.(a.door);
-    else if (a.prop) this.onProp?.(a.prop);
+    else if (a.prop) {
+      if (a.prop.action === 'talk') begruessePerson(a.prop.npc);
+      this.onProp?.(a.prop);
+    }
     else if (a.uid) this.onInteract?.(a.uid);
   }
   // Was liegt unter dem Fadenkreuz?
   updateAim() {
     if (this.aimLockUntil && this.t < this.aimLockUntil) { if (this.aim) { this.aim = null; this.onAim?.(null); } return; }
     if (this.placing) { if (this.aim) { this.aim = null; this.onAim?.(null); } this.selBox.visible = false; this.outline.selectedObjects = []; return; }
-    this.raycaster.setFromCamera(new THREE.Vector2(0, 0), this.camera);
+    this.camera.updateMatrixWorld(); this.raycaster.setFromCamera(crosshair, this.camera);
     this.raycaster.far = this.reach() + 1.5;
     const hits = this.raycaster.intersectObjects([...this.aimObjects(), ...this.doorGroup.children, ...(this.looseGroup?.children || []), this.room.root, ...(this.hoff && this.house ? this.house.aimables : []), ...(this.drops.size ? [this.dropGroup] : [])], true);
     { const extra = [...(this.keepGroup?.children || []), ...(this.letterGroup?.children || []), ...(this.papaGroup?.children || []), ...(this.people?.children || []).map((p) => p.userData.hit).filter(Boolean)]; if (extra.length) { hits.push(...this.raycaster.intersectObjects(extra, true)); hits.sort((a, b) => a.distance - b.distance); } } // Fundstücke und ansprechbare Personen
@@ -1591,40 +1597,20 @@ export class World {
   }
 
   // ---------- Wärmebild (wie die Overlays im Vorbild) ----------
-  heatTex(hot) {
-    const k = hot ? 'hotTex' : 'coldTex'; if (this[k]) return this[k];
-    const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d');
-    const gr = g.createRadialGradient(64, 64, 4, 64, 64, 62);
-    if (hot) { gr.addColorStop(0, 'rgba(255,40,0,0.85)'); gr.addColorStop(0.45, 'rgba(255,170,0,0.45)'); gr.addColorStop(1, 'rgba(255,220,0,0)'); }
-    else { gr.addColorStop(0, 'rgba(40,160,255,0.8)'); gr.addColorStop(1, 'rgba(40,160,255,0)'); }
-    g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
-    return (this[k] = new THREE.CanvasTexture(c));
+  toggleHeat(on = !this.heatMode) {
+    this.heatMode = on;
+    if (on) this.game.s.flags.heatSeen = true;
+    this.updateHeat(); this.onHeat?.(); return on;
   }
-  toggleHeat(on = !this.heatMode) { this.heatMode = on; this.updateHeat(); return on; }
-  updateHeat() {
-    if (this.heatGroup) { this.scene.remove(this.heatGroup); this.heatGroup = null; }
-    if (!this.heatMode || this.empire) return;
-    const sm = this.game.summary[this.facId]; if (!sm) return;
-    const g = (this.heatGroup = new THREE.Group()); this.scene.add(g);
-    // Material und Geometrie nur einmal anlegen (wird jede Sekunde neu aufgebaut)
-    this.heatRes ||= { hot: new THREE.MeshBasicMaterial({ map: this.heatTex(true), transparent: true, depthWrite: false, toneMapped: false }), cold: new THREE.MeshBasicMaterial({ map: this.heatTex(false), transparent: true, depthWrite: false, toneMapped: false, opacity: 0.8 }), geo: new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2) };
-    const { hot, cold, geo } = this.heatRes;
-    for (const [uid, e] of this.entries) {
-      const a = sm.per.get(uid); if (!a) continue;
-      const def = PLACEABLE[e.obj.type];
-      if (def.kind === 'cooling') { const r = Math.min(8, Math.sqrt(def.cool) / 22); const m = new THREE.Mesh(geo, cold); m.scale.set(r * 2, 1, r * 2); m.position.set(e.obj.x, 0.02, e.obj.z); g.add(m); continue; }
-      if (a.heat <= 0) continue;
-      const r = Math.min(10, Math.max(0.35, Math.sqrt(a.heat) / 28)) * (0.7 + Math.min(1, Math.max(0, (sm.temp - 25) / 20)) * 0.6);
-      const m = new THREE.Mesh(geo, hot); m.scale.set(r * 2, 1, r * 2); m.position.set(e.obj.x, 0.025, e.obj.z); g.add(m);
-    }
-  }
+  updateHeat() { this.betrieb.updateHeat(); }
+  get heatGroup() { return this.heatMode && !this.empire && this.betrieb.heat?.visible ? this.betrieb.heat : null; }
 
   // ---------- Imperium-Ansicht: alle Standorte nebeneinander ----------
   showEmpire() {
     if (this.gtao) this.gtao.enabled = false; if (this.outline) this.outline.selectedObjects = [];
     if (this.empire) return;
     this.cancelPlacement(); this.select(null); this.onHover?.(null);
-    if (this.heatGroup) { this.scene.remove(this.heatGroup); this.heatGroup = null; }
+    this.betrieb.root.visible = false; this.betrieb.cancelHold();
     const vis = [this.room.root, this.outside, this.objGroup, this.people, this.solarMesh, this.hoff && this.house?.root].filter(Boolean);
     vis.forEach((o) => (o.visible = false)); this.roomLights.forEach((l) => (l.intensity = 0)); this.towerLights.forEach((l) => (l.intensity = 0));
     const g = (this.empire = new THREE.Group()); this.scene.add(g); this.empireHidden = vis;
@@ -1677,73 +1663,12 @@ export class World {
   }
 
   // ---------- Personal (NPCs) ----------
-  // Figur: Kapsel-Gliedmaßen mit Gelenken, Schuhe, Gesicht (Augen, Nase, Ohren), Haare oder Helm
   makePerson(vest = 0xff8a00, hat = true, skin = 0xe0b394, hair = 0x2a1a10) {
-    const g = new THREE.Group();
-    const cap = (r, len, seg = 12) => { const k = `cap${r}|${len}`; if (!this._pg) this._pg = new Map(); if (!this._pg.has(k)) { const geo = new THREE.CapsuleGeometry(r, len, 4, seg); geo.translate(0, -len / 2 - r * 0.6, 0); geo.userData.shared = true; this._pg.set(k, geo); } return this._pg.get(k); };
-    const mk = (geo, m, parent, x, y, z, sx = 1, sy = 1, sz = 1) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.scale.set(sx, sy, sz); o.castShadow = true; parent.add(o); return o; };
-    const pants = mat('npcPants', { color: 0x2b3446, roughness: 0.9 }), skinM = mat('npcSkin' + skin, { color: skin, roughness: 0.65 }), vestM = mat('npcVest' + vest, { color: vest, roughness: 0.6, emissive: vest, emissiveIntensity: 0.08 });
-    const shirt = mat('npcShirt', { color: 0x3c4250, roughness: 0.85 }), shoe = mat('npcShoe', { color: 0x1d1f24, roughness: 0.6 }), dark = mat('npcEye', { color: 0x15171c, roughness: 0.2 });
-    const stripe = mat('npcStripe', { color: 0xdddddd, emissive: 0xffffff, emissiveIntensity: 0.3, roughness: 0.3 }), hairM = mat('npcHair' + hair, { color: hair, roughness: 0.9 });
-    const sph = (r) => new THREE.SphereGeometry(r, 16, 12);
-    // Beine mit Hüftgelenk (Pivot oben)
-    const leg = (x) => { const l = new THREE.Group(); l.position.set(x, 0.86, 0); g.add(l); mk(cap(0.066, 0.62), pants, l, 0, 0, 0); const sh = mk(new RoundedBoxGeometry(0.11, 0.07, 0.24, 3, 0.03), shoe, l, 0, -0.82, 0.035); sh.castShadow = true; return l; };
-    const legL = leg(-0.085), legR = leg(0.085);
-    mk(new RoundedBoxGeometry(0.31, 0.14, 0.19, 3, 0.05), pants, g, 0, 0.9, 0);
-    // Oberkörper (Kapsel, abgeflacht) + Warnwesten-Streifen
-    mk(new THREE.CapsuleGeometry(0.16, 0.28, 6, 18), vestM, g, 0, 1.2, 0, 1.05, 1, 0.66);
-    for (const y of [1.08, 1.2]) mk(new THREE.CylinderGeometry(0.17, 0.17, 0.035, 22, 1, true), stripe, g, 0, y, 0, 1.05, 1, 0.68);
-    mk(new THREE.CylinderGeometry(0.045, 0.05, 0.08, 12), skinM, g, 0, 1.47, 0);
-    // Arme mit Schultergelenk
-    const arm = (x) => { const a = new THREE.Group(); a.position.set(x, 1.4, 0); g.add(a); mk(cap(0.052, 0.24), shirt, a, 0, 0.02, 0); mk(cap(0.043, 0.2), skinM, a, 0, -0.27, 0); mk(sph(0.048), skinM, a, 0, -0.58, 0.01, 0.85, 1.15, 0.7); return a; };
-    const armL = arm(-0.22), armR = arm(0.22);
-    // Kopf mit Gesicht
-    const hy = 1.62;
-    mk(sph(0.108), skinM, g, 0, hy, 0, 0.94, 1.08, 1);
-    for (const s of [-1, 1]) { mk(sph(0.024), skinM, g, s * 0.1, hy, -0.005, 0.5, 1, 0.8); mk(sph(0.012), dark, g, s * 0.036, hy + 0.018, 0.094); mk(new THREE.BoxGeometry(0.032, 0.007, 0.01), hairM, g, s * 0.037, hy + 0.043, 0.096); }
-    mk(sph(0.017), skinM, g, 0, hy - 0.008, 0.106, 0.8, 1, 1);
-    mk(new THREE.BoxGeometry(0.036, 0.006, 0.006), mat('npcMouth', { color: 0x8a4a3a, roughness: 0.6 }), g, 0, hy - 0.048, 0.098);
-    let hairMesh = null;
-    if (hat) {
-      mk(new THREE.SphereGeometry(0.125, 18, 10, 0, Math.PI * 2, 0, Math.PI / 2), mat('npcHat', { color: 0xffd400, roughness: 0.4 }), g, 0, hy + 0.02, 0);
-      mk(new THREE.CylinderGeometry(0.135, 0.14, 0.012, 22), mat('npcHat', { color: 0xffd400, roughness: 0.4 }), g, 0, hy + 0.02, 0.02, 1, 1, 1.12);
-      mk(new THREE.BoxGeometry(0.02, 0.06, 0.2), mat('npcHat', { color: 0xffd400, roughness: 0.4 }), g, 0, hy + 0.13, 0);
-    } else {
-      hairMesh = mk(new THREE.SphereGeometry(0.116, 18, 10, 0, Math.PI * 2, 0, Math.PI * 0.55), hairM, g, 0, hy + 0.012, -0.008, 0.96, 1.05, 1.05);
-      hairMesh.rotation.x = -0.25;
-    }
-    g.userData = { legL, legR, armL, armR, hair: hairMesh, phase: Math.random() * 6, target: null, wait: 0, speed: 1.1 + Math.random() * 0.4 };
-    return g;
+    const model = hasAsset('person') ? assetScene('person') : null;
+    return makePerson(model, model ? assetClips('person') : [], vest, hat, skin, hair);
   }
-  syncPeople() {
-    const s = this.game.s;
-    if (!this.people) { this.people = new THREE.Group(); this.scene.add(this.people); }
-    const tier = this.def.tier;
-    let want = 0;
-    if (tier >= 2 && s.flags.gmbh) want = 1;
-    if (tier >= 3) want += Math.min(2, s.staff?.list?.length || 0); // Personal (Elektrik, Handel) läuft durch die Halle
-    if (tier === 2) want = Math.max(want, 1); // Deniz hilft in der Werkstatt mit (früher erst, wenn der Laden gerettet oder verloren war)
-    // Familie: Papa in der Werkstatt, Opa im Keller (nach dem Starkstrom)
-    const fam = [];
-    if (tier === 2) fam.push(['papa', 0x7a5230, 0xd9a983, 1.4, 0.95, Math.PI]);
-    if (tier === 1 && (s.fac.keller?.power || 0) > 0) fam.push(['opa', 0x5b6b4a, 0xe2b896, 4.2, 0.75, Math.PI]);
-    for (const [key, vest, skin, x, z, ry] of fam) {
-      if (this.people.userData[key]) continue;
-      const p = this.makePerson(vest, false, skin); p.userData.static = true; p.userData.work = true;
-      p.position.set(x, 0, z); p.rotation.y = ry; this.people.userData[key] = p; this.people.add(p);
-      this.talkHit(p, key);
-      if (p.userData.hair) p.userData.hair.material = mat('npcGrayHair', { color: 0xbfbfbf, roughness: 0.9 });
-    }
-    want += fam.length;
-    if (this.people.userData.me) want += 1;
-    while (this.people.children.length > want) { const ch = this.people.children; let i = ch.length - 1; while (i >= 0 && ch[i].userData.static) i--; if (i < 0) break; disposeTree(ch[i]); this.people.remove(ch[i]); }
-    while (this.people.children.length < want) {
-      const first = !this.people.children.some((c) => !c.userData.static);
-      const p = first ? this.makePerson(0x2e6fd6, false, 0xc89a72) : this.makePerson(0xff8a00, tier >= 3);
-      this.talkHit(p, first ? 'deniz' : 'tech');
-      const pt = this.randomFloorPoint(); p.position.set(pt.x, 0, pt.z); this.people.add(p);
-    }
-  }
+  syncPeople() { syncPeople(this); }
+  updatePeople(dt) { updatePeople(this, dt); }
   randomFloorPoint() {
     for (let i = 0; i < 30; i++) {
       const x = 0.5 + Math.random() * (this.def.w - 1), z = 0.5 + Math.random() * (this.def.d - 1);
@@ -1755,30 +1680,6 @@ export class World {
       return new THREE.Vector3(x, 0, z);
     }
     return new THREE.Vector3(this.def.w / 2, 0, this.def.d / 2);
-  }
-  updatePeople(dt) {
-    if (!this.people) return;
-    const paused = !this.game.s.speed;
-    { const hr = (this.game.s.frac ?? 0.5) * 24, night = hr >= 20 || hr < 7, talk = ['panic', 'proud'].includes(this.game.papaSt?.()); // nachts sind Familie und Deniz zu Hause (Papa bleibt, solange er dir etwas sagen will)
-      for (const p of this.people.children) { const who = p.userData.hit?.userData.prop?.who; if (who === 'papa' || who === 'opa' || who === 'deniz') p.visible = !night || (who === 'papa' && talk); } }
-    for (const p of this.people.children) {
-      const u = p.userData;
-      if (u.static && u.work) { u.armR.rotation.x = -0.9 + Math.sin(this.t * 3) * 0.25; u.armL.rotation.x = -0.7 + Math.cos(this.t * 2.3) * 0.1; continue; }
-      if (u.static) { u.armR.rotation.x = -1.1 + Math.sin(this.t * 9) * 0.04; u.armL.rotation.x = -1.1 + Math.cos(this.t * 8) * 0.04; continue; }
-      if (!u.target || u.wait > 0) {
-        u.wait -= dt; if (u.wait <= 0 && !u.target) u.target = this.randomFloorPoint();
-        const k = Math.sin(this.t * 2 + u.phase) * 0.05; u.armR.rotation.x = -0.6 + k; u.armL.rotation.x = k; u.legL.rotation.x = u.legR.rotation.x = 0;
-        if (!u.target) continue;
-        if (u.wait > 0) continue;
-      }
-      if (paused) continue;
-      const d = tmpV.subVectors(u.target, p.position); d.y = 0; const dist = d.length();
-      if (dist < 0.1) { u.target = null; u.wait = 1.5 + Math.random() * 4; continue; }
-      d.normalize(); p.position.addScaledVector(d, Math.min(dist, u.speed * dt));
-      p.rotation.y = Math.atan2(d.x, d.z);
-      u.phase += dt * u.speed * 6; const sw = Math.sin(u.phase) * 0.55;
-      u.legL.rotation.x = sw; u.legR.rotation.x = -sw; u.armL.rotation.x = -sw * 0.8; u.armR.rotation.x = sw * 0.8;
-    }
   }
   // ---------- Rauch für defekte Geräte ----------
   updateSmoke(dt) {
@@ -1856,6 +1757,7 @@ export class World {
       } else { this.fc = null; if (this.focusLight) this.focusLight.intensity = 0; if (this.outline) this.outline.edgeStrength = 1.15; }
     }
     const monitor = this.focusK > 0 && !!(this.fc?.page || this.fc?.seat);
+    this.fovAdd = this.mode === 'play' ? this.player.fovAdd : 0;
     const fov = (this.empire ? 45 : this.fov) + (monitor ? 0 : this.fovAdd);
     if (this.camera.fov !== fov) { this.camera.fov = fov; this.camera.updateProjectionMatrix(); }
     this.trauma = Math.max(0, this.trauma - dt * 2.5);
@@ -1863,7 +1765,8 @@ export class World {
       const k = this.trauma ** 2 * 0.025;
       this.camera.rotateX(k * Math.sin(this.t*53)); this.camera.rotateZ(k * Math.sin(this.t*37));
     }
-    this.vm.update(dt, { moving: this.player.moving && this.mode === 'play', bob: this.player.bob, placing: !!this.placing, visible: (this.mode === 'play' || this.mode === 'ui') && !this.cine, uiOpen: this.mode === 'ui', focus: this.focusK > 0 });
+    this.betrieb.frame(dt, dtFix);
+    this.vm.update(dt, { moving: this.player.moving && this.mode === 'play', bob: this.player.bob, placing: !!this.placing && !this.placing.carried, visible: (this.mode === 'play' || this.mode === 'ui') && !this.cine, uiOpen: this.mode === 'ui', focus: this.focusK > 0 });
     this.monOverlay?.update(); // Börsen-Seite auf dem Monitor folgt der Kamera
     this.updateHouseDoors(dt); this.updateZone(dt); this.updateParcels();
     // Tag/Nacht
@@ -1886,9 +1789,15 @@ export class World {
       if (!e.group.userData.fans.length) continue;
       const def = PLACEABLE[e.obj.type];
       const run = e.running && !this.game.s.paused; e.spinK = run ? Math.min(1, (e.spinK ?? 1) + dt / 1.4) : Math.max(0, (e.spinK ?? 0) - dt / 2.5);
-      if (e.spinK > 0 && lv === 0) { const spd = (def.kind === 'cooling' ? fanSpeed * 0.5 : fanSpeed) * e.spinK * e.spinK; for (const f of e.group.userData.fans) f.rotateZ(spd); } // Lüfter gibt es nur in der Nahstufe
+      if ((e.spinK > 0 || e.wobble) && lv === 0) {
+        const spd = (def.kind === 'cooling' ? fanSpeed * .5 : fanSpeed) * e.spinK ** 2;
+        const wobble = e.obj.hp < 40 ? Math.sin(this.t * 37) * .10 * e.spinK : 0;
+        for (const f of e.group.userData.fans) { if (e.wobble) f.rotateX(-e.wobble); f.rotateZ(spd); if (wobble) f.rotateX(wobble); }
+        e.wobble = wobble;
+      }
     }
     const blink = (Math.sin(this.t * 7) > 0.2) ? 3.5 : 0.6, blink2 = (Math.sin(this.t * 5.3 + 1) > -0.3) ? 3 : 0.4;
+    if (this.betrieb.hotLed) this.betrieb.hotLed.emissiveIntensity = blink;
     const pw = this.pw ?? 1; M.ledGreen().emissiveIntensity = blink * pw; M.ledGreen2().emissiveIntensity = blink2 * pw; M.ledAmber().emissiveIntensity = blink2 * 0.9 * pw;
     M.rgb().emissive.setHSL(0.07 + 0.05 * Math.sin(this.t * 0.6), 0.95, 0.55); { let on = false; for (const e of this.entries.values()) if (e.running) { on = true; break; } const tgt = (on && this.mode !== 'title' ? 2.2 : this.mode === 'title' ? 0.6 : 0.15) * pw; M.rgb().emissiveIntensity += (tgt - M.rgb().emissiveIntensity) * Math.min(1, dt * 3); }
     if (this.skipRender) return; // Tests (advanceTime): Zwischenschritte ohne Bild
@@ -1944,6 +1853,7 @@ export class World {
     let f;
     if (off) f = t < 0.75 ? (Math.sin(t * 57) * Math.sin(t * 19 + 1.3) > -0.15 ? 1 - t * 0.5 : 0.1) : EMERG;
     else f = t < 0.4 ? (Math.sin(t * 64 + 0.5) > -0.2 ? Math.min(1, 0.3 + t * 2) : EMERG) : 1;
+    if (this.t < this.betrieb.flickerUntil && Math.sin(this.t * 71) > 0) f *= .18;
     if (f === this.pw && this.lampFac === this.room) return; this.pw = f;
     this.lampBase ||= new Map();
     if (!this.lampMats || this.lampFac !== this.room) { // Lampen-Materialien des Raums (Röhren, Schirme, Glühbirnen) und Geräte-Leuchten

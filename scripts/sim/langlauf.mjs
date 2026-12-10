@@ -251,6 +251,26 @@ wrap('billsDay', (orig, day) => {
 const S = () => g.s;
 const has = (f) => g.has(f);
 const ROBI_LEARN = ['linux', 'riser', 'image', 'robo_usb', 'loeten', 'stecken', 'wartung', 'robo_steck', 'hashboard', 'fpga'];
+const recentTrips = [];
+g.on('incident', (e) => {
+  if (e.kind !== 'breaker') return;
+  recentTrips.push(e); if (recentTrips.length > 3) recentTrips.shift();
+});
+function buyGuard() {
+  const d = PLACEABLE.lastwaechter, s = S();
+  if (recentTrips.length < 3 || recentTrips[0].day < s.day - 30) return;
+  const count = id => recentTrips.filter(e => e.fac === id).length;
+  const sites = sitesByTier().filter(id => !s.fac[id].lastw && g.placeableAllowed(d, id));
+  const id = sites.sort((a, b) => count(b) - count(a))[0];
+  if (!id) return;
+  if (!g.knows(d.skill) && g.skillWays(d.skill)[0]?.ok) g.startLearn(d.skill);
+  if (!g.knows(d.skill) || !g.canAfford(g.itemPrice(d))) return;
+  const sp = g.freeSpot(id, d);
+  if (sp && g.addObject(id, d.id, sp.x, sp.z, sp.rot)) {
+    firsts.lastwaechter ??= iso(s.day);
+    recentTrips.length = 0;
+  }
+}
 const liveSites = () => g.liveSites().filter((id) => !S().fac[id].mothball);
 const newest = () => liveSites().reduce((a, id) => (FACILITY[id].tier > FACILITY[a].tier ? id : a), liveSites()[0]);
 const sitesByTier = () => [...liveSites()].sort((a, b) => FACILITY[b].tier - FACILITY[a].tier);
@@ -318,7 +338,11 @@ function housekeeping(opt = {}) {
         Object.assign(o, pos); delete o.ck; g.dayUpdate(true);
       }
     }
-    if (o.hp > 0 && o.hp < 40 && !o.broken) g.replaceFan(o.uid, { ok: true });
+    if (o.hp > 0 && o.hp < 40 && !o.broken) {
+      if (g.skillWays('lueftertausch')[0]?.ok) g.startLearn('lueftertausch');
+      if (g.knows('lueftertausch')) g.replaceFan(o.uid, { ok: true });
+      else if (g.canAfford(g.repairCost(o) + (opt.reserve || 0))) g.repair(o.uid);
+    }
     const broken = o.broken || o.items?.some((it) => it.b); if (!broken) continue;
     if (g.repairSelfOk(o)) { if (g.canAfford(g.repairSelfCost(o, true))) g.repairSelf(o.uid, { ok: true, routine: g.repairRoutineOk(o) }); }
     else if (g.canAfford(g.repairCost(o) + (opt.reserve || 0))) g.repair(o.uid);
@@ -618,10 +642,11 @@ while (S().day < BIS) {
     ctx = 'tag'; g.advanceDay();
     const s = S(), putztag = new Date(s.day * 864e5).getUTCDate() === 1;
     let geputzt = false;
+    buyGuard();
     for (const id of s.unlocked) {
       for (const c of g.summary[id]?.circuits || []) if (c.tripped) g.resetBreaker(id, c.i);
       if (g.summary[id]?.circuits.some((c) => c.r > 1.13)) distributeLoad(id);
-      if (putztag) for (const o of g.facObjects(id)) if (g.cleanDevice(o.uid, true)) geputzt = true;
+      if (putztag) for (const o of g.facObjects(id)) while (g.cleanDevice(o.uid, true)) geputzt = true;
     }
     if (geputzt) g.dayUpdate(true);
   } catch (e) { crashed = String(e.stack || e); find('P0', 'Ausnahme', `advanceDay: ${String(e.message || e).slice(0, 160)}`, { stack: crashed.split('\n').slice(0, 6).join(' | ') }); break; }

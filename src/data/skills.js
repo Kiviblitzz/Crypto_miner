@@ -24,6 +24,7 @@ export const SKILL_CATS = [
   { id: 'tun', name: 'Tuning', pot: 'r', desc: 'Takt, Spannung, BIOS, Leistungsziel' },
   { id: 'kst', name: 'Kühlung & Strom', pot: 'w', desc: 'Luft, Wasser, Immersion, Elektrik, Abwärme' },
   { id: 'rep', name: 'Reparatur', pot: 'w', desc: 'Wartung, Löten, Fehlersuche, Roboter' },
+  { id: 'betrieb', name: T`Betrieb`, pot: 'w', desc: T`Staub, Lüfter, Stromkreise und Kaltgänge` },
   { id: 'ges', name: 'Geschäft', pot: 'g', desc: 'Börse, Einkauf, Lager, Leute' },
 ];
 export const SKILL_CAT = Object.fromEntries(SKILL_CATS.map((c) => [c.id, c]));
@@ -68,6 +69,12 @@ const tierMax = (s, F) => Math.max(0, ...(s.unlocked || []).map((id) => F[id]?.t
 export { tierMax };
 
 export const SKILLS = [
+  { id: 'druckluft', nr: 50, cat: 'betrieb', name: T`Druckluft`, feel: 'Handgriff', play: true, minTier: 1, learn: [{ via: 'pts', n: 1 }], can: T`Du bläst ein ganzes Regal auf einmal aus.`, desc: T`Am Rack oder Regal die Benutzen-Taste halten. Ein Luftstoß putzt alle Einschübe.`, use: T`Am Rack oder Regal` },
+  { id: 'lueftertausch', nr: 51, cat: 'betrieb', name: T`Lüftertausch`, feel: 'Mini-Spiel', play: true, minTier: 1, learn: [{ via: 'pts', n: 1 }], can: T`Du kannst einen schleifenden Lüfter selbst tauschen.`, desc: T`Wenn der Lüfter schleift, baust du selbst einen neuen ein. Den Reparaturdienst sparst du dir.`, use: T`Inspektor → Lüfter tauschen` },
+  { id: 'lastwaechter', nr: 52, cat: 'betrieb', name: T`Lastwächter`, feel: 'Freischaltung', play: true, minTier: 2, learn: [{ via: 'pts', n: 2 }], can: T`Du kannst überlastete Kreise mit einem Lastwächter schützen.`, desc: T`Der Lastwächter pausiert Geräte, bevor ihr Schalter fällt. Gefallene Schalter legt er wieder um.`, use: T`Shop → Kühlung`, where: 'shop:cool' },
+  { id: 'kaltgang', nr: 53, cat: 'betrieb', name: T`Kaltgang-Einhausung`, feel: 'Freischaltung', play: true, minTier: 3, learn: [{ via: 'pts', n: 2 }], can: T`Du kannst warme Abluft mit Vorhängen vom Kaltgang trennen.`, desc: T`Stell die Vorhänge Kante an Kante. Dreh sie so, dass die Abluft auf die breite Seite trifft.`, use: T`Shop → Kühlung`, where: 'shop:cool' },
+  { id: 'robo_putzt', nr: 54, cat: 'betrieb', name: T`Robi putzt`, feel: 'Handgriff', play: true, minTier: 2, needs: ['robo_usb', 'druckluft'], learn: [{ via: 'pts', n: 1 }], can: T`Robi fährt zu staubigen Geräten und bläst sie aus.`, desc: T`Eine Fahrt reicht für ein ganzes Regal. Dafür braucht Robi Strom an seiner Station.`, use: T`Robi am Standort`, where: 'robi' },
+  { id: 'robo_schalter', nr: 55, cat: 'betrieb', name: T`Robi legt Schalter um`, feel: 'Handgriff', play: true, minTier: 2, needs: ['robo_usb'], learn: [{ via: 'pts', n: 2 }], can: T`Robi legt gefallene Schalter am Standort wieder um.`, desc: T`Bei seiner täglichen Runde kümmert sich Robi zuerst um den Kasten. Seine Station braucht dafür einen Kreis mit Strom.`, use: T`Robi am Standort`, where: 'robi' },
   // ---------- GPU-Zeit I: Wohnung ----------
   { id: 'bauen', nr: 1, cat: 'sch', name: 'PC zusammenbauen', feel: 'Handgriff', play: true, learn: [{ via: 'msg' }], desc: 'Mainboard, Prozessor und Netzteil ins Gehäuse einbauen.', get use() { return `PC anschauen, ${K('use')}`; }, where: 'rig' },
   { id: 'cpustart', nr: 2, cat: 'sof', name: 'CPU-Mining starten', feel: 'Handgriff', play: true, learn: [{ via: 'msg' }], desc: 'Den Bitcoin-Client auf „Coins erzeugen“ stellen – der Prozessor schürft.', use: 'Dein erster PC', where: 'rig' },
@@ -141,7 +148,7 @@ const CAN = {
 Object.assign(CAN, { lager: T`Du kannst mehr kaufen, als gerade Platz ist – der Rest wartet im Lager.`, vorbestellen: T`Du kannst knappe Miner beim Hersteller zum Listenpreis vorbestellen.`, gebraucht: T`Du kannst gebrauchte Miner und Rigs billig kaufen.`, serie: T`Du kannst eigene Builds als Vorlage speichern und in Serie bestellen.`, fpgakit: T`Du kannst FPGA-Boards als Bausatz kaufen und selbst löten.` }); // Einkauf
 Object.assign(CAN, Object.fromEntries(Object.entries(GERAETE_TXT).map(([id, x]) => [id, x.can]))); // Pool/Solo, Vermieten, Dual-Mining, Heizungs-Miner
 Object.assign(CAN, { abluft: T`Du kannst eine Fensterabluft vors Fenster stellen.`, tarif: T`Du kannst jedes Jahr in den billigen Neukundentarif wechseln.`, elektrik: T`Du kannst den Stromausbau mit Opa selbst machen.`, sensoren: T`Du siehst, welche Geräte bald ausfallen, und kannst sie vorher warten.`, hydro: T`Du kannst Hydro-Miner mit einem Trockenkühler frei aufstellen.` }); // Strom und Kühlung (src/sim/skills_strom.js)
-for (const k of SKILLS) k.can = CAN[k.id] || k.use || '';
+for (const k of SKILLS) k.can ??= CAN[k.id] || k.use || '';
 export const SKILL = Object.fromEntries(SKILLS.map((k) => [k.id, k]));
 // Im Baum stehen nur gebaute Fähigkeiten (play: true); Voraussetzungen, die noch nicht gebaut sind, zählen nicht (keine Lücken, keine losen Linien)
 export const TREE = SKILLS.filter((k) => k.play);

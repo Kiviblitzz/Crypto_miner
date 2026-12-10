@@ -8,7 +8,7 @@ const numbered = (prefix, count) => Array.from({ length: count }, (_, i) => pref
 const models = {
   shelf_heavy: [[1, .5], 2, numbered('slot_', 8)],
   rack_19: [[null, 1.5], 2.1, [...numbered('slot_', 12), 'led_pdu', ...numbered('led_sw', 4)]],
-  container_40: [[12.5, 3], 2.9, [...numbered('spin_e', 8), 'led_warn']],
+  container_40: [[12.5, 3], 3.2925, [...numbered('spin_e', 8), 'led_warn']],
   fan_stand: [[.5, .5], null, ['spin_blades']],
   ac_mobile: [[.5, .5], .8, []],
   ac_split: [[1, .5], .7, ['slot_flap']],
