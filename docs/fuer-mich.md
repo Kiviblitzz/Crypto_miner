@@ -49,9 +49,9 @@ Einzelbilder: `docs/img/umbau/vorher/` und `docs/img/umbau/nachher/` (dort auch 
 2. Blender bestätigen und das MCP-Add-on einschalten (siehe „Das brauche ich von dir“).
 3. Zurückgenommene Korrektur der Tagesabrechnung: stillstehende Geräte bekommen am Ereignistag noch Ertrag. Die Korrektur verschiebt die Balance um 7 bis 17 %, deshalb entscheidest du.
 4. Der Ton ist nur per Test geprüft, nicht angehört. Die Bildrate ist per Skript gemessen, nicht von Hand im Spiel.
-5. Das Shop-Fenster beginnt bei jeder Auflösung erst im unteren Bildteil und schneidet die zweite Kartenreihe an (man scrollt). Oben bleibt Platz frei. Nicht geändert. (Das durchsichtige Shop-Bild von vorhin war nur mitten in der Einblendung aufgenommen, danach ist das Fenster deckend.)
+5. Über dem Shop-Fenster bleibt ein Streifen frei (bei 2560×1440 rund 220 Pixel). Er ist für Alarm und Meldungen reserviert, damit das Fenster nicht springt. Dadurch ist die zweite Kartenreihe angeschnitten und man scrollt. Geschmackssache, nicht geändert. (Das durchsichtige Shop-Bild von vorhin war nur mitten in der Einblendung aufgenommen, danach ist das Fenster deckend.)
 6. Die dritte Runde des kritischen Spielers wurde abgebrochen und nicht wiederholt.
-7. Für die Desktop-Fassung habe ich die Sicherheitsregel für Inhalte (CSP) gelockert, damit der Modell-Entpacker läuft (Commit `84aaea7`). Bitte einmal durchsehen.
+7. Für die Desktop-Fassung habe ich die Sicherheitsregel für Inhalte (CSP) in `electron/main.cjs` um genau einen Eintrag erweitert: `'wasm-unsafe-eval'` bei `script-src`. Den braucht der Modell-Entpacker (WebAssembly). Fremde Skripte bleiben gesperrt. Commit `84aaea7`, bitte einmal durchsehen.
 8. Der Keller ist auf Ultra bei Tag kühl und eher dunkel. Das ist Absicht (Stimmung), aber Geschmackssache.
 
 ## Phase 0 – Bestandsaufnahme
