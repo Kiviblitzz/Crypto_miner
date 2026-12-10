@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { SKILLS } from '../src/data/skills.js';
-import { skSymbol } from '../src/ui/skills.js';
+import { SKILL, SKILLS } from '../src/data/skills.js';
+import { T } from '../src/i18n/index.js';
+import { SKILL_METHODS } from '../src/sim/skills.js';
+import { skLayout, skSymbol } from '../src/ui/skills.js';
 
 test('Jede Fähigkeit hat ein eigenes Symbol', () => {
   const belegt = new Map();
@@ -10,5 +12,58 @@ test('Jede Fähigkeit hat ein eigenes Symbol', () => {
     assert.ok(symbol.trim() && symbol !== '•', `${id} hat kein Symbol`);
     assert.ok(!belegt.has(symbol), `${id} und ${belegt.get(symbol)} teilen ${symbol}`);
     belegt.set(symbol, id);
+  }
+});
+
+test('Jede Fähigkeit nennt im Tooltip einen kurzen Ort', () => {
+  for (const { id, use, wo } of SKILLS) {
+    const ort = wo ?? use;
+    assert.ok(typeof ort === 'string' && ort.trim() && ort.length <= 60, `${id}: ${ort}`);
+  }
+  assert.equal(SKILL.fernwartung.wo, T`Am neu aufgestellten Rig`);
+});
+
+test('Feilschen und Limit-Kauf hängen an ihren Vorgängern und kosten nur Punkte', () => {
+  const { N } = skLayout();
+  for (const [id, parent, n, use, where] of [
+    ['feilschen', 'gebraucht', 1, T`Shop → Gebraucht`, 'shop:used'],
+    ['limitkauf', 'limit', 2, T`Börse → Limit-Kauf`, 'market'],
+  ]) {
+    const k = SKILL[id];
+    assert.ok(k, id);
+    assert.equal(k.cat, 'ges');
+    assert.equal(k.feel, 'Freischaltung');
+    assert.equal(k.play, true);
+    assert.deepEqual(k.needs, [parent]);
+    assert.deepEqual(k.learn, [{ via: 'pts', n }]);
+    assert.equal(k.wo ?? k.use, use);
+    assert.equal(k.where, where);
+    assert.deepEqual(N[id].par, [parent]);
+  }
+});
+
+test('Limit-Kauf wird erst mit Limit-Orders und Börsen-Kaufberechtigung lernbar', () => {
+  const g = {
+    s: { unlocked: [] },
+    knows: (id) => bekannt.has(id),
+    has: (id) => freigaben.has(id),
+  };
+  const bekannt = new Set(), freigaben = new Set(['market', 'buycoins']);
+  const zustand = () => SKILL_METHODS.skillState.call(g, 'limitkauf').st;
+  assert.equal(zustand(), 'soon');
+  bekannt.add('limit');
+  freigaben.delete('buycoins');
+  assert.equal(zustand(), 'soon');
+  freigaben.add('buycoins');
+  assert.equal(zustand(), 'open');
+});
+
+test('Jeder Knoten hat eine eigene Position im Stern', () => {
+  const positionen = new Map();
+  for (const { id, x, y } of Object.values(skLayout().N)) {
+    assert.ok(Number.isFinite(x) && Number.isFinite(y), id);
+    const pos = `${x.toFixed(1)},${y.toFixed(1)}`;
+    assert.ok(!positionen.has(pos), `${id} und ${positionen.get(pos)} teilen ${pos}`);
+    positionen.set(pos, id);
   }
 });

@@ -3,7 +3,7 @@
 // Nebel: sichtbar sind gelernte Knoten und ihre direkten Nachbarn (dunkler Umriss mit Symbol) – wer lernt, deckt auf. Was erst mit neuer Hardware,
 // einem größeren Standort oder später Sinn ergibt (z. B. ASIC-Firmware), bleibt im Nebel, bis der Vorgänger gelernt ist UND es so weit ist.
 // Gelernt wird nur mit Punkten (Paket 18): ein Topf, oben „N Punkte frei“; jeder Knoten hat genau einen Knopf „Freischalten · N Punkte“.
-// Knoten: runde Symbole ohne Textkasten; Hover, Fokus oder erstes Tippen zeigt einen kurzen Tooltip (Name, ein Satz, Knopf).
+// Knoten: runde Symbole ohne Textkasten; Hover, Fokus oder erstes Tippen zeigt Name, Können, Ort und Knopf.
 // Robi (USB-Stick → Greifarm → Lötkopf) ist ein Knoten mit Stufen 1/3–3/3. Im Baum stehen nur gebaute Fähigkeiten (TREE, needsOf).
 // Dazu die Handgriffe im Inspektor (Betriebssystem-Installer, BIOS-Profile, Leistungsziel, Firmware, BIOS-Mod, Netzteil-Mod, Wartung, Wasserkühlung, Bitstream, Robi)
 // und die Reparatur-Knöpfe je Defekt (selbst = Mini-Spiel Löten / Fehlersuche / Chip-Kette, Routine, reparieren lassen). Esc: erst Tooltip/Installer zu, dann der Baum, dann Pause.
@@ -13,6 +13,7 @@ import { FACILITY } from '../data/world.js';
 import { fmtUSD, fmtHash, fmtWatt, fmtDate } from '../sim/game.js';
 import { playMinigame } from './minigame.js';
 import { keyLabel as K, kbd } from '../keys.js';
+import { T } from '../i18n/index.js';
 import { uiSkala } from './skala.js';
 
 const h = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; };
@@ -32,6 +33,7 @@ Object.assign(SYM, { pool: '🎲', vermieten: '☁️', dual: '🔀', heizung: '
 Object.assign(SYM, { abluft: '🌬️', elektrik: '🛠️', tarif: '🧾', sensoren: '🌡️', hydro: '🚰' });
 Object.assign(SYM, { druckluft: '💨', lueftertausch: '🪛', lastwaechter: '🛡️', kaltgang: '🚪', robo_putzt: '🧽', robo_schalter: '🎚️' });
 Object.assign(SYM, { lager: '📦', vorbestellen: '📅', gebraucht: '♻️', serie: '📋', fpgakit: '🧰' }); // Fähigkeiten „Einkauf“ (src/ui/einkauf.js)
+Object.assign(SYM, { feilschen: '🤝', limitkauf: '📉' });
 Object.assign(SYM, { robo_usb: '💽', robo_steck: '🦾', robo_loet: '🔩' }); // auf der Karte je Stufe
 export const skSymbol = (id) => SYM[id] || '•';
 const ORDER = { robo_usb: '2015-09-01', robo_steck: '2016-06-01', robo_loet: '2017-03-01', windows: '2010-11-01', wartung: '2010-10-20', loeten: '2010-11-15', stecken: '2011-03-01', gpuminer: '2010-10-25', boerse: '2010-11-01' }; // nur die Reihenfolge am Ast (nicht sichtbar)
@@ -193,17 +195,17 @@ function drawTree(ui) {
   setTimeout(() => root.querySelectorAll('.draw, .pop, .reveal').forEach((x) => { x.classList.remove('draw', 'pop', 'reveal'); x.removeAttribute('pathLength'); }), 1600);
 }
 
-// Tooltip (Paket 18, ganz kurz): Name, ein Satz, was man danach tun kann, ein Knopf
+// Tooltip: Name, Können, Ort und Knopf
 function showTip(ui, id, pin = false) {
-  const g = ui.g, s = g.s, v = ui.skView, T = ui.skTree, n = T?.L.N[id]; if (!n) return;
-  const el = T.tip, neu = v.tip !== id, fixiert = pin && (neu || !v.pin);
+  const g = ui.g, v = ui.skView, tree = ui.skTree, n = tree?.L.N[id]; if (!n) return;
+  const el = tree.tip, neu = v.tip !== id, fixiert = pin && (neu || !v.pin);
   clearTimeout(v.hideT); clearTimeout(v.showT); v.pin = pin || (v.pin && !neu); v.tip = id;
-  for (const x of T.root.querySelectorAll('.skn')) x.classList.toggle('sel', x.dataset.sk === id);
-  if (id === 'start') { el.innerHTML = '<div class="tp-h"><span class="tp-sym">⭐</span><b>Start</b></div><p>Dein erster PC in der Einzimmerwohnung. Was du lernst, deckt den Baum auf.</p>'; el.classList.remove('hidden'); placeTip(ui, fixiert); return; }
+  for (const x of tree.root.querySelectorAll('.skn')) x.classList.toggle('sel', x.dataset.sk === id);
+  if (id === 'start') { el.innerHTML = `<div class="tp-h"><span class="tp-sym">⭐</span><b>Start</b></div><p>Was du lernst, deckt den Baum auf.</p><p>${esc(T`Wo: ${T`Einzimmerwohnung → Dein erster PC`}`)}</p>`; el.classList.remove('hidden'); placeTip(ui, fixiert); return; }
   const S = v.fog?.S[id] || nodeState(g, n), G = n.group ? GROUPS[id] : null, jl = G && v.just?.node === id && g.knows(v.just.sk) ? v.just.sk : null; // Stufe gerade gekauft: erst „Gelernt“, die nächste erst nach erneutem Antippen (kein Doppelklick-Kauf)
   const k = SKILL[jl || S.cur], col = CAT_COLOR[n.cat];
   const name = G ? `${G.name} · Stufe ${jl ? G.ids.indexOf(jl) + 1 : S.st === 'known' && !S.part ? S.of : Math.min(S.n + 1, S.of)}/${S.of}` : k.name;
-  el.innerHTML = `<div class="tp-h" style="--c:${col}"><span class="tp-sym">${skSymbol(k.id)}</span><b>${esc(name)}</b><button class="tp-x" title="Schließen (Esc)">✕</button></div><p>${esc(k.can)}</p><div class="tp-act"></div>`;
+  el.innerHTML = `<div class="tp-h" style="--c:${col}"><span class="tp-sym">${skSymbol(k.id)}</span><b>${esc(name)}</b><button class="tp-x" title="Schließen (Esc)">✕</button></div><p>${esc(k.can)}</p><p>${esc(T`Wo: ${k.wo ?? k.use}`)}</p><div class="tp-act"></div>`;
   el.querySelector('.tp-x').onclick = () => hideTip(ui, true);
   const act = el.querySelector('.tp-act');
   if (jl || (S.st === 'known' && !S.part)) { act.append(h('<span class="tp-done">✓ Gelernt</span>')); if (k.where && whereOk(ui, k)) { const b = h('<button class="btn small tp-where">Zeig mir wo</button>'); b.onclick = () => showWhere(ui, k); act.append(b); const wait = 500 - (performance.now() - (v.just?.at || 0)); if (wait > 0) { b.disabled = true; setTimeout(() => { b.disabled = false; }, wait); } } } // gerade gekauft: der zweite Klick eines Doppelklicks trifft hier nichts

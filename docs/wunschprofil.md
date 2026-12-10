@@ -94,6 +94,10 @@ Zitate sind wörtlich (Tippfehler bleiben stehen), damit der Ton erhalten bleibt
 - KI-Rechenzentrum: Mining-Hallen zu KI-Rechenzentren umbauen; dafür braucht man wieder GPUs (passt zu „GPU-Übertakten geht nur für GPUs“).
 
 ## Offene Fragen (für den nächsten Fragebogen)
+- **Widerspruch Umfang (10.12.2026):** „alles komplett überarbieten“ (16:29 Uhr) steht gegen seine früheren wörtlichen Wünsche zu einzelnen Teilen (Börse „Ganz simpel“, Baum nur Freischaltungen mit Punkten, „Im Baum lassen“). Nicht aufgelöst. Vorläufig gelten die Einzel-Sätze weiter, überarbeitet wird nur durch Dazubauen (siehe Paket 26).
+- **Freie Betriebs-Funktionen hinter Knoten?** Wärmebild, Umstecken und Auto-Betrieb sind heute ohne Punkte da. Sie in den Baum zu legen, nähme Spielweise weg. Vorläufig: bleibt frei.
+- **Aufträge mit echter Strafe?** Vorläufig kostet ein geplatzter Auftrag nur „Funkstille“ (siehe Paket 26), kein Geld, keine Beziehung.
+- **Bauen auf Bestellung?** Jonas kauft selbst gebaute Rigs ab (neues System). Nicht gebaut, erst fragen.
 
 ## Paket 19 – Ziel: Steam Early Access (21.11.2026)
 - **Zitat:** „Mach mit dem Entwickler das Spiel jetzt so fertig, das es unter einer early Access auf steam gehen könnte“
@@ -154,3 +158,18 @@ Zitate sind wörtlich (Tippfehler bleiben stehen), damit der Ton erhalten bleibt
 - **Vertreter:** (Deutung, nicht sein Wort) Neu wird der Betrieb der Farm: Wärme im Raum, Stromkreise, Staub und Zustand, Vorfälle in Echtzeit, Steuerung. Echte Kurse, Story, Fähigkeiten-Baum, Börse, Shop, Selbst-Bauen und Mini-Spiele bleiben. Grund: Sie stehen in den Grundregeln oder wurden ausdrücklich gewünscht.
 - **Vertreter:** Abgeleitete Leitplanken für den Umbau: Putzen je Rack, nicht je Karte. Robi putzt ab der Werkstatt. Niemand muss wegen eines Schalters zu einem anderen Standort laufen. Vorspulen bremst nur, wenn Handarbeit am aktuellen Standort nötig ist. Alte Spielstände bekommen 14 Tage Schonfrist. Kein Springen, die Leertaste bleibt das Tempo.
 - **Offen:** Ist der Umfang so gemeint, oder sollen auch Baum, Shop und Börse neu? Die vier Fragen stehen in `docs/fuer-mich.md`.
+
+## Paket 26 – Umbau, Teil 2 (10.12.2026, nachts)
+- **Wörtlich, 16:29 Uhr:** „mach weitwer an dem original prompt bis 21 uhr alles komplett überarbieten /harness“
+- **Wörtlich, 22:44 Uhr:** „ja übernimm das und mach dann weiter bis morgen“
+- **Deutung des Planers (nicht sein Wort):** Auch Shop und PC-Bau, Fähigkeiten-Baum, Börse und Aufträge werden überarbeitet, innerhalb der Grundregeln und der wörtlichen Wünsche in diesem Profil.
+- **Vertreter:** (Deutung, nicht sein Wort) Worauf sich „das“ um 22:44 Uhr bezieht, weiß ich nicht sicher. Ich lese es als: Nachtrag der zweiten Sitzung übernehmen, dann am ersten Auftrag weiterarbeiten.
+- **Vertreter:** Meine Deutung in Paket 25 („Baum, Börse, Shop bleiben“) ist durch den Satz von 16:29 Uhr überholt: Auch diese Teile werden angefasst. Seine wörtlichen Einzel-Wünsche gelten aber weiter. Der Widerspruch steht unter „Offene Fragen“.
+- **Vertreter:** Nachts wird nur dazugebaut, nichts weggenommen. Jedes Paket ist ein eigener Commit und einzeln rückbaubar.
+- **Vertreter:** Befunde der Helfer, im Code nachgesehen: Es sind 23 Aufträge, nicht 22. Sechs davon rechnen schon mit Schaltern, Temperatur und Defekten; Staub und Zustand nutzt keiner. Der Ast „Betrieb“ hat schon sechs Knoten. Der Konfigurator zeigt schon Rechenleistung, Verbrauch, Ertrag, Gewinn und Amortisation; es fehlen Abwärme und Stromkreis. Lindqvists Angebote kommen als Nachricht, im Shop steht nichts. Gebrauchtware hat nur A/B/C, kommt aber mit 100 % Zustand und ohne Staub an.
+- **Vertreter, Aufträge:** Elf neue Aufträge mit Staub, Zustand und Kreis-Last. Geplatzt heißt: Die Person fragt 60 Tage nicht mehr. Keine Beziehung −1, weil an der Beziehung Vorteile hängen und der Auftrag freiwillig ist. „Keine Zeit“ kostet weiter nichts.
+- **Vertreter, Gebrauchtmarkt:** A/B/C bekommt echten Zustand und Staub, dazu einen Verkäufer. Kein eigener „Ansehen“-Knopf, die Werte stehen gleich auf der Karte („kurz und knapp“). Handeln ist ein neuer Knoten „Feilschen“, einmal je Angebot. Die Preis-Untergrenze bleibt.
+- **Vertreter, Shop:** Die Vorauswahl im Konfigurator und der bezahlbare Bausatz-Vorschlag bleiben. Neu sind die Zeilen Abwärme und Stromkreis mit Warnung. Lindqvists offenes Angebot steht zusätzlich als Kachel oben im Shop.
+- **Vertreter, Baum:** Der Tooltip bekommt eine zweite Zeile „Wo: …“. Zwei neue Knoten (Feilschen, Limit-Kauf). Weitere Betriebs-Knoten erst, wenn es dafür neue Handgriffe gibt: „Noch nicht gebaute Fähigkeiten erscheinen nicht im Baum“.
+- **Vertreter, Börse:** Bleibt „Ganz simpel“. Dazu nur Limit-Kauf als Knoten, erst nach Deniz' Nachricht zum Kaufen. Kein Kurs-Wecker: Die Limit-Order erledigt dasselbe mit weniger Knöpfen.
+- **Vertreter, verworfen:** „Lindqvist braucht 5 Rigs“ (er ist Großhändler und verkauft selbst Miner, das wäre ein Logikfehler).
