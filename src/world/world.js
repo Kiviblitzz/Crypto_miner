@@ -1515,29 +1515,29 @@ export class World {
     const tx = THREE.MathUtils.clamp(x + offset, tray.x0 + .08, tray.x1 - .08);
     const cable = [], up = new THREE.Vector3(0, 1, 0);
     const steel = M.steel(), jacket = powerCable();
-    cable.push([new THREE.BoxGeometry(.14, .10, .12).translate(tx, tray.y - .072, tray.z), M.offwhite()]);
     if (!channel) {
       const start = new THREE.Vector3(...base), end = new THREE.Vector3(tx, tray.y - .12, tray.z);
-      const control = () => {
-        const delta = end.clone().sub(start), horizontal = Math.hypot(delta.x, delta.z);
-        const bend = horizontal > .001
-          ? new THREE.Vector3(delta.x * delta.y / horizontal, -horizontal, delta.z * delta.y / horizontal)
-          : new THREE.Vector3(x < this.def.w / 2 ? delta.y : -delta.y, 0, 0);
-        // Beim quadratischen Bogen kommt die halbe Auslenkung des Kontrollpunkts in der Mitte an.
-        return start.clone().lerp(end, .5).addScaledVector(bend, .16);
-      };
-      let mid = control();
       const clear = p => clearCable(base, p.toArray(), context.obstacles, context.bounds, radius);
-      const sides = cableSides(this.quality);
-      if (context && (!clear(mid) || !clear(end))) {
-        // Im engen Gerätespalt erst oberhalb der Gehäuse seitlich ausschwingen.
-        const height = Math.min(1.6, (end.y - y) * .55);
-        cable.push([new THREE.CylinderGeometry(radius, radius, height, sides, 1, true).translate(x, y + height / 2, z), jacket]);
-        start.y += height;
-        mid = control();
+      const seitlich = Math.hypot(tx - x, tray.z - z);
+      const lotGrenze = (end.y - y) * Math.tan(Math.PI / 9);
+      const abzweig = seitlich > lotGrenze || (context && !clear(end));
+      if (abzweig) { end.x = x; end.z = z; }
+      cable.push([new THREE.BoxGeometry(.14, .10, .12).translate(end.x, tray.y - .072, end.z), M.offwhite()]);
+      if (abzweig) {
+        // Der waagerechte Abzweig trägt die Dose über dem Geräteanschluss.
+        const schiene = new THREE.BoxGeometry(seitlich + .06, .04, .055)
+          .rotateY(-Math.atan2(tray.z - z, tx - x)).translate((x + tx) / 2, tray.y - .046, (z + tray.z) / 2);
+        cable.push([schiene, steel]);
       }
-      const curve = new THREE.QuadraticBezierCurve3(start, mid, end);
-      cable.push([new THREE.TubeGeometry(curve, 6, radius, sides), jacket]);
+      const quer = abzweig || seitlich < .001 ? new THREE.Vector3(x < this.def.w / 2 ? 1 : -1, 0, 0)
+        : new THREE.Vector3(z - tray.z, 0, tx - x).divideScalar(seitlich);
+      const auslenkung = Math.min(.04, Math.sqrt(Math.max(0, lotGrenze ** 2 - (abzweig ? 0 : seitlich ** 2))) / 4);
+      const mitte = start.clone().lerp(end, .5), control = mitte.clone().addScaledVector(quer, 2 * auslenkung);
+      // Gerade, wenn im Gerätespalt kein Platz für den Bogen ist.
+      if (context && !clear(control)) control.copy(mitte);
+      const sides = cableSides(this.quality);
+      const curve = new THREE.QuadraticBezierCurve3(start, control, end);
+      cable.push([new THREE.TubeGeometry(curve, abzweig && sides === 4 ? 4 : 6, radius, sides), jacket]);
       if (context) {
         // Die Leitung liegt in der Wanne. Nur das letzte Stück bis zur Wand ist sichtbar.
         const left = tx < this.def.w / 2, key = tray.z + '/' + left;
@@ -1551,6 +1551,7 @@ export class World {
     }
     // Starres Schutzrohr nur am bereits ermittelten Säulenfuß.
     const runY = tray.y - .072;
+    cable.push([new THREE.BoxGeometry(.14, .10, .12).translate(x, runY, z), M.offwhite()]);
     const points = [base, [x, runY, z], [tx, runY, z], [tx, runY, tray.z]];
     for (const t of [.18, .5, .82])
       cable.push([new THREE.BoxGeometry(.054, .022, .054).translate(x, y + (runY - y) * t, z), steel]);
@@ -2689,8 +2690,8 @@ export class World {
       for (const m of nightGround) m.color.copy(m.userData.day).lerp(m.userData.night || NIGHT_GRASS, nightT * 0.85);
       for (const m of nightMats) {
         m.color.setRGB(1, 1, 1).lerp(NIGHT_FACADE, nightT * .8);
-        // Die Hof-Fenstermaske gewichtet die volle Nachtstärke auf rund 1,2.
-        m.emissiveIntensity = nightT * 1.3;
+        const emission = m.userData.nightEmission;
+        m.emissiveIntensity = emission == null ? nightT * 1.3 : nightMix * emission;
       }
       M.window().color.set(0xbfe2ff).lerp(new THREE.Color(0x101a33), nightT); M.window().opacity = 0.35 - 0.22 * nightT;
     }
@@ -2731,7 +2732,7 @@ export class World {
       const L = this.lightSpecs[i];
       if (!L) return;
       if (L.kind === 'monitor') {
-        l.intensity = pcScreenState(this) === 'an' ? L.intensity * pw * this.lk.room * (1 - Math.min(1, day * 2)) : 0;
+        l.intensity = pcScreenState(this) === 'an' ? L.intensity * pw * this.lk.room * nightMix : 0;
       } else if (L.kind === 'emerg') l.intensity = L.intensity * emerg;
       else l.intensity = l.userData.output * (L.kind === 'window' ? winK : lampK)
         * (L.kind === 'hall' ? this.lk.hall : this.lk.room) * (L.kind === 'room' ? pw : 1);

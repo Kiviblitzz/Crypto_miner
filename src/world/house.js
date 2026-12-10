@@ -551,16 +551,29 @@ const hofMats = new Map();
 const hofLichtfarbe = 0xffa346;
 const hofLichtmaske = 160;
 function hofPanoramaMaterial() {
-  const mask = new THREE.DataTexture(new Uint8Array([
-    0, 0, 0, 255, hofLichtmaske, hofLichtmaske, hofLichtmaske, 255,
-  ]), 2, 1);
+  const w = 128, h = 64, data = new Uint8Array(w * h * 4);
+  // UV2 aus Blender: Putz, Fensterscheiben und Laternenglas. glTF spiegelt die V-Achse.
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const u = (x + .5) / w, v = 1 - (y + .5) / h;
+    const wandX = -6 + 9.44 * u, wandY = .905 + 2.75 * v / .45;
+    const abstand = Math.hypot(wandX + 1.60, wandY - 2.74);
+    const fenster = THREE.MathUtils.clamp((x - w / 4) / (w / 2 - 1), 0, 1);
+    const wert = v > .8 ? 255 : v >= .48 ? hofLichtmaske / 2 * fenster
+      : 38 * (1 - THREE.MathUtils.smoothstep(abstand, 0, .65));
+    const i = (y * w + x) * 4;
+    data[i] = data[i + 1] = data[i + 2] = Math.round(wert);
+    data[i + 3] = 255;
+  }
+  const mask = new THREE.DataTexture(data, w, h);
   mask.channel = 1;
   mask.minFilter = mask.magFilter = THREE.LinearFilter;
   mask.needsUpdate = true;
   mask.userData.shared = true;
   // rooms.js verwendet dieses Material für alle Detailstufen des GLB.
-  return mat('hofPanorama', { color: 0xffffff, vertexColors: true, roughness: .88,
+  const panorama = mat('hofPanorama', { color: 0xffffff, vertexColors: true, roughness: .88,
     emissive: hofLichtfarbe, emissiveMap: mask, emissiveIntensity: 0 });
+  panorama.userData.nightEmission = 2.6;
+  return panorama;
 }
 
 // ---------- Hof hinter dem Haus (aus der Wohnung und den Kellerfenstern zu sehen) ----------

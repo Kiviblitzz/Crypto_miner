@@ -73,22 +73,30 @@ export function textTexture(lines, { w = 512, h = 512, bg = '#111', fg = '#fff',
 const matCache = new Map();
 const originalMaps = new WeakMap(), bakedSurfaces = new Map();
 let glow;
+export const fairyGlowSize = [3.60, .40];
 export function fairyGlow() {
   if (!glow) {
-    const map = canvasTex('fairyGlow', 512, 64, (ctx, w, h) => {
-      for (let i = 0; i <= 28; i++) {
-        const t = i / 28, x = w * (.21 + 3.3*t) / 3.72;
-        const y = h * (.202 + .12*Math.sin(t*3*Math.PI)**2) / .46;
-        const gradient = ctx.createRadialGradient(x, y, 0, x, y, 19);
-        gradient.addColorStop(0, 'white');
-        gradient.addColorStop(.38, 'rgba(255,255,255,.57)');
-        gradient.addColorStop(1, 'rgba(255,255,255,0)');
-        ctx.fillStyle = gradient; ctx.fillRect(x-19, y-19, 38, 38);
+    const w = 512, h = 64, data = new Uint8Array(w * h * 4);
+    const dx = fairyGlowSize[0] / w, dy = fairyGlowSize[1] / h, radius = .12;
+    for (let i = 0; i < data.length; i += 4) data[i] = data[i+1] = data[i+2] = 255;
+    // Positionen der Birnen aus furniture.js, auf die Wand projiziert.
+    for (let i = 0; i <= 28; i++) {
+      const t = i / 28, x = .15 + 3.3 * t, y = .26 - .12 * Math.sin(t * 3 * Math.PI) ** 2;
+      const hell = .5 + .5 * THREE.MathUtils.smoothstep(Math.min(i, 28 - i), 0, 3);
+      for (let py = Math.floor((y - radius) / dy); py < (y + radius) / dy; py++) {
+        for (let px = Math.floor((x - radius) / dx); px < (x + radius) / dx; px++) {
+          const r2 = (((px + .5) * dx - x) ** 2 + ((py + .5) * dy - y) ** 2) / radius ** 2;
+          const a = (py * w + px) * 4 + 3;
+          data[a] = Math.max(data[a], Math.round(255 * hell * Math.max(0, 1 - r2) ** 6));
+        }
       }
-    });
-    map.wrapS = map.wrapT = THREE.ClampToEdgeWrapping;
-    glow = new THREE.MeshBasicMaterial({ name: 'Lichterkettenschein', map, color: 0xffa354,
-      opacity: .04, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+    }
+    const map = new THREE.DataTexture(data, w, h);
+    map.generateMipmaps = true;
+    map.minFilter = THREE.LinearMipmapLinearFilter; map.magFilter = THREE.LinearFilter;
+    map.needsUpdate = true; map.userData.shared = true;
+    glow = new THREE.MeshBasicMaterial({ name: 'Lichterkettenschein', map, color: 0xffaa62,
+      opacity: .008, fog: false, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
     glow.userData.shared = true;
     glow.visible = surfaceQuality === 'high' || surfaceQuality === 'ultra';
   }

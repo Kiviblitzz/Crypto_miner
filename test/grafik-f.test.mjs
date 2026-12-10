@@ -63,10 +63,10 @@ test('Nachtfenster und Laterne teilen das Hofmaterial in jeder Stufe', () => mit
       assert.equal(nightMats.filter(mat => mat === m).length, 1);
       assert.equal(nightGround.filter(mat => mat === m).length, 1);
       assert.equal(m.emissive.getHex(), 0xffa346);
-      assert.equal(m.emissiveMap.image.width, 2);
+      assert.deepEqual([m.emissiveMap.image.width, m.emissiveMap.image.height], [128, 64]);
       assert.equal(m.emissiveMap.channel, 1);
       const { index, attributes: { uv1 } } = fassade.geometry;
-      const warm = z => uv1.getX(index.getX(z)) > .26;
+      const warm = z => uv1.getY(index.getX(z)) < .5 && uv1.getX(index.getX(z)) > .26;
       let leuchtend = 0;
       for (let i = 0; i < index.count; i += 3) {
         assert.equal(warm(i), warm(i + 1));
@@ -76,10 +76,13 @@ test('Nachtfenster und Laterne teilen das Hofmaterial in jeder Stufe', () => mit
       assert.equal(leuchtend, 2 * (4 + 1), 'Vier Fensterscheiben und eine Laterne');
       assert.equal(fassade.castShadow, false);
       assert.equal(aussen.getObjectsByProperty('isLight', true).length, 0);
-      World.prototype.updateDaylight.call(world, 12 / 24);
-      assert.equal(m.emissiveIntensity, 0);
+      for (const hour of [7, 12, 19]) {
+        World.prototype.updateDaylight.call(world, hour / 24);
+        assert.equal(m.emissiveIntensity, 0);
+      }
       World.prototype.updateDaylight.call(world, 22 / 24);
-      assert.ok(Math.abs(m.emissiveMap.image.data[4] / 255 * m.emissiveIntensity - .816) < .003);
+      const { data, width } = m.emissiveMap.image;
+      assert.ok(Math.abs(data[(28 * width + width - 1) * 4] / 255 * m.emissiveIntensity - .816) < .003);
     } finally { disposeTree(aussen); Q.lo = Q.mid = false; }
   }
   assert.equal(materialien.size, 1);
@@ -101,7 +104,7 @@ test('Die Abnahmekamera hat freie Sicht auf mindestens drei warme Fenster', () =
     for (let y = -.6; y <= .6; y += .036) for (let x = -.5; x <= .5; x += .028) {
       ray.setFromCamera(new Vector2(x, y), cam);
       const hit = ray.intersectObjects([room.root, aussen]).find(({ object }) => !object.material.transparent);
-      if (hit?.object.material.name !== 'hofPanorama' || !(hit.uv1?.x > .26)) continue;
+      if (hit?.object.material.name !== 'hofPanorama' || !(hit.uv1?.x > .26 && hit.uv1.y > .2 && hit.uv1.y < .5)) continue;
       if (hit.point.z < -9.93) sichtbar.add(Math.round((hit.point.x + .59) / 2.29) + ':' + Math.round((hit.point.y - .9) / 2.6));
     }
     assert.ok(sichtbar.size >= 3, [...sichtbar].join(', '));

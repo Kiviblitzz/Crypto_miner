@@ -41,9 +41,15 @@ class Hof:
 
     def schild(self, x, y, z, breite, hoehe, farbe, *, licht=None):
         if licht:
-            self.leuchtflaechen[len(self.flaechen)] = licht
+            self.leuchtflaechen[len(self.flaechen)] = [(.25 + .5 * wert, .55) for wert in licht]
         self.teil([(x+i*breite/2, y, z+j*hoehe)
                    for i, j in ((-1, 0), (1, 0), (1, 1), (-1, 1))], [(0, 1, 2, 3)], farbe)
+
+    def lichtwand(self, start):
+        # Unterer Bereich der Nachtmaske in house.js.
+        for i in range(start, len(self.flaechen)):
+            self.leuchtflaechen[i] = [((x+6)/9.44, .45*(z-.905)/2.75)
+                                      for x, _, z in (self.punkte[j] for j in self.flaechen[i])]
 
     def rohr(self, start, ende, radius, duenn, seiten, farbe):
         a, b = Vector(start), Vector(ende)
@@ -86,9 +92,9 @@ class Hof:
         if self.leuchtflaechen:
             maske = obj.data.uv_layers.new(name="Nachtmaske", do_init=False)
             for flaeche in obj.data.polygons:
-                licht = self.leuchtflaechen.get(flaeche.index)
+                uv = self.leuchtflaechen.get(flaeche.index)
                 for i, loop in enumerate(flaeche.loop_indices):
-                    maske.uv[loop].vector = (.25 + .5 * licht[i] if licht else .25, .5)
+                    maske.uv[loop].vector = uv[i] if uv else (.25, .55)
         return obj
 
 
@@ -194,7 +200,8 @@ def laterne(hof, lod):
         hof.schild(x, .405, 2.954, .14, .15, 0x46433D)
     hof.mauer(x, .361, 2.92, .32, .29, .075, 0x3B3B36)
     hof.mauer(x, .361, 2.53, .24, .24, .064, 0x3B3B36)
-    hof.schild(x, .242, 2.594, .218, .326, 0xA89670, licht=(.78, .78, 1, 1))
+    hof.leuchtflaechen[len(hof.flaechen)] = [(.5, .9)] * 4
+    hof.schild(x, .242, 2.594, .218, .326, 0xA89670)
     for k in (-1, 1):
         hof.schild(x+k*.114, .239, 2.58, .022, .35, 0x3B3B36)
     if lod == 0:
@@ -207,8 +214,11 @@ def hofszene(lod):
     for z, h, farbe in ((.075, .83, 0xA39987), (.905, 2.75, 0xC3AC97),
                         (3.655, 2.62, 0xCDB69C), (6.275, 2.60, 0xD4BEA1)):
         hof.mauer(-1.28, .938, z, 9.44, .724, h, farbe, sichtseite=lod != 0)
+        start = len(hof.flaechen) - (lod != 0)
         if lod == 0:
             putz(hof, -6, .576, z, 9.44, h, farbe, 10, 2 if z < .9 else 3)
+        if z == .905:
+            hof.lichtwand(start)
     hof.mauer(4.72, .813, .075, 2.56, .974, 8.92, 0xA99180)
     hof.mauer(-1.28, .891, 8.872, 9.44, .817, .128, 0xA59586)
     hof.schild(4.72, .323, .086, 2.54, .72, 0x8C8175)

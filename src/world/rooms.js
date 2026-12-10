@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { TEX, M, mat, fairyGlow, textTexture, screenSurface } from './materials.js';
+import { TEX, M, mat, fairyGlow, fairyGlowSize, textTexture, screenSurface } from './materials.js';
 import { box, cyl, fan, instance, rod, X } from './models.js';
 import { furniture } from './furniture.js';
 import { assetScene, hasAsset } from './assets.js';
@@ -608,11 +608,11 @@ export function buildRoom(def, opt = {}) { // opt.home: Werkstatt nach dem Umzug
     decor('ceiling_lamp', 2.0, 1.8, { y: h, overhead: true });
     put('desklamp', 2.12, 0.12).position.y = 0.74;
     put('fairy', 2.0, 0.09).position.y = 2.42;
-    const glow = new THREE.Mesh(new THREE.PlaneGeometry(3.72, .46), fairyGlow());
-    glow.position.set(2, 2.38, .079);
+    const glow = new THREE.Mesh(new THREE.PlaneGeometry(...fairyGlowSize), fairyGlow());
+    glow.position.set(2, 2.348, .079);
     glow.onBeforeRender = () => {
       const { x: strom, y: tag } = B.shafts.userData.lightUniforms.light.value;
-      glow.material.opacity = strom * (.04 + .90 * (1 - tag) ** 2);
+      glow.material.opacity = strom * (.008 + .332 * (1 - tag) ** 2);
     };
     S.back.add(glow);
     cyl(g, 0.004, 0.004, 0.09, M.darkMetal(), 0.35, 2.428, 0.045, 6, 'z'); // Nagel am linken Ende der Lichterkette

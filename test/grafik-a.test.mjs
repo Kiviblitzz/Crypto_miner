@@ -78,10 +78,10 @@ test('Monitorschein folgt der gedrehten Bildschirmfläche, Betrieb, Strom und Na
   desk.position.set(3, 0, 7); desk.rotation.y = Math.PI; desk.add(mesh);
   mesh.position.set(.2, 1, 0); w.room.screens.push({ kind: 'pc', mesh });
   shadowQuality(w); assignLamps(w); w.updateDaylight(22 / 24);
-  const light = w.scene.children.find(l => l.isPointLight && l.color.getHex() === 0x78aaff);
+  const light = w.scene.children.find(l => l.isPointLight && l.color.getHex() === 0x659fff);
   assert.ok(light);
-  assert.ok(light.position.distanceTo(new T.Vector3(2.8, .93, 6.58)) < 1e-8);
-  assert.deepEqual([light.intensity, light.distance, light.castShadow], [1.15, 1.2, false]);
+  assert.ok(light.position.distanceTo(new T.Vector3(2.69, .85, 6.59)) < 1e-8);
+  assert.deepEqual([light.intensity, light.distance, light.castShadow], [1.45, .78, false]);
   w.updateDaylight(.5);
   assert.equal(light.intensity, 0);
   w.game.s.flags.miningStarted = false; w.updateDaylight(22 / 24);
@@ -106,7 +106,7 @@ test('Wohnung und Keller teilen Lichtplätze, große Räume und kleine Stufen ge
     assert.equal(w.roomLights.length, count);
     assert.deepEqual(w.scene.children.filter(l => l.isLight), w.roomLights);
     if (id === 'keller') assert.deepEqual(w.roomLights, house);
-    const active = w.roomLights.filter(l => l.color.getHex() === 0x78aaff && l.intensity);
+    const active = w.roomLights.filter(l => l.color.getHex() === 0x659fff && l.intensity);
     assert.equal(active.length, id === 'kinder' ? 1 : 0);
   }
 });
@@ -164,7 +164,7 @@ test('Der Bildschirm bleibt bei der Titelfahrt rechts von den Knöpfen und im Bi
   }
 });
 
-test('Die einzelne Leitung hängt um acht Prozent der Spannweite durch und endet unter der Trasse', () => {
+test('Die einzelne Leitung hat vier Zentimeter Durchhang und endet unter der Trasse', () => {
   const w = world('werkstatt'), tray = { x0: .4, x1: 9.6, y: 3.2, z: 2.4 };
   const parts = w.trayRiser([3, .3, 2], .007, [tray]);
   const tube = parts.find(([g]) => g.type === 'TubeGeometry');
@@ -174,7 +174,7 @@ test('Die einzelne Leitung hängt um acht Prozent der Spannweite durch und endet
   assert.equal(p.tubularSegments, 6);
   const mid = p.path.getPoint(.5);
   const chord = p.path.v0.clone().lerp(p.path.v2, .5);
-  assert.ok(Math.abs(mid.distanceTo(chord) / p.path.v0.distanceTo(p.path.v2) - .08) < 1e-6);
+  assert.ok(Math.abs(mid.distanceTo(chord) - .04) < 1e-6);
   assert.deepEqual([jacket.color.getHex(), jacket.roughness], [0x2b2d30, .6]);
   assert.ok(parts.some(([g]) => g.parameters.width === .14 && g.parameters.height === .10 && g.parameters.depth === .12));
 });

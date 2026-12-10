@@ -57,7 +57,7 @@ test('Wandschein folgt der aktiven Tageslichtstufe und der Stromversorgung', t =
   assert.ok(fenster.material.isMeshLambertMaterial);
   for (const q of ['high','ultra']) {
     setSurfaceQuality(q);
-    for (const [strom, tag, erwartung] of [[1,1,.04], [1,0,.94], [0,0,0]]) {
+    for (const [strom, tag, erwartung] of [[1,1,.008], [1,0,.34], [0,0,0]]) {
       room.shafts.userData.lightUniforms.light.value.set(strom, tag);
       glow.onBeforeRender();
       assert.ok(Math.abs(glow.material.opacity - erwartung) < 1e-6);
@@ -134,15 +134,17 @@ test('Alle Hof-LODs besitzen vier abgestufte Fenstermasken und eine hellere Late
     const { position, uv1 } = hof.getObjectsByProperty('isMesh', true)[0].geometry.attributes;
     const fenster = new Map(), laterne = [];
     for (let i=0; i<position.count; i++) {
+      const v = uv1.getY(i);
+      if (v >= .5) continue;
       const licht = 2*(uv1.getX(i)-.25);
       if (licht < .01) continue;
       const x = position.getX(i), y = position.getY(i);
-      if (Math.abs(x+1.6) < .12 && y > 2.59 && y < 2.93) { laterne.push(licht); continue; }
+      if (Math.abs(x+1.6) < .12 && y > 2.59 && y < 2.93) { laterne.push(v); continue; }
       const key = Math.round((x+4.64)/2.29) + '/' + Math.floor((y-1.45)/2.56);
       if (!fenster.has(key)) fenster.set(key, []);
       fenster.get(key).push(licht);
     }
-    assert.ok(Math.max(...laterne) > .99);
+    assert.ok(laterne.length >= 4 && laterne.every(v => Math.abs(v - .1) < 1e-6));
     const spitzen = [...fenster.values()].map(werte => {
       assert.ok(Math.max(...werte) - Math.min(...werte) > .29);
       return Math.round(100*Math.max(...werte));

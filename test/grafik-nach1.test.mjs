@@ -36,8 +36,8 @@ test('Reihenzuleitungen erreichen die Wand über die Trasse, ohne starres Profil
     assert.deepEqual(w.room.root.children, [w.devCableMesh]);
     assert.equal(leads.length, 1, id);
     const [curve] = leads, chord = curve.v0.clone().lerp(curve.v2, .5);
-    const sag = curve.getPoint(.5).distanceTo(chord) / curve.v0.distanceTo(curve.v2);
-    assert.ok(sag >= .06 && sag <= .10 && curve.v2.y < y - .1, id);
+    const sag = curve.getPoint(.5).distanceTo(chord);
+    assert.ok(Math.abs(sag - .04) < 1e-6 && curve.v2.y < y - .1, id);
     assert.ok(boxes.some(b => b.containsPoint(curve.v2) && b.max.y >= y - .023), id);
     assert.ok(boxes.every(b => b.max.y - b.min.y < 1 || b.min.x < .05 || b.max.x > w.def.w - .05), id);
     const left = boxes.filter(b => b.min.x < .05 && b.max.x >= .6 && b.min.y > y - .2);
