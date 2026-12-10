@@ -2,19 +2,43 @@ import * as THREE from 'three';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 
 export const LOOK = {
-  kinder:    { exposure:1.26, warm:0.034, saturation:0.97 },
-  keller:    { exposure:1.12, warm:-0.045, saturation:0.85 },
-  werkstatt: { exposure:1.24, warm:0.042, saturation:0.94 },
-  halle:     { exposure:1.20 * Math.SQRT2, warm:-0.006, saturation:0.93 },
-  rz:        { exposure:1.16 * Math.SQRT2, warm:-0.037, saturation:0.90 },
-  fjord:     { exposure:1.23, warm:-0.023, saturation:0.96 },
+  kinder:    { exposure:1.26, warm:0.034, saturation:0.97, contrast:.30 },
+  keller:    { exposure:1.12, warm:-0.02, saturation:0.95, contrast:.40, highlightWarm:-.045, highlightSat:.85 },
+  werkstatt: { exposure:1.24, warm:0.042, saturation:0.94, contrast:.35 },
+  halle:     { exposure:1.20 * Math.SQRT2, warm:-0.006, saturation:1, contrast:.40, highlightSat:.93 },
+  rz:        { exposure:1.16 * Math.SQRT2, warm:-0.037, saturation:0.96, contrast:.35, highlightSat:.90 },
+  fjord:     { exposure:1.23, warm:-0.023, saturation:0.96, contrast:.35 },
 };
+
+const GRADE_QUALITY = {
+  low:    { blackPoint:0, contrast:0 },
+  medium: { blackPoint:0, contrast:0 },
+  high:   { blackPoint:.015, contrast:1 },
+  ultra:  { blackPoint:.015, contrast:1 },
+};
+
+export function setGradeLook(pass, id, quality) {
+  const look = LOOK[id] || LOOK.kinder, curve = GRADE_QUALITY[quality], u = pass.uniforms;
+  const active = !!(curve.blackPoint || curve.contrast);
+  if (active !== ('HW_CONTRAST' in pass.material.defines)) {
+    if (active) pass.material.defines.HW_CONTRAST = '';
+    else delete pass.material.defines.HW_CONTRAST;
+    pass.material.needsUpdate = true;
+  }
+  u.highlights.value.set(look.highlightSat ?? look.saturation, look.highlightWarm ?? look.warm);
+  u.blackPoint.value = curve.blackPoint;
+  u.contrast.value = curve.contrast * look.contrast;
+  u.warm.value = active ? look.warm : u.highlights.value.y;
+  u.sat.value = active ? look.saturation : u.highlights.value.x;
+}
 
 export const GradeShader = {
   uniforms: { tDiffuse:{value:null}, vignette:{value:0.14}, sat:{value:1}, warm:{value:0},
+    blackPoint:{value:0}, contrast:{value:0}, highlights:{value:new THREE.Vector2(1,0)},
     detail:{value:1}, time:{value:0}, maskOut:{value:0}, pixel:{value:new THREE.Vector2()} },
   vertexShader:'varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }',
   fragmentShader:`uniform sampler2D tDiffuse; uniform float vignette, sat, warm, detail, time, maskOut; uniform vec2 pixel; varying vec2 vUv;
+    uniform float blackPoint, contrast; uniform vec2 highlights;
     void main() {
       vec4 c=texture2D(tDiffuse,vUv);
       if (c.a<0.01) { gl_FragColor=vec4(c.rgb,1.-maskOut); return; }
@@ -35,6 +59,14 @@ export const GradeShader = {
       }
       float l=dot(c.rgb,vec3(.2126,.7152,.0722));
       vec3 rgb=mix(vec3(l),c.rgb,sat)*vec3(1.+warm,1.,1.-warm);
+      #ifdef HW_CONTRAST
+        // Helle und gesättigte Lichtquellen behalten ihre bisherige Farbe.
+        float peak=max(c.r,max(c.g,c.b));
+        vec3 bright=mix(vec3(l),c.rgb,highlights.x)*vec3(1.+highlights.y,1.,1.-highlights.y);
+        vec3 x=max(vec3(0.),(rgb-blackPoint)/(1.-blackPoint));
+        vec3 curved=mix(x,min(x,x*x*(3.-2.*x)),contrast);
+        rgb=mix(curved,bright,smoothstep(.55,.80,peak));
+      #endif
       rgb*=1.-vignette*edge;
       if (detail>.0) {
         float grain=fract(52.9829*fract(dot(gl_FragCoord.xy+floor(time*18.),vec2(.06711056,.00583715))))-.5;

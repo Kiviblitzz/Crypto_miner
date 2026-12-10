@@ -40,10 +40,10 @@ function noiseLayer(size, random) {
 const relief = {
   wood(u,v,n,f) { return 0.48 + 0.16*wave(v*38 + n*1.6) + 0.12*f - (edge(v*6)<0.025 || edge(u*2 + Math.floor(v*6)*0.5)<0.007 ? 0.6 : 0); },
   laminate(u,v,n,f) { return 0.62 + 0.08*wave(v*52 + n) + 0.07*f - (edge(v*8)<0.018 || edge(u*2 + Math.floor(v*8)*0.5)<0.005 ? 0.42 : 0); },
-  concrete(u,v,n,f) { return 0.37 + 0.28*n + 0.18*f - Math.max(0,0.27-f)*0.46; },
+  concrete(u,v,n,f) { return 0.37 + 0.12*n + 0.18*f - Math.max(0,0.27-f)*0.46; },
   epoxy(u,v,n,f) { return 0.51 + 0.13*n + 0.07*f - (Math.min(edge(u),edge(v))<0.005 ? 0.25 : 0); },
   tiles(u,v,n,f) { return Math.min(edge(u),edge(v))<0.016 ? 0.11+0.12*f : 0.64+0.03*n; },
-  plaster(u,v,n,f) { return 0.26 + 0.18*n + 0.38*f*f; },
+  plaster(u,v,n,f) { return 0.30 + 0.04*n + 0.30*f*f; },
   brick(u,v,n,f) { return edge(v*8)<0.054 || edge(u*4 + Math.floor(v*8)*0.5)<0.026 ? 0.10+0.1*f : 0.53+0.23*n+0.12*f; },
   corrugated(u,v,n,f) { return 0.5+0.38*wave(u*12)+0.04*f; },
   carpet(u,v,n,f) { return 0.25+0.28*f+0.13*n+0.12*Math.abs(wave(u*64)*wave(v*72)); },
@@ -63,6 +63,8 @@ export function surfacePixels(kind, size) {
   const random = seeded(kind), broad = noiseLayer(7, random), fine = noiseLayer(73, random);
   const height = new Float32Array(size*size), color = new Uint8Array(size*size*4), roughness = new Uint8Array(color.length);
   const pattern = relief[kind];
+  const bricks = kind === 'brick' && Array.from({ length: 32 }, (_, i) =>
+    (.88 + .24 * random()) * ([3, 14, 28].includes(i) ? .73 : 1));
   const smooth = ['alu','steel','painted','plastic','gloss'].includes(kind);
   for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
     const u = (x+0.5)/size, v = (y+0.5)/size, n = broad(u,v), f = fine(u,v);
@@ -71,9 +73,17 @@ export function surfacePixels(kind, size) {
     // Raufaser hat fast einfarbigen Anstrich. Das Streiflicht zeichnet die Körnung.
     const shade = smooth ? 249 + 5*n : kind === 'plaster' ? 234 + (value-222)*0.22 : kind === 'perforated' && h < 0.1 ? 66 : value;
     color[i] = color[i+1] = color[i+2] = shade; color[i+3] = 255;
+    if (bricks) {
+      const row = Math.floor(v*8), col = Math.floor(u*4 + row*.5) % 4;
+      const light = bricks[row*4+col] * (.96 + .08*f);
+      if (h < .22) { color[i] = 185; color[i+1] = 178; color[i+2] = 166; }
+      else {
+        color[i] = 170*light; color[i+1] = 104*light; color[i+2] = 77*light;
+      }
+    }
     roughness[i] = shade;
     roughness[i+1] = smooth ? 246 + 5*f + 4*n : Math.min(255, 207 + f*28 + n*18);
-    roughness[i+2] = kind === 'pcb' && h > 0.8 || kind === 'brick' && h < 0.22 ? 255 : 0; roughness[i+3] = 255;
+    roughness[i+2] = kind === 'pcb' && h > 0.8 || kind === 'brick' && h < 0.22 ? 255 : 0; roughness[i+3] = Math.round(f*255);
   }
   return { color, normal: heightToNormal(height, size, size / 96), roughness };
 }

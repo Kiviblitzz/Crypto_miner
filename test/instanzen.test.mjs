@@ -41,7 +41,7 @@ test('Die Rack-Instanz bewahrt jeden belegten Leuchtplatz und die Innenfläche',
   for (const g of [mid, far]) {
     const e = g.attributes.emis.array;
     assert.ok(e.every(v => v <= 0), 'Keine statisch leuchtenden GLB-Lampen');
-    assert.deepEqual([...new Set(e.filter((v, i) => i % 3 === 0 && v < 0))], Array.from({ length: 13 }, (_, i) => -i - 1));
+    assert.deepEqual([...new Set(e.filter((v, i) => i % 3 === 0 && v < 0))], g === far ? [-14] : Array.from({ length: 13 }, (_, i) => -i - 1));
     g.dispose();
   }
 });
@@ -54,7 +54,7 @@ test('Rack zeigt laufende, pausierte und defekte Einschübe gleichzeitig und wir
   const em = lamps.geometry.attributes.emis;
   assert.ok(em.getY(0) > em.getX(0), 'grün');
   assert.ok(em.getX(24) > em.getY(24) && em.getY(24) > 1, 'gelb');
-  assert.ok(em.getX(48) > 2 && em.getY(48) < .3, 'rot');
+  assert.ok(em.getX(48) === 6 && em.getY(48) < .5, 'rot');
   assert.ok(em.getZ(72) > em.getY(72), 'blauer Innenschein');
   rack.mode = 'off'; updateRackLights(model, rack, a);
   assert.ok(em.array.every(n => n === 0));

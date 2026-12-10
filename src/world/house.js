@@ -10,6 +10,7 @@
 import * as THREE from 'three';
 import { TEX, M, mat, textTexture } from './materials.js';
 import { instance, X } from './models.js';
+import { hasAsset } from './assets.js';
 
 export const HOUSE_OFF = { kinder: [0, 0, 0], keller: [-3.0, -2.7, 0] }; // Haus = lokal + Versatz
 export const isHouse = (id) => !!HOUSE_OFF[id];
@@ -547,6 +548,21 @@ export function buildHouse() {
 }
 
 const hofMats = new Map();
+const hofLichtfarbe = 0xffc98a;
+// Die Nachtkurve erreicht 1,3. Die Maske ergibt auf Glas rund 1,2.
+const hofLichtmaske = 235;
+function hofPanoramaMaterial() {
+  const mask = new THREE.DataTexture(new Uint8Array([
+    0, 0, 0, 255, hofLichtmaske, hofLichtmaske, hofLichtmaske, 255,
+  ]), 2, 1);
+  mask.channel = 1;
+  mask.needsUpdate = true;
+  mask.userData.shared = true;
+  // rooms.js verwendet dieses Material für alle Detailstufen des GLB.
+  return mat('hofPanorama', { color: 0xffffff, vertexColors: true, roughness: .88,
+    emissive: hofLichtfarbe, emissiveMap: mask, emissiveIntensity: 0 });
+}
+
 // ---------- Hof hinter dem Haus (aus der Wohnung und den Kellerfenstern zu sehen) ----------
 // In Haus-Koordinaten gebaut; die Welt verschiebt die Gruppe in die Szene. Hofboden y = −1,12 mit Loch für das Gebäude.
 export function buildHof(nightMats, nightGround, facade) {
@@ -560,7 +576,38 @@ export function buildHof(nightMats, nightGround, facade) {
   const ground = new THREE.Mesh(geo, pav); ground.position.y = GY; ground.receiveShadow = true; g.add(ground);
   // Vorderhaus (Rückfassade) gegenüber, Seitenflügel links und rechts
   // Fassaden-Kachel = 4 Fensterachsen × 3 Geschosse ≈ 10 × 9 m
-  const facRep = (col, rx, ry) => { const k = col + '|' + rx + 'x' + ry; if (hofMats.has(k)) return hofMats.get(k); const b = facade(col), m = b.clone(); for (const key of ['map', 'emissiveMap']) { const t = b[key].clone(); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rx, ry); t.needsUpdate = true; t.userData.shared = true; m[key] = t; } m.userData.shared = true; nightMats.push(m); hofMats.set(k, m); return m; };
+  const registerNight = m => { if (!nightMats.includes(m)) nightMats.push(m); return m; };
+  if (hasAsset('hof_fassade')) {
+    if (!hofMats.has('panorama')) hofMats.set('panorama', hofPanoramaMaterial());
+    registerNight(hofMats.get('panorama'));
+  }
+  const facRep = (col, rx, ry) => {
+    const key = col + '|' + rx + 'x' + ry;
+    if (!hofMats.has(key)) {
+      const base = facade(col), m = base.clone();
+      const mask = ctex('hofFenstermaske', 256, 256, ctx => {
+        ctx.fillStyle = '#000';
+        ctx.fillRect(0, 0, 256, 256);
+        ctx.fillStyle = `rgb(${hofLichtmaske}, ${hofLichtmaske}, ${hofLichtmaske})`;
+        for (const [x, y] of [[0, 0], [2, 0], [1, 1], [3, 2]]) {
+          ctx.fillRect(22 + x * 58, 30 + y * 74, 15, 44);
+          ctx.fillRect(41 + x * 58, 30 + y * 74, 15, 44);
+        }
+      }, false);
+      for (const [slot, source] of [['map', base.map], ['emissiveMap', mask]]) {
+        const t = source.clone();
+        t.wrapS = t.wrapT = THREE.RepeatWrapping;
+        t.repeat.set(rx, ry);
+        t.needsUpdate = true;
+        t.userData.shared = true;
+        m[slot] = t;
+      }
+      m.emissive.setHex(hofLichtfarbe);
+      m.userData.shared = true;
+      hofMats.set(key, m);
+    }
+    return registerNight(hofMats.get(key));
+  };
   const fac = (w, h, d, col, x, z) => { const mats = [facRep(col, d / 10, h / 9), facRep(col, d / 10, h / 9), M.darkMetal(), M.darkMetal(), facRep(col, w / 10, h / 9), facRep(col, w / 10, h / 9)]; const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mats); m.position.set(x, GY + h / 2, z); m.castShadow = true; m.receiveShadow = true; g.add(m); return m; };
   fac(30, 17, 10, '#d9cdb4', 2, -16);
   fac(10, 14, 16, '#cfc4ae', -12, -3); fac(10, 14, 16, '#e2d5bd', 17, -3);
@@ -572,6 +619,5 @@ export function buildHof(nightMats, nightGround, facade) {
   { const t = new THREE.Group(); t.position.set(7.5, GY, -8); g.add(t); const tr = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.38, 4.2, 10), mat('hofTrunk', { color: 0x4e3a2a, roughness: 1 })); tr.position.y = 2.1; tr.castShadow = true; t.add(tr);
     const leaf = mat('hofLeaf', { color: 0x46753a, roughness: 0.9 }); for (const [x, y, z, r] of [[0, 5.6, 0, 2.6], [1.6, 5.0, 0.8, 1.8], [-1.5, 5.2, -0.6, 1.9], [0.4, 6.8, -0.4, 1.7]]) { const c = new THREE.Mesh(new THREE.IcosahedronGeometry(r, 1), leaf); c.position.set(x, y, z); c.castShadow = true; t.add(c); } }
 
-  void nightMats; void nightGround;
   return g;
 }

@@ -8,6 +8,22 @@ import { objectModel } from './models.js';
 import { batchByMaterial } from './betrieb3d.js';
 
 const capsule = (r, len, seg = 10) => { const g = new THREE.CapsuleGeometry(r, len, 4, seg); g.rotateX(Math.PI / 2); return g; };
+const profile = (rows, sides) => new THREE.LatheGeometry(rows.map(([r, y]) => new THREE.Vector2(r, y)), sides);
+
+function finger(length, width, bend) {
+  const radius = length / bend;
+  const geo = profile([[0, 0], [width * .90, .002], [width, length * .18],
+    [width * .85, length * .43], [width * .89, length * .58],
+    [width * .74, length * .83], [width * .49, length * .96], [0, length]], 10);
+  const { position, normal } = geo.attributes;
+  for (let i = 0; i < position.count; i++) {
+    const a = position.getY(i) / radius, c = Math.cos(a), s = Math.sin(a), r = position.getZ(i);
+    position.setXYZ(i, position.getX(i), radius * (c - 1) + r * c, -(radius + r) * s);
+    const ny = normal.getY(i), nz = normal.getZ(i);
+    normal.setXYZ(i, normal.getX(i), nz * c - ny * s, -nz * s - ny * c);
+  }
+  return geo;
+}
 
 export class ViewModel {
   constructor(camera) {
@@ -17,10 +33,10 @@ export class ViewModel {
     this.hemi = new THREE.HemisphereLight(0xfff6ea, 0x3a3f4a, 1.4); this.scene.add(this.hemi);
     const key = (this.key = new THREE.DirectionalLight(0xffffff, 1.6)); key.position.set(0.6, 1, 0.4); this.scene.add(key);
     this.root = new THREE.Group(); this.scene.add(this.root);
-    const sleeve = new THREE.MeshStandardMaterial({ color: 0x4a5160, roughness: 0.92 });
-    const cuffM = new THREE.MeshStandardMaterial({ color: 0x3c4250, roughness: 0.95 });
-    const skin = new THREE.MeshStandardMaterial({ color: 0xe0b08a, roughness: 0.62 });
-    const nail = new THREE.MeshStandardMaterial({ color: 0xf0cdb6, roughness: 0.35 });
+    const sleeve = new THREE.MeshStandardMaterial({ color: 0x56606d, roughness: 0.92 });
+    const cuffM = new THREE.MeshStandardMaterial({ color: 0x353c47, roughness: 0.95 });
+    const skin = new THREE.MeshStandardMaterial({ color: 0xdba582, roughness: 0.60 });
+    const nail = new THREE.MeshStandardMaterial({ color: 0xe1b69d, roughness: 0.55 });
     this.mats = { sleeve, cuffM, skin, nail };
     this.right = this.makeArm(1); this.root.add(this.right);
     this.left = this.makeArm(-1); this.root.add(this.left);
@@ -39,7 +55,7 @@ export class ViewModel {
     this.lamp = new THREE.SpotLight(0xfff2d8, 0, 22, 0.46, 0.6, 1.4);
     this.lamp.position.set(0.12, -0.08, 0); camera.add(this.lamp); camera.add(this.lamp.target); this.lamp.target.position.set(0, 0, -2.5);
     this.lampOn = false;
-    this.t = 0; this.raise = 0;
+    this.t = 0; this.raise = 0; this.detail = false;
     this.box = null; this.fx = []; this.disposeFn = null; // Karton in den Händen, laufende Weglege-/Auspack-Bewegungen; Freigeben setzt die Welt (models.disposeTree)
     this.root.traverse((o) => { o.frustumCulled = false; });
   }
@@ -47,31 +63,39 @@ export class ViewModel {
   makeArm(side) {
     const { sleeve, cuffM, skin, nail } = this.mats;
     const g = new THREE.Group();
-    // Ärmel: leicht bauchig gedrehter Stoff + Rippbündchen
-    const slv = new THREE.Mesh(new THREE.LatheGeometry([[0.0, -0.22], [0.056, -0.22], [0.06, -0.12], [0.057, 0.0], [0.05, 0.16], [0.047, 0.2], [0, 0.2]].map(([a, b]) => new THREE.Vector2(a, b)), 20), sleeve);
+    const slv = new THREE.Mesh(profile([[0, -.22], [.056, -.22], [.060, -.12], [.056, 0],
+      [.050, .105], [.052, .135], [.047, .151], [.050, .169], [.047, .191]], 20), sleeve);
     slv.rotation.x = -Math.PI / 2; slv.position.z = 0.12; g.add(slv);
-    for (let i = 0; i < 3; i++) { const t = new THREE.Mesh(new THREE.TorusGeometry(0.046, 0.007, 8, 22), cuffM); t.position.z = -0.075 - i * 0.012; g.add(t); }
-    // Handgelenk + Handrücken
-    const wrist = new THREE.Mesh(capsule(0.029, 0.03, 12), skin); wrist.scale.set(1.25, 0.8, 1); wrist.position.z = -0.1; g.add(wrist);
-    const hand = new THREE.Group(); hand.position.set(0, 0.002, -0.125); hand.rotation.set(-0.08, 0, side * -0.06); g.add(hand);
-    const palm = new THREE.Mesh(new RoundedBoxGeometry(0.074, 0.026, 0.08, 4, 0.012), skin); palm.position.z = -0.035; hand.add(palm);
-    // Finger: zwei Glieder je Finger, leicht gekrümmt
-    const lens = [0.04, 0.046, 0.043, 0.034];
-    for (let i = 0; i < 4; i++) {
-      const fx = side * (-0.0255 + i * 0.017), L = lens[i];
-      const f = new THREE.Group(); f.position.set(fx, 0.002, -0.074); f.rotation.set(-0.35 - i * 0.04, side * (i - 1.5) * 0.04, 0); hand.add(f);
-      const p1 = new THREE.Mesh(capsule(0.0082, L * 0.5, 10), skin); p1.position.z = -L * 0.3; f.add(p1);
-      const knuckle = new THREE.Mesh(new THREE.SphereGeometry(0.0088, 10, 8), skin); knuckle.position.set(0, 0.002, 0.002); f.add(knuckle);
-      const j = new THREE.Group(); j.position.z = -L * 0.58; j.rotation.x = -0.7; f.add(j);
-      const p2 = new THREE.Mesh(capsule(0.0075, L * 0.42, 10), skin); p2.position.z = -L * 0.26; j.add(p2);
-      const n = new THREE.Mesh(new RoundedBoxGeometry(0.011, 0.003, 0.011, 2, 0.0014), nail); n.position.set(0, 0.0068, -L * 0.42); j.add(n);
+    const cuff = new THREE.Mesh(profile([[.047, .19], [.048, .198], [.046, .213],
+      [.045, .232], [.043, .235], [.031, .235]], 20), cuffM);
+    cuff.rotation.copy(slv.rotation); cuff.position.copy(slv.position); g.add(cuff);
+    for (let i = 0; i < 20; i++) {
+      const a = i * Math.PI / 10;
+      const rib = new THREE.Mesh(new THREE.BoxGeometry(.0028, .0018, .031), cuffM);
+      rib.position.set(-.046 * Math.sin(a), .046 * Math.cos(a), -.095);
+      rib.rotation.set(.07, 0, a, 'ZYX'); g.add(rib);
     }
-    // Daumen (zeigt zur Körpermitte)
-    const th = new THREE.Group(); th.position.set(-side * 0.036, -0.004, -0.03); th.rotation.set(-0.2, -side * 0.75, side * 0.5); hand.add(th);
-    const t1 = new THREE.Mesh(capsule(0.0105, 0.026, 10), skin); t1.position.z = -0.016; th.add(t1);
-    const tj = new THREE.Group(); tj.position.z = -0.034; tj.rotation.y = side * 0.35; th.add(tj);
-    const t2 = new THREE.Mesh(capsule(0.009, 0.018, 10), skin); t2.position.z = -0.012; tj.add(t2);
-    const tn = new THREE.Mesh(new RoundedBoxGeometry(0.012, 0.003, 0.012, 2, 0.0014), nail); tn.position.set(0, 0.008, -0.02); tj.add(tn);
+    const seam = new THREE.CatmullRomCurve3([[0, .058, .29], [0, .057, .12],
+      [.006, .050, .017], [.01, .047, -.064]].map(p => new THREE.Vector3(...p)));
+    g.add(new THREE.Mesh(new THREE.TubeGeometry(seam, 10, .0015, 5), cuffM));
+    const wrist = new THREE.Mesh(capsule(.027, .036, 12), skin);
+    wrist.scale.set(1.24, .69, 1); wrist.position.z = -.123; g.add(wrist);
+    const hand = new THREE.Group(); hand.position.set(0, 0.002, -0.125); hand.rotation.set(-0.08, 0, side * -0.06); g.add(hand);
+    const palm = new THREE.Mesh(new RoundedBoxGeometry(.072, .029, .073, 3, .013), skin);
+    palm.position.z = -.031; hand.add(palm);
+    const digit = (length, width, bend, x, y, z, yaw, roll = 0) => {
+      const f = new THREE.Mesh(finger(length, width, bend), skin);
+      f.position.set(x, y, z); f.rotation.set(0, yaw, roll); hand.add(f);
+      const n = new THREE.Mesh(new RoundedBoxGeometry(width * 1.16, .002, length * .19, 1, .001), nail);
+      const a = bend * .82, r = length / bend + width * .68;
+      n.position.set(0, r * Math.cos(a) - length / bend, -r * Math.sin(a));
+      n.rotation.x = -a; f.add(n);
+    };
+    for (const [i, length] of [.055, .061, .057, .045].entries()) {
+      digit(length, i === 3 ? .008 : .0095, .99 + i * .10, side * (-.026 + i * .0175),
+        .003, -.057 + Math.abs(1 - i) * .002, side * (1.3 - i) * .07);
+    }
+    digit(.052, .012, .66, -side * .025, -.005, -.025, side * .70, side * .49);
     const arm = new THREE.Group(); batchByMaterial(g, arm);
     g.traverse(o => o.geometry?.dispose());
     return arm;
@@ -134,6 +158,25 @@ export class ViewModel {
   }
   nudge() { if (this.box) this.box.nudge = 1; } // Abstellen ging nicht: kurz rütteln
   free(g) { this.root.remove(g); this.disposeFn?.(g); }
+  setDetail(detail) {
+    if (this.detail === detail) return;
+    this.detail = detail;
+    this.updateCarryHands();
+  }
+  updateCarryHands() {
+    const b = this.box;
+    if (!b || this.tablet.visible || this.can?.visible) return;
+    this.right.visible = this.left.visible = this.detail && b.g.visible && b.low < .65;
+    if (!this.right.visible) return;
+    const [w, h, d] = b.size;
+    for (const arm of [this.left, this.right]) {
+      const side = arm === this.right ? 1 : -1;
+      arm.position.set(-side * (w / 2 + .014), Math.max(h * .6, h - .030), -d / 2 + Math.min(.09, d * .4));
+      arm.position.applyQuaternion(b.g.quaternion).add(b.g.position);
+      arm.position.x += side * .074; arm.position.y -= .028; arm.position.z += .19;
+      arm.rotation.set(.20, side * .35, side * .66);
+    }
+  }
   updateCarry(dt, { moving, bob, placing, uiOpen, focus }) {
     // Karton vorne unten im Bild: Oberkante 0,24 m unter den Augen, Vorderkante 0,5 m davor – Deckel mit Etikett und ein Stück Vorderseite, das untere Viertel des Bildes.
     // Wackelt beim Laufen (Kopfwippen), atmet im Stand; hinter Fenstern tiefer, beim Bauen (Tablet) und am Monitor ganz weg
@@ -168,15 +211,21 @@ export class ViewModel {
     const sway = Math.sin(this.t * 1.6) * 0.004, walkX = moving ? Math.sin(bob * 0.5) * 0.012 : 0, walkY = moving ? Math.abs(Math.cos(bob * 0.5)) * 0.012 : 0;
     const low = uiOpen ? 0.12 : 0;
     // Rechte Hand: ruhig unten rechts, beim Bauen zum Tablet
-    this.right.visible = this.raise > 0.05 || !!this.can?.visible;
+    const putzen = !!this.can?.visible;
+    this.right.visible = this.raise > 0.05 || putzen;
     this.right.position.set(0.205 + walkX, -0.212 + sway + walkY - low + this.raise * 0.02, -0.34);
     this.right.rotation.set(0.18 + this.raise * 0.2, -0.22 - this.raise * 0.2, 0.14);
-    if (this.can?.visible) this.can.position.set(.19 + walkX, -.29 + sway + walkY, -.49);
+    if (putzen) {
+      this.can.position.set(.172 + walkX, -.29 + sway + walkY - low, -.49);
+      this.right.position.set(.234 + walkX, -.235 + sway + walkY - low, -.306);
+      this.right.rotation.set(.16, .15, -.68);
+    }
     this.left.visible = this.tablet.visible = this.raise > 0.05;
     this.left.position.set(-0.2 + walkX, -0.255 + sway + walkY + this.raise * 0.03, -0.4);
     this.left.rotation.set(0.35, 0.25, -0.1);
     this.tablet.position.set(-0.02 + walkX, -0.2 + walkY - (1 - this.raise) * 0.2, -0.42);
     this.tablet.rotation.set(-0.55, 0.06, 0.02);
     this.updateCarry(dt, { moving, bob, placing, uiOpen, focus });
+    if (this.detail) this.updateCarryHands();
   }
 }

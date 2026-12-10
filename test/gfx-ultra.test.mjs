@@ -87,7 +87,7 @@ test('Spiegelkamera projiziert einen Bodenpunkt auf seine Lichtquelle und lässt
   const world = {renderer:r,camera,room,facId:'halle',sunUp:.9};
   mirror.prepare(room,'halle'); mirror.resize(2560,1440); mirror.render(world);
   assert.equal(r.target,prev); assert.equal(mirror.target.width,1280); assert.equal(mirror.target.height,720);
-  assert.deepEqual(mirror.parts.map(p=>p.geometry.drawRange.count),[36,6,0]);
+  assert.deepEqual(mirror.parts.map(p=>p.geometry.drawRange.count),[36,0,0]);
   assert.equal(floorView.mirrorOn.value,1);
   const eye = mirror.camera.position, floor = eye.clone().lerp(lamp.position,-eye.y/(lamp.position.y-eye.y));
   const uv = p=>p.clone().applyMatrix4(floorView.mirrorMatrix.value);
@@ -161,14 +161,14 @@ test('Fernleuchte ist höchstens 12 mm breit, bleibt an der Front und strahlt ni
   const box=new THREE.Box3(), pos=new THREE.Vector3();
   for (let i=1;i<p.count;i++) box.expandByPoint(pos.fromBufferAttribute(p,i));
   const s=box.getSize(pos);
-  assert.ok(s.x<.01201 && s.y<.00901 && s.z<.00901);
+  assert.ok(Math.abs(s.x-.012)<1e-6 && Math.abs(s.y-.012)<1e-6 && s.z<.00901);
   assert.ok(Math.abs(box.max.z-.03)<1e-6);
   e.array.fill(.25); sizeStatusLed(g); assert.ok(e.array.every(v=>v===.25));
 });
 
 test('Raumdunst, Oberlichter, geschützte Lichtbahnen und RZ ohne Lampenprismen', () => {
   const w={scene:{fog:new THREE.Fog(0,250,900)},def:{style:'fjord',w:64,d:40},facId:'fjord',quality:'ultra'};
-  roomFog(w); assert.equal(w.scene.fog.near,5.5); assert.equal(w.scene.fog.far,900);
+  roomFog(w); assert.equal(w.scene.fog.near,25); assert.equal(w.scene.fog.far,900);
   w.quality='high'; roomFog(w); assert.equal(w.scene.fog.near,250);
   const def={id:'halle',style:'warehouse',tier:3,w:24,d:16,h:7};
   const shafts=lightShafts(def,[],true); assert.ok(shafts.userData.panes);

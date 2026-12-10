@@ -5,6 +5,21 @@ import * as THREE from 'three';
 const UP = new THREE.Vector3(0, 1, 0), _c = new THREE.Vector3();
 export const pcScreen = (world) => world.room?.screens?.find((s) => s.kind === 'pc' && s.mesh) || null;
 
+export function pcScreenState(world) {
+  const { s, summary } = world.game;
+  if (summary?.[world.facId]?.tripped) return 'aus';
+  return s.feat && !s.flags.miningStarted ? 'standby' : 'an';
+}
+
+export function monitorLightSpec(world) {
+  const mesh = pcScreen(world)?.mesh;
+  if (!mesh) return null;
+  mesh.updateWorldMatrix(true, false);
+  const pos = new THREE.Vector3(0, 0, 1).transformDirection(mesh.matrixWorld).multiplyScalar(.12)
+    .add(new THREE.Vector3().setFromMatrixPosition(mesh.matrixWorld));
+  return { kind: 'monitor', pos: pos.toArray(), intensity: .5, color: 0x9fc4ff, dist: 1.6 };
+}
+
 // Zielpose vor dem Bildschirm: er füllt gut 85 % der Höhe unter der Topbar (top: deren Unterkante in px), Blick genau senkrecht
 // (dann bildet die Kamera die Fläche als reines Rechteck ab und die Seite liegt pixelgenau, Maßstab 1)
 export function monitorPose(world, top = 0) {
@@ -149,11 +164,11 @@ function paint(g, el, R, out) {
 
 // Rückgabe false: nichts Neues, Textur bleibt (World.drawScreens lädt sie dann nicht neu hoch). sc.drawn: was gerade drauf steht (Playtest)
 export function drawPcScreen(world, sc) {
-  const cv = sc.canvas, g = cv.getContext('2d'), W = cv.width, H = cv.height, game = world.game, s = game.s; _w = world;
+  const cv = sc.canvas, g = cv.getContext('2d'), W = cv.width, H = cv.height, state = pcScreenState(world); _w = world;
   const un = world.pcUnread?.() || 0, blink = Math.floor(world.t) % 2 === 0; // neue Nachrichten im Messenger (market.js → chat.js)
   const flat = (sig, f) => { if (sc.sig === sig) return false; sc.sig = sig; sc.drawn = { off: sig }; g.setTransform(W / 1024, 0, 0, W / 1024, 0, 0); f(1024, H / (W / 1024)); return true; };
-  if (game.summary?.[world.facId]?.tripped) return flat('aus', (w, hh) => { g.fillStyle = '#020202'; g.fillRect(0, 0, w, hh); }); // Sicherung raus: Bildschirm schwarz
-  if (s.feat && !s.flags.miningStarted) return flat(`standby${un ? (blink ? 2 : 1) : 0}`, (w, hh) => { g.fillStyle = '#050403'; g.fillRect(0, 0, w, hh); g.fillStyle = un && blink ? '#4cc47a' : '#3a2a18'; g.beginPath(); g.arc(w - 36, hh - 32, un ? 11 : 8, 0, 7); g.fill(); }); // aus, Standby-LED (blinkt bei neuer Nachricht)
+  if (state === 'aus') return flat('aus', (w, hh) => { g.fillStyle = '#020202'; g.fillRect(0, 0, w, hh); }); // Sicherung raus: Bildschirm schwarz
+  if (state === 'standby') return flat(`standby${un ? (blink ? 2 : 1) : 0}`, (w, hh) => { g.fillStyle = '#050403'; g.fillRect(0, 0, w, hh); g.fillStyle = un && blink ? '#4cc47a' : '#3a2a18'; g.beginPath(); g.arc(w - 36, hh - 32, un ? 11 : 8, 0, 7); g.fill(); }); // aus, Standby-LED (blinkt bei neuer Nachricht)
   if (world.focus?.page && world.focusK >= 1 && sc.sig) return false; // man sitzt davor: die echte Seite liegt darüber
   const boot = world.powerT != null && world.t - world.powerT < BOOT_S; // gerade eingeschaltet: im Kasten „Dein PC schürft“ steht, was das PC-Fenster zeigt
   const m = world.pcMirror?.({ boot, size: (top) => monitorPose(world, top) });

@@ -1,7 +1,7 @@
 // Möbel aus GLBs oder aus von Hand modellierten Teilen.
 import * as THREE from 'three';
 import { M, TEX, mat } from './materials.js';
-import { box, boxC, soft, cyl, sph, lathe, tube, rod, plane, X, labelMat, glbModel, lodMat, vcGeometry } from './models.js';
+import { box, boxC, soft, cyl, sph, lathe, tube, rod, plane, X, Q, labelMat, glbModel, lodMat, vcGeometry } from './models.js';
 import { FURNITURE_PLACEMENT } from './modelmap.js';
 
 const C4 = [[1, 1], [1, -1], [-1, 1], [-1, -1]];
@@ -40,10 +40,15 @@ export function furniture(type, teil) {
         for (const [geo] of teile) geo.dispose();
         for (const mesh of meshes) mesh.removeFromParent();
       }
-    } else if (type === 'movingboxes') {
-      for (const [x, y, z, s, ry] of [[.02, .299, .01, .95, -.06], [-.01, .583, 0, .9, .1]]) {
-        const clone = asset.clone(true);
-        clone.position.set(x, y, z); clone.scale.setScalar(s); clone.rotation.y = ry; g.add(clone);
+    } else if (type === 'movingboxes' || type === 'openbox') {
+      asset.traverse(mesh => {
+        if (mesh.isMesh && mesh.material.name === 'holz') mesh.material = packband();
+      });
+      if (type === 'movingboxes') {
+        for (const [x, y, z, s, ry] of [[.02, .299, .01, .95, -.06], [-.01, .583, 0, .9, .1]]) {
+          const clone = asset.clone(true);
+          clone.position.set(x, y, z); clone.scale.setScalar(s); clone.rotation.y = ry; g.add(clone);
+        }
       }
     } else if (type === 'wall_clock') {
       asset.traverse(node => {
@@ -307,14 +312,24 @@ export function furniture(type, teil) {
     tube(g, [[0.05, 0.362, -0.15], [0.06, 0.364, 0.0], [0.06, 0.362, 0.19], [0.06, 0.34, 0.211], [0.06, 0.27, 0.213], [0.059, 0.25, 0.214]], 0.0025, M.white(), 16, 4);
     box(g, 0.034, 0.036, 0.02, M.white(), 0.059, 0.217, 0.214, 0, 0.003);
   } else if (type === 'movingboxes') {
-    // Umzugskartons, gestapelt, einer offen
-    const c = mat('movBox', { color: 0xb58d5c, roughness: 0.92 }), t = mat('movTape', { color: 0xc8b07c, roughness: 0.5 }), wr = mat('movWrite', { color: 0x2a2a2a, roughness: 0.8 });
-    for (const [x, y, z, w, h, d, ry] of [[0, 0, 0, 0.48, 0.34, 0.38, 0.03], [0.02, 0.34, 0.01, 0.46, 0.32, 0.36, -0.06], [-0.01, 0.66, 0, 0.42, 0.28, 0.34, 0.1]]) { box(g, w, h, d, c, x, y, z, ry, 0.008); box(g, w * 1.004, 0.004, 0.06, t, x, y + h, z, ry, 0); box(g, 0.14, 0.04, 0.002, wr, x + 0.05, y + h * 0.55, z + d / 2 + 0.002, ry, 0); }
+    const c = mat('movBox', { color: 0xb58d5c, roughness: .92 });
+    const wr = mat('movWrite', { color: 0x2a2a2a, roughness: .8 });
+    for (const [x, y, z, w, h, d, ry] of [[0, 0, 0, .48, .34, .38, .03], [.02, .34, .01, .46, .32, .36, -.06], [-.01, .66, 0, .42, .28, .34, .1]]) {
+      const karton = new THREE.Group();
+      karton.position.set(x, y, z); karton.rotation.y = ry; g.add(karton);
+      box(karton, w, Q.lo ? h : h - .008, d, c, 0, 0, 0, 0, .005);
+      if (!Q.lo) {
+        for (const s of [-1, 1]) box(karton, w - .002, .008, d / 2 - .001, c, 0, h - .008, s * d / 4, 0, .002);
+      }
+      box(karton, w * 1.004, .004, .06, packband(), 0, h, 0, 0, 0);
+      box(karton, .14, .04, .002, wr, .05, h * .55, d / 2 + .002, 0, 0);
+    }
   } else if (type === 'openbox') {
     // offener Umzugskarton mit aufgeklappten Laschen, oben Klamotten
     const c = mat('movBox', { color: 0xb58d5c, roughness: 0.92 });
     box(g, 0.4, 0.3, 0.34, c, 0, 0, 0, 0, 0.006);
     for (const [z, rx] of [[-0.17, -0.7], [0.17, 0.7]]) { const f = box(g, 0.4, 0.004, 0.16, c, 0, 0.3, z + Math.sign(z) * 0.05, 0, 0); f.rotation.x = rx; }
+    if (!Q.lo) box(g, .0015, .045, .048, packband(), .2, .247, .005, 0, 0);
     soft(g, 0.32, 0.12, 0.28, mat('boxStuff', { color: 0x6a5a8a, roughness: 0.9 }), 0, 0.2, 0, 0.03);
   } else if (type === 'barebulb' || type === 'ceiling_lamp') {
     // Nackte Glühbirne am Kabel (Ursprung an der Decke)
@@ -351,4 +366,8 @@ export function furniture(type, teil) {
     box(g, 0.3, 0.12, 0.2, mat('storageBox2', { color: 0xe6d9b5, roughness: 0.8 }), 0, 0.02, 0.02, 0, 0.012);
   }
   return g;
+}
+
+function packband() {
+  return mat('kartonPackband', { color: 0xc8a878, roughness: .89 });
 }

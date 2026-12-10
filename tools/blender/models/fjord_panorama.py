@@ -30,9 +30,21 @@ def linear(rgb):
                  for v in ((rgb >> shift & 255) / 255 for shift in (16, 8, 0)))
 
 
+def blend(a, b, t):
+    return tuple(mix(x, y, t) for x, y in zip(a, b))
+
+
+def smoothstep(start, end, value):
+    t = min(1, max(0, (value-start)/(end-start)))
+    return t*t*(3-2*t)
+
+
+HAZE = linear(0x9FB5CC)
+SHORE, GRASS, ROCK, SNOW = map(linear, (0xA29F8E, 0x647557, 0x677079, 0xE8EDF0))
+
+
 def air(color, depth):
-    t = min(.66, max(0, (depth - 90) / 470))
-    return tuple(mix(a, b, t) for a, b in zip(color, linear(0x9FB5CC)))
+    return blend(color, HAZE, .72*smoothstep(75, 490, depth))
 
 
 class Batch:
@@ -95,32 +107,30 @@ def shore(side, depth):
 def elevation(side, depth, offset):
     if offset <= 0:
         return WATER + offset * .32
-    ridge = (70 + depth*.18 + 24*sin(depth*.034 + side*2)
-             + 16*sin(depth*.066 - side) + 7*cos(depth*.143 + side))
-    rib = 1 + .21*sin(depth*.057 + offset*.072) + .09*cos(depth*.105 - offset*.14)
+    ridge = (70 + depth*.17 + 27*sin(depth*.028 + side*2)
+             + 10*sin(depth*.056 - side) + 3*cos(depth*.095 + side))
+    rib = 1 + .14*sin(depth*.049 + offset*.055) + .046*cos(depth*.085 - offset*.089)
     valley = .76*exp(-((depth - 137) / 34)**2) if side > 0 else .5*exp(-((depth - 75) / 34)**2)
-    slope = min(1, max(0, (offset - 8) / 65))
-    shoulder = exp(-((offset - 82 - 13*sin(depth*.05)) / 66)**2)
+    slope = smoothstep(5, 76, offset)
+    shoulder = exp(-((offset - 91 - 15*sin(depth*.038)) / 74)**2)
     return WATER + min(4.5, offset*.38) + ridge*slope*shoulder*rib*(1-valley)
 
 
-def land_color(depth, offset, z, grain):
-    if offset < 4:
-        return 0xA6A49B if offset > -.5 else 0x7C8279
-    snowline = 86 + 12*sin(depth*.053 + offset*.077) + grain*9
-    if z > snowline:
-        return (0xBFCFD8, 0xDAE3E4, 0xEFF3EF)[int(grain*3)]
-    if z < 22 + 7*sin(depth*.036):
-        return (0x4C5F42, 0x667454, 0x778163)[int(grain*3)]
-    return (0x4F5659, 0x646A6C, 0x777B78)[int(grain*3)]
+def land_color(depth, offset, z):
+    snowline = 83 + 13*sin(depth*.031 + offset*.046) + 6*cos(depth*.063 - offset*.08)
+    berg = blend(GRASS, ROCK, smoothstep(14, 43, z))
+    farbe = blend(berg, SNOW, smoothstep(snowline-9, snowline+9, z))
+    farbe = blend(SHORE, farbe, smoothstep(0, 9, offset))
+    schichtung = .94 + .06*sin(depth*.074 + offset*.093) + .05*cos(z*.11 - depth*.032)
+    return tuple(c*schichtung for c in farbe)
 
 
-def terrain(batch, lod, rng):
-    rows = (42, 28, 12)[lod]
+def terrain(batch, lod):
+    rows = (41, 24, 11)[lod]
     offsets = (
         (-5, 0, 3, 8, 14, 22, 32, 44, 58, 72, 87, 108, 142, 182),
-        (-5, 0, 4, 10, 20, 34, 52, 74, 103, 140, 182),
-        (-5, 0, 8, 31, 74, 120, 182),
+        (-5, 0, 5, 16, 32, 54, 80, 107, 141, 182),
+        (-5, 0, 9, 37, 89, 143, 182),
     )[lod]
     cols = len(offsets)
     depths = [mix(COAST[0][0], COAST[-1][0], (i / (rows - 1))**1.25) for i in range(rows)]
@@ -129,11 +139,9 @@ def terrain(batch, lod, rng):
         points, colors, faces = [], [], []
         for depth in depths:
             for offset in offsets:
-                # Nur die Höhenlinien innen stören. Die Uferkante bleibt geschlossen.
-                u = offset + rng.uniform(-2, 2) if offset >= 14 else offset
-                z = elevation(side, depth, u) + (rng.uniform(-1.9, 1.9) if u > 14 else 0)
-                points.append((shore(side, depth) + side*u, depth, z))
-                colors.append(air(linear(land_color(depth, u, z, rng.random())), depth))
+                z = elevation(side, depth, offset)
+                points.append((shore(side, depth) + side*offset, depth, z))
+                colors.append(air(land_color(depth, offset, z), depth))
         for row in range(rows - 1):
             for col in range(cols - 1):
                 a = row*cols + col
@@ -162,10 +170,32 @@ def ground_at(terrain_grid, side, x, y):
     return WATER
 
 
+def fir(batch, x, y, z, h, sides, angle):
+    profil = ((.13, .13), (.23, .32), (.36, .12), (.45, .26), (.56, .09), (.64, .18))
+    points = []
+    for ring, (height, radius) in enumerate(profil):
+        for i in range(sides):
+            a = angle + 2*pi*(i+.22*(ring//2))/sides
+            r = h*radius*(1+.14*sin(i*2.7+angle))
+            points.append((x+r*cos(a), y+r*sin(a), z+h*(height+.032*cos(i*3+angle))))
+    points.append((x+h*.035*cos(angle), y, z+h))
+    faces = []
+    for ring in range(len(profil)-1):
+        for i in range(sides):
+            a, b = ring*sides+i, ring*sides+(i+1) % sides
+            faces.append((a, b, b+sides, a+sides))
+    top = (len(profil)-1)*sides
+    faces.extend((top+i, top+(i+1) % sides, len(points)-1) for i in range(sides))
+    batch.add(points, faces, 0x456349, smooth=True)
+    for ring, color in enumerate((0x304A39, 0x557252, 0x344D3A, 0x5C7857, 0x395441, 0x698461)):
+        base = len(batch.colors)-len(points)+ring*sides
+        batch.colors[base:base+sides] = [air(linear(color), p[1]) for p in points[ring*sides:(ring+1)*sides]]
+
+
 def forest(batch, lod, rng, terrain_grid):
     for side in (-1, 1):
         trees = 0
-        while trees < (47, 22, 5)[lod]:
+        while trees < (23, 9, 1)[lod]:
             y = rng.uniform(39, 325)
             u = rng.uniform(4, 36)
             x = shore(side, y) + side*u
@@ -173,12 +203,10 @@ def forest(batch, lod, rng, terrain_grid):
             if not -.9 < z < 37 or (side < 0 and 50 < y < 108 and u < 13) or (side > 0 and y < 167 and x < 75):
                 continue
             trees += 1
-            h = rng.uniform(3.2, 7.5)
-            if lod == 0:
-                batch.tube((x, y, z-.65), (x, y, z+h*.55), h*.047, 4, 0x594737)
-            for i, color in enumerate((0x304C39, 0x375641, 0x46654A)[:3-lod]):
-                batch.tube((x, y, z+h*(.12 + i*.2)-.35), (x, y, z+h*(.76 + i*.12)),
-                           h*(.29-i*.058), 5 if lod == 0 else 4, color, 0)
+            h = rng.uniform(3.5, 8.5)
+            if lod == 0 and y < 130:
+                batch.tube((x, y, z-.3), (x, y, z+h*.34), h*.041, 4, 0x594737)
+            fir(batch, x, y, z, h, 4 if lod == 0 else 3, rng.uniform(0, 2*pi))
 
 
 def gable(batch, x, y, z, w, d, rise, wall, roof):
@@ -227,7 +255,7 @@ def dam_depth(x):
 
 def hydro(batch, lod):
     # Bogenkrone und Widerlager, Druckrohre durch die Stirnwand des Krafthauses.
-    steps = (18, 12, 4)[lod]
+    steps = (18, 12, 3)[lod]
     for i in range(steps + 1):
         x = mix(40, 74, i / steps)
         y = dam_depth(x)
@@ -275,7 +303,7 @@ def build():
     nodes.links.new(colors.outputs["Color"], shader.inputs["Base Color"])
     for lod, suffix in enumerate(("", "_lod1", "_lod2")):
         batch = Batch()
-        terrain_grid = terrain(batch, lod, Random(3317))
+        terrain_grid = terrain(batch, lod)
         forest(batch, lod, Random(3318), terrain_grid)
         village(batch, lod)
         hydro(batch, lod)

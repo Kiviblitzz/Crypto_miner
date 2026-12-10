@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { PLACEABLE } from '../data/hardware.js';
 import { mat } from './materials.js';
 
 const animationen = new WeakMap(), varianten = new Map(), kapseln = new Map();
@@ -32,15 +33,18 @@ export function makePerson(model, clips, vest, hat, skin, hair) {
   p.userData.asset = 'person';
   p.add(model);
   model.getObjectByName('helm').visible = hat;
-  model.getObjectByName('haare').visible = !hat;
+  const frisur = model.getObjectByName('haare');
+  frisur.visible = !hat;
   model.getObjectByName('weste').visible = vest !== false;
+  const falten = model.getObjectByName('hautfalten');
+  if (falten) falten.visible = false;
   const key = figurVariante(vest, skin, hair);
   if (!varianten.has(key)) varianten.set(key, { refs: 0, materialien: new Map() });
   const variante = varianten.get(key);
   variante.refs++;
-  const farben = { figur_haut: skin, figur_haar: hair, figur_weste: vest };
-  const faerben = (material) => {
-    const farbe = farben[material.name];
+  const farben = { figur_haut: skin, figur_weste: vest };
+  const faerben = (material, haar) => {
+    const farbe = haar ? hair : farben[material.name];
     if (farbe == null || farbe === false) return material;
     if (!variante.materialien.has(material)) {
       const m = material.clone();
@@ -52,14 +56,16 @@ export function makePerson(model, clips, vest, hat, skin, hair) {
   const skelette = new Set();
   model.traverse(o => {
     if (!o.isMesh) return;
-    o.material = Array.isArray(o.material) ? o.material.map(faerben) : faerben(o.material);
-    o.castShadow = true;
+    const haar = o === frisur || o.parent === frisur;
+    o.material = Array.isArray(o.material) ? o.material.map(m => faerben(m, haar)) : faerben(o.material, haar);
+    o.castShadow = o !== falten;
     if (o.isSkinnedMesh) {
       skelette.add(o.skeleton);
       // Die Schranke umfasst auch ausgestreckte Arme beim Winken.
       o.boundingSphere = figurKugel;
     }
   });
+  if (falten) falten.material = mat('npcHautfalte', { color: 0x9e765e, roughness: .64 });
   const mixer = new THREE.AnimationMixer(model), actions = new Map();
   for (const clip of clips) actions.set(clip.name, mixer.clipAction(clip));
   const wave = actions.get('wave');
@@ -67,7 +73,13 @@ export function makePerson(model, clips, vest, hat, skin, hair) {
     wave.setLoop(THREE.LoopOnce, 1);
     wave.clampWhenFinished = true;
   }
-  const anim = { model, mixer, actions, skelette, key, phase: phase / 6, begruessung: '' };
+  const anim = { model, mixer, actions, skelette, key, falten, phase: phase / 6, begruessung: '' };
+  const stand = actions.get('idle');
+  if (stand) {
+    anim.action = stand.play();
+    stand.time = anim.phase * stand.getClip().duration;
+    mixer.update(0);
+  }
   mixer.addEventListener('finished', e => {
     if (e.action === wave) anim.begruessung = 'fertig';
   });
@@ -145,6 +157,8 @@ function talkHit(p, who) {
 }
 
 export function updatePeople(w, dt) {
+  const detail = w.quality === 'high' || w.quality === 'ultra';
+  w.vm?.setDetail(detail);
   if (!w.people) return;
   const s = w.game.s, hr = (s.frac ?? .5) * 24;
   const nacht = hr >= 20 || hr < 7, papaWartet = ['panic', 'proud'].includes(w.game.papaSt?.());
@@ -155,9 +169,11 @@ export function updatePeople(w, dt) {
   for (const p of w.people.children) {
     const who = p.userData.hit?.userData.prop?.who;
     if (who === 'papa' || who === 'opa' || who === 'deniz') p.visible = !nacht || (who === 'papa' && papaWartet);
+    if (p.userData.static && who && p.userData.moveUid !== w.placing?.moveUid) syncArbeitsplatz(w, p);
     const speed = bewegePerson(w, p, dt);
     const anim = animationen.get(p);
     if (anim) {
+      if (anim.falten) anim.falten.visible = who === 'opa' && detail;
       if (!p.visible || !w.people.visible) continue;
       if (!low && p.position.distanceToSquared(w.player.pos) < 2.5 ** 2) begruessePerson(p);
       animierePerson(p, anim, dt, speed, low);
@@ -197,9 +213,6 @@ function bewegeKapsel(u, t, dt, speed) {
   if (u.static && u.work) {
     u.armR.rotation.x = -.9 + Math.sin(t * 3) * .25;
     u.armL.rotation.x = -.7 + Math.cos(t * 2.3) * .1;
-  } else if (u.static) {
-    u.armR.rotation.x = -1.1 + Math.sin(t * 9) * .04;
-    u.armL.rotation.x = -1.1 + Math.cos(t * 8) * .04;
   } else if (speed > 0) {
     u.phase += dt * speed * 6;
     const sw = Math.sin(u.phase) * .55;
@@ -207,9 +220,29 @@ function bewegeKapsel(u, t, dt, speed) {
     u.armL.rotation.x = -sw * .8; u.armR.rotation.x = sw * .8;
   } else {
     const k = Math.sin(t * 2 + u.phase) * .05;
-    u.armR.rotation.x = -.6 + k; u.armL.rotation.x = k;
+    u.armR.rotation.x = -k; u.armL.rotation.x = k;
     u.legL.rotation.x = u.legR.rotation.x = 0;
   }
+}
+
+function syncArbeitsplatz(w, p) {
+  const { x, z } = p.position, ry = p.rotation.y;
+  const fx = Math.sin(ry), fz = Math.cos(ry);
+  const davor = (x0, x1, z0, z1) => {
+    const dx = THREE.MathUtils.clamp(x, x0, x1) - x;
+    const dz = THREE.MathUtils.clamp(z, z0, z1) - z;
+    const dist2 = dx * dx + dz * dz, vor = fx * dx + fz * dz;
+    return dist2 <= .8 ** 2 && vor > 0 && vor * vor >= .25 * dist2;
+  };
+  const moveUid = w.placing?.moveUid;
+  p.userData.moveUid = moveUid;
+  p.userData.work = !!w.room?.props?.some(({ action, c, s }) => action === 'techs' &&
+    davor(c[0] - s[0] / 2, c[0] + s[0] / 2, c[2] - s[2] / 2, c[2] + s[2] / 2)) ||
+    !!w.game.facObjects?.(w.facId).some(o => {
+      if (o.uid === moveUid || PLACEABLE[o.type]?.kind !== 'rig') return false;
+      const { x0, x1, z0, z1 } = w.rectOf(o);
+      return davor(x0, x1, z0, z1);
+    });
 }
 
 export function syncPeople(w) {
@@ -223,12 +256,15 @@ export function syncPeople(w) {
   // Familie: Papa in der Werkstatt, Opa im Keller (nach dem Starkstrom)
   const fam = [];
   if (tier === 2) fam.push(['papa', 0x7a5230, 0xd9a983, 1.4, 0.95, Math.PI]);
-  if (tier === 1 && (s.fac.keller?.power || 0) > 0) fam.push(['opa', 0x5b6b4a, 0xe2b896, 4.2, 0.75, Math.PI]);
+  if (tier === 1 && (s.fac.keller?.power || 0) > 0) fam.push(['opa', 0x5b6b4a, 0xc99773, 4.2, 0.75, 0]);
   for (const [key, vest, skin, x, z, ry] of fam) {
-    if (w.people.userData[key]) continue;
-    const p = w.makePerson(vest, false, skin, 0xbfbfbf); p.userData.static = true; p.userData.work = true;
-    p.position.set(x, 0, z); p.rotation.y = ry; w.people.userData[key] = p; w.people.add(p);
-    talkHit(p, key);
+    let p = w.people.userData[key];
+    if (!p) {
+      p = w.makePerson(vest, false, skin, 0xbfbfbf); p.userData.static = true;
+      p.position.set(x, 0, z); p.rotation.y = ry; w.people.userData[key] = p; w.people.add(p);
+      talkHit(p, key);
+    }
+    syncArbeitsplatz(w, p);
   }
   want += fam.length;
   if (w.people.userData.me) want += 1;

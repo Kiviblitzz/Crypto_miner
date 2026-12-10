@@ -6,8 +6,9 @@ const structure = /^(wall_|steelBeam|fjFrame|officeCont|winFrameOld|dcFrame|base
 
 // Nur Lichtflächen und ihre großen Verdeckungen kommen in die Aufnahme.
 // Emission aus gebackenen Möbeln steht je Ecke im selben Attribut wie in lodMat.
-function fixtures(room) {
+function fixtures(room, id) {
   const lamp = [], window = [], solid = [];
+  const lampsOnly = id === 'halle' || id === 'rz';
   room.root.updateWorldMatrix(true,true);
   function visit(o, level = false) {
     if (!o.visible && !level) return;
@@ -18,10 +19,12 @@ function fixtures(room) {
     const m = o.material, geo = o.geometry;
     if (o.isMesh && geo?.attributes.position && m?.visible) {
       const interior = m.name === 'window' || m.name === 'officeContGlass';
-      const glass = interior || /^(hofGlass|fjordGlass)$/.test(m.name) || o.userData.dayPane;
-      const opaque = !glass && structure.test(m.name);
-      const em = geo.attributes.emis;
-      const light = m.emissive && m.emissive.getHex() && !m.transparent;
+      const pane = interior || /^(hofGlass|fjordGlass)$/.test(m.name) || o.userData.dayPane;
+      const glass = pane && !lampsOnly;
+      const opaque = !pane && structure.test(m.name);
+      const excluded = lampsOnly && (pane || m.name === 'screen' || m.name === 'bildschirm');
+      const em = !excluded && geo.attributes.emis;
+      const light = !excluded && m.emissive?.getHex() && !m.transparent;
       if (glass || opaque || light || em) {
         const out = glass && !interior ? window : opaque ? solid : lamp;
         const pos = geo.attributes.position, indices = geo.index, count = indices ? indices.count : pos.count;
@@ -65,7 +68,7 @@ export class FloorReflection {
   }
   prepare(room, id) {
     if (room.root.visible && this.roomKey !== room.root.uuid && ['kinder','halle','rz','fjord'].includes(id)) {
-      const geometry = fixtures(room);
+      const geometry = fixtures(room, id);
       this.parts.forEach((m,i) => { m.geometry.dispose(); m.geometry = geometry[i]; m.visible = !!geometry[i].drawRange.count; });
       this.roomKey = room.root.uuid;
     }

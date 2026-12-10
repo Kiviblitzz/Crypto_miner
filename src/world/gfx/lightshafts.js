@@ -107,6 +107,6 @@ export function lightShafts(def, lights, ultra = false) {
 export function roomFog(w) {
   const { def:d, scene } = w;
   if (!scene.fog || !d) return;
-  const near = { keller:.65, halle:2.6, fjord:5.5 }[w.facId];
+  const near = { keller:3.5, halle:12, fjord:25 }[w.facId];
   scene.fog.near = w.quality === 'ultra' && near ? near : d.style === 'fjord' ? 250 : 60 + Math.max(d.w,d.d)*3;
 }

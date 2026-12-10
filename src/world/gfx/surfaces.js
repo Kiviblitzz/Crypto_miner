@@ -13,13 +13,70 @@ export function roomSurface(key) {
   if (/^(steelBeam|fjFrame)$/.test(key)) return 'BEAM';
 }
 
+// Meterkoordinaten der Flecken; Öl und Wasser glätten, Staub macht stumpf.
+const floorWear = {
+  floorLam: { spots: [[2.55,.65,.45,.32], [1.32,2.52,.38,.32], [2.4,2.85,.58,.35], [3.42,2.93,.44,.32]],
+    paths: [[3.85,3.02,2.60,.65,.45]] },
+  floorBase: { spots: [[1.7,.34,.92,.57,-.09], [4.1,.35,.64,.39,-.09], [.65,4.36,.62,.48], [5.3,1.08,.40,.32], [3.28,.72,.54,.32]],
+    paths: [[6.92,3.85,3.2,.72,.58]] },
+  floorWork: { spots: [[1.68,1.48,.76,.52,-.15], [.84,1.16,.43,.32,-.15], [2.54,1.88,.55,.36,-.15], [4.76,7.50,.68,.46], [8.36,.65,.44,.36]],
+    paths: [[8.50,.16,2.14,1.42,.57], [9.98,3.58,5.86,3.70,.17], [9.98,4.94,5.86,5.06,.17]] },
+  floorEpoxy: { spots: [[8.1,1.6,1.08,.58,-.15], [16.4,2.3,.73,.45,-.15], [4.9,13.8,.72,.45], [12.4,9.3,.84,.57], [21.7,14,.62,.52]],
+    paths: [[7.35,.04,7.6,7.95,.19], [8.65,.04,8.90,7.95,.19], [5.3,14.55,11.8,8,.68]] },
+  floorRaised: { spots: [[1.1,20,.61,.41], [7.6,3.76,.45,.35], [11.03,7.18,.52,.33], [21.5,15.2,.66,.42], [30.18,19.1,.48,.34]],
+    paths: [[.25,20,10.7,18.9,.63]] },
+  floorFjord: { spots: [[1.1,19.8,.81,.56], [4.2,12.1,.90,.63], [25.1,34.4,1.16,.6], [44.8,28.2,.80,.52], [62.5,17.4,.78,.46,-.15]],
+    paths: [[.18,14.6,26,14.8,.21], [.18,16.0,26,16.2,.21], [.24,20.0,12.5,20.1,.65]] },
+};
+
+// Rot und Grün ersetzen die bisherige Bodenpatina im ohnehin gelesenen Rauheitskanal.
+export function bakeFloorPatina(key, source, w, d, roughness) {
+  const {spots,paths} = floorWear[key], n = w >= 32 ? 512 : 256;
+  const bytes = new Uint8ClampedArray(n*n*4), {data,width} = source.image;
+  const rep = source.repeat;
+  for (let j = 0; j < n; j++) {
+    const v = (j+.5)/n, z = (1-v)*d, sy = Math.floor(v*rep.y*width)%width;
+    for (let i = 0; i < n; i++) {
+      const u = (i+.5)/n, x = u*w, p = (j*n+i)*4;
+      const edge = Math.min(x,z,w-x,d-z);
+      bytes[p] = 255*(1-.18*Math.max(0,1-edge/.25));
+      bytes[p+1] = roughness * data[(sy*width+Math.floor(u*rep.x*width)%width)*4+1];
+      bytes[p+3] = 255;
+    }
+  }
+  const stamp = (ax,az,bx,bz,rx,rz,shade,delta) => {
+    const dx = (bx-ax)/rx, dz = (bz-az)/rz, length2 = dx*dx+dz*dz;
+    const i0 = Math.max(0,Math.floor((Math.min(ax,bx)-rx)*n/w));
+    const i1 = Math.min(n,Math.ceil((Math.max(ax,bx)+rx)*n/w));
+    const j0 = Math.max(0,Math.floor((1-(Math.max(az,bz)+rz)/d)*n));
+    const j1 = Math.min(n,Math.ceil((1-(Math.min(az,bz)-rz)/d)*n));
+    for (let j=j0; j<j1; j++) for (let i=i0; i<i1; i++) {
+      const x = ((i+.5)*w/n-ax)/rx, z = ((1-(j+.5)/n)*d-az)/rz;
+      const t = length2 ? Math.min(1,Math.max(0,(x*dx+z*dz)/length2)) : 0;
+      const rim = .91+.09*Math.sin(x*6+z*2)*Math.cos(z*5);
+      const k = Math.min(1,Math.max(0,(rim-Math.hypot(x-t*dx,z-t*dz))*4));
+      const p = (j*n+i)*4;
+      bytes[p] = Math.min(bytes[p],255*(1-k*shade));
+      bytes[p+1] += 255*k*delta;
+    }
+  };
+  for (const [ax,az,bx,bz,width] of paths) stamp(ax,az,bx,bz,width/2,width/2,.10,-.04);
+  spots.forEach(([x,z,width,depth,delta=.05],i) =>
+    stamp(x,z,x,z,width/2,depth/2,.12+.02*(i%5),delta));
+  const map = new DataTexture(new Uint8Array(bytes.buffer),n,n);
+  map.name = key+'-Patina'; map.generateMipmaps = true;
+  map.minFilter = LinearMipmapLinearFilter; map.magFilter = LinearFilter;
+  map.anisotropy = source.anisotropy; map.userData.shared = true; map.needsUpdate = true;
+  return map;
+}
+
 // Hoch und Mittel lesen weiter die bisherigen drei PBR-Kanäle. Der Raum bekommt seine
 // groben Spuren einmal beim Materialbau. Die fein gekachelte Normalkarte bleibt erhalten.
 export function bakePatina(type, colorMap, roughMap) {
   let { data,width } = roughMap.image;
   const rep = roughMap.repeat, n = Math.min(256,width), coarse = 32, shades = [], gloss = [];
   // Die Farbkachel bleibt für engmaschige Fliesen und Wellblechwände in voller Dichte.
-  const keepColor = Math.max(rep.x,rep.y)>4;
+  const keepColor = Math.max(rep.x,rep.y)>4 || colorMap?.userData.surface === 'brick';
   while (width>n/Math.max(rep.x,rep.y)*2 && width>2) {
     const half=width/2, mip=new Uint8Array(half*half*4);
     for (let y=0;y<half;y++) for (let x=0;x<half;x++) {
@@ -94,20 +151,15 @@ export function surfaceShader(shader) {
                  mix(hwHash(i+vec2(0,1)),hwHash(i+1.),f.x),f.y);
     }`)
     .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
+      #if !defined(HW_FLOOR) && !defined(HW_POLISHED)
       vec2 plane = hwPos.xz + hwPos.y*vec2(.73,.41);
       float patina = hwNoise(plane*.61)*.71 + hwNoise(plane*1.73+8.4)*.29;
       float wear = 0.;
-      #if defined(HW_FLOOR) || defined(HW_POLISHED)
-        vec2 edge = min(abs(hwPos.xz),abs(roomSize-hwPos.xz));
-        float margin = 1.-smoothstep(.05,.70,min(edge.x,edge.y));
-        float aisle = hwNoise(vec2(plane.x*.84,plane.y*.19)+patina);
-        wear = smoothstep(.34,.79,aisle)*(1.-margin);
-        diffuseColor.rgb *= .91 + .14*patina + .07*wear - .12*margin;
-      #elif defined(HW_WALL)
+      #if defined(HW_WALL)
         vec2 ends = min(abs(hwPos.xz),abs(roomSize-hwPos.xz));
-        float corner = 1.-smoothstep(.08,.65,max(ends.x,ends.y));
-        float dirt = (1.-smoothstep(.06,.68+patina*.65,hwPos.y))*(.12+.14*patina)+.07*corner;
-        diffuseColor.rgb *= vec3(1.-dirt*.79,1.-dirt*.90,1.-dirt)*(.94+.12*patina);
+        float edge = min(hwPos.y,max(ends.x,ends.y));
+        float dirt = .18*(1.-smoothstep(0.,.25,edge));
+        diffuseColor.rgb *= (1.-dirt)*(.99+.02*patina);
       #elif defined(HW_BEAM)
         vec2 edge = min(hwFace,1.-hwFace)/max(fwidth(hwFace),vec2(.0001));
         float metersPerPixel = max(.0001,max(length(dFdx(hwPos)),length(dFdy(hwPos))));
@@ -118,14 +170,15 @@ export function surfaceShader(shader) {
       #else
         diffuseColor.rgb *= .91+.16*patina;
       #endif
-      roughnessFactor = clamp(roughnessFactor + (patina-.5)*.24 - .14*wear,.17,.98);`)
+      roughnessFactor = clamp(roughnessFactor + (patina-.5)*.24 - .14*wear,.17,.98);
+      #endif`)
     .replace('#include <opaque_fragment>', `
       #ifdef HW_POLISHED
-        if (mirrorOn>.5 && hwPos.y>-.025) {
+        if (mirrorOn>.5 && hwPos.y>-.025 && roughnessFactor<=.5) {
           vec4 projected = mirrorMatrix*vec4(hwPos,1.);
           vec2 uvMirror = projected.xy/projected.w*.5+.5;
           float facing = abs(normalize(cameraPosition-hwPos).y);
-          float blur = 1.0 + 5.2*roughnessFactor + .55*(1.-facing);
+          float blur = 0.5 + 3.0*roughnessFactor;
           vec3 shine = textureLod(mirrorMap,clamp(uvMirror,0.,1.),blur).rgb;
           outgoingLight += shine*(.05+.19*pow(1.-facing,3.))*(1.-.65*roughnessFactor);
         }

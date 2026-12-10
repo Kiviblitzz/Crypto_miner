@@ -4,8 +4,8 @@ Erzeugt mit `node scripts/assets/manifest.mjs`.
 
 | Modell | Skript | Dreiecke LOD0 / LOD1 / LOD2 | Größe | Lizenz | Quelle |
 |---|---|---:|---:|---|---|
-| `ac_mobile` | `ac_mobile.py` | 4364 / 1732 / 428 | 150.464 B | selbst erstellt, CC0 | [`tools/blender/models/ac_mobile.py`](../tools/blender/models/ac_mobile.py) |
-| `ac_split` | `ac_split.py` | 1144 / 932 / 292 | 87.456 B | selbst erstellt, CC0 | [`tools/blender/models/ac_split.py`](../tools/blender/models/ac_split.py) |
+| `ac_mobile` | `ac_mobile.py` | 1312 / 1176 / 428 | 85.304 B | selbst erstellt, CC0 | [`tools/blender/models/ac_mobile.py`](../tools/blender/models/ac_mobile.py) |
+| `ac_split` | `ac_split.py` | 904 / 732 / 280 | 80.472 B | selbst erstellt, CC0 | [`tools/blender/models/ac_split.py`](../tools/blender/models/ac_split.py) |
 | `air_can` | `air_can.py` | 1288 / 676 / 338 | 67.972 B | selbst erstellt, CC0 | [`tools/blender/models/air_can.py`](../tools/blender/models/air_can.py) |
 | `aisle_curtain` | `aisle_curtain.py` | 3448 / 1208 / 412 | 141.016 B | selbst erstellt, CC0 | [`tools/blender/models/aisle_curtain.py`](../tools/blender/models/aisle_curtain.py) |
 | `aquarium` | `aquarium.py` | 4808 / 1618 / 276 | 214.924 B | selbst erstellt, CC0 | [`tools/blender/models/aquarium.py`](../tools/blender/models/aquarium.py) |
@@ -18,7 +18,7 @@ Erzeugt mit `node scripts/assets/manifest.mjs`.
 | `barrier_post` | `barrier_post.py` | 1460 / 892 / 428 | 78.652 B | selbst erstellt, CC0 | [`tools/blender/models/barrier_post.py`](../tools/blender/models/barrier_post.py) |
 | `bed` | `bed.py` | 3024 / 1040 / 340 | 82.132 B | selbst erstellt, CC0 | [`tools/blender/models/bed.py`](../tools/blender/models/bed.py) |
 | `bicycle` | `bicycle.py` | 4512 / 2328 / 588 | 229.588 B | selbst erstellt, CC0 | [`tools/blender/models/bicycle.py`](../tools/blender/models/bicycle.py) |
-| `boiler` | `boiler.py` | 1776 / 1396 / 508 | 115.864 B | selbst erstellt, CC0 | [`tools/blender/models/boiler.py`](../tools/blender/models/boiler.py) |
+| `boiler` | `boiler.py` | 1412 / 1192 / 508 | 107.632 B | selbst erstellt, CC0 | [`tools/blender/models/boiler.py`](../tools/blender/models/boiler.py) |
 | `bookshelf` | `bookshelf.py` | 2988 / 1892 / 372 | 146.040 B | selbst erstellt, CC0 | [`tools/blender/models/bookshelf.py`](../tools/blender/models/bookshelf.py) |
 | `box_cardboard` | `box_cardboard.py` | 668 / 168 / 132 | 41.892 B | selbst erstellt, CC0 | [`tools/blender/models/box_cardboard.py`](../tools/blender/models/box_cardboard.py) |
 | `box_cardboard_open` | `box_cardboard_open.py` | 668 / 168 / 132 | 41.812 B | selbst erstellt, CC0 | [`tools/blender/models/box_cardboard_open.py`](../tools/blender/models/box_cardboard_open.py) |
@@ -30,7 +30,7 @@ Erzeugt mit `node scripts/assets/manifest.mjs`.
 | `chair_office` | `chair_office.py` | 2884 / 1188 / 496 | 107.112 B | selbst erstellt, CC0 | [`tools/blender/models/chair_office.py`](../tools/blender/models/chair_office.py) |
 | `coffee_machine` | `coffee_machine.py` | 2244 / 1388 / 464 | 114.964 B | selbst erstellt, CC0 | [`tools/blender/models/coffee_machine.py`](../tools/blender/models/coffee_machine.py) |
 | `container_40` | `container_40.py` | 13752 / 3896 / 544 | 384.372 B | selbst erstellt, CC0 | [`tools/blender/models/container_40.py`](../tools/blender/models/container_40.py) |
-| `cooler_crac` | `cooler_crac.py` | 2380 / 1396 / 392 | 140.608 B | selbst erstellt, CC0 | [`tools/blender/models/cooler_crac.py`](../tools/blender/models/cooler_crac.py) |
+| `cooler_crac` | `cooler_crac.py` | 1112 / 916 / 356 | 96.044 B | selbst erstellt, CC0 | [`tools/blender/models/cooler_crac.py`](../tools/blender/models/cooler_crac.py) |
 | `cooler_evap` | `cooler_evap.py` | 15460 / 3596 / 456 | 336.012 B | selbst erstellt, CC0 | [`tools/blender/models/cooler_evap.py`](../tools/blender/models/cooler_evap.py) |
 | `cpu_cooler` | `cpu_cooler.py` | 2316 / 1200 / 176 | 120.464 B | selbst erstellt, CC0 | [`tools/blender/models/cpu_cooler.py`](../tools/blender/models/cpu_cooler.py) |
 | `desk` | `desk.py` | 1612 / 574 / 320 | 75.552 B | selbst erstellt, CC0 | [`tools/blender/models/desk.py`](../tools/blender/models/desk.py) |
@@ -45,23 +45,23 @@ Erzeugt mit `node scripts/assets/manifest.mjs`.
 | `fan_industrial` | `fan_industrial.py` | 4380 / 1740 / 360 | 166.216 B | selbst erstellt, CC0 | [`tools/blender/models/fan_industrial.py`](../tools/blender/models/fan_industrial.py) |
 | `fan_stand` | `fan_stand.py` | 5752 / 1632 / 392 | 195.232 B | selbst erstellt, CC0 | [`tools/blender/models/fan_stand.py`](../tools/blender/models/fan_stand.py) |
 | `fire_extinguisher` | `fire_extinguisher.py` | 1172 / 624 / 336 | 68.008 B | selbst erstellt, CC0 | [`tools/blender/models/fire_extinguisher.py`](../tools/blender/models/fire_extinguisher.py) |
-| `fjord_panorama` | `fjord_panorama.py` | 5254 / 2064 / 552 | 296.500 B | selbst erstellt, CC0 | [`tools/blender/models/fjord_panorama.py`](../tools/blender/models/fjord_panorama.py) |
+| `fjord_panorama` | `fjord_panorama.py` | 5168 / 2054 / 548 | 186.440 B | selbst erstellt, CC0 | [`tools/blender/models/fjord_panorama.py`](../tools/blender/models/fjord_panorama.py) |
 | `floor_lamp` | `floor_lamp.py` | 1776 / 1052 / 500 | 83.188 B | selbst erstellt, CC0 | [`tools/blender/models/floor_lamp.py`](../tools/blender/models/floor_lamp.py) |
 | `floor_vent_tile` | `floor_vent_tile.py` | 5384 / 60 / 12 | 104.656 B | selbst erstellt, CC0 | [`tools/blender/models/floor_vent_tile.py`](../tools/blender/models/floor_vent_tile.py) |
 | `forklift` | `forklift.py` | 3324 / 1244 / 364 | 139.292 B | selbst erstellt, CC0 | [`tools/blender/models/forklift.py`](../tools/blender/models/forklift.py) |
 | `fpga_board` | `fpga_board.py` | 2688 / 1728 / 480 | 158.428 B | selbst erstellt, CC0 | [`tools/blender/models/fpga_board.py`](../tools/blender/models/fpga_board.py) |
 | `fridge_drinks` | `fridge_drinks.py` | 7600 / 2272 / 468 | 228.108 B | selbst erstellt, CC0 | [`tools/blender/models/fridge_drinks.py`](../tools/blender/models/fridge_drinks.py) |
 | `gas_cylinders` | `gas_cylinders.py` | 3968 / 1940 / 460 | 150.972 B | selbst erstellt, CC0 | [`tools/blender/models/gas_cylinders.py`](../tools/blender/models/gas_cylinders.py) |
-| `gewerbe_panorama` | `gewerbe_panorama.py` | 3182 / 1664 / 592 | 258.936 B | selbst erstellt, CC0 | [`tools/blender/models/gewerbe_panorama.py`](../tools/blender/models/gewerbe_panorama.py) |
+| `gewerbe_panorama` | `gewerbe_panorama.py` | 2902 / 1640 / 592 | 245.720 B | selbst erstellt, CC0 | [`tools/blender/models/gewerbe_panorama.py`](../tools/blender/models/gewerbe_panorama.py) |
 | `gpu_blower` | `gpu_blower.py` | 1088 / 860 / 212 | 91.944 B | selbst erstellt, CC0 | [`tools/blender/models/gpu_blower.py`](../tools/blender/models/gpu_blower.py) |
 | `gpu_dual` | `gpu_dual.py` | 5524 / 1444 / 200 | 210.776 B | selbst erstellt, CC0 | [`tools/blender/models/gpu_dual.py`](../tools/blender/models/gpu_dual.py) |
 | `gpu_triple` | `gpu_triple.py` | 3424 / 1492 / 192 | 178.864 B | selbst erstellt, CC0 | [`tools/blender/models/gpu_triple.py`](../tools/blender/models/gpu_triple.py) |
-| `hof_fassade` | `hof_fassade.py` | 1928 / 1148 / 593 | 179.880 B | selbst erstellt, CC0 | [`tools/blender/models/hof_fassade.py`](../tools/blender/models/hof_fassade.py) |
+| `hof_fassade` | `hof_fassade.py` | 1992 / 1144 / 593 | 180.952 B | selbst erstellt, CC0 | [`tools/blender/models/hof_fassade.py`](../tools/blender/models/hof_fassade.py) |
 | `keyboard_mouse` | `keyboard_mouse.py` | 3732 / 1856 / 228 | 149.580 B | selbst erstellt, CC0 | [`tools/blender/models/keyboard_mouse.py`](../tools/blender/models/keyboard_mouse.py) |
 | `kitchenette` | `kitchenette.py` | 3438 / 1238 / 570 | 136.960 B | selbst erstellt, CC0 | [`tools/blender/models/kitchenette.py`](../tools/blender/models/kitchenette.py) |
 | `ladder` | `ladder.py` | 1848 / 536 / 324 | 85.728 B | selbst erstellt, CC0 | [`tools/blender/models/ladder.py`](../tools/blender/models/ladder.py) |
 | `lamp_highbay` | `lamp_highbay.py` | 1800 / 876 / 372 | 78.832 B | selbst erstellt, CC0 | [`tools/blender/models/lamp_highbay.py`](../tools/blender/models/lamp_highbay.py) |
-| `light_well` | `light_well.py` | 1146 / 370 / 276 | 75.868 B | selbst erstellt, CC0 | [`tools/blender/models/light_well.py`](../tools/blender/models/light_well.py) |
+| `light_well` | `light_well.py` | 1072 / 348 / 274 | 76.888 B | selbst erstellt, CC0 | [`tools/blender/models/light_well.py`](../tools/blender/models/light_well.py) |
 | `load_guard` | `load_guard.py` | 1502 / 1092 / 548 | 121.616 B | selbst erstellt, CC0 | [`tools/blender/models/load_guard.py`](../tools/blender/models/load_guard.py) |
 | `locker` | `locker.py` | 1728 / 488 / 240 | 109.940 B | selbst erstellt, CC0 | [`tools/blender/models/locker.py`](../tools/blender/models/locker.py) |
 | `mainboard_atx` | `mainboard_atx.py` | 4752 / 3100 / 584 | 222.916 B | selbst erstellt, CC0 | [`tools/blender/models/mainboard_atx.py`](../tools/blender/models/mainboard_atx.py) |
@@ -73,7 +73,7 @@ Erzeugt mit `node scripts/assets/manifest.mjs`.
 | `parts_drawers` | `parts_drawers.py` | 6616 / 3496 / 588 | 241.904 B | selbst erstellt, CC0 | [`tools/blender/models/parts_drawers.py`](../tools/blender/models/parts_drawers.py) |
 | `pc_tower` | `pc_tower.py` | 5036 / 2176 / 536 | 219.072 B | selbst erstellt, CC0 | [`tools/blender/models/pc_tower.py`](../tools/blender/models/pc_tower.py) |
 | `pdu_cabinet` | `pdu_cabinet.py` | 4004 / 1236 / 222 | 163.228 B | selbst erstellt, CC0 | [`tools/blender/models/pdu_cabinet.py`](../tools/blender/models/pdu_cabinet.py) |
-| `person` | `person.py` | 5984 / 1908 / 594 | 229.128 B | selbst erstellt, CC0 | [`tools/blender/models/person.py`](../tools/blender/models/person.py) |
+| `person` | `person.py` | 5922 / 1908 / 594 | 232.692 B | selbst erstellt, CC0 | [`tools/blender/models/person.py`](../tools/blender/models/person.py) |
 | `pipe_bundle` | `pipe_bundle.py` | 2900 / 924 / 144 | 106.156 B | selbst erstellt, CC0 | [`tools/blender/models/pipe_bundle.py`](../tools/blender/models/pipe_bundle.py) |
 | `pipe_valve` | `pipe_valve.py` | 3040 / 1252 / 560 | 136.088 B | selbst erstellt, CC0 | [`tools/blender/models/pipe_valve.py`](../tools/blender/models/pipe_valve.py) |
 | `pizza_boxes` | `pizza_boxes.py` | 796 / 620 / 156 | 77.020 B | selbst erstellt, CC0 | [`tools/blender/models/pizza_boxes.py`](../tools/blender/models/pizza_boxes.py) |
@@ -81,14 +81,14 @@ Erzeugt mit `node scripts/assets/manifest.mjs`.
 | `poster_set` | `poster_set.py` | 826 / 641 / 485 | 105.248 B | selbst erstellt, CC0 | [`tools/blender/models/poster_set.py`](../tools/blender/models/poster_set.py) |
 | `power_strip` | `power_strip.py` | 4468 / 2792 / 538 | 179.892 B | selbst erstellt, CC0 | [`tools/blender/models/power_strip.py`](../tools/blender/models/power_strip.py) |
 | `psu_atx` | `psu_atx.py` | 3168 / 1660 / 332 | 153.648 B | selbst erstellt, CC0 | [`tools/blender/models/psu_atx.py`](../tools/blender/models/psu_atx.py) |
-| `rack_19` | `rack_19.py` | 13492 / 3484 / 476 | 385.036 B | selbst erstellt, CC0 | [`tools/blender/models/rack_19.py`](../tools/blender/models/rack_19.py) |
+| `rack_19` | `rack_19.py` | 1468 / 528 / 472 | 132.784 B | selbst erstellt, CC0 | [`tools/blender/models/rack_19.py`](../tools/blender/models/rack_19.py) |
 | `radiator` | `radiator.py` | 2156 / 740 / 384 | 91.852 B | selbst erstellt, CC0 | [`tools/blender/models/radiator.py`](../tools/blender/models/radiator.py) |
 | `rig_crate` | `rig_crate.py` | 3092 / 2240 / 468 | 171.964 B | selbst erstellt, CC0 | [`tools/blender/models/rig_crate.py`](../tools/blender/models/rig_crate.py) |
 | `rig_frame12` | `rig_frame12.py` | 10344 / 3984 / 400 | 362.628 B | selbst erstellt, CC0 | [`tools/blender/models/rig_frame12.py`](../tools/blender/models/rig_frame12.py) |
 | `rig_frame6` | `rig_frame6.py` | 4532 / 1644 / 252 | 155.100 B | selbst erstellt, CC0 | [`tools/blender/models/rig_frame6.py`](../tools/blender/models/rig_frame6.py) |
 | `rig_frame8` | `rig_frame8.py` | 5056 / 1864 / 264 | 170.800 B | selbst erstellt, CC0 | [`tools/blender/models/rig_frame8.py`](../tools/blender/models/rig_frame8.py) |
 | `robi` | `robi.py` | 1740 / 1484 / 412 | 207.760 B | selbst erstellt, CC0 | [`tools/blender/models/robi.py`](../tools/blender/models/robi.py) |
-| `roller_door` | `roller_door.py` | 3600 / 696 / 268 | 139.760 B | selbst erstellt, CC0 | [`tools/blender/models/roller_door.py`](../tools/blender/models/roller_door.py) |
+| `roller_door` | `roller_door.py` | 1142 / 338 / 210 | 78.432 B | selbst erstellt, CC0 | [`tools/blender/models/roller_door.py`](../tools/blender/models/roller_door.py) |
 | `rug` | `rug.py` | 560 / 244 / 94 | 26.376 B | selbst erstellt, CC0 | [`tools/blender/models/rug.py`](../tools/blender/models/rug.py) |
 | `safety_board` | `safety_board.py` | 1716 / 652 / 234 | 98.280 B | selbst erstellt, CC0 | [`tools/blender/models/safety_board.py`](../tools/blender/models/safety_board.py) |
 | `shelf_cellar` | `shelf_cellar.py` | 2312 / 616 / 300 | 81.480 B | selbst erstellt, CC0 | [`tools/blender/models/shelf_cellar.py`](../tools/blender/models/shelf_cellar.py) |

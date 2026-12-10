@@ -17,7 +17,7 @@ import { hasAsset, assetScene, assetClips } from './assets.js';
 import { makePerson, syncPeople, updatePeople, disposePeople, begruessePerson } from './figuren.js';
 import { RoomProbes } from './gfx/envprobe.js';
 import { setupSun, shadowQuality, updateShadows, deviceShadows, createLamps, assignLamps } from './gfx/shadows.js';
-import { GradeShader, LOOK, skyFragment, protectScreen, DirectGrade, sceneAntialias } from './gfx/post.js';
+import { GradeShader, LOOK, setGradeLook, skyFragment, protectScreen, DirectGrade, sceneAntialias } from './gfx/post.js';
 import { setTextureQuality } from './gfx/pbr.js';
 import { farQuality } from './gfx/lod.js';
 import { FarmInstanzen, batchDevice, farmOverview } from './instanzen.js';
@@ -42,11 +42,13 @@ import { syncLetters } from './letters.js';
 import { syncPapa, updatePapa, papaInstall } from './papa.js'; // Papas Miner, Umzugskisten (Werkstatt)
 import { nightMats, nightGround } from './rooms.js';
 const NIGHT_GRASS = new THREE.Color(0x1d2a1f), NIGHT_FACADE = new THREE.Color(0x4a5068);
+const INDOOR_FOG = { basement: new THREE.Color(0x8f8f8c), workshop: new THREE.Color(0x9a938a),
+  warehouse: new THREE.Color(0x8fa0b0), datacenter: new THREE.Color(0x8fa0b0) };
 import { M, mat, setSurfaceQuality } from './materials.js';
 import { FACILITY } from '../data/world.js';
 import { PLACEABLE, PART } from '../data/hardware.js';
 import { fmtHash, fmtUSD, fmtDate, fmtCoin } from '../sim/game.js';
-import { MonitorOverlay, monitorPose, drawPcScreen } from './monitor.js';
+import { MonitorOverlay, monitorPose, drawPcScreen, pcScreenState } from './monitor.js';
 
 const tmpV = new THREE.Vector3(), tmpM = new THREE.Matrix4(), crosshair = new THREE.Vector2();
 const UNPACK = { label: 'Auspacken', hint: 'Auspacken', action: 'unpack' }; // Fadenkreuz mit Karton in der Hand (UI.prompt zeigt „E Auspacken“)
@@ -67,6 +69,7 @@ function iconTexture(kind, ring) {
 
 // Sichtbar samt aller Eltern? (unsichtbare Trefferflächen haben visible = true und nur ein unsichtbares Material – die zählen)
 const shownTree = (o) => { for (let p = o; p; p = p.parent) if (!p.visible) return false; return true; };
+const powerCable = () => mat('powerCable', { color: 0x2b2d30, roughness: .6 });
 // Kabel-Austritt an Geräten (lokal, Rückseite = −z): erster Punkt am Stecker, letzter liegt hinter dem Gerät auf dem Boden (World.syncDevCables)
 const DEV_EXIT = {
   asic: [[0.035, 0.225, -0.142], [0.035, 0.226, -0.17], [0.035, 0.2, -0.214], [0.035, 0.1, -0.226], [0.035, 0.03, -0.232], [0.035, 0.006, -0.26]],
@@ -202,7 +205,7 @@ export class World {
     this.aim = null;
 
     // Licht
-    this.hemi = new THREE.HemisphereLight(0xfff0dc, 0x6b5440, 0.5); this.scene.add(this.hemi);
+    this.hemi = new THREE.HemisphereLight(0xfff0dc, 0xcbb9a2, 0.5); this.scene.add(this.hemi);
     this.moon = new THREE.DirectionalLight(0x9db4ff, 0); this.scene.add(this.moon); this.scene.add(this.moon.target);
     this.sun = new THREE.DirectionalLight(0xfff1dc, 2.5); this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(2048, 2048); this.sun.shadow.bias = -0.0004; this.sun.shadow.normalBias = 0.02;
@@ -319,6 +322,7 @@ export class World {
       delete this.grade.material.defines.HW_SHARPEN;
       delete this.gtao.copyMaterial.defines.HW_EXHAUST;
     }
+    setGradeLook(lo ? this.directGrade.pass : this.grade, this.facId, q);
     this.grade.material.needsUpdate = true;
     this.gtao.copyMaterial.needsUpdate = true;
     shadowQuality(this);
@@ -451,6 +455,7 @@ export class World {
     if (HOUSE_OFF[prevFac] && HOUSE_OFF[id]) { for (const e of this.entries.values()) this.objGroup.remove(e.group); this.entryStash[prevFac] = this.entries; this.entries = new Map(); }
     else { for (const e of this.entries.values()) { this.objGroup.remove(e.group); disposeTree(e.group); } this.entries = new Map(); if (!HOUSE_OFF[id]) this.dropStash(); }
     const def = this.def = FACILITY[id]; this.facId = id;
+    setGradeLook(this.quality === 'low' ? this.directGrade.pass : this.grade, id, this.quality);
     floorView.roomSize.value.set(def.w,def.d); floorView.mirrorOn.value = 0;
     if (this.entryStash[id]) { this.entries = this.entryStash[id]; delete this.entryStash[id]; for (const e of this.entries.values()) this.objGroup.add(e.group); }
     if (this.gtao) this.gtao.enabled = this.quality === 'high' || this.quality === 'ultra';
@@ -523,7 +528,8 @@ export class World {
     this.popups?.forEach((p) => (p.visible = false));
     if (this.xmas) { this.scene.remove(this.xmas); disposeTree(this.xmas); this.xmas = null; }
     this.buildWeather();
-    this.scene.fog = def.style === 'fjord' ? new THREE.Fog(0xb8c8d8, 250, 900) : new THREE.Fog(0x9fb8d0, 60 + span * 3, 260 + span * 6);
+    this.scene.fog = def.style === 'fjord' ? new THREE.Fog(0xb8c8d8, 250, 900)
+      : new THREE.Fog(INDOOR_FOG[def.style] ?? 0x9fb8d0, 60 + span * 3, 260 + span * 6);
     roomFog(this);
     this.syncObjects(Math.max(25, 70 - (performance.now() - t0))); // Rest baut pumpBuild hinter der Überblendung nach
     this.syncParcels();
@@ -1117,7 +1123,7 @@ export class World {
     const world = [...floor, v, [p[0] - 0.035, 0.006, 0.13], [p[0] - 0.004, 0.03, 0.1], [p[0], 0.056, 0.082], [p[0], 0.054, p[2] + 0.011]];
     const pts = [...local, ...world.map(toL)].map((q) => new THREE.Vector3(...q)), curve = new THREE.CatmullRomCurve3(pts);
     const geo = mergeGeometries([new THREE.TubeGeometry(curve, Math.min(100, Math.ceil(curve.getLength() / 0.04)), 0.0065, 8), new THREE.BoxGeometry(0.026, 0.018, 0.024).translate(0.05, 0.071, -0.248), new THREE.BoxGeometry(0.026, 0.026, 0.03).translate(...toL([p[0], p[1] + 0.013, p[2]]))]);
-    const m = new THREE.Mesh(geo, M.cable()); m.raycast = () => {}; m.receiveShadow = true; e.group.add(m); this.pcCable = m; // beide Stecker gehören zum Kabel
+    const m = new THREE.Mesh(geo, powerCable()); m.raycast = () => {}; m.receiveShadow = true; e.group.add(m); this.pcCable = m; // beide Stecker gehören zum Kabel
   }
   // Stromkabel frei stehender Geräte treten hinten aus. Laufwege und Türbereiche bleiben frei.
   devExit(o) {
@@ -1411,16 +1417,16 @@ export class World {
     if (!exitClear && !path || tightExit) {
       // Im engen Spalt direkt aufsteigen, bei Bedarf schon am Stecker.
       if (this.room.raisedFloor || hall || !trays?.length) return { all: [], riser };
-      const radius = .0045;
+      const radius = .007;
       for (let i = exitClear ? route.points.length - 1 : route.stop; i >= 0; i--) {
         const base = route.points[i];
         if (!clearCable(base, base, obstacles, bounds, radius)) continue;
-        const all = this.trayRiser(base, radius, trays).map(([g, m]) => [g.applyMatrix4(inv), m]);
+        const all = this.trayRiser(base, radius, trays, context).map(([g, m]) => [g.applyMatrix4(inv), m]);
         if (i > 0) {
           const curve = new THREE.CatmullRomCurve3(local.slice(0, i + 1), false, 'centripetal');
-          all.push([new THREE.TubeGeometry(curve, 12, .004, 5), M.cable()]);
+          all.push([new THREE.TubeGeometry(curve, 12, radius, 5), powerCable()]);
         }
-        if (ex0.plug) all.push([new THREE.BoxGeometry(.026, .018, .024).translate(...ex0.plug), M.cable()]);
+        if (ex0.plug) all.push([new THREE.BoxGeometry(.026, .018, .024).translate(...ex0.plug), powerCable()]);
         return { all, riser: 1 };
       }
       return { all: [], riser };
@@ -1432,7 +1438,7 @@ export class World {
       const curve = new THREE.CurvePath();
       curve.add(new THREE.LineCurve3(local[0], local[1]));
       curve.add(new THREE.QuadraticBezierCurve3(local[1], local[2], p));
-      geos.push(new THREE.TubeGeometry(curve, 12, .004, 5));
+      geos.push(new THREE.TubeGeometry(curve, 12, .007, 5));
     } else if (path) {
       const { pts, socket, axis, tank } = path;
       if (hall) {
@@ -1468,48 +1474,57 @@ export class World {
       const [x, , z] = ex.at(-1), drop = toW([x, -.02, z - .07]);
       const dz = clearCable(f, drop, obstacles, bounds, .06, rect) ? .07 : 0;
       const curve = new THREE.CatmullRomCurve3([...local, new THREE.Vector3(x, -.02, z - dz)]);
-      geos.push(new THREE.TubeGeometry(curve, 24, 0.004, 5).deleteAttribute('uv'));
+      geos.push(new THREE.TubeGeometry(curve, 24, .006, 5).deleteAttribute('uv'));
       if (dz || clearCable(f, f, obstacles, bounds, .06, rect)) {
         parts.push([new THREE.BoxGeometry(0.12, 0.008, 0.07).translate(x, 0.004, z - dz).deleteAttribute('uv'), M.black()]); // Bürstenleiste im Bodenfeld
       }
     } else if (trays?.length && !hall) { // Kurze Steigleitung unter der Werkstattdecke
       riser = 1;
-      const t = trays.reduce((b, q) => (Math.abs(q.z - f[2]) < Math.abs(b.z - f[2]) ? q : b));
-      const p1 = ex[1], zb = ex[ex.length - 1][2], j = ((o.uid * 7919) % 9) * 0.011; // kleiner Versatz: parallele Kabel liegen nicht ineinander
-      const runY = H - t.y < 1 ? H - 0.05 - j : t.y + 0.14 + j, A = toW([p1[0], p1[1] + 0.05, zb]); // runY: bei niedriger Decke direkt darunter, sonst knapp über der Wanne
+      const p1 = ex[1], zb = ex.at(-1)[2], j = ((o.uid * 7919) % 9) * .011;
       const near = [...local.slice(0, 2), new THREE.Vector3(p1[0], p1[1] + 0.02, (p1[2] + zb) / 2), new THREE.Vector3(p1[0], p1[1] + 0.05, zb), new THREE.Vector3(p1[0], p1[1] + 0.3, zb)];
-      const tx = Math.min(t.x1 - 0.15, Math.max(t.x0 + 0.15, A[0])), sz = Math.sign(t.z - A[2]) || 1, dzT = Math.abs(t.z - A[2]);
-      const far = [[A[0], p1[1] + 0.3, A[2]], [A[0], runY - 0.14, A[2]], [A[0], runY, A[2] + sz * Math.min(0.14, dzT / 2)]];
-      if (dzT > 0.3) far.push([A[0], runY, t.z - sz * 0.14]);
-      if (Math.abs(tx - A[0]) > 0.3) { const sx = Math.sign(tx - A[0]); far.push([A[0] + sx * 0.14, runY, t.z], [tx, runY, t.z]); } else far.push([A[0], runY, t.z]);
-      const last = far[far.length - 1]; far.push([last[0], t.y + 0.04, last[2] + 0.05]); // in die Wanne
-      const c1 = new THREE.CatmullRomCurve3(near, false, 'centripetal'), c2 = new THREE.CatmullRomCurve3(far.map((q) => new THREE.Vector3(...toL(q))), false, 'centripetal');
-      geos.push(new THREE.TubeGeometry(c1, 16, 0.004, 5).deleteAttribute('uv'), new THREE.TubeGeometry(c2, Math.min(90, Math.ceil(c2.getLength() / 0.08)), 0.0045, 5).deleteAttribute('uv'));
-      const box = new THREE.BoxGeometry(0.1, 0.05, 0.07).translate(last[0] + 0.1, t.y + 0.035, last[2] + 0.05).applyMatrix4(inv).deleteAttribute('uv'); // Steckdose auf der Trasse
-      parts.push([box, M.white()]);
+      geos.push(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(near), 16, .007, 5));
+      const base = toW(near.at(-1).toArray());
+      parts.push(...this.trayRiser(base, .007, trays, context, j).map(([g, m]) => [g.applyMatrix4(inv), m]));
     } else { // keine freie Wand: Kabel endet als Rolle hinter dem Gerät
       local.at(-1).y = .009;
       const [x, , z] = ex.at(-1), curve = new THREE.CatmullRomCurve3([...local, new THREE.Vector3(x, .009, z - .12)]);
       geos.push(new THREE.TubeGeometry(curve, 24, .0065, 8), new THREE.TorusGeometry(.06, .0065, 8, 18).rotateX(Math.PI / 2).translate(x, .009, z - .18));
     }
-    return { all: [...geos.map(g => [g, M.cable()]), ...parts], sock: !!path?.socket || parts.length > 0, riser,
+    return { all: [...geos.map(g => [g, powerCable()]), ...parts], sock: !!path?.socket || parts.length > 0, riser,
       art: hall && path && !riser ? 'boden' : null };
   }
 
-  trayRiser(base, radius, trays) {
-    const [x, , z] = base;
+  trayRiser(base, radius, trays, context, offset = 0) {
+    const [x, y, z] = base, channel = radius >= .02;
     const tray = trays.reduce((a, b) => Math.abs(z - a.z) <= Math.abs(z - b.z) ? a : b);
-    const runY = Math.min(this.def.h - .06, tray.y + .16);
+    const runY = Math.min(this.def.h - .06, tray.y + .16 + offset);
     const tx = THREE.MathUtils.clamp(x, tray.x0 + .08, tray.x1 - .08);
     const points = [base, [x, runY, z], [tx, runY, z], [tx, runY, tray.z], [tx, tray.y + .02, tray.z]];
     const cable = [], up = new THREE.Vector3(0, 1, 0);
-    for (let i = 1; i < points.length; i++) {
+    const steel = M.steel(), jacket = powerCable();
+    cable.push([new THREE.BoxGeometry(.08, .05, .08).translate(tx, tray.y + .025, tray.z), steel]);
+    if (channel) {
+      for (const t of [.18, .5, .82]) {
+        cable.push([new THREE.BoxGeometry(.054, .022, .054).translate(x, y + (runY - y) * t, z), steel]);
+      }
+    } else {
+      const mid = new THREE.Vector3(x, (y + runY) / 2, z);
+      for (const [dx, dz] of [[.04, 0], [-.04, 0], [0, .04], [0, -.04]]) {
+        if (context && !clearCable(base, [x + dx, y, z + dz], context.obstacles, context.bounds, radius)) continue;
+        mid.x += 2 * dx; mid.z += 2 * dz; break;
+      }
+      const curve = new THREE.QuadraticBezierCurve3(new THREE.Vector3(...base), mid, new THREE.Vector3(x, runY, z));
+      cable.push([new THREE.TubeGeometry(curve, 6, radius, 6), jacket]);
+    }
+    for (let i = channel ? 1 : 2; i < points.length; i++) {
       const a = new THREE.Vector3(...points[i - 1]), b = new THREE.Vector3(...points[i]);
       const axis = b.clone().sub(a), length = axis.length();
       if (length < 1e-4) continue;
       const q = new THREE.Quaternion().setFromUnitVectors(up, axis.normalize());
       const m = new THREE.Matrix4().makeRotationFromQuaternion(q).setPosition(a.lerp(b, .5));
-      cable.push([new THREE.CylinderGeometry(radius, radius, length + radius, 8).applyMatrix4(m), M.cable()]);
+      const geo = channel ? new THREE.BoxGeometry(2 * radius, length + radius, 2 * radius)
+        : new THREE.CylinderGeometry(radius, radius, length + radius, 6);
+      cable.push([geo.applyMatrix4(m), channel ? M.darkMetal() : jacket]);
     }
     return cable;
   }
@@ -1632,7 +1647,14 @@ export class World {
   updateDusty(dt) {
     if (!this.dusty) return;
     // dunkler, staubiger Keller: weniger Umgebungslicht (updateZone: AMB.dusty), flackernde Birne
-    const L = this.roomLights?.[0]; if (L) { const f = Math.sin(this.t * 23) * Math.sin(this.t * 7.3) > 0.82 ? 0.3 : 1; L.intensity *= f; if (this.dustBulb) this.dustBulb.material.emissiveIntensity = .82 * f * this.pw; this.room.bulbGlows[0].material.opacity = .46 * f * this.pw; }
+    const L = this.roomLights?.[0];
+    if (L) {
+      const f = Math.sin(this.t * 23) * Math.sin(this.t * 7.3) > .82 ? .3 : 1;
+      L.intensity *= f;
+      if (this.accentCount) this.roomLights[this.roomLights.length - this.accentCount].intensity *= f;
+      if (this.dustBulb) this.dustBulb.material.emissiveIntensity = .82 * f * this.pw;
+      this.room.bulbGlows[0].material.opacity = .46 * f * this.pw;
+    }
     if (this.dustPts?.visible) { const a = this.dustPts.geometry.attributes.position, h = this.def.h; for (let i = 0; i < a.count; i++) { let y = a.getY(i) + Math.sin(this.t * 0.4 + i) * dt * 0.02 - dt * 0.006; if (y < 0.15) y = h - 0.3; a.setY(i, y); a.setX(i, a.getX(i) + Math.cos(this.t * 0.3 + i * 1.7) * dt * 0.01); } a.needsUpdate = true; }
   }
   // Herumliegende Teile im Zimmer (leuchten, bis man sie aufhebt)
@@ -2397,6 +2419,11 @@ export class World {
       if (j.ph === 'out') { j.ph = 'work'; j.t = 0; } else { e.botJob = null; b.rotation.y = 0; }
     }
   }
+  updateTitleCamera() {
+    this.camera.position.set(3.15, 1.42, 2.5);
+    tmpV.copy(this.controls.target); tmpV.x -= .70;
+    this.camera.lookAt(tmpV);
+  }
   update(dtFix) { // dtFix: fester Schritt aus den Tests (advanceTime), sonst Echtzeit
     const real = this.clock.getDelta(), dt = Math.min(0.05, dtFix ?? real); this.t += dt;
     this.updateRobots(dt);
@@ -2407,7 +2434,7 @@ export class World {
       else this.controls.update();
       if (this.empire) { const a = this.transition ? Math.min(1, Math.max(0, (this.transition.t - 0.15) / 0.25)) : 1; for (const c of this.empire.children) if (c.userData.empireSign) c.material.opacity = a; }
     } else if (this.mode === 'title') {
-      this.camera.lookAt(this.controls.target);
+      this.updateTitleCamera();
     } else if (this.cine) {
       this.updateCine(dt);
     } else {
@@ -2528,8 +2555,8 @@ export class World {
     }
     const r = this.renderer, low = this.quality === 'low', pass = low ? this.directGrade.pass : this.grade;
     const monitor = this.focusK > 0 && !!(this.fc?.page || this.fc?.seat);
-    const look = LOOK[this.facId] || LOOK.kinder, u = pass.uniforms;
-    u.warm.value = look.warm; u.sat.value = look.saturation; u.time.value = this.t;
+    const u = pass.uniforms;
+    u.time.value = this.t;
     u.detail.value = low || monitor ? 0 : 1; u.vignette.value = monitor ? 0 : 0.14;
     u.maskOut.value = low || monitor ? 0 : 1;
     if (low) {
@@ -2565,7 +2592,7 @@ export class World {
     LOD_U.power.value = f; // Leuchten der zusammengefügten Fern-Stufen
   }
   updateDaylight(frac) {
-    const hour = frac * 24;
+    const hour = this.mode === 'title' ? 20 : frac * 24;
     const elev = Math.sin(((hour - 6.5) / 13) * Math.PI); // >0 tagsüber
     const day = this.sunUp = Math.max(0, elev);
     const def = this.def, span = Math.max(def.w, def.d);
@@ -2578,11 +2605,16 @@ export class World {
     this.moon.intensity = 0.22 * (1 - THREE.MathUtils.smoothstep(elev, -0.1, 0.1)); this.moon.position.set(def.w / 2 - span * 0.4, span * 2.2, def.d / 2 - span * 1.6); this.moon.target.position.set(def.w / 2, 0, def.d / 2);
     const warm = Math.max(0, 1 - Math.abs(elev) * 3);
     this.sun.color.setRGB(1, 0.92 - warm * 0.25, 0.85 - warm * 0.4);
-    this.hemi.intensity = 0.15 + day * 0.3;
+    this.hemi.intensity = .22 + day * .38;
     if (day <= 0) this.sun.color.setRGB(0.55, 0.65, 1.0);
     const night = new THREE.Color(0x0b1226), dayc = new THREE.Color(def.style === 'fjord' ? 0x9cc2e6 : 0x8fbbe8), dusk = new THREE.Color(0xe7925a);
     const sky = night.clone().lerp(dayc, Math.min(1, day * 1.6)); sky.lerp(dusk, warm * 0.45 * (elev > -0.3 ? 1 : 0));
-    this.scene.background = sky; if (this.scene.fog) this.scene.fog.color.copy(sky);
+    this.scene.background = sky;
+    if (this.scene.fog) {
+      const fog = this.scene.fog.color, indoor = INDOOR_FOG[def.style];
+      if (indoor) fog.copy(night).lerp(indoor, Math.min(1, day * 1.6)).lerp(dusk, warm * .45 * (elev > -.3 ? 1 : 0));
+      else fog.copy(sky);
+    }
     if (this.sky) {
       const nightT = 1 - Math.min(1, day * 2.2);
       this.skyU.top.value.set(0x6fa3dc).lerp(new THREE.Color(0x51618f), warm * 0.6).lerp(new THREE.Color(0x070b18), nightT);
@@ -2592,8 +2624,11 @@ export class World {
       this.sky.position.set(def.w / 2, 0, def.d / 2); this.stars.position.copy(this.sky.position);
       this.stars.material.opacity = Math.max(0, nightT - 0.2) * 0.9; if (this.moonSp) this.moonSp.material.opacity = Math.min(1, Math.max(0, nightT - 0.15) * 1.4);
       for (const m of nightGround) m.color.copy(m.userData.day).lerp(m.userData.night || NIGHT_GRASS, nightT * 0.85);
-      for (const m of nightMats) m.color.setRGB(1, 1, 1).lerp(NIGHT_FACADE, nightT * 0.8);
-      for (const m of nightMats) m.emissiveIntensity = nightT * 1.3;
+      for (const m of nightMats) {
+        m.color.setRGB(1, 1, 1).lerp(NIGHT_FACADE, nightT * .8);
+        // Die Hof-Fenstermaske gewichtet die volle Nachtstärke auf rund 1,2.
+        m.emissiveIntensity = nightT * 1.3;
+      }
       M.window().color.set(0xbfe2ff).lerp(new THREE.Color(0x101a33), nightT); M.window().opacity = 0.35 - 0.22 * nightT;
     }
     this.scene.environmentIntensity = 0.25 + day * 0.2;
@@ -2625,7 +2660,15 @@ export class World {
     }
     if (this.empire) return;
     if (this.trackLamps && Math.abs(this.camera.position.x-this.lampX) + Math.abs(this.camera.position.z-this.lampZ) > 2) assignLamps(this);
-    this.roomLights?.forEach((l, i) => { const L = this.lightSpecs[i]; if (L) l.intensity = L.kind === 'emerg' ? L.intensity * emerg : l.userData.output * (L.kind === 'window' ? winK : lampK) * (L.kind === 'hall' ? this.lk.hall : this.lk.room) * (L.kind === 'room' ? pw : 1); });
+    this.roomLights?.forEach((l, i) => {
+      const L = this.lightSpecs[i];
+      if (!L) return;
+      if (L.kind === 'monitor') {
+        l.intensity = pcScreenState(this) === 'an' ? L.intensity * pw * this.lk.room * (1 - Math.min(1, day * 2)) : 0;
+      } else if (L.kind === 'emerg') l.intensity = L.intensity * emerg;
+      else l.intensity = l.userData.output * (L.kind === 'window' ? winK : lampK)
+        * (L.kind === 'hall' ? this.lk.hall : this.lk.room) * (L.kind === 'room' ? pw : 1);
+    });
   }
 
   // Großer Bildschirm im Rechenzentrum

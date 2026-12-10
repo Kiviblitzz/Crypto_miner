@@ -10,6 +10,7 @@ from lib import material, mesh
 from lib.export import ROOT
 
 NAME = "hof_fassade"
+NACHTFENSTER = {(0, 0), (0, 1), (0, 2), (1, 2)}
 
 
 def linear(rgb):
@@ -20,21 +21,27 @@ def linear(rgb):
 class Hof:
     def __init__(self):
         self.punkte, self.flaechen, self.farben = [], [], []
+        self.glatt, self.leuchtflaechen = [], set()
 
-    def teil(self, punkte, flaechen, farbe):
+    def teil(self, punkte, flaechen, farbe, *, glatt=False):
         start = len(self.punkte)
         self.punkte.extend(punkte)
         self.flaechen.extend(tuple(start+i for i in flaeche) for flaeche in flaechen)
+        self.glatt.extend([glatt]*len(flaechen))
         rgb = linear(farbe)
         self.farben.extend([(*rgb, 1)]*len(punkte))
 
-    def mauer(self, x, y, z, breite, tiefe, hoehe, farbe):
+    def mauer(self, x, y, z, breite, tiefe, hoehe, farbe, *, sichtseite=True):
+        wand = [(3, 2, 1, 0), (4, 5, 6, 7), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)]
+        if sichtseite:
+            wand.append((0, 1, 5, 4))
         self.teil([(x+i*breite/2, y+j*tiefe/2, z+k*hoehe)
                    for k in (0, 1) for i, j in ((-1, -1), (1, -1), (1, 1), (-1, 1))],
-                  [(3, 2, 1, 0), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5),
-                   (2, 3, 7, 6), (3, 0, 4, 7)], farbe)
+                  wand, farbe)
 
-    def schild(self, x, y, z, breite, hoehe, farbe):
+    def schild(self, x, y, z, breite, hoehe, farbe, *, leuchtet=False):
+        if leuchtet:
+            self.leuchtflaechen.add(len(self.flaechen))
         self.teil([(x+i*breite/2, y, z+j*hoehe)
                    for i, j in ((-1, 0), (1, 0), (1, 1), (-1, 1))], [(0, 1, 2, 3)], farbe)
 
@@ -48,6 +55,7 @@ class Hof:
         flaechen = [(i, (i+1)%seiten, (i+1)%seiten+seiten, i+seiten) for i in range(seiten)]
         flaechen.append(tuple(range(seiten, 2*seiten)))
         self.teil(punkte, flaechen, farbe)
+        self.glatt[-seiten-1:-1] = [True]*seiten
 
     def krone(self, x, y, z, breite, tiefe, hoehe, seiten, farbe, rng):
         punkte = [(x-.15*breite, y, z-hoehe)]
@@ -65,25 +73,54 @@ class Hof:
                 flaechen.extend(((a, b, b+seiten), (a, b+seiten, a+seiten)))
         flaechen.extend((1+2*seiten+i, 1+2*seiten+(i+1)%seiten, len(punkte)-1)
                         for i in range(seiten))
-        self.teil(punkte, flaechen, farbe)
+        self.teil(punkte, flaechen, farbe, glatt=True)
         for i, (_, _, h) in enumerate(punkte):
-            licht = (.79+.22*(h-z+hoehe)/hoehe)*rng.uniform(.91, 1.07)
+            licht = (.65+.29*(h-z+hoehe)/hoehe)*rng.uniform(.88, 1.1)
             self.farben[-len(punkte)+i] = tuple(c*licht for c in linear(farbe)) + (1,)
 
     def objekt(self, name):
         obj = mesh(name, self.punkte, self.flaechen, "blech_weiss")
         farben = obj.data.color_attributes.new(name="Hoffarben", type="BYTE_COLOR", domain="POINT")
         farben.data.foreach_set("color", [v for farbe in self.farben for v in farbe])
+        obj.data.polygons.foreach_set("use_smooth", self.glatt)
+        if self.leuchtflaechen:
+            maske = obj.data.uv_layers.new(name="Nachtmaske", do_init=False)
+            for flaeche in obj.data.polygons:
+                u = .75 if flaeche.index in self.leuchtflaechen else .25
+                for loop in flaeche.loop_indices:
+                    maske.uv[loop].vector = (u, .5)
         return obj
+
+
+def putz(hof, x, y, z, w, h, farbe, spalten, zeilen):
+    rng = Random(z)
+    punkte = [(x + w*i/spalten, y, z + h*j/zeilen)
+              for j in range(zeilen+1) for i in range(spalten+1)]
+    schritt = spalten+1
+    flaechen = [(a, a+1, a+1+schritt, a+schritt)
+                for j in range(zeilen) for a in range(j*schritt, j*schritt+spalten)]
+    hof.teil(punkte, flaechen, farbe)
+    grundfarbe = linear(farbe)
+    for i, (_, _, hoehe) in enumerate(punkte):
+        patina = (.86 + .15*(hoehe-z)/h)*rng.uniform(.88, 1.09)
+        hof.farben[-len(punkte)+i] = tuple(c*patina for c in grundfarbe) + (1,)
 
 
 def fenster(hof, x, z, stock, nummer, lod):
     hell = (0xB7ABA0, 0xC9BCAF, 0xC1B5A9)[(nummer+stock) % 3]
-    hof.schild(x, .575, z-.085, 1.29, 1.70, hell)
+    if lod == 0:
+        punkte = [(x+i*w/2, y, z+h+j*hoehe)
+                  for y, h, w, hoehe in ((.462, -.085, 1.29, 1.70), (.554, 0, 1.12, 1.48))
+                  for i, j in ((-1, 0), (1, 0), (1, 1), (-1, 1))]
+        for i, farbe in enumerate((0x9E968B, hell, 0x988D81, hell)):
+            j = (i+1) % 4
+            hof.teil([punkte[k] for k in (i, j, j+4, i+4)], [(0, 1, 2, 3)], farbe)
+    else:
+        hof.schild(x, .572, z-.085, 1.29, 1.70, hell)
     hof.schild(x, .561, z, 1.12, 1.48, 0x878079)
     hof.schild(x, .546, z+.049, 1.010, 1.37, 0xDED9CB)
     farbe = (0x525D61, 0x555E65, 0x796C59, 0x515555, 0x657077)[(stock*3+nummer) % 5]
-    hof.schild(x, .537, z+.107, .907, 1.25, farbe)
+    hof.schild(x, .537, z+.107, .907, 1.25, farbe, leuchtet=(stock, nummer) in NACHTFENSTER)
     hof.schild(x, .531, z+.134, .048, 1.254, 0xD4D0C2)
     if lod < 2:
         hof.mauer(x, .467, z-.083, 1.33, .244, .084, 0xA39A8B)
@@ -104,12 +141,12 @@ def balkon(hof, lod):
     hof.mauer(x, -.484, z+1.026, 1.80, .060, .055, 0x545754)
     for dx in (-.869, .869):
         hof.mauer(x+dx, .021, z+1.026, .057, 1.03, .055, 0x545754)
-        for y in ((-.484, -.034, .481) if lod < 2 else (-.484, .481)):
+        for y in ((-.484, -.034, .481) if lod == 0 else (-.484, .481)):
             hof.mauer(x+dx, y, z+.15, .043, .048, .91, 0x626568)
     for i in range(-4, 5, 1 if lod == 0 else 2 if lod == 1 else 5):
         hof.mauer(x+i*.188, -.481, z+.19, .028, .03, .865, 0x646965)
     if lod < 2:
-        for dx in (-.74, .74):
+        for dx in ((-.74, .74) if lod == 0 else (.74,)):
             hof.mauer(x+dx, .313, z-.282, .112, .45, .29, 0x89857E)
     if lod == 0:
         for i in (-1, 0, 1):
@@ -119,6 +156,7 @@ def balkon(hof, lod):
 
 def baum(hof, lod):
     n = (8, 6, 5)[lod]
+    start_punkte = len(hof.punkte)
     punkte = [(-3.49, -.92, .075), (-3.56, -.92, 1.27), (-3.42, -.91, 2.50),
               (-3.28, -.87, 3.64), (-3.38, -.85, 4.77)]
     radien = (.143, .112, .089, .057, .018)
@@ -136,9 +174,27 @@ def baum(hof, lod):
         (-3.20, 5.06, .55, .50, 0x758650), (-4.55, 4.48, .62, .51, 0x657C54),
         (-2.74, 3.97, .44, .45, 0x526847), (-3.25, 4.10, .50, .47, 0x536945),
     ]
-    for i, (x, z, breite, hoehe, farbe) in enumerate(kronen[:(10, 6, 3)[lod]]):
-        hof.krone(x, -.87+(i % 3)*.10, z, breite, .27, hoehe, (9, 7, 5)[lod],
+    for i, (x, z, breite, hoehe, farbe) in enumerate(kronen[:(10, 6, 2)[lod]]):
+        hof.krone(x, -.87+(i % 3)*.10, z, breite*.87, .27, hoehe, (7, 7, 5)[lod],
                   farbe, Random(261+i))
+    for i in range(start_punkte, len(hof.punkte)):
+        x, y, z = hof.punkte[i]
+        hof.punkte[i] = (x-.93, y, z)
+
+
+def laterne(hof, lod):
+    x = -1.60
+    if lod == 0:
+        hof.mauer(x, .488, 2.954, .14, .16, .15, 0x46433D)
+    else:
+        hof.schild(x, .405, 2.954, .14, .15, 0x46433D)
+    hof.mauer(x, .361, 2.92, .32, .29, .075, 0x3B3B36)
+    hof.mauer(x, .361, 2.53, .24, .24, .064, 0x3B3B36)
+    hof.schild(x, .242, 2.594, .218, .326, 0xA89670, leuchtet=True)
+    for k in (-1, 1):
+        hof.schild(x+k*.114, .239, 2.58, .022, .35, 0x3B3B36)
+    if lod == 0:
+        hof.schild(x, .238, 2.58, .019, .35, 0x454239)
 
 
 def hofszene(lod):
@@ -146,7 +202,9 @@ def hofszene(lod):
     hof.mauer(0, 0, 0, 12, 2.6, .075, 0x88847A)
     for z, h, farbe in ((.075, .83, 0xA39987), (.905, 2.75, 0xC3AC97),
                         (3.655, 2.62, 0xCDB69C), (6.275, 2.60, 0xD4BEA1)):
-        hof.mauer(-1.28, .938, z, 9.44, .724, h, farbe)
+        hof.mauer(-1.28, .938, z, 9.44, .724, h, farbe, sichtseite=lod != 0)
+        if lod == 0:
+            putz(hof, -6, .576, z, 9.44, h, farbe, 10, 2 if z < .9 else 3)
     hof.mauer(4.72, .813, .075, 2.56, .974, 8.92, 0xA99180)
     hof.mauer(-1.28, .891, 8.872, 9.44, .817, .128, 0xA59586)
     hof.schild(4.72, .323, .086, 2.54, .72, 0x8C8175)
@@ -160,7 +218,7 @@ def hofszene(lod):
             hof.schild(-5.914, .570, h, .167, .991, 0xBAA794)
             hof.schild(3.361, .570, h, .115, .991, 0xB39A85)
         rng = Random(860)
-        for i in range(20 if lod == 0 else 6):
+        for i in range(12 if lod == 0 else 6):
             x = rng.uniform(3.57, 5.77)
             z = rng.uniform(.98, 7.79)
             for reihe in range(2 if lod == 0 else 1):
@@ -172,7 +230,8 @@ def hofszene(lod):
         for nummer, x in enumerate((-4.64, -2.35, -.05, 2.24)):
             fenster(hof, x, z, stock, nummer, lod)
     hof.schild(-2.39, .567, .076, .87, .78, 0x636260)
-    hof.schild(-2.39, .555, .118, .61, .63, 0x77716A)
+    if lod < 2:
+        hof.schild(-2.39, .555, .118, .61, .63, 0x77716A)
     if lod < 2:
         hof.schild(-2.39, .553, .500, .47, .146, 0x57595A)
     balkon(hof, lod)
@@ -180,9 +239,7 @@ def hofszene(lod):
             (3.16, .416, 1.08), (3.16, .416, .23)]
     for a, b in zip(rohr, rohr[1:]):
         hof.rohr(a, b, .067, .067, (10, 7, 4)[lod], 0x737573)
-    if lod == 0:
-        for z in (1.72, 3.56, 5.40, 7.24):
-            hof.rohr((3.10, .469, z), (3.10, .469, z+.045), .082, .082, 10, 0x858681)
+    laterne(hof, lod)
     baum(hof, lod)
     return hof
 

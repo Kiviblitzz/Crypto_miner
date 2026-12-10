@@ -5,7 +5,7 @@ import { PLACEABLE } from '../data/hardware.js';
 const CELL = 8;
 const DETAIL = 3.2, INDIVIDUAL = 4.1, HYSTERESIS = .6;
 const kinds = new Set(['device', 'rig', 'holder', 'cooling']);
-// Die Fernvorlage markiert den zusätzlichen Statusquader mit Weiß im Emissionsattribut.
+// Die Fernvorlage markiert die Statusfläche mit Weiß im Emissionsattribut.
 // In den verdichteten Gehäuseflächen können alte Leucht-Ecken über ein ganzes Dreieck reichen.
 export function sizeStatusLed(geometry) {
   const { position, emis } = geometry.attributes, box = new Box3(), point = new Vector3();
@@ -17,8 +17,8 @@ export function sizeStatusLed(geometry) {
   for (let i=0; i<position.count; i++) {
     if (!marker(i)) { emis.setXYZ(i,0,0,0); continue; }
     point.fromBufferAttribute(position,i).sub(center);
-    position.setXYZ(i,center.x+point.x*Math.min(1,.012/size.x),
-      center.y+point.y*Math.min(1,.009/size.y),front+point.z*Math.min(1,.009/size.z));
+    position.setXYZ(i,center.x+point.x*.012/(size.x || 1),
+      center.y+point.y*.012/(size.y || 1),front+point.z*Math.min(1,.009/size.z));
   }
 }
 function rowModel(o) {
@@ -50,7 +50,8 @@ function displayColor(s) {
   if (typeof s !== 'number') return colors[s];
   // Zwei Bits je Einschub passen als 24-Bit-Ganzzahl exakt in einen Float.
   const anyRunning = (s & ~(s >>> 1) & 0x555555) !== 0;
-  return rackColor.setRGB(s, Number(anyRunning), 0);
+  const anyBroken = (s & (s >>> 1) & 0x555555) !== 0;
+  return rackColor.setRGB(s, anyRunning ? 1 : anyBroken ? 3 : s ? 2 : 0, 0);
 }
 
 // Auf der Übersicht ist der ganze Raum im Bild. Eine Fernstufe je Bauform reicht dort aus.
@@ -140,7 +141,7 @@ export class FarmInstanzen {
     }
     // Abseits des Szenenbaums: präzise Treffer mit der eigenen UID, auch vor der ersten Nahstufe.
     const group = new Mesh(model.mid, lodMat());
-    group.userData = { uid: o.uid, bbox: model.bbox, asset: model.asset };
+    group.userData = { uid: o.uid, bbox: model.bbox, asset: model.asset, ledPosition: model.ledPosition };
     group.position.set(o.x, 0, o.z); group.rotation.y = -(o.rot || 0) * Math.PI / 2; group.updateMatrixWorld();
     const sm = this.w.game.summary[this.w.facId];
     const e = { obj: o, key, group, batch: b, slot: -1, state: displayState(o, sm?.per.get(o.uid), sm) };

@@ -8,6 +8,32 @@ Start 11:37 Uhr, Ende 20:00 Uhr. Branch `umbau`, nichts gepusht. Der Stand vor d
 2. **Blender-MCP einschalten** (erst wenn Blender installiert ist), siehe Abschnitt „Werkzeuge“.
 3. **Vier Fragen zum Umfang** stehen am Ende unter „Offene Fragen“. Ich habe für jede die empfohlene Antwort gebaut.
 
+## Nacht vom 10. auf den 11.12. (ab 22:45 Uhr, wird laufend ergänzt)
+
+Dein Auftrag: weiter bis morgen, alles komplett überarbeiten – auch die Chats, die ganze Ansicht und alle Grafiken. Steht wörtlich in `docs/wunschprofil.md`, Paket 27. „Grafiken“ habe ich als beides gelesen: die 3D-Welt und die Bilder der Oberfläche (Symbole, Fensterrahmen, Karten).
+
+**Runde 1 – neue Mechanik (fertig, committet, geprüft).** Der Spieler-Vertreter hat entschieden: nur ergänzen, nichts streichen.
+
+| Was | Worker | Commit |
+|---|---|---|
+| Baum: Zeile „Wo“ im Tooltip, neue Knoten „Feilschen“ und „Limit-Kauf“ | Sol | `eae5576` |
+| Shop: Abwärme und Last des Stromkreises im Konfigurator, Lindqvist-Kachel, „Geld wieder drin“ | Sol | `9dc35fe` |
+| Aufträge: elf neue; geplatzter Auftrag = 60 Tage Funkstille | Sol | `f055a03` |
+| Gebrauchtmarkt: Zustand, Staub, Verkäufer, einmal handeln | Astra | `9dc576f` |
+| Börse: Limit-Kauf | Astra | `6f502bc` |
+| Welt: acht Funde aus Spielerbericht 3 | Sol | `227d3be` |
+| Sechs neue Browser-Tests dazu | Sol | `2a09a28` |
+
+Geprüft: 392 Node-Tests grün, die sechs neuen Browser-Tests grün auf der Grafikkarte. Langlauf bis Ende 2016 über fünf Startwerte: Endvermögen im Mittel 2 bis 3 % niedriger, das liegt innerhalb der Streuung (±7 %).
+
+**Runde 2 – 3D-Grafik (gebaut, Abnahme läuft).** Ein Gutachter hat alle sechs Standorte gesichtet (`docs/grafik-runde2.md`, Bilder in `playtest-drive/gfxad/`). Sechs Pakete: Licht und Bild (Astra), Flächen und Räume (Astra), Geräte in Betrieb (Astra), Figuren und Hände (Sol), alte Modelle (Sol), Außenwelt (Sol).
+
+**Runde 3 – Oberfläche und Chats (Entwurf fertig, Bau läuft).** Entwurf „Werkstatt-Etikett“ in `docs/ui-look.md`. Zuerst werden die zwei großen Oberflächen-Dateien zerlegt, ohne am Aussehen etwas zu ändern, dann kommt der neue Look.
+
+**Bildrate.** Der Gutachter hat in der Halle bei 2560×1440 auf Ultra 16,7 ms je Bild gemessen (mit erzwungenem Warten nach jedem Bild, während andere Tests liefen). Das widerspricht den Zahlen von gestern Abend (Halle 6 bis 8 ms). Ich messe nach.
+
+**Offen aus Runde 1 (klein):** leeres Grafikkarten-Feld im Konfigurator, wenn keine Karte mehr im Handel ist (freies Spiel ab 2032).
+
 ## Zusammenfassung zum Abschluss (20:00 Uhr)
 
 **Das Spiel ist spielbar, läuft auf deinem Rechner flüssig und die Tests sind grün.** Alles liegt auf dem Branch `umbau`, nichts ist gepusht. Mit dem Tag `vor-umbau` kommst du jederzeit zum alten Stand zurück.

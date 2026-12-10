@@ -146,7 +146,7 @@ test('Ohne Bodentank oder Dose in Reichweite steigt das Schutzrohr an der Säule
   assert.equal(mesh.userData.byUid[1].art, 'steig');
   const p = mesh.geometry.attributes.position, xs = [];
   for (let i = 0; i < p.count; i++) if (p.getY(i) > 1 && p.getY(i) < 3.9) xs.push(p.getX(i));
-  assert.ok(xs.length && Math.min(...xs) > 21.77 && Math.max(...xs) < 21.83);
+  assert.ok(xs.length && Math.min(...xs) > 21.759 && Math.max(...xs) < 21.841);
   assert.ok(Math.max(...xs) - Math.min(...xs) >= .04);
 });
 

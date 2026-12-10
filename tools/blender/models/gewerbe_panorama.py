@@ -1,6 +1,5 @@
 """Flache Gewerbehofkulisse. Die Fenster- und Torseite liegt vor dem Modell (-Y)."""
 
-from math import cos, sin, tau
 from random import Random
 
 import bpy
@@ -8,7 +7,7 @@ from mathutils import Vector
 
 from lib.ausstattung_c import hof_farbmaterial
 from lib.export import ROOT
-from models.hof_fassade import Hof
+from models.hof_fassade import Hof, linear
 
 
 NAME = "gewerbe_panorama"
@@ -16,6 +15,8 @@ NAME = "gewerbe_panorama"
 
 def halle(hof, lod):
     hof.mauer(-2.70, 1.68, .055, 13.0, 1.34, 5.85, 0x7F8B8D)
+    farbe = linear(0x7F8B8D)
+    hof.farben[-8:-4] = [tuple(c*.82 for c in farbe) + (1,)]*4
     hof.mauer(-2.70, 1.675, .055, 13.0, 1.35, .76, 0x9E9B8F)
     # Attika und Dachkante reichen über den Sockelbau hinaus.
     hof.mauer(-2.70, 1.65, 5.81, 13.13, 1.40, .335, 0x414E55)
@@ -23,12 +24,14 @@ def halle(hof, lod):
     hof.mauer(-2.73, 1.76, 6.223, 12.96, 1.17, .087, 0x565E60)
     if lod < 2:
         # Flanken der Trapezrippen fangen das seitliche Sonnenlicht.
-        n = (65, 33)[lod]
+        n = (59, 29)[lod]
         for i in range(n):
             x = -9.14+i*12.88/n
             profil = [(x,1.007),(x+.030,.951),(x+.089,.951),(x+.127,1.007)]
+            farbe = (0x899496, 0x849194, 0x8B9696)[i % 3]
             hof.teil([(a,y,z) for z in (.816,5.812) for a,y in profil],
-                     [(j,j+1,j+5,j+4) for j in range(3)], 0x899496 if i % 4 else 0x889294)
+                     [(j,j+1,j+5,j+4) for j in range(3)], farbe)
+            hof.farben[-4:] = [tuple(c*.72 for c in linear(farbe)) + (1,)]*4
         hof.schild(-2.7, .946, .783, 13.00, .057, 0x6C7779)
 
     for x, w in ((-6.70,2.92),(-2.99,2.92),(.21,1.11)):
@@ -132,12 +135,12 @@ def baeume(hof, lod):
         rng = Random(82+i)
         n = (8,6,4)[lod]
         hof.rohr((x,y,.052),(x-.11,y,z),.154,.076,n,0x65594A)
-        hof.krone(x,y,z,breite,.54,hoehe,n,0x677E53,rng)
+        hof.krone(x,y,z,breite*.83,.54,hoehe,n,0x637D50,rng)
         if lod < 2:
             for s in (-1,1):
-                ende = (x+s*breite*.53,y-.11,z-hoehe*.14)
+                ende = (x+s*breite*.61,y-.11,z-hoehe*(.36 if s < 0 else .19))
                 hof.rohr((x,y,z-2.63),ende,.076,.022,n,0x65594A)
-                hof.krone(*ende,breite*.60,.46,hoehe*.62,n,0x788558 if s < 0 else 0x5D774E,rng)
+                hof.krone(*ende,breite*.60,.46,hoehe*.54,n,0x75875A if s < 0 else 0x536E49,rng)
         if lod == 0:
             for j in range(4):
                 hof.krone(x+(j-1.5)*.49,y-.29,z+(j%2-.75)*hoehe*.82,breite*.57,
@@ -164,9 +167,12 @@ def szene(lod):
             hof.mauer(x,-1.01,.055,.064,1.53,.005,0xA99F7E)
     if lod == 0:
         rng = Random(23)
-        for i in range(23):
+        for i in range(16):
             x, y = rng.uniform(-9.85,9.85), rng.uniform(-2.25,.84)
-            hof.mauer(x,y,.055,.08+i%7*.11,.015+i%5*.020,.002,0x72756F)
+            w, d = .08+i%7*.11, .015+i%5*.020
+            links = min(9.98-w, x)
+            hof.teil([(links,y,.057), (links+w,y,.057), (links+w,y+d,.057), (links,y+d,.057)],
+                     [(0,1,2,3)], 0x72756F)
     return hof
 
 

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { monitorLightSpec } from '../monitor.js';
 
 const pos = new THREE.Vector3(), dir = new THREE.Vector3(), right = new THREE.Vector3(), up = new THREE.Vector3();
 const axis = new THREE.Vector3(0, 1, 0);
@@ -10,7 +11,7 @@ export function setupSun(scene, sun) {
   if (!THREE.ShaderChunk.lights_fragment_begin.includes(marker)) {
     THREE.ShaderChunk.fog_fragment = THREE.ShaderChunk.fog_fragment.replace('gl_FragColor.rgb = mix', `
       #if NUM_SPOT_LIGHT_SHADOWS >= 4 && !defined(FOG_EXP2)
-        if (fogNear <= 6.) fogFactor += (1.-fogFactor)*.07*smoothstep(fogNear,12.*fogNear,vFogDepth);
+        if (fogNear <= 25.) fogFactor += (1.-fogFactor)*.035*smoothstep(fogNear,3.*fogNear,vFogDepth);
       #endif
       gl_FragColor.rgb = mix`);
     // Ultra hat vier Schatten-Spots. Die kleineren Programme behalten ihren bisherigen Filter.
@@ -79,6 +80,17 @@ function shadowSize(light, size) {
 export function shadowQuality(world) {
   const ultra = world.quality === 'ultra', hi = ultra || world.quality === 'high', low = world.quality === 'low';
   const spots = ultra ? 4 : 2;
+  const style = world.def?.style;
+  if (style && world.hemi) world.hemi.groundColor.setHex(
+    { bedroom: 0xcbb9a2, basement: 0x8d8b86, workshop: 0x8a7a6c }[style] ?? 0x8e98a4);
+  const ceilingScale = hi && world.def?.h <= 3.6 && { bedroom: .8, basement: 1, workshop: 1.25 }[style];
+  world.ceilingSpecs = ceilingScale ? (world.facilityLights || [])
+    .filter(l => l.kind === 'room' && !l.aim && (l.shadow || l.intensity > 1) && l.pos[1] >= world.def.h - 1.1)
+    .map(l => ({ kind: 'room', pos: [l.pos[0], world.def.h - .42, l.pos[2]], color: l.color,
+      intensity: l.intensity * ceilingScale, dist: l.dist })) : [];
+  world.monitorSpec = ceilingScale ? monitorLightSpec(world) : null;
+  // Gleiche zwei Plätze auf beiden Seiten der Haustreppe, auch im verstaubten Keller.
+  world.accentCount = ceilingScale ? (style === 'workshop' ? 3 + Number(!!world.monitorSpec) : 2) : 0;
   if (world.roomLights.filter(l => l.isSpotLight).length !== spots) {
     for (const l of world.roomLights) {
       l.removeFromParent(); l.target?.removeFromParent(); l.dispose();
@@ -86,6 +98,12 @@ export function shadowQuality(world) {
     world.roomLights = createLamps(world.scene, spots + 5, spots);
     world.shadowOrder = null; world.shadowCursor = 0;
   }
+  const total = spots + 5 + world.accentCount;
+  while (world.roomLights.length > total) {
+    const light = world.roomLights.pop();
+    light.removeFromParent(); light.dispose();
+  }
+  if (world.roomLights.length < total) world.roomLights.push(...createLamps(world.scene, total - world.roomLights.length, 0));
   const big = world.def?.tier >= 3 && !world.empire;
   world.suns.forEach((light, i) => {
     light.castShadow = !low && i < (hi ? 3 : 2);
@@ -172,8 +190,16 @@ export function assignLamps(w) {
   const slots = w.roomLights.slice(0,count).map(l => mains.includes(l.userData.spec) ? l.userData.spec : null);
   const free = mains.filter(spec => !slots.includes(spec));
   const nearest = ultra ? slots.map(spec => spec || free.shift()) : Array.from({length:count},(_,i)=>mains[i]);
-  const specs = w.lightSpecs = [...nearest, ...rest.slice(0,w.roomLights.length-count)];
-  w.trackLamps = all.length > w.roomLights.length || candidates.length > count;
+  const baseCount = w.roomLights.length - (w.accentCount || 0);
+  const specs = w.lightSpecs = [...nearest, ...rest.slice(0,baseCount-count)];
+  w.trackLamps = all.length > baseCount || candidates.length > count;
+  if (w.accentCount) {
+    specs.length = baseCount;
+    const ceilingCount = w.accentCount - Number(!!w.monitorSpec);
+    specs.push(...w.ceilingSpecs.sort((a,b) => distance(a)-distance(b)).slice(0,ceilingCount));
+    if (w.monitorSpec) specs.push(w.monitorSpec);
+    if (w.ceilingSpecs.length > ceilingCount) w.trackLamps = true;
+  }
   w.roomLights.forEach((l,i) => {
     const spec = specs[i];
     l.intensity = l.userData.output = (spec?.intensity || 0) * (ultra && spec?.shadow && !l.isSpotLight ? .42 : 1);

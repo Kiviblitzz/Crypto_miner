@@ -4,34 +4,32 @@ from functools import partial
 from math import cos, sin
 from random import Random
 
+from lib import mesh
 from lib.ausstattung_c import hof_farbmaterial, vorderansicht
 from lib.moebel_a import panel
 from lib.moebel_b import glass, levels
-from lib.raum_a import schraube
 from models.hof_fassade import Hof, linear
 
 
 def schacht(lod):
     beton = Hof()
-    beton.mauer(0, .151, 0, .8, .048, .5, 0x929185)
-    beton.mauer(0, .029, 0, .8, .196, .044, 0x716C5E)
+    beton.mauer(0, .151, 0, .8, .048, .5, 0x8F918B)
+    beton.mauer(0, .029, 0, .8, .196, .044, 0x686860)
     for x in (-.368, .368):
-        beton.mauer(x, .029, .044, .064, .196, .456, 0x8B8A7B)
-    for i, (z, h, farbe) in enumerate(((.044,.086,0x6B685D), (.130,.106,0x7A776C),
-                                        (.236,.097,0x939184), (.333,.106,0xB6B4A3),
-                                        (.439,.061,0xE2DFCE))):
-        xz = [(-.336,z), (.336,z), (.336,z+h), (-.336,z+h)]
-        beton.teil([(x,.126,h) for x,h in xz], [(0,1,2,3)], farbe)
-        if i < 4:
-            beton.farben[-2:] = [(*linear((0x7A776C,0x939184,0xB6B4A3,0xE2DFCE)[i]),1)]*2
-    beton.schild(0, .125, .243, .672, .004, 0x817F71)
+        beton.mauer(x, .029, .044, .064, .196, .456, 0x81847C)
+    stufen = ((.044, 0x666961), (.13, 0x77796F), (.236, 0x888C83),
+              (.333, 0x969990), (.439, 0xA1A59C), (.5, 0xBEC1B7))
+    for (z, unten), (oben, hell) in zip(stufen, stufen[1:]):
+        beton.schild(0, .126, z, .672, oben-z, unten)
+        beton.farben[-2:] = [(*linear(hell), 1)]*2
+    beton.schild(0, .125, .243, .672, .005, 0x71766F)
     if lod < 2:
         beton.schild(0, .125, .102, .672, .004, 0x58574F)
         beton.schild(-.16, .125, .111, .003, .13, 0x717064)
         beton.schild(.19, .125, .249, .004, .149, 0x9B9787)
 
     rng = Random(880)
-    for i in range((27, 13, 6)[lod]):
+    for i in range((18, 9, 1)[lod]):
         x, y = rng.uniform(-.305,.31), rng.uniform(-.041,.103)
         z = .046+i*.00012
         a = rng.uniform(0,6.28)
@@ -57,14 +55,21 @@ def detail(lod, stage):
     glass(b("Fensterglas", (0, -.096, .250), (.708, .005, .400), "glas", 0))
     for z in (.114, .383):
         b("Gitterquerriegel", (0, -.056, z), (.725, .019, .025), "stahl", .002)
-    for i in ((-4,-3,-2,-1,0,1,2,3,4) if lod < 2 else (-4,-2,0,2,4)):
+    for i in range(-4, 5, 1 if lod == 0 else 2):
         b("Gitterstab", (i*.077, -.055, .250), (.015, .015, .403), "stahl", .002)
+    punkte, flaechen = [], []
+    for i in range(-3, 4, 1 if lod < 2 else 3):
+        x, start = i*.094, len(punkte)
+        punkte.extend([(x-.006, -.067, .469), (x+.006, -.067, .469),
+                       (x+.006, .127, .469), (x-.006, .127, .469),
+                       (x-.006, -.067, .481), (x+.006, -.067, .481),
+                       (x+.006, .127, .481), (x-.006, .127, .481)])
+        flaechen.extend([(start+3, start+2, start+1, start),
+                         (start, start+1, start+5, start+4),
+                         (start+4, start+5, start+6, start+7)])
+    mesh("Schachtrost", punkte, flaechen, "stahl")
     if lod < 2:
         b("Fenstergriff", (.302, -.160, .243), (.018, .021, .097), "alu", .003)
-        if lod == 0:
-            for x in (-.353, .353):
-                for z in (.114, .383):
-                    schraube("Gitterbolzen", (x, -.066, z), .008)
 
 
 def build():

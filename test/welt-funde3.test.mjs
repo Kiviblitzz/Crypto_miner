@@ -143,5 +143,5 @@ test('Die Kellerrohre reichen in die Wände oder enden am Flansch', () => withRo
   assert.ok(bounds.max.z > FACILITY.keller.d);
   const flange = room.decor.find(o => o.material?.name === 'darkMetal' && o.userData.dekoteile === 3);
   const cap = new Box3().setFromObject(flange);
-  assert.ok(cap.min.z < .65 && cap.max.z > .65);
+  assert.ok(cap.min.z < 0 && cap.max.z > 0);
 }));

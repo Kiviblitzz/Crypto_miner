@@ -1,20 +1,32 @@
 // Räume / Standorte – Böden, Wände (mit Ausblendung zur Kamera), Möbel, Licht
 import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { TEX, M, mat, textTexture, screenSurface } from './materials.js';
+import { TEX, M, mat, fairyGlow, textTexture, screenSurface } from './materials.js';
 import { box, cyl, fan, instance, rod, X } from './models.js';
 import { furniture } from './furniture.js';
 import { assetScene, hasAsset } from './assets.js';
 import { lightShafts } from './gfx/lightshafts.js';
 import { buildHof } from './house.js';
 
-function wallMat(key, tex) { return mat('wall_' + key, { map: tex, roughness: 0.9 }); }
+function brickWall(width, height) {
+  return wallMat('brick' + width + 'x' + height, TEX.brick([width, height / .6]));
+}
+
+function wallMat(key, tex) { return mat('wall_' + key, { map: tex, roughness: 0.9, vertexColors: true }); }
 
 // Viele gleiche Kleinteile (Tischbeine, Profile, Leuchten) als ein Mesh: ein Draw-Call
 function merged(parent, geos, material, shadow = true) {
   const m = new THREE.Mesh(mergeGeometries(geos), material); geos.forEach((g) => g.dispose()); m.castShadow = m.receiveShadow = shadow; parent.add(m); return m;
 }
 const boxGeo = (w, h, d, x, y, z) => new THREE.BoxGeometry(w, h, d).translate(x, y + h / 2, z); // y = Unterkante wie box()
+
+function colored(geo, hex) {
+  const color = new THREE.Color(hex), rgb = new Float32Array(geo.attributes.position.count * 3);
+  for (let i=0; i<rgb.length; i+=3) color.toArray(rgb, i);
+  geo.setAttribute('color', new THREE.BufferAttribute(rgb, 3));
+  return geo;
+}
 
 // Pro Oberfläche ein Mesh. Die Stückzahl bleibt für den Rundgang erhalten.
 function dekobatch(B, parent, material, geos, shadow = false) {
@@ -30,6 +42,17 @@ const lackGeo = (w, d, x, z, y = .005) => new THREE.PlaneGeometry(w, d)
 const rohrGeo = (r, len, x, y, z, quer = false) => new THREE.CylinderGeometry(r, r, len, 12)
   .rotateZ(quer ? Math.PI / 2 : 0).rotateX(quer ? 0 : Math.PI / 2).translate(x, y, z);
 
+function hallenpalette() {
+  const palette = furniture('pallet_boxes');
+  const ladung = palette.getObjectByName('load');
+  if (ladung) ladung.traverse(o => {
+    if (o.isMesh && o.material.name === 'holz') {
+      o.material = mat('whKartonband', { color: 0xc8a878, roughness: .89 });
+    }
+  });
+  return palette;
+}
+
 function raumschild(B, parent, text, w, h, x, y, z, yaw = 0, neigung = 0) {
   const font = `bold ${Math.min(72, Math.floor(745 / text.length))}px Arial`;
   const tex = textTexture([{ text, font, color: '#edf2f2' }], { w: 512, h: 96, bg: '#364956' });
@@ -44,12 +67,22 @@ function raumschild(B, parent, text, w, h, x, y, z, yaw = 0, neigung = 0) {
 function techniknische(B, parent, material, w, h, tiefe, x, z, yaw) {
   const group = new THREE.Group();
   group.position.set(x, 0, z); group.rotation.y = yaw; parent.add(group);
-  return dekobatch(B, group, material, [
+  const parts = [
     boxGeo(w, .14, tiefe, 0, -.14, -tiefe / 2),
     boxGeo(w, h, .14, 0, 0, -tiefe),
     boxGeo(w, .14, tiefe, 0, h, -tiefe / 2),
     ...[-1, 1].map(s => boxGeo(.14, h, tiefe, s * w / 2, 0, -tiefe / 2)),
-  ]);
+  ];
+  if (material.map?.userData.surface === 'brick') {
+    for (const geo of parts) {
+      const { position, normal, uv } = geo.attributes;
+      for (let i=0; i<uv.count; i++) {
+        const side = Math.abs(normal.getX(i)) > .5, flat = Math.abs(normal.getY(i)) > .5;
+        uv.setXY(i, side ? position.getZ(i) : position.getX(i), (flat ? position.getZ(i) : position.getY(i)) / .6);
+      }
+    }
+  }
+  return dekobatch(B, group, material, parts);
 }
 
 // Die Mitte jeder Reihe sitzt auf dem 60-cm-Raster des Doppelbodens.
@@ -78,17 +111,32 @@ function kaltgangplatten(w) {
   const root = new THREE.LOD(), gruppe = new THREE.Group();
   root.addLevel(gruppe, 0);
   Object.assign(root.userData, { raum42b: true, modelle42b: [{ asset: 'floor_vent_tile', anzahl: posen.length }], dekoteile: posen.length });
-  // Die 16 nächsten Platten teilen sich zwei Instanz-Meshes. Alle übrigen nutzen die grobe Stufe.
+  // Die 16 nächsten Platten teilen sich zwei Instanz-Meshes.
   const limit = 16, matrix = new THREE.Matrix4(), auge = new THREE.Vector3();
   const letztesAuge = new THREE.Vector3(Infinity, 0, 0);
-  const grob = mat('perforiertFern', { map: TEX.perfTile([1, 1]), roughness: .55, metalness: .12 });
+  const grob = mat('perforiertFern', { map: TEX.perfTile([2, 2]), roughness: .55, metalness: .12 });
   const baue = (lod, max) => {
     const vorlage = assetScene('floor_vent_tile', { lod });
     vorlage.updateMatrixWorld(true);
     const meshes = [];
     vorlage.traverse(o => {
       if (!o.isMesh) return;
-      const mesh = new THREE.InstancedMesh(o.geometry, lod === 2 ? grob : o.material, max);
+      let geometry = o.geometry;
+      if (lod === 0 && o.name === 'Durchbrochene_Lochplatte') {
+        // Nur die Oberseite ist begehbar. Vier Lochfelder behalten so das Dreiecksbudget eines Vollmodells.
+        const top = geometry.clone(), p = top.attributes.position, indices = [];
+        top.computeBoundingBox();
+        const level = top.boundingBox.max.y-.0005, index = top.index;
+        for (let i=0; i<index.count; i+=3) {
+          const a=index.getX(i), b=index.getX(i+1), c=index.getX(i+2);
+          if (p.getY(a)>level && p.getY(b)>level && p.getY(c)>level) indices.push(a,b,c);
+        }
+        top.setIndex(indices); top.scale(.5,1,.5);
+        const fields = [-.135,.135].flatMap(x => [-.135,.135].map(z => top.clone().translate(x,0,z)));
+        geometry = mergeGeometries(fields);
+        fields.forEach(field => field.dispose()); top.dispose();
+      }
+      const mesh = new THREE.InstancedMesh(geometry, lod === 2 ? grob : o.material, max);
       mesh.material.userData.shared = true;
       mesh.receiveShadow = true;
       mesh.frustumCulled = false;
@@ -152,11 +200,31 @@ function wall(group, len, h, thick, material, holes = []) {
   }
   if (x < len) segs.push([x, len, 0, h]);
   const geos = segs.map(([a, b, y0, y1]) => {
-    const geo = new THREE.BoxGeometry(b - a, y1 - y0, thick), P = geo.attributes.position, U = geo.attributes.uv;
-    for (let i = 0; i < P.count; i++) U.setXY(i, (P.getX(i) + (a + b) / 2) / len, (P.getY(i) + (y0 + y1) / 2) / h); // Textur läuft über alle Wandstücke durch (Ziegel über der Tür im selben Maßstab wie daneben)
-    return geo.translate((a + b) / 2, (y0 + y1) / 2, 0);
+    const xs = [a,b], ys = [y0,y1];
+    if (material.vertexColors) {
+      for (const x of [.25,len-.25]) if (x>a && x<b) xs.push(x);
+      if (y0<.25 && y1>.25) ys.push(.25);
+      xs.sort((a,b) => a-b); ys.sort((a,b) => a-b);
+    }
+    const geo = new THREE.BoxGeometry(1,1,thick,xs.length-1,ys.length-1);
+    const {position,uv} = geo.attributes;
+    const rgb = new Float32Array(position.count*3);
+    for (let i=0; i<position.count; i++) {
+      const x = xs[Math.round((position.getX(i)+.5)*(xs.length-1))];
+      const y = ys[Math.round((position.getY(i)+.5)*(ys.length-1))];
+      position.setXY(i,x,y); uv.setXY(i,x/len,y/h);
+      const shade = 1-.18*Math.max(0,1-Math.min(x,len-x,y)/.25);
+      rgb.fill(shade,i*3,i*3+3);
+    }
+    if (material.vertexColors) geo.setAttribute('color', new THREE.BufferAttribute(rgb,3));
+    return geo;
   });
   merged(group, geos, material);
+}
+
+function windowGlass() {
+  return mat('hofGlass', { color: 0xcbd6dc, emissiveIntensity: 0, roughness: .12,
+    transparent: true, opacity: .04, depthWrite: false });
 }
 
 function windowFrame(group, from, to, y0, y1, thick, frameMat = M.white()) {
@@ -165,7 +233,7 @@ function windowFrame(group, from, to, y0, y1, thick, frameMat = M.white()) {
   for (const [x, y, ww, hh] of [[cx, y0 + f / 2, w, f], [cx, y1 - f / 2, w, f], [from + f / 2, cy, f, h], [to - f / 2, cy, f, h], [cx, cy, f * 0.6, h]]) {
     const m = new THREE.Mesh(new THREE.BoxGeometry(ww, hh, thick + 0.02), frameMat); m.position.set(x, y, 0); m.castShadow = true; group.add(m);
   }
-  const glass = mat('hofGlass', { color: 0xf0f6fa, roughness: 0.32, transparent: true, opacity: 0.10, depthWrite: false });
+  const glass = windowGlass();
   const g = new THREE.Mesh(new THREE.PlaneGeometry(w - f, h - f), glass); g.position.set(cx, cy, 0); group.add(g);
   const sill = new THREE.Mesh(new THREE.BoxGeometry(w + 0.1, 0.03, thick + 0.15), frameMat); sill.position.set(cx, y0 - 0.015, 0.06); group.add(sill);
 }
@@ -179,7 +247,7 @@ function gewerbefenster(parent, { from, to, y0, y1 }) {
     ...[from + .023, x, to - .023].map(x => boxGeo(.045, h, .12, x, y0, 0)),
   ], M.steel(), false);
   const glas = new THREE.Mesh(new THREE.PlaneGeometry(w - .045, h - .045),
-    mat('hofGlass', { color: 0xf0f6fa, roughness: .32, transparent: true, opacity: .10, depthWrite: false }));
+    windowGlass());
   glas.position.set(x, (y0 + y1) / 2, 0);
   group.add(glas);
   return group;
@@ -201,7 +269,7 @@ function trays(parent, list, h, { alongZ = false, walls = [], columns = {}, mate
     const [links, rechts] = walls;
     const ecken = [
       links == null ? { x: x0 + .6 } : { x: x0 + .03, wand: links },
-      ...(columns[z] ?? []).map(x => ({ x: x + .42, wand: x + .175 })),
+      ...(columns[z] ?? []).map(x => ({ x: x + .42, wand: x + .11 })),
       rechts == null ? { x: x1 - .6 } : { x: x1 - .03, wand: rechts },
     ];
     const punkte = [ecken[0]];
@@ -292,7 +360,7 @@ function poster(group, tex, w, h, x, y, z = 0.01) {
 }
 
 // Raum-Grundgerüst: Boden + 4 Wände
-function shell(def, { floorMat, floorGeo, wallMatA, wallMatB, thick = 0.15, holes = {}, baseboard = M.white() }) {
+function shell(def, { floorMat, floorGeo, wallMatA, wallMatB, frontMat = wallMatB, thick = 0.15, holes = {}, baseboard = M.white() }) {
   const root = new THREE.Group();
   const { w, d, h } = def;
   const floor = new THREE.Mesh(floorGeo ?? new THREE.BoxGeometry(w, 0.1, d), floorMat); floor.position.set(w / 2, -0.05, d / 2); floor.receiveShadow = true; root.add(floor);
@@ -300,14 +368,17 @@ function shell(def, { floorMat, floorGeo, wallMatA, wallMatB, thick = 0.15, hole
   const mk = (name, len, material, pos, rotY, outward, hl) => {
     const g = new THREE.Group(); g.position.copy(pos); g.rotation.y = rotY; root.add(g);
     wall(g, len, h, thick, material, hl || []);
-    const bb = new THREE.Mesh(new THREE.BoxGeometry(len, 0.1, 0.02), baseboard); bb.position.set(len / 2, 0.05, thick / 2 + 0.01); g.add(bb);
+    const trim = [boxGeo(len, .1, .02, len/2, 0, thick/2+.01)];
+    if (def.style === 'bedroom' || def.style === 'datacenter')
+      trim.push(boxGeo(len, .02, .026, len/2, h-.02, thick/2+.013));
+    merged(g, trim, baseboard, false);
     walls.push({ name, group: g, outward });
     return g;
   };
   // back (z=0) – Innenseite zeigt +Z
   const back = mk('back', w, wallMatA, new THREE.Vector3(0, 0, -thick / 2), 0, new THREE.Vector3(0, 0, -1), holes.back);
   // front (z=d)
-  const front = mk('front', w, wallMatB, new THREE.Vector3(w, 0, d + thick / 2), Math.PI, new THREE.Vector3(0, 0, 1), holes.front);
+  const front = mk('front', w, frontMat, new THREE.Vector3(w, 0, d + thick / 2), Math.PI, new THREE.Vector3(0, 0, 1), holes.front);
   // left (x=0) – Innenseite zeigt +X
   const left = mk('left', d, wallMatB, new THREE.Vector3(-thick / 2, 0, d), Math.PI / 2, new THREE.Vector3(-1, 0, 0), holes.left);
   // right (x=w)
@@ -349,7 +420,8 @@ export function buildRoom(def, opt = {}) { // opt.home: Werkstatt nach dem Umzug
     for (const [x, y, z, yaw] of [a, b]) modell('cctv_camera', x, y, z, yaw);
   };
   const decor = (type, x, z, { y = 0, yaw = 0, scale, overhead = false, solid = false, shadow = !overhead } = {}) => {
-    const f = instance('furn:' + type, () => furniture(type));
+    const palette = type === 'pallet_boxes' && def.style === 'warehouse';
+    const f = palette ? instance('furn:hallenpalette', hallenpalette) : instance('furn:' + type, () => furniture(type));
     f.position.set(x, y, z); f.rotation.y = yaw;
     if (scale) f.scale.set(...scale);
     if (!shadow) f.traverse(m => { if (m.isMesh) m.castShadow = false; });
@@ -397,6 +469,11 @@ export function buildRoom(def, opt = {}) { // opt.home: Werkstatt nach dem Umzug
     if (!f.userData.asset) return false;
     f.position.set(x, y, z); f.rotation.y = yaw;
     if (scale) f.scale.set(...scale);
+    if (type === 'light_well') {
+      f.getObjectByName('Fensterglas').material = windowGlass();
+      f.getObjectByName('Schachtbeton').material = mat('kellerSchachtbeton', {
+        color: 0xb9b7ac, map: TEX.concrete([1,1], 230), roughness: .94, vertexColors: true });
+    }
     if (type === 'ceiling_fan') f.position.y -= new THREE.Box3().setFromObject(f, true).max.y - y;
     f.traverse(mesh => { if (mesh.isMesh) mesh.castShadow = false; });
     let flaeche;
@@ -417,8 +494,8 @@ export function buildRoom(def, opt = {}) { // opt.home: Werkstatt nach dem Umzug
     // Kleine Einzimmerwohnung im Altbau-Hinterhaus (Hochparterre): vergilbte Raufaser, Wasserfleck, Matratze auf dem Boden.
     // Fenster hinten (Hof), Wohnungstür rechts zum Treppenhaus (Türblatt und Flur: house.js)
     S = shell(def, {
-      floorMat: mat('floorLam', { map: TEX.laminate([2, 2]), color: 0xe7d9c8, roughness: 0.72 }),
-      wallMatA: mat('wall_aptA', { map: TEX.plaster([2, 1.5], '#e6dfd0'), roughness: 0.96 }), wallMatB: mat('wall_aptB', { map: TEX.plaster([2, 1.5], '#e6dfd0'), color: 0xfaf5eb, roughness: 0.96 }),
+      floorMat: mat('floorLam', { floorSize: [w, d], map: TEX.laminate([2, 2]), color: 0xe7d9c8, roughness: 0.72 }),
+      wallMatA: mat('wall_aptA', { vertexColors: true, map: TEX.plaster([2, 1.5], '#e6dfd0'), roughness: 0.96 }), wallMatB: mat('wall_aptB', { vertexColors: true, map: TEX.plaster([2, 1.5], '#e6dfd0'), color: 0xfaf5eb, roughness: 0.96 }),
       holes: { back: [{ from: 1.0, to: 2.0, y0: 0.9, y1: 2.15 }], right: [{ from: 2.6, to: 3.45, y0: 0, y1: 2.05 }] },
       baseboard: mat('baseOld', { color: 0xd2c8b2, roughness: 0.6 }),
     });
@@ -524,6 +601,11 @@ export function buildRoom(def, opt = {}) { // opt.home: Werkstatt nach dem Umzug
     decor('ceiling_lamp', 2.0, 1.8, { y: h, overhead: true });
     put('desklamp', 2.12, 0.12).position.y = 0.74;
     put('fairy', 2.0, 0.09).position.y = 2.42;
+    const glow = new THREE.Mesh(new THREE.PlaneGeometry(3.58, .48), fairyGlow());
+    glow.position.set(2, 2.325, .077);
+    const bulbs = mat('fairyBulb', { color: 0x332211, emissive: 0xffc070, emissiveIntensity: 2.8 });
+    glow.onBeforeRender = () => { glow.material.opacity = .25 * bulbs.emissiveIntensity / 2.8; };
+    S.back.add(glow);
     cyl(g, 0.004, 0.004, 0.09, M.darkMetal(), 0.35, 2.428, 0.045, 6, 'z'); // Nagel am linken Ende der Lichterkette
     // Heizkörper (stört die PC-Nahansicht); Sperrfläche: kein PC im Heizkörper. Steht in alten Ständen dort schon ein Gerät, bleibt er weg
     { const rad = put('radiator', 1.5, 0.1); rad.position.y = 0.12; rad.traverse((m) => { if (m.isMesh) m.userData.focusHide = true; }); opt(rad, blk(1.0, 0, 2.05, 0.2, 'am Heizkörper')); }
@@ -547,7 +629,7 @@ export function buildRoom(def, opt = {}) { // opt.home: Werkstatt nach dem Umzug
       B.strip = { plug: [sock[2], 0.041, LZ], via: [2.5, 0.006, 0.2] }; // PC-Kabel: Stecker in Buchse 3, Anfahrt über den Boden vor der Leiste
     }
     // Billige Gardine, halb zugezogen, auf einem durchhängenden Spanndraht
-    { const cm = mat('curtainOld', { color: 0xebe3c9, roughness: 0.9, side: THREE.DoubleSide, transparent: true, opacity: 0.9 });
+    { const cm = mat('curtainOld', { color: 0xebe3c9, roughness: 0.9, side: THREE.DoubleSide, transparent: true, opacity: 0.55 });
       const panel = (x0, x1, y0, y1, folds) => { const geo = new THREE.PlaneGeometry(x1 - x0, y1 - y0, 28, 1), p = geo.attributes.position; for (let i = 0; i < p.count; i++) { const u = (p.getX(i) + (x1 - x0) / 2) / (x1 - x0); p.setZ(i, Math.sin(u * Math.PI * folds) * 0.022 + 0.01); } geo.computeVertexNormals(); const m = new THREE.Mesh(geo, cm); m.position.set((x0 + x1) / 2, (y0 + y1) / 2, 0.11); m.castShadow = true; S.back.add(m); return m; };
       panel(0.82, 1.32, 0.82, 2.3, 7); const r2 = panel(1.86, 2.16, 1.35, 2.3, 4); r2.rotation.z = -0.05;
       const wire = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([[0.75, 2.33, 0.11], [1.5, 2.29, 0.11], [2.25, 2.33, 0.11]].map((p) => new THREE.Vector3(...p))), 12, 0.003, 5), X.chrome()); S.back.add(wire); }
@@ -564,7 +646,7 @@ export function buildRoom(def, opt = {}) { // opt.home: Werkstatt nach dem Umzug
     B.letterSpots = { deniz: [2.6, 0.776, 0.34, 0.06], papa: [3.3, 0.742, 0.4, -0.3] }; // Start ohne Handy: Deniz' Zettel auf der Tastatur, Papas Umschlag neben dem Mauspad (letters.js)
   } else if (def.style === 'basement') {
     S = shell(def, {
-      floorMat: mat('floorBase', { map: TEX.concrete([w/2, d/2], 118), roughness: 0.9 }),
+      floorMat: mat('floorBase', { floorSize: [w, d], map: TEX.concrete([w/2, d/2], 118), roughness: 0.9 }),
       wallMatA: wallMat('baseA', TEX.plaster([3, 1], '#bdb8ad')), wallMatB: wallMat('baseB', TEX.plaster([3, 1], '#c7c2b6')), baseboard: M.steel(),
       holes: { back: [{ from: 1.2, to: 2.2, y0: 1.75, y1: 2.2 }, { from: 3.6, to: 4.6, y0: 1.75, y1: 2.2 }], right: [{ from: 3.4, to: 4.3, y0: 0, y1: 2.05 }] },
     });
@@ -626,45 +708,58 @@ export function buildRoom(def, opt = {}) { // opt.home: Werkstatt nach dem Umzug
       for (const [m, pts] of [[cab, [[2.68, 1.25, 0.2], [2.69, 1.38, 0.24], [2.74, 1.36, 0.33], [2.75, 1.22, 0.375]]], [cabG, [[2.84, 1.26, 0.18], [2.86, 1.4, 0.16], [2.95, 1.37, 0.1], [3.0, 1.3, 0.09]]]]) { const c = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(...p))), 16, 0.007, 6), m); c.castShadow = true; g.add(c); }
     }
     B.blocked.push(blk(2.5, 0, 3.5, 0.5, 'am Regal'));
-    // Der Seitenstrang endet vor der Kreuzung mit den Fensterrohren.
-    if (hasAsset('pipe_bundle')) {
+    const bundle = hasAsset('pipe_bundle');
+    const seitenrohre = bundle
+      ? [[.167,h-.182,.039], [.31,h-.185,.052], [.438,h-.198,.073]]
+      : [[.21,h-.18,.039], [.39,h-.28,.033]];
+    if (bundle) {
       for (const [von, bis] of [[-.03, 2.5], [2.5, 4.5], [4.5, w + .03]])
         modell('pipe_bundle', (von + bis) / 2, h - .016, .34, 0, false, Math.PI, (bis - von) / 2);
       modell('pipe_bundle', .31, h - .016, 1.65, quarter, false, Math.PI);
       modell('pipe_bundle', .31, h - .016, (2.65 + d + .03) / 2, quarter, false, Math.PI, (d + .03 - 2.65) / 2);
-      dekobatch(B, g, M.darkMetal(), [
-        rohrGeo(.051, .041, .167, h - .182, .65),
-        rohrGeo(.065, .041, .31, h - .185, .65),
-        rohrGeo(.088, .041, .438, h - .198, .65),
-      ]);
     } else {
-      cyl(g, 0.05, 0.05, w, mat('pipe', { color: 0x9aa0a6, roughness: 0.4, metalness: 0.6 }), w / 2, h - 0.15, 0.3, 10, 'x');
-      cyl(g, 0.035, 0.035, w, mat('pipeCopperOld', { color: 0x8a5a3c, roughness: 0.6, metalness: 0.5 }), w / 2, h - 0.25, 0.45, 10, 'x');
-      const schellen = [];
-      for (const [y, z, r] of [[h - .15, .30, .061], [h - .25, .45, .046]]) for (const x of [.55, 1.45, 2.85, 4.9, 6.35]) {
-        schellen.push(rohrGeo(r, .042, x, y, z, true), boxGeo(.028, h - y, .027, x, y, z));
-      }
-      const anschluss = mat('kellerHeizung', { color: 0x76706a, roughness: .58, metalness: .45 });
-      dekobatch(B, g, anschluss, [
-        ...schellen, rohrGeo(.039, d - .62, .21, h - .18, (d + .68) / 2), rohrGeo(.033, d - .62, .39, h - .28, (d + .68) / 2),
-        rohrGeo(.052, .041, .21, h - .18, .65), rohrGeo(.045, .041, .39, h - .28, .65),
-        boxGeo(.23, .046, .044, .30, h - .22, 1.99), boxGeo(.23, .046, .044, .30, h - .22, 3.89),
-      ]);
+      cyl(g, .05, .05, w+.06, mat('pipe', { color: 0x9aa0a6, roughness: .4, metalness: .6 }), w/2, h-.15, .3, 10, 'x');
+      cyl(g, .035, .035, w+.06, mat('pipeCopperOld', { color: 0x8a5a3c, roughness: .6, metalness: .5 }), w/2, h-.25, .45, 10, 'x');
     }
+    const halter = [];
+    if (bundle) {
+      // Die Anschraubplatten der umgedrehten Wandkonsolen brauchen ein Gegenlager an der Decke.
+      for (const x of [1.235, 3.5, (4.5+w+.03)/2]) halter.push(boxGeo(.16,.15,.06,x,h-.14,.54));
+      for (const z of [1.65, (2.65+d+.03)/2]) halter.push(boxGeo(.06,.15,.16,.51,h-.14,z));
+    } else {
+      for (const [y,z,r] of [[h-.15,.30,.061],[h-.25,.45,.046]]) for (const x of [.55,1.45,2.85,4.9,6.35])
+        halter.push(rohrGeo(r,.042,x,y,z,true), boxGeo(.028,h-y,.027,x,y,z));
+      for (const [x,y,r] of seitenrohre) {
+        halter.push(rohrGeo(r,d+.03-.65,x,y,(d+.03+.65)/2));
+        for (const z of [1.99,3.89]) halter.push(boxGeo(.028,h-y,.027,x,y,z));
+      }
+    }
+    // Der Versprung führt unter dem kreuzenden Strang hindurch in die Fensterwand.
+    const kappen = [];
+    for (const [x,y,r] of seitenrohre) {
+      const weg = [[x,y,.66],[x,y-.025,.61],[x,y-.24,.51],[x,y-.27,.43],[x,y-.27,-.035]];
+      halter.push(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(weg.map(v => new THREE.Vector3(...v))),16,r,12,false));
+      kappen.push(rohrGeo(r+.014,.041,x,y-.27,.008));
+    }
+    dekobatch(B, g, M.steel(), halter);
+    dekobatch(B, g, M.darkMetal(), kappen);
     if (!lichtschacht) {
       const gitter = [], schaechte = [];
       for (const x of [1.7, 4.1]) {
         for (let i = -3; i <= 3; i++) gitter.push(boxGeo(.016, .41, .020, x + .126 * i, 1.77, -.102));
         gitter.push(boxGeo(.92, .025, .02, x, 1.963, -.105));
-        schaechte.push(boxGeo(1.07, .065, .62, x, 1.68, -.42), boxGeo(1.07, .29, .065, x, 1.73, -.73));
+        schaechte.push(boxGeo(1.07, .065, .62, x, 1.68, -.42), boxGeo(1.14, .72, .065, x, 1.68, -.73));
         for (const s of [-1, 1]) schaechte.push(boxGeo(.065, .62, .62, x + s * .54, 1.68, -.42));
       }
       dekobatch(B, g, M.darkMetal(), gitter);
       dekobatch(B, g, mat('kellerLichtschacht', { map: TEX.concrete([1, 1], 125), roughness: .88 }), schaechte);
     }
-    const welle = [[.1, 2.14, 1.69], [1.45, 2.05, 1.69], [2.8, 2.14, 1.69]];
+    const welle = [[.025, 2.14, 1.69], [1.45, 2.05, 1.69], [2.8, 2.14, 1.69]];
     const leine = cables(g, [[welle, .004]], M.offwhite()); leine.userData.raumReich = true; B.decor.push(leine);
-    dekobatch(B, g, M.steel(), [.1, 2.8].map(x => boxGeo(.018, h - 2.14, .018, x, 2.14, 1.69)));
+    dekobatch(B, g, M.steel(), [
+      boxGeo(.05,.07,.07,0,2.105,1.69), boxGeo(.018,h-2.14,.018,2.8,2.14,1.69),
+      boxGeo(.10,.024,.10,2.8,h-.022,1.69), boxGeo(.09,.048,1.03,.04,1.82,.965),
+    ]);
     const waesche = mat('kellerWaesche', { color: 0x9a8f7b, roughness: .94 });
     dekobatch(B, g, waesche, [
       boxGeo(.31, .24, .024, .79, 1.846, 1.69), boxGeo(.34, .18, .018, 1.35, 1.874, 1.69),
@@ -729,20 +824,30 @@ export function buildRoom(def, opt = {}) { // opt.home: Werkstatt nach dem Umzug
     const ausblick = hasAsset('gewerbe_panorama');
     const fenster = { from: 6.24, to: 7.8, y0: 1.08, y1: 2.48 };
     S = shell(def, {
-      floorMat: mat('floorWork', { map: TEX.concrete([w/2, d/2], 132), roughness: 0.85 }),
-      wallMatA: wallMat('workA', TEX.brick([4, 2])), wallMatB: wallMat('workB', TEX.brick([4, 2])), baseboard: M.steel(),
+      floorMat: mat('floorWork', { floorSize: [w, d], map: TEX.concrete([w/2, d/2], 132), roughness: 0.85 }),
+      wallMatA: brickWall(w, h), frontMat: brickWall(w, h), wallMatB: brickWall(d, h), baseboard: M.steel(),
       holes: { right: [{ from: 2.5, to: 6.0, y0: 0, y1: 3.0 }, ...(ausblick ? [fenster] : [])], back: [{ from: 8.0, to: 9.0, y0: 0, y1: 2.1 }],
         left: [{ from: d - 4.85, to: d - 2.25, y0: 0, y1: 2.42 }],
         front: hasAsset('barrel_set') ? [{ from: w - 5.7, to: w - 3.7, y0: 0, y1: 1.65 }] : [] },
     });
     // Das Rolltor bleibt geschlossen. Die obere Reihe ist verglast.
-    const torblech = mat('rolltor', { map: TEX.corrugated([1, 6], '#8e9aa6'), roughness: .5, side: THREE.DoubleSide });
+    const torblech = mat('rolltor', { map: TEX.corrugated([1, 1], '#8e9aa6'), roughness: .5, side: THREE.DoubleSide });
     torblech.metalness = .6; // Der Lack soll auch abseits des Fensterreflexes Licht streuen.
     const tor = ausblick ? gewerbefenster(S.right, { from: 2.5, to: 6, y0: 2.14, y1: 2.81 }) : S.right;
+    const lamellen = [];
     for (const [unten, oben] of ausblick ? [[0, 2.14], [2.81, 3]] : [[0, 3]]) {
-      const rt = new THREE.Mesh(new THREE.PlaneGeometry(3.5, oben - unten), torblech);
-      rt.position.set(4.25, (unten + oben) / 2, 0); tor.add(rt);
+      const lagen = Math.max(1, Math.round((oben-unten)/.12));
+      const geo = new THREE.PlaneGeometry(3.5, oben-unten, 1, lagen*3);
+      const { position, uv } = geo.attributes;
+      for (let i=0; i<position.count; i++) {
+        const row = Math.floor(i/2);
+        position.setZ(i, row%3 === 1 ? .022 : .002);
+        uv.setXY(i, uv.getY(i)*lagen/12, position.getX(i));
+      }
+      geo.computeVertexNormals();
+      lamellen.push(geo.translate(4.25, (unten+oben)/2, 0));
     }
+    merged(tor, lamellen, torblech, false);
     if (ausblick) {
       B.decor.push(tor, gewerbefenster(S.right, fenster));
       B.lights.push({ pos: [w - .14, 2.23, 7.0], color: 0xfff1dc, intensity: 3, dist: 5, kind: 'window' });
@@ -768,7 +873,8 @@ export function buildRoom(def, opt = {}) { // opt.home: Werkstatt nach dem Umzug
     decor('tool_cabinet', .5, 7.73, { yaw: Math.PI, scale: [.94, 1, 1] });
     B.blocked.push(blk(0, 7.0, 1.0, 8.0, 'am Werkzeugschrank'));
     // Pausenecke in der gemauerten Wandnische. Vorn bleibt Platz vor Papas Tisch.
-    techniknische(B, g, wallMat('workA', TEX.brick([4, 2])), 2.60, 2.42, 1.28, 0, 3.55, quarter);
+    const nischenziegel = mat('workNischenziegel', { map: TEX.brick([1,1]), roughness: .9 });
+    techniknische(B, g, nischenziegel, 2.60, 2.42, 1.28, 0, 3.55, quarter);
     neu('sofa', -.70, 3.42, { yaw: quarter, solid: true });
     wohnlich('wall_shelf_books', -1.07, 1.67, 3.28, { yaw: quarter });
     wohnlich('poster_set', 3.30, 1.29, d - .025, { yaw: Math.PI, teil: 'poster_b' });
@@ -806,7 +912,7 @@ export function buildRoom(def, opt = {}) { // opt.home: Werkstatt nach dem Umzug
     modell('exit_sign', w - .03, 3.10, 4.25, -quarter);
     modell('safety_board', 5.6, 1.18, .09);
     if (modell('barrel_set', 4.7, 0, d + .80, Math.PI, true))
-      nische42b(wallMat('workA', TEX.brick([4, 2])), 2, 1.65, 1.54, 4.7, d, Math.PI);
+      nische42b(nischenziegel, 2, 1.65, 1.54, 4.7, d, Math.PI);
     const floorLine = new THREE.Mesh(new THREE.PlaneGeometry(w - 1, 0.08), mat('lineYellow', { color: 0xe6c200, roughness: 0.6 })); floorLine.rotation.x = -Math.PI / 2; floorLine.position.set(w / 2, 0.004, 1.3); g.add(floorLine);
     B.outside = 'yard';
     B.doors = [{ c: [8.5, 1.05, 0.06], s: [1.0, 2.1, 0.16], label: 'Ausgang durch den Laden' }, { c: [9.95, 1.5, 4.25], s: [0.16, 3.0, 3.5], label: 'Rolltor' }];
@@ -842,7 +948,7 @@ export function buildRoom(def, opt = {}) { // opt.home: Werkstatt nach dem Umzug
     const ausblick = hasAsset('gewerbe_panorama');
     const fenster = [{ from: 10.6, to: 13.45, y0: 3.02, y1: 4.28 }, { from: 18.7, to: 21.55, y0: 3.02, y1: 4.28 }];
     S = shell(def, {
-      floorMat: mat('floorEpoxy', { map: TEX.epoxy([8, 6]), roughness: 0.35, metalness: 0.1 }),
+      floorMat: mat('floorEpoxy', { floorSize: [w, d], map: TEX.epoxy([8, 6]), roughness: 0.35, metalness: 0.1 }),
       wallMatA: wallMat('whA', TEX.corrugated([10, 3], '#a9b1b9')), wallMatB: wallMat('whB', TEX.corrugated([8, 3], '#b3bac1')), baseboard: mat('kick', { color: 0x3d4148 }), thick: 0.25,
       holes: { back: [{ from: 6, to: 10, y0: 0, y1: 4.5 }, { from: 14, to: 18, y0: 0, y1: 4.5 },
         ...(ausblick ? fenster : []),
@@ -859,7 +965,22 @@ export function buildRoom(def, opt = {}) { // opt.home: Werkstatt nach dem Umzug
       B.lights.push({ pos: [x, 3.65, .18], color: 0xfff1dc, intensity: 5, dist: 7, kind: 'window' });
     }
     const col = mat('steelBeam', { color: 0x2f5f9a, roughness: 0.5, metalness: 0.6 });
-    for (const x of [6, 12, 18]) for (const z of [5.5, 10.5]) { box(g, 0.35, h, 0.35, col, x, 0, z); B.blocked.push(blk(x - 0.5, z - 0.5, x + 0.5, z + 0.5, 'an der Säule')); }
+    const stuetzen = [], fuesse = [];
+    for (const x of [6,12,18]) for (const z of [5.5,10.5]) {
+      stuetzen.push(new RoundedBoxGeometry(.22,h-.215,.22,1,.005).translate(x,(h+.215)/2,z));
+      fuesse.push(colored(boxGeo(.30,.015,.30,x,0,z),0x51575e),
+        colored(boxGeo(.22,.20,.22,x,.015,z),0x283e51));
+      for (const side of [-1,1]) {
+        const kratzer = new THREE.PlaneGeometry(.063,.006).rotateZ(side*.17);
+        if (side < 0) kratzer.rotateY(Math.PI);
+        fuesse.push(colored(kratzer.translate(x+.016,.094,z+side*.1105),0x6a7074));
+      }
+      for (const dx of [-.126,.126]) for (const dz of [-.126,.126])
+        fuesse.push(colored(new THREE.CylinderGeometry(.013,.013,.009,6).translate(x+dx,.0195,z+dz),0x959b9d));
+      B.blocked.push(blk(x-.5,z-.5,x+.5,z+.5,'an der Säule'));
+    }
+    merged(g, stuetzen, col, false);
+    merged(g, fuesse, mat('whStuetzenfuss', { vertexColors: true, roughness: .69 }), false);
     box(g, w, 0.4, 0.25, col, w / 2, h - 0.5, 0.3);
     dekobatch(B, g, col, [4, 12, 20].map(x => boxGeo(.24, .26, d, x, h - .26, d / 2)));
     const rahmen = [], warnband = [];
@@ -882,19 +1003,31 @@ export function buildRoom(def, opt = {}) { // opt.home: Werkstatt nach dem Umzug
     streifen.dispose();
     // Servicenische an der Rückwand. Die Fläche hinter der Markierung gehört zum Lager.
     techniknische(B, g, mat('whNische', { map: TEX.corrugated([4, 2], '#858e96'), roughness: .7 }), 12, 4.65, 2.6, 13, d, Math.PI);
+    const kartons = [];
+    const karton = (x,y,z,breite,hoehe,tiefe) => {
+      kartons.push(colored(new RoundedBoxGeometry(breite,hoehe,tiefe,1,.005)
+        .translate(x,y+hoehe/2,z),0xa48964));
+      const oben = y+hoehe;
+      const streifen = (b,h,d,px,py,pz,farbe) =>
+        kartons.push(colored(boxGeo(b,h,d,px,py,pz).toNonIndexed(),farbe));
+      streifen(.004,.001,tiefe-.012,x,oben,z,0x63533f);
+      streifen(breite-.008,.002,.048,x,oben+.001,z,0xc8a878);
+      streifen(.002,.067,.048,x+breite/2,oben-.067,z,0xc8a878);
+    };
     if (hasAsset('pallet_rack')) {
       for (const x of [8.65, 11.45]) modell('pallet_rack', x, 0, d + 1.94, Math.PI, true);
+      karton(15.15,0,d+1.98,.49,.32,.38);
+      karton(15.17,.32,d+1.98,.37,.24,.31);
     } else {
-      const kartons = [];
       for (const x of [8.6, 9.7, 10.8]) {
         neu('shelf_heavy', x, d + 2.28, { yaw: Math.PI, solid: true });
-        kartons.push(
-          boxGeo(.37, .28, .34, x - .23, .13, d + 2.26), boxGeo(.37, .25, .31, x + .21, .70, d + 2.27),
-          boxGeo(.47, .28, .33, x - .09, 1.27, d + 2.27), boxGeo(.25, .20, .26, x + .28, 1.27, d + 2.23),
-        );
+        karton(x-.23,.13,d+2.26,.37,.28,.34);
+        karton(x+.21,.70,d+2.27,.37,.25,.31);
+        karton(x-.09,1.27,d+2.27,.47,.28,.33);
+        karton(x+.28,1.27,d+2.23,.25,.20,.26);
       }
-      dekobatch(B, g, mat('whKarton', { color: 0xa48964, roughness: .86 }), kartons);
     }
+    dekobatch(B,g,mat('whKarton', { vertexColors: true, roughness: .89 }),kartons);
     modell('barrel_set', 13.45, 0, d + 1.77, Math.PI, true);
     const nischenblech = mat('whNische', { map: TEX.corrugated([4, 2], '#858e96'), roughness: .7 });
     if (modell('forklift', -.71, 0, 1.8, Math.PI, true))
@@ -940,7 +1073,7 @@ export function buildRoom(def, opt = {}) { // opt.home: Werkstatt nach dem Umzug
     decor('ladder', 22.4, 12.25, { yaw: quarter, scale: [1, 1, .62], solid: true });
     decor('traffic_cone', 23.2, 13, { solid: true });
     decor('barrier_post', 22.24, 13, { solid: true });
-    for (const x of [6, 12, 18]) decor('fire_extinguisher', x, 5.68, { y: 1.15 });
+    for (const x of [6, 12, 18]) decor('fire_extinguisher', x, 5.612, { y: 1.15 });
     B.blocked.push({ ...blk(w - 2, d - 4.5, w, d), walk: true });
     // Bodenmarkierung
     const ln = mat('lineYellow', { color: 0xe6c200, roughness: 0.6 });
@@ -979,7 +1112,7 @@ export function buildRoom(def, opt = {}) { // opt.home: Werkstatt nach dem Umzug
     B.props.push({ c: [5.49, 1.52, 0.12], s: [0.54, 0.72, 0.25], label: 'Sicherungskasten', hint: 'Kasten öffnen', action: 'breaker' });
   } else if (def.style === 'datacenter') {
     S = shell(def, {
-      floorMat: mat('floorRaised', { map: TEX.tiles([w / 0.6, d / 0.6]), roughness: 0.5, metalness: 0.05 }),
+      floorMat: mat('floorRaised', { floorSize: [w, d], map: TEX.tiles([w / 0.6, d / 0.6]), roughness: 0.5, metalness: 0.05 }),
       floorGeo: hasAsset('floor_vent_tile') ? rzBoden(w, d) : undefined,
       wallMatA: wallMat('dcA', TEX.plaster([w/2, h/2], '#e9edf1')), wallMatB: wallMat('dcB', TEX.plaster([d/2, h/2], '#dfe4ea')), baseboard: mat('dcKick', { color: 0x30353d }), thick: 0.3,
       holes: { left: [{ from: d - 21.46, to: d - 21.16, y0: .89, y1: 1.60 },
@@ -1022,7 +1155,7 @@ export function buildRoom(def, opt = {}) { // opt.home: Werkstatt nach dem Umzug
     neu('cooler_crac', .51, 1.12, { yaw: quarter, solid: true });
     techniknische(B, g, M.steel(), 12, 3.15, 1.3, w, 12, -quarter);
     for (const z of [8, 14]) neu('cooler_crac', w + .68, z, { yaw: -quarter, solid: true });
-    const paneel = mat('dcPaneel', { color: 0xa9b8c5, roughness: .48, metalness: .22 });
+    const paneel = mat('dcPaneel', { vertexColors: true, roughness: .48, metalness: .22 });
     const sockel = mat('dcSockel', { color: 0x455664, roughness: .52, metalness: .35 });
     for (const [wand, len, abschnitte] of [
       [S.back, w, [[0, w]]], [S.front, w, [[0, w]]],
@@ -1030,10 +1163,16 @@ export function buildRoom(def, opt = {}) { // opt.home: Werkstatt nach dem Umzug
       [S.right, d, [[0, 6], [18, d]]],
     ]) {
       const flaechen = [];
-      for (const [a, b] of abschnitte) for (let x = a; x < b - .05; x += 2) {
-        const breite = Math.min(2, b - x);
-        for (const [y, hh] of [[.23, .86], [1.11, 1.11], [2.24, 1.25], [3.51, 1.43]])
-          flaechen.push(boxGeo(breite - .022, hh, .026, x + breite / 2, y, .153));
+      for (const [a,b] of abschnitte) for (let x=a; x<b-.025;) {
+        const ende = Math.min(b,(Math.floor(x/1.2+.0001)+1)*1.2);
+        const breite = ende-x;
+        for (const [unten,oben,farbe] of [[.23,1.1,0xa9b8c5],[1.1,1.3,0xf18a32],[1.3,2.4,0xa9b8c5],
+          [2.4,3.6,0xa9b8c5],[3.6,4.8,0xa9b8c5],[4.8,h,0xa9b8c5]]) {
+          const hh = oben-unten;
+          flaechen.push(colored(new THREE.PlaneGeometry(breite-.012,hh-.008)
+            .translate((x+ende)/2,(unten+oben)/2,.167),farbe));
+        }
+        x = ende;
       }
       dekobatch(B, wand, paneel, flaechen);
       dekobatch(B, wand, sockel, abschnitte.map(([a, b]) => boxGeo(b - a, .18, .04, (a + b) / 2, .04, .16)));
@@ -1050,20 +1189,38 @@ export function buildRoom(def, opt = {}) { // opt.home: Werkstatt nach dem Umzug
     box(g, .04, .71, .30, M.steel(), -.24, .89, 21.31);
     decor('fire_extinguisher', -.211, 21.31, { y: .95, yaw: quarter });
     B.screens.push({ canvas: scr, tex: sTex, kind: 'dc' });
-    B.trays = trays(g, [7, 11, 15, 19, 23].map(z => ({ z, x0: 11.2, x1: w - 1.2, y: h - .37 })), h, { walls: [null, w] });
+    const gitter = [];
+    B.trays = [6,9.5,13,16.5,20,23].map(z => ({ z, x0: 7.4, x1: w-.6, y: 2.6 }));
+    for (const {z,x0,x1,y} of B.trays) {
+      const rail = (width,height,depth,x,base,offset,color) =>
+        gitter.push(colored(boxGeo(width,height,depth,x,base,z+offset),color));
+      for (const dz of [-.14,.14]) {
+        rail(x1-x0,.065,.02,(x0+x1)/2,y,dz,0xd7ae39);
+
+      }
+      for (let x=x0; x<=x1; x+=.40) {
+        const sprosse = new THREE.PlaneGeometry(.025,.30).rotateX(Math.PI/2).translate(x,y+.008,z);
+        gitter.push(colored(sprosse,0x88939c));
+      }
+      for (let x=x0+.20; x<x1; x+=5.5) {
+        rail(.05,.035,.30,x,y-.03,0,0x788591);
+        rail(.035,h-y+.03,.035,x,y-.03,.136,0x88939c);
+      }
+    }
+    merged(g,gitter,mat('rzGlasfasertrasse', { vertexColors: true, roughness: .72 }),false);
     for (let x = 4; x < w; x += 6) for (let z = 3; z < d; z += 6) { const p = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 0.6), M.tube()); p.rotation.x = Math.PI / 2; p.position.set(x, h - 0.02, z); g.add(p); }
     for (let x = 6; x < w; x += 12) for (let z = 8; z < d; z += 10) B.lights.push({ pos: [x, h - 0.6, z], shadow: true, color: 0xdcebff, intensity: 11, dist: 14 });
     // gelochte Bodenplatten-Reihen (Kaltgänge)
     B.windowless = true; B.raisedFloor = true; // Doppelboden: Gerätekabel gehen nach unten (World.syncDevCables)
-    const kalt = [7, 11, 15, 19, 23], lochbleche = [], streifen = [];
-    for (const [i, z] of kalt.entries()) {
+    const lochbleche = [], streifen = [];
+    for (const [i, z] of kaltgaenge.entries()) {
       if (!hasAsset('floor_vent_tile'))
         for (let x = 11.7; x < w - 1.8; x += .6) lochbleche.push(lackGeo(.59, .59, x, z, .003));
       for (const dz of [-.40, .40]) streifen.push(lackGeo(w - 12, .055, w / 2 + 5.2, z + dz));
       for (const x of [10.6, w - .8]) raumschild(B, g, String.fromCharCode(65 + i), .83, .20, x, .006, z, x < 12 ? quarter : -quarter, -quarter);
     }
     if (lochbleche.length)
-      dekobatch(B, g, mat('perfTile', { map: TEX.perfTile([1, 1]), roughness: .5 }), lochbleche);
+      dekobatch(B, g, mat('perfTile', { map: TEX.perfTile([2, 2]), roughness: .5 }), lochbleche);
     else {
       const platten = kaltgangplatten(w);
       g.add(platten); B.decor.push(platten);
@@ -1082,7 +1239,7 @@ export function buildRoom(def, opt = {}) { // opt.home: Werkstatt nach dem Umzug
     B.props.push({ c: [0.12, 1.52, 18.86], s: [0.25, 0.72, 0.54], turn: Math.PI / 2, label: 'Sicherungskasten', hint: 'Kasten öffnen', action: 'breaker', markPower: true });
   } else if (def.style === 'fjord') {
     S = shell(def, {
-      floorMat: mat('floorFjord', { map: TEX.epoxy([w / 3, d / 3]), roughness: .82, vertexColors: true }),
+      floorMat: mat('floorFjord', { floorSize: [w, d], map: TEX.epoxy([w / 3, d / 3]), roughness: .82, vertexColors: true }),
       floorGeo: fjordBoden(w, d),
       wallMatA: mat('fjordGlass', { color: 0xa8d0f0, roughness: 0.05, metalness: 0.2, transparent: true, opacity: 0.18, depthWrite: false }),
       wallMatB: wallMat('fjB', TEX.corrugated([d/2, h/2], '#56606b')), baseboard: mat('kick', { color: 0x3d4148 }), thick: 0.3,
@@ -1127,8 +1284,8 @@ export function buildRoom(def, opt = {}) { // opt.home: Werkstatt nach dem Umzug
       nische42b(bayWall, 1.2, 2.45, .62, 0, 17.35, quarter);
     modell('safety_board', .09, 1.15, 22.25, quarter);
     kameras([.17, 3.78, .85, quarter], [w - .17, 3.78, d - .85, -quarter]);
-    for (const z of [14.5, 16.5, 18.5, 20.5])
-      modell('pipe_bundle', w - .03, 4.13, z, -quarter, false, quarter);
+    for (const [von,bis] of [[12.95,15.5],[15.5,17.5],[17.5,19.5],[19.5,23.05]])
+      modell('pipe_bundle', w - .03, 4.13, (von+bis)/2, -quarter, false, quarter, (bis-von)/2);
     for (const z of [14.5, 21.3]) neu('drycooler', w + 1.02, z, { yaw: -quarter, solid: true });
     neu('pipe_valve', w + 1.08, 18, { yaw: -quarter, solid: true });
     raumschild(B, S.right, 'KJØLEVANN · RÜCKKÜHLUNG', 6.1, .49, 18, 4.66, .175);
@@ -1139,9 +1296,9 @@ export function buildRoom(def, opt = {}) { // opt.home: Werkstatt nach dem Umzug
       const y = 5.2 + i * .83, z = d - .64 - i * .60, x = w - .57 - i * .66;
       const start = -.045, abzweig = 14.5;
       const f = [], leitungen = [
-        rohrGeo(.23, x - start, (x + start) / 2, y, z, true),
-        rohrGeo(.23, z - abzweig, x, y, (z + abzweig) / 2),
-        new THREE.SphereGeometry(.23, 12, 8).translate(x, y, z),
+        rohrGeo(.23, w+.045-start, (w+.045+start)/2, y, z, true),
+        rohrGeo(.23, d+.045-abzweig, x, y, (d+.045+abzweig)/2),
+        new THREE.SphereGeometry(.23, 12, 8).translate(x, y, abzweig),
       ];
       for (let xx = 4; xx < w - 3; xx += 4) {
         f.push(rohrGeo(.28, .10, xx, y, z, true), boxGeo(.08, .38, d - z, xx, y - .39, (z + d) / 2));
@@ -1159,8 +1316,10 @@ export function buildRoom(def, opt = {}) { // opt.home: Werkstatt nach dem Umzug
     }
     // Wartungssteg auf Wandkonsolen, oberhalb der Geräte.
     const steig = [], steg = [];
+    if (hasAsset('pipe_bundle')) for (const z of [12.92,23.08])
+      steig.push(boxGeo(.36,.52,.15,w-.12,3.90,z));
     for (let x = 25; x < 58; x += 2) {
-      steg.push(boxGeo(1.97, .085, 1.10, x, 3.22, d - .55), boxGeo(.085, .28, 1.0, x, 2.94, d - .5));
+      steg.push(boxGeo(1.97, .085, 1.10, x, 3.22, d - .55), boxGeo(.085, .28, 1.20, x, 2.94, d - .50), boxGeo(.21,.43,.075,x,2.83,d-.012));
       steig.push(boxGeo(.045, 1.10, .045, x, 3.305, d - 1.07));
     }
     for (const y of [3.39, 3.84, 4.365]) steig.push(boxGeo(34, .042, .05, 41, y, d - 1.07));
