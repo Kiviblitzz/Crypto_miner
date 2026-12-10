@@ -60,6 +60,7 @@ function hd(width, height, soll, minSchrift) {
       await shop.click();
       t.check(await shop.evaluate((el) => el.classList.contains('on')), 'Klick trifft den Reiter „Shop“');
       await imBild(t, 'Shop', [...hud, '#mkwin .mkw-card', '#mkwin .mkb-bar']);
+      await t.wait(500); // Einblenden abwarten, sonst zeigt das Bild das halb durchsichtige Fenster
       await t.shot('shop');
       await t.page.click('#mkwin .mkb-x');
 

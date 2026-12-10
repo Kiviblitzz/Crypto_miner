@@ -8,6 +8,52 @@ Start 11:37 Uhr, Ende 20:00 Uhr. Branch `umbau`, nichts gepusht. Der Stand vor d
 2. **Blender-MCP einschalten** (erst wenn Blender installiert ist), siehe Abschnitt „Werkzeuge“.
 3. **Vier Fragen zum Umfang** stehen am Ende unter „Offene Fragen“. Ich habe für jede die empfohlene Antwort gebaut.
 
+## Zusammenfassung zum Abschluss (20:00 Uhr)
+
+**Das Spiel ist spielbar, läuft auf deinem Rechner flüssig und die Tests sind grün.** Alles liegt auf dem Branch `umbau`, nichts ist gepusht. Mit dem Tag `vor-umbau` kommst du jederzeit zum alten Stand zurück.
+
+### Vorher und nachher
+
+![Wohnung, Keller, Werkstatt](img/umbau/vorher-nachher-1.jpg)
+
+![Halle, Rechenzentrum, Fjord](img/umbau/vorher-nachher-2.jpg)
+
+Einzelbilder: `docs/img/umbau/vorher/` und `docs/img/umbau/nachher/` (dort auch die bestückte Halle, das Wärmebild und die Wohnung in 2560×1440).
+
+### Was neu ist
+
+- **Farm-Betrieb neu gebaut.** Stromkreise mit Sicherungen und Überlast, Wärme, die sich im Raum verteilt und träge reagiert, Staub und Wartung, Auto-Betrieb mit Hitze-Pause bei 38 °C, Vorfälle mit Alarm, Wärmebild, neue Progression mit Tipps. Kurse, Story, Fähigkeiten-Baum, Börse und Shop sind geblieben (siehe „Offene Fragen“, Punkt 1).
+- **Steuerung, Ton, Anzeige.** Neuer Figuren-Controller, Ton-Rückmeldungen, HUD ohne Überlappung, Anzeige wächst mit der Auflösung (Regler unter Einstellungen → Grafik).
+- **Optik.** Neue Render-Kette mit Schatten, Umgebungsverdeckung, Bloom, Farbstimmung je Standort und PBR-Oberflächen. 107 eigene Blender-Modelle (alle selbst erstellt, Liste in `docs/assets.md`). Alle sechs Standorte sind eingerichtet, mit Blick nach draußen. Figuren mit Gesicht und Animation.
+- **Stufe „Ultra“ (dein Wunsch von 17:20 Uhr).** Weiche Schatten, Boden-Spiegelungen, Dunst mit Lichtstrahlen, Laufspuren und Schmutz, Lichtschein der Geräte, Hitzeflimmern. Auf deiner RX 6800 bei 2560×1440 braucht das langsamste Bild 8,8 ms im Mittel (rund 110 Bilder je Sekunde, gemessen unter Last im vollen Testlauf). „Automatisch“ wählt Ultra und fällt auf „Hoch“ zurück, falls die 60 nicht gehalten werden.
+- **Große Farmen.** 3.000 Miner im Fjord brauchten vorher 40,9 ms je Bild, jetzt 2 bis 8 ms.
+
+### Geprüft (19:20 Uhr)
+
+- Voller Browser-Lauf auf der Grafikkarte: **alle 262 Szenarien grün.**
+- **350 Node-Tests grün**, 4 bewusst übersprungen (gehören zur zurückgenommenen Tagesabrechnung, siehe unten).
+- Balance-Langlauf bis 2016: Endvermögen exakt wie vor der Grafik-Runde (913.518 $ und 938.717 $), keine schweren Funde.
+- Desktop-Fassung (Electron) startet ohne Fehler.
+
+### Was installiert wurde
+
+- `bpy` 5.3.1 (Blender als Python-Modul, PyPI) in `tools/blender/.venv`, dazu Python 3.13 über uv.
+- `mcp-for-blender` 2.5.2 (PyPI), eingetragen in `.mcp.json`.
+- Die Electron-Programmdatei wurde beim Desktop-Test nachgeladen (das Paket stand schon in `package.json`).
+- Blender 5.3.1 über winget wartet weiter auf deine Bestätigung der Windows-Rückfrage.
+- Nach deiner Nachricht von 17:20 Uhr habe ich nichts Neues installiert: Ein „100-mal schnelleres“ Blender habe ich nicht gefunden, hier läuft schon die neueste Fassung.
+
+### Was offen ist
+
+1. Die vier Fragen zum Umfang unter „Offene Fragen“.
+2. Blender bestätigen und das MCP-Add-on einschalten (siehe „Das brauche ich von dir“).
+3. Zurückgenommene Korrektur der Tagesabrechnung: stillstehende Geräte bekommen am Ereignistag noch Ertrag. Die Korrektur verschiebt die Balance um 7 bis 17 %, deshalb entscheidest du.
+4. Der Ton ist nur per Test geprüft, nicht angehört. Die Bildrate ist per Skript gemessen, nicht von Hand im Spiel.
+5. Das Shop-Fenster beginnt bei jeder Auflösung erst im unteren Bildteil und schneidet die zweite Kartenreihe an (man scrollt). Oben bleibt Platz frei. Nicht geändert. (Das durchsichtige Shop-Bild von vorhin war nur mitten in der Einblendung aufgenommen, danach ist das Fenster deckend.)
+6. Die dritte Runde des kritischen Spielers wurde abgebrochen und nicht wiederholt.
+7. Für die Desktop-Fassung habe ich die Sicherheitsregel für Inhalte (CSP) gelockert, damit der Modell-Entpacker läuft (Commit `84aaea7`). Bitte einmal durchsehen.
+8. Der Keller ist auf Ultra bei Tag kühl und eher dunkel. Das ist Absicht (Stimmung), aber Geschmackssache.
+
 ## Phase 0 – Bestandsaufnahme
 
 **Was ist das Spiel?** HASHWERK ist ein 3D-Krypto-Mining-Tycoon in Ego-Perspektive. Man startet im Oktober 2010 in einer Einzimmerwohnung und baut mit echten Kursen und echter Netz-Schwierigkeit bis zur Fjordhalle (60 MW) auf. Version 0.59.0.
@@ -143,6 +189,7 @@ tools\blender\.venv\Scripts\python.exe tools\blender\build.py --all
 | 42c Sieben weitere Modelle in die Räume stellen (Hofblick, Poster, Ventilator, Automat) | Sol | fertig, geprüft: 20 Browser-Tests grün, Bilder angesehen |
 | 43 Zehn neue Modelle (Gabelstapler, Palettenregal, Fässer, Hof-Fassade u. a.) | Sol | fertig, geprüft: Manifest 100 GLBs, Vorschauen angesehen |
 | 44 Sieben weitere Modelle (Gewerbehof-Panorama, Poster, Deckenventilator u. a.) | Sol | fertig, geprüft: Manifest 107 GLBs, Vorschauen angesehen |
+| 45 Morgenkarte zeigt den wirklich gutgeschriebenen Nacht-Ertrag | Sol | fertig, geprüft: 8 Browser-Tests grün |
 
 **Balance.** Die erste Fassung der neuen Simulation war viel zu hart: Der vorsichtige Test-Spieler kam nie in die Halle und endete mit Schulden. Ursache: Die Planung pausierte PCs wegen Hitze, die das Wärmefeld gar nicht anzeigte. Nach der Korrektur (Brief 01b) liegt der Langlauf wieder auf dem alten Niveau:
 
@@ -195,7 +242,9 @@ Neu auf „Ultra“: weiche Schatten von vier Lampen, Spiegelungen auf den Böde
 
 **Kritischer Spieler, Runde 3.** Gestartet um 17:10 Uhr, durch deine Nachricht um 17:20 Uhr abgebrochen und wegen der Grafik-Runde nicht neu gestartet. Es gibt keinen Bericht.
 
-**Kleiner offener Fund aus der Sim-Prüfung.** Die Morgenkarte nach dem Schlafen liest den Ertrag, bevor die Betriebsstunden der Nacht nachgerechnet sind (`src/ui/ui.js`, `sleepScene`). In einem überlasteten Keller zeigt sie deshalb zu viel an. Nicht behoben.
+**Morgenkarte (19:08 Uhr).** Die Karte nach dem Schlafen las den Ertrag, bevor die Betriebsstunden der Nacht nachgerechnet waren, und zeigte in einem überlasteten Keller rund das Vierfache an. Behoben (Brief 45), neues Szenario `morgenkarte-ertrag`.
+
+**Wackelnder Test `erste-stunde-ui` (19:10 Uhr).** Ursache gefunden: In den ersten acht Sekunden nach dem Laden kam nie der Hinweis „Neue Nachricht am PC“ (die Sperrzeit rechnete ab Null). Im Spiel fiel das kaum auf, im Test je nach Ladezeit. Eine Zeile in `src/ui/ui.js` korrigiert.
 
 ## Offene Fragen
 

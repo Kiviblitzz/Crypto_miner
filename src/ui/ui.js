@@ -883,13 +883,16 @@ export class UI {
     requestAnimationFrame(() => fx.classList.add('in'));
     let n = 0; const tk = setInterval(() => { this.audio?.clockTick?.(); if (++n >= 8) clearInterval(tk); }, 280);
     setTimeout(() => {
-      if (nextDay) g.advanceDay(); s.frac = 0.29; this.w.visFrac = 0.29; g.learned?.('sleep');
+      if (nextDay) g.advanceDay();
+      s.frac = 0.29; this.w.visFrac = 0.29;
+      g.opsStep(s.frac * 24 - s.opsHours, true);
+      g.learned?.('sleep');
       const mined = btc() - b0, day = new Date(s.day * 864e5).toLocaleDateString('de-DE', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
       fx.classList.add('morning'); this.audio?.alarm?.();
       setTimeout(() => {
         fx.classList.add('out'); setTimeout(() => { fx.remove(); this.sleeping = false; }, 900);
         // Tagesbilanz (Morgenkarte) statt flüchtigem Toast – abschaltbar; ohne Inhalt nur der Toast
-        if (!(this.morningOn() && this.morningCard(day, mined))) this.toast(`Guten Morgen – ${esc(day)}${mined >= 0.005 ? ` · nachts geschürft: ₿ ${fmtCoin(mined)}` : ''}`, 'good', 4200);
+        if (!(this.morningOn() && this.morningCard(day, mined))) this.toast(`Guten Morgen – ${esc(day)}${mined >= 0.00001 ? ` · nachts geschürft: ₿ ${fmtCoin(mined)}` : ''}`, 'good', 4200);
       }, 1100);
     }, 2500);
   }
@@ -900,7 +903,7 @@ export class UI {
   psSync(open = false) { for (const f of this.psApply || []) f(open); const box = $('#pause .pause-set'); if (box) box.classList.toggle('empty', ![...box.children].some((c) => c.style.display !== 'none')); } // Kurzschalter in der Pause nachziehen (nach Änderung in den Einstellungen); open: Pause geht gerade auf – nur dann darf ein Schalter auch verschwinden (nie unter der Maus weg)
   morningCard(day, mined) {
     const g = this.g, s = g.s, p1 = g.price('BTC') || 0, p0 = g.price('BTC', s.day - 7) || p1, ch = p0 > 0 ? (p1 / p0 - 1) * 100 : 0, L = [];
-    if (mined > 1e-9) L.push(`Nachts geschürft: <b>₿ ${fmtCoin(mined)}</b>${mined * p1 >= 0.005 ? ` <span class="hc-d">(≈ ${fmtUSD(mined * p1)})</span>` : ''}`);
+    if (mined >= 0.00001) L.push(`Nachts geschürft: <b>₿ ${fmtCoin(mined)}</b>${mined * p1 >= 0.005 ? ` <span class="hc-d">(≈ ${fmtUSD(mined * p1)})</span>` : ''}`);
     if (p1 > 0 && (g.has('market') || !s.flags.tutor)) L.push(`Bitcoin ${fmtUSD(p1)} <span class="${ch >= 0 ? 'pos' : 'neg'}">${ch >= 0 ? '▲' : '▼'} ${fmtNum(Math.abs(ch), 1)} %</span>`);
     const ob = g.owed?.() || 0, dl = (g.nextBillDay?.() ?? s.day + 99) - s.day, est = ob <= 0 && s.flags.miningStarted && dl <= 3 ? g.billEstimate?.() || 0 : 0;
     if (s.parcels?.length) L.push(`Heute: ${s.parcels.length > 1 ? `${s.parcels.length} Pakete` : 'Paket'} vor der Tür`);
@@ -1533,7 +1536,7 @@ export class UI {
   pcMsg() {
     this.w.screensDirty = true; this.dock(); this.keysHint();
     if (this.mk?.where) { this.audio?.message?.(); return; } // Browser am PC offen: Chat zeigt sie gleich, sonst steht die Zahl am Reiter „Nachrichten“ – kein „am PC“-Toast, man sitzt ja davor
-    const now = performance.now(); if (now - (this.pcMsgAt || 0) < 8000) return; this.pcMsgAt = now;
+    const now = performance.now(); if (this.pcMsgAt && now - this.pcMsgAt < 8000) return; this.pcMsgAt = now; // 0 heißt „noch nie“, auch in den ersten acht Sekunden nach dem Laden
     // Jubel geht vor: steht gerade ein Erfolgs-Toast („Dein PC läuft!“, „… × so schnell!“), wartet der Hinweis, bis er weg ist (bei offenem Fenster sieht man nur den letzten Toast)
     const t0 = now, show = () => { if (this.mk?.where) return; if ([...$('#toasts').children].some((e) => e.classList.contains('good')) && performance.now() - t0 < 20000) { setTimeout(show, 500); return; } this.audio?.uhoh?.(); this.toast('Neue Nachricht am PC', 'info', 4200); };
     setTimeout(show, 300); // inzwischen am PC: kein Toast

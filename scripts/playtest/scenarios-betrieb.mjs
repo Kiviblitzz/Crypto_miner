@@ -537,4 +537,39 @@ export const SCENARIOS_BETRIEB = [
       t.check(cool.text === `Einlass ${cool.now} °C ↓ ${cool.target}` && cool.fits, 'Am ausgeschalteten Gerät bleibt der fallende Einlass sichtbar');
     },
   },
+  {
+    name: 'morgenkarte-ertrag', title: 'Morgenkarte zeigt den BTC-Zuwachs nach einer Nacht mit Überlast',
+    async run(t) {
+      await keller(t);
+      const before = await t.hw(() => {
+        const { game: g, ui } = window.__hw, s = g.s;
+        s.mods.push({ key: 'cool', fac: 'keller', mult: 4, until: s.day + 2 });
+        g.refreshOpsSites(['keller'], null);
+        s.frac = 23 / 24; s.opsHours = 23;
+        s.payoutCold = true; // Alte Börsennachrichten aus dem Datumssprung ändern die Gutschrift nicht.
+        ui.setMorning(true);
+        const c = g.summary.keller.circuits[0];
+        const state = { btc: g.coinsHeld('BTC') + g.pendingToday('BTC'), overloaded: c.r > 1.13 && !c.tripped };
+        ui.useProp({ action: 'sleep' });
+        return state;
+      });
+      t.check(before.overloaded, 'Kreis A ist zu Schlafbeginn überlastet und noch eingeschaltet');
+      const card = t.page.locator('#morning');
+      await card.waitFor({ timeout: 10000 });
+      const [amount = ''] = await card.locator('.hc-l').filter({ hasText: 'Nachts geschürft' }).locator('b').allTextContents();
+      const shown = Number(amount.replace('₿', '').replace(/\./g, '').replace(',', '.').trim());
+      const after = await t.hw(() => {
+        const g = window.__hw.game, s = g.s;
+        const hours = s.opsHours;
+        g.opsStep(s.frac * 24 - hours, true);
+        const trip = s.inc.find(e => e.kind === 'breaker' && e.fac === 'keller' && e.ck === 0 && e.day === s.day);
+        return { btc: g.coinsHeld('BTC') + g.pendingToday('BTC'), hours, tripHour: trip?.hour, wakeHour: s.frac * 24 };
+      });
+      const expected = after.btc - before.btc;
+      t.check(after.tripHour > 0 && after.tripHour < after.wakeHour, 'Kreis A fällt zwischen Mitternacht und Aufwachen aus');
+      t.check(Math.abs(after.hours - after.wakeHour) < 1e-9, 'Die Betriebsuhr steht beim Anzeigen der Karte schon auf der Weckzeit');
+      t.check(expected >= 0.00001 && Math.abs(shown - expected) <= expected * 0.01,
+        `Morgenkarte ₿ ${shown}, tatsächlicher Zuwachs ₿ ${expected}`);
+    },
+  },
 ];
