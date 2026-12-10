@@ -1,16 +1,20 @@
 // Aufträge von Leuten (Ruhephasen) – Methoden für Game. Daten und Texte: src/data/auftraege.js
 //
 // s.jobs = { on: [{ id, day (Zusage), until (Frist), n (Serie in Tagen) }], seen: {id: Tag des Angebots}, done: {id: Tag | 'miss' | 'no'},
-//            last: Tag des letzten Angebots, gk: Zähler erledigter Kapitelziele, gDay: Tag, an dem sich daran zuletzt etwas getan hat }
+//            mute: {Absender-ID: Tag, ab dem wieder Angebote kommen}, last: Tag des letzten Angebots,
+//            gk: Zähler erledigter Kapitelziele, gDay: Tag, an dem sich daran zuletzt etwas getan hat }
 // Angebot: ein Ereignis je Auftrag (auftrag_<id>, chain – kommt nur über jobsDay) mit „Machen“ / „Keine Zeit“. Ablehnen kostet nichts.
-// Geprüft wird am Tagesende (jobsDay). Erfüllt: Belohnung + kurze Nachricht. Frist vorbei: freundliche Nachricht, keine Strafe.
+// Geprüft wird am Tagesende (jobsDay). Erfüllt: Belohnung + kurze Nachricht. Frist vorbei: 60 Tage keine Aufträge von der Person.
 // Ohne Zufall: welcher Auftrag kommt, hängt nur vom Spielstand ab (Bots und Tests bleiben vergleichbar).
 import { JOBS, JOB, JOB_QUIET, JOB_GAP, JOB_MAX, JOB_EXPIRE } from '../data/auftraege.js';
 import { CHAPTERS, FACILITY } from '../data/world.js';
 import { PLACEABLE, PART, FIRST_ASIC_DAY } from '../data/hardware.js';
 import { toDay } from '../data/history.js';
+import { T } from '../i18n/index.js';
 import { hourOffset } from './thermik.js';
+import { needsCleaning } from './zustand.js';
 
+const JOB_MUTE_DAYS = 60;
 const REL_NAME = { papa: 'Papa', mama: 'Mama', opa: 'Opa', deniz: 'Deniz' };
 const nf = (d) => new Intl.NumberFormat('de-DE', { maximumFractionDigits: d, minimumFractionDigits: 0 });
 const usd = (v) => `${nf(0).format(Math.round(v))} $`;
@@ -33,16 +37,16 @@ export const JOB_EVENTS = JOBS.map((j) => ({
   id: jobEventId(j.id), chain: true, job: j.id, logId: 'job:' + j.id, weight: 1, from: j.from, title: j.title, expire: JOB_EXPIRE, fallback: 1,
   text: `${j.ask}<br/><br/>Auftrag: <b>${j.goal}</b> · ${j.days} Tage Zeit`,
   choices: [
-    { label: 'Machen', hint: `Belohnung: ${jobRewardText(j.reward)}`, fx: (g) => ({ do: () => g.jobAccept(j.id), log: `Auftrag von ${j.from}: ${j.title}` }), reply: `<b>${j.from}:</b> ${j.yes}` },
+    { label: 'Machen', hint: () => T`Belohnung: ${jobRewardText(j.reward)} · Geplatzt: 2 Monate Funkstille`, fx: (g) => ({ do: () => g.jobAccept(j.id), log: `Auftrag von ${j.from}: ${j.title}` }), reply: `<b>${j.from}:</b> ${j.yes}` },
     { label: 'Keine Zeit', hint: 'Kostet nichts', noLog: true, fx: (g) => ({ do: () => g.jobDecline(j.id) }), reply: `<b>${j.from}:</b> ${j.no}` },
   ],
 }));
 
-export function jobsEmpty(day = 0) { return { on: [], seen: {}, done: {}, last: day, gk: -1, gDay: day }; }
+export function jobsEmpty(day = 0) { return { on: [], seen: {}, done: {}, mute: {}, last: day, gk: -1, gDay: day }; }
 // Alte Spielstände (ohne s.jobs) und kaputte Einträge
 export function migrateJobs(s) {
   const J = s.jobs && typeof s.jobs === 'object' ? s.jobs : (s.jobs = jobsEmpty(s.day || 0));
-  J.on = (Array.isArray(J.on) ? J.on : []).filter((a) => a && JOB[a.id]); J.seen ||= {}; J.done ||= {};
+  J.on = (Array.isArray(J.on) ? J.on : []).filter((a) => a && JOB[a.id]); J.seen ||= {}; J.done ||= {}; J.mute ||= {};
   if (!Number.isFinite(J.last)) J.last = s.day || 0; if (!Number.isFinite(J.gDay)) J.gDay = s.day || 0; if (!Number.isFinite(J.gk)) J.gk = -1;
   for (const a of J.on) { a.n = +a.n || 0; a.day = +a.day || s.day || 0; a.until = +a.until || (a.day + JOB[a.id].days); }
 }
@@ -66,7 +70,7 @@ export const JOB_METHODS = {
     for (const id of this.liveSites()) { const sm = this.summary?.[id]; if (sm && !sm.tripped) elec += Math.max(0, (sm.watt / 1000) * 24 - this.solarKwh(id)) * sm.elec; }
     return rev > 0.01 ? elec / rev : Infinity;
   },
-  // Serien-Bedingung für heute (noTrip, cool, intact) – true: der Tag zählt
+  // Serien-Bedingung für heute (noTrip, cool, intact, load) – true: der Tag zählt
   jobDayOk(j) {
     const s = this.s, sites = this.jobSites(j); if (!sites.length) return false;
     const day = s.day - (this.advancing ? 1 : 0);
@@ -79,13 +83,25 @@ export const JOB_METHODS = {
       return Math.max(sm.tMax, now, record(id)?.tMax ?? -Infinity) <= j.arg;
     });
     if (j.kind === 'intact') return sites.every((id) => !record(id)?.broken && s.fac[id].lastFailure !== day && this.fleetIntact([id]));
+    if (j.kind === 'load') return sites.every((id) => {
+      const sm = this.summary?.[id];
+      return sm?.circuits?.length > 0 && !sm.tripped && !record(id)?.trip && sm.circuits.every((c) => c.r <= 1 && !c.tripped);
+    });
     return false;
   },
   // Stand eines Auftrags: [jetzt, Ziel, Text]. a: aktiver Eintrag (Serien), sonst Stand ohne Serie
   jobMeasure(j, a = null) {
     const s = this.s, sites = this.jobSites(j), n = j.n;
     switch (j.kind) {
-      case 'noTrip': case 'cool': case 'intact': { const k = a?.n || 0; return [k, n, `${k}/${n} Tage`]; }
+      case 'noTrip': case 'cool': case 'intact': case 'load': { const k = a?.n || 0; return [k, n, `${k}/${n} Tage`]; }
+      case 'clean': {
+        const ok = sites.length > 0 && sites.every((id) => !this.facObjects(id).some((o) => needsCleaning(o)));
+        return [Number(ok), 1, ok ? T`Entstaubt` : T`Noch Staub`];
+      }
+      case 'fit': {
+        const ok = this.fleetIntact(sites, j.arg);
+        return [Number(ok), 1, ok ? T`In Schuss` : T`Pflege fällig`];
+      }
       case 'hash': { const h = sites.reduce((x, id) => x + this.jobSiteHash(id, j.arg || 'sha256'), 0); return [h, n, `${hashTxt(h)} / ${hashTxt(n)}`]; }
       case 'power': { const id = sites[0], P = id && FACILITY[id].power; const cur = id ? s.fac[id].power || 0 : 0; return [cur, n, P ? `${kwTxt(P[cur].kw)} / ${kwTxt(P[Math.min(n, P.length - 1)].kw)}` : '–']; }
       case 'rigGpu': { let k = 0; for (const id of sites) for (const o of s.fac[id]?.objects || []) if (o.parts && PLACEABLE[o.type]?.kind === 'rig' && (o.parts.gpus?.length || 0) >= (j.arg || 1) && this.pcRuns(o)) k++; return [k, n, `${k}/${n} ${j.unit || 'Rigs'}`]; }
@@ -111,6 +127,7 @@ export const JOB_METHODS = {
   jobOk(j) {
     const s = this.s, J = s.jobs, c = s.chapter;
     if (J.seen[j.id] || J.done[j.id] || J.on.some((a) => a.id === j.id)) return false;
+    if (s.day < J.mute?.[j.who || j.contact]) return false;
     if (j.ch && (c < j.ch[0] || c > j.ch[1])) return false;
     if (j.site && (!s.unlocked.includes(j.site) || this.siteGone?.(j.site))) return false;
     if (j.when?.from && s.day < toDay(j.when.from)) return false;
@@ -127,7 +144,7 @@ export const JOB_METHODS = {
     const gk = s.chapter * 1000 + Object.keys(s.goals || {}).length; if (gk !== J.gk) { J.gk = gk; J.gDay = day; } // Fortschritt bei den Kapitelzielen
     for (const a of [...J.on]) {
       const j = JOB[a.id]; if (!j) { J.on = J.on.filter((x) => x !== a); continue; }
-      if (j.kind === 'noTrip' || j.kind === 'cool' || j.kind === 'intact') a.n = this.jobDayOk(j) ? (a.n || 0) + 1 : 0;
+      if (j.kind === 'noTrip' || j.kind === 'cool' || j.kind === 'intact' || j.kind === 'load') a.n = this.jobDayOk(j) ? (a.n || 0) + 1 : 0;
       if (this.jobProgress(j, a) >= 1) this.jobFinish(a, true);
       else if (day >= a.until) this.jobFinish(a, false);
     }
@@ -148,7 +165,11 @@ export const JOB_METHODS = {
       this.pushMsg({ from: j.from, text: j.done });
       this.toast(`Auftrag erledigt: ${j.title} · ${jobRewardText(r)}`, 'good', 6000);
       this.logStory('job:' + j.id, `Auftrag erledigt: ${j.title}`);
-    } else this.pushMsg({ from: j.from, text: j.miss });
+    } else {
+      (J.mute ||= {})[j.who || j.contact] = s.day + JOB_MUTE_DAYS;
+      this.pushMsg({ from: j.from, text: j.miss, quiet: true });
+      this.toast(T`Auftrag geplatzt: ${j.title}. ${j.from} meldet sich erst mal nicht.`, 'info', 6000);
+    }
     this.emit('jobs');
   },
   // ---------- Oberfläche ----------

@@ -9,6 +9,9 @@
 //     noTrip  – n Tage am Stück ohne Sicherungsausfall (site: nur dort, sonst überall)
 //     cool    – n Tage am Stück höchstens arg °C am Standort, während dort etwas schürft
 //     intact  – n Tage am Stück kein kaputtes Gerät am Standort
+//     clean   – kein Gerät am Standort über 15 % Staub (Schwelle von needsCleaning)
+//     fit     – alle Geräte am Standort über arg % Zustand
+//     load    – n Tage am Stück am Tagesende kein Kreis über 100 % und kein Schalter gefallen
 //     hash    – Standort schafft n H/s (arg: Algorithmus, Standard SHA-256)
 //     power   – Stromanschluss am Standort mindestens Stufe n (FACILITY.power)
 //     rigGpu  – n laufende Rigs mit je mindestens arg Grafikkarten (unit: Wort im Fortschritt, Standard „Rigs“)
@@ -18,13 +21,16 @@
 //     elecShare – Stromkosten höchstens n (Anteil) vom Tagesertrag
 //     use     – Standort zu n (Anteil) ausgelastet (wie das Kapitelziel „auslasten“)
 //   reward: { cash, pts (Fähigkeitspunkte), rel }
-//   yes / no: Antwort auf „Machen“ / „Keine Zeit“, done: Nachricht bei Erfolg, miss: Nachricht, wenn die Frist abläuft (keine Strafe)
-import { FIRST_ASIC_DAY } from './hardware.js';
+//   yes / no: Antwort auf „Machen“ / „Keine Zeit“, done: Nachricht bei Erfolg, miss: Nachricht bei Ablauf (60 Tage Funkstille)
+import { FIRST_ASIC_DAY, PLACEABLE } from './hardware.js';
+import { needsCleaning } from '../sim/zustand.js';
 
 export const JOB_QUIET = 40; // so viele Tage ohne neues Kapitelziel gelten als ruhige Phase
 export const JOB_GAP = 30; // frühestens so viele Tage nach dem letzten Angebot kommt das nächste
 export const JOB_MAX = 2; // höchstens so viele Aufträge gleichzeitig
 export const JOB_EXPIRE = 10; // so lange wartet eine Anfrage auf Antwort, dann „Keine Zeit“
+
+const dusty = (s, id) => s.fac[id]?.objects.some((o) => needsCleaning(o) && (o.dust >= 0.3 || o.items?.some((it) => it.dust >= 0.3)));
 
 export const JOBS = [
   // ---------- Wohnung ----------
@@ -193,6 +199,85 @@ export const JOBS = [
     goal: 'Fjordhalle auf 100 PH/s', kind: 'hash', n: 100e15, days: 120, reward: { cash: 250000, pts: 2 },
     yes: 'Tack! Ich komme dann persönlich vorbei.', no: 'Gut, vielleicht später.',
     done: 'Hundert Petahash! Ich war da, es war laut und kalt und wunderschön. Ihre Prämie ist überwiesen.', miss: 'Die Liste ist erschienen, aber das nächste Jahr kommt bestimmt.',
+  },
+  // ---------- Betrieb ----------
+  {
+    id: 'opa_staub', from: 'Opa Heinz', who: 'opa', title: 'Opas Staubtest', ch: [0, 1], site: 'kinder', cond: (s) => dusty(s, 'kinder'),
+    ask: '„Junge, dein Rechner klingt wie mein alter Staubsauger. Mach den sauber, bevor er abraucht.“',
+    goal: 'Alle PCs in der Wohnung entstauben', kind: 'clean', days: 14, reward: { pts: 1, rel: { opa: 1 } },
+    yes: 'Zieh vorher den Stecker, Junge.', no: 'Dann hör wenigstens hin, wenn er lauter wird.',
+    done: 'Jetzt hör ich wieder die Wanduhr.', miss: 'Der klingt ja immer noch wie meiner.',
+  },
+  {
+    id: 'deniz_keller30', from: 'Deniz', who: 'deniz', title: 'Kühler Keller', ch: [1, 1], site: 'keller', cond: (s) => (s.fac.keller?.temp || 0) >= 29,
+    ask: '„Im Keller kann man Eier braten. Eine Woche bei höchstens 30 Grad, dann schlepp ich die nächste Kiste runter.“',
+    goal: '7 Tage Keller bei höchstens 30 °C', kind: 'cool', n: 7, arg: 30, days: 30, reward: { pts: 1, rel: { deniz: 1 } },
+    yes: 'Ich stell die Kiste schon mal an die Kellertür.', no: 'Dann bleibt die Kiste oben.',
+    done: 'Endlich Kellerwetter, ich hol die Kiste.', miss: 'Die Kiste bleibt lieber oben im Kühlen.',
+  },
+  {
+    id: 'papa_kreis', from: 'Papa', who: 'papa', title: 'Kreise im Griff', ch: [1, 2], site: 'keller',
+    ask: '„Opa sagt, dein Keller läuft am Anschlag. Zwei Wochen kein Kreis über 100 Prozent, dann bin ich beruhigt.“',
+    goal: '14 Tage kein Kreis über 100 %', kind: 'load', n: 14, days: 35, reward: { cash: 200, rel: { papa: 1 } },
+    yes: 'Gut, Kind, dann lass ich dich machen.', no: 'Pass trotzdem auf die Leitungen auf.',
+    done: 'Die Leitungen halten, das beruhigt mich.', miss: 'Der Keller macht mir noch Sorgen.',
+  },
+  {
+    id: 'mama_waesche', from: 'Mama', who: 'mama', title: 'Graue Wäsche', ch: [1, 2], site: 'keller', cond: (s) => dusty(s, 'keller'),
+    ask: '„Ich hab unten Wäsche aufgehängt. Die ist jetzt grau. Putz mal deine Rechner!“',
+    goal: 'Alle Geräte im Keller entstauben', kind: 'clean', days: 21, reward: { cash: 150, rel: { mama: 1 } },
+    yes: 'Danke, Schatz, ich lass dir das Fenster auf.', no: 'Dann trockne ich die Wäsche eben oben.',
+    done: 'Jetzt kann ich sogar die weißen Laken wieder unten aufhängen.', miss: 'Die Laken bleiben vorerst oben.',
+  },
+  {
+    id: 'papa_pflege', from: 'Papa', who: 'papa', title: 'Werkzeug in Schuss', ch: [2, 2], site: 'werkstatt',
+    cond: (s) => s.fac.werkstatt?.objects.some((o) => o.hp < 70 && (o.items ? o.items.length : ['rig', 'device'].includes(PLACEABLE[o.type]?.kind))),
+    ask: '„Bei mir im Laden wird Werkzeug gepflegt. Bring alle Kisten auf über 70 Prozent.“',
+    goal: 'Alle Geräte in der Werkstatt über 70 % Zustand', kind: 'fit', n: 1, arg: 70, days: 45, reward: { cash: 500, rel: { papa: 1 } },
+    yes: 'Das Werkzeug liegt in der oberen Schublade.', no: 'Dann hör hin, wenn einer der Lüfter schleift.',
+    done: 'So ordentlich läuft’s bei mir im Laden auch.', miss: 'Ein paar Kisten brauchen noch deine Hand.',
+  },
+  {
+    id: 'jonas_warmgang', from: 'Jonas', contact: 'jonas', title: 'Wette im Warmgang', ch: [2, 3], site: 'werkstatt',
+    ask: '„Wette: Du kriegst keinen Warmgang hin. Zwei Wochen bei höchstens 30 Grad, und ich zahl.“',
+    goal: '14 Tage Werkstatt bei höchstens 30 °C', kind: 'cool', n: 14, arg: 30, days: 40, reward: { cash: 400, pts: 1 },
+    yes: 'Moin, ich leg das Geld schon mal auf die Werkbank.', no: 'Dann bleibt die Wette fürs nächste Mal.',
+    done: 'Sauber, die Kohle schick ich dir rüber.', miss: 'Knapp, aber mein Geld bleibt in der Werkbank.',
+  },
+  {
+    id: 'opa_kreise', from: 'Opa Heinz', who: 'opa', title: 'Last gut verteilt', ch: [3, 3], site: 'halle',
+    ask: '„Mindestens acht Kreise hat die Halle. Verteil die Last ordentlich: ein Monat kein Kreis über 100 Prozent.“',
+    goal: '30 Tage kein Kreis über 100 %', kind: 'load', n: 30, days: 60, reward: { pts: 1, rel: { opa: 1 } },
+    yes: 'Pack dir einen Zettel für die Kreise an den Kasten.', no: 'Dann behalt den Kasten im Auge, Junge.',
+    done: 'So ruhig hab ich noch keinen Kasten gehört.', miss: 'Beim Verteilen ist noch Luft nach oben.',
+  },
+  {
+    id: 'deniz_putztag', from: 'Deniz', who: 'deniz', title: 'Putztag im Rack', ch: [3, 4], site: 'halle', cond: (s) => dusty(s, 'halle'),
+    ask: '„Ich hab mit dem Finger ‚Putz mich‘ auf Rack 3 geschrieben. Man kann es lesen.“',
+    goal: 'Alle Geräte in der Halle entstauben', kind: 'clean', days: 21, reward: { pts: 1, rel: { deniz: 1 } },
+    yes: 'Ich hol schon mal einen Lappen.', no: 'Dann lass ich die Schrift noch stehen.',
+    done: 'Jetzt kann man sogar die Seriennummern lesen.', miss: 'Auf dem nächsten Rack ist auch noch Platz zum Schreiben.',
+  },
+  {
+    id: 'lq_besuch', from: 'Herr Lindqvist', contact: 'lindqvist', title: 'Besuch aus Schweden', ch: [3, 4], site: 'halle',
+    ask: '„God dag! Nächsten Monat bringe ich einen Kunden mit. Bitte alles in gutem Zustand, ja?“',
+    goal: 'Alle Geräte in der Halle über 80 % Zustand', kind: 'fit', n: 1, arg: 80, days: 30, reward: { cash: 4000, pts: 1 },
+    yes: 'Tack, ich trage den Besuch ein.', no: 'Gut, dann verschiebe ich den Termin.',
+    done: 'Mein Kunde war sehr angetan von Ihrer Halle.', miss: 'Mein Kunde hat inzwischen einen anderen Termin.',
+  },
+  {
+    id: 'deniz_prospekt', from: 'Deniz', who: 'deniz', title: 'Wie im Prospekt', ch: [4, 5], site: 'rz',
+    ask: '„Im Rechenzentrum soll’s aussehen wie im Prospekt. Alles über 90 Prozent, schaffst du das?“',
+    goal: 'Alle Geräte im RZ über 90 % Zustand', kind: 'fit', n: 1, arg: 90, days: 45, reward: { pts: 1, rel: { deniz: 1 } },
+    yes: 'Ich lad schon mal den Kameraakku.', no: 'Okay, dann bleibt die Kamera zu Hause.',
+    done: 'Die Fotos hängen jetzt bei mir am Schreibtisch.', miss: 'Dann machen wir die Fotos ein andermal.',
+  },
+  {
+    id: 'opa_fjord', from: 'Opa Heinz', who: 'opa', title: 'Schalter am Fjord', ch: [5, 6], site: 'fjord',
+    ask: '„Zwölf Kreise und ein Wasserfall. Ein Monat ohne Kreis über 100 Prozent, dann komm ich gucken.“',
+    goal: '30 Tage kein Kreis über 100 %', kind: 'load', n: 30, days: 60, reward: { pts: 1, rel: { opa: 1 } },
+    yes: 'Ich such schon mal meine dicke Jacke.', no: 'Dann guck ich mir den Wasserfall auf Fotos an.',
+    done: 'Jetzt will ich den Wasserfall auch mal hören, Junge.', miss: 'Der Wasserfall läuft uns ja nicht weg, Junge.',
   },
 ];
 export const JOB = Object.fromEntries(JOBS.map((j) => [j.id, j]));
