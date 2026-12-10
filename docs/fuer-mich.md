@@ -79,6 +79,8 @@ git merge --ff-only umbau-b
 
 Das Bild ist nach unten gescrollt, damit der Verlauf zu sehen ist. Der Handelsverlauf schreibt nur mit. Bargeld, Gebühren und Erträge sind unverändert (eigener Node-Test `test/boerse-verlauf.test.mjs`). Der tägliche Auto-Verkauf steht nicht im Verlauf, sonst liefe er voll.
 
+**Geprüft (21:03 Uhr, Commit `7a8991c`).** 354 Node-Tests grün, 4 übersprungen (dieselben wie vorher). Voller Browser-Lauf auf der Grafikkarte: 262 von 264 Szenarien grün. Rot waren `daten-r3-gruenderkredit` und `glb-budget` (Zeitüberschreitung); beide sind einzeln wiederholt grün. Während des vollen Laufs lief zeitweise der Balance-Langlauf mit und hat den Rechner ausgebremst, das ist die wahrscheinliche Ursache, belegt ist sie nicht. Den Langlauf habe ich abgebrochen, er ist für diesen Stand also **nicht** gelaufen. Im Spiel selbst angesehen habe ich nur das Bild oben.
+
 **Sichtung für die große Überarbeitung.** Vier Helfer haben Shop, Baum, Börse und Aufträge im Code gesichtet. Die wichtigsten Schwächen, falls du das fortsetzen willst:
 
 - **Shop und PC-Bau:** Der Konfigurator wählt schon das Beste vor, es gibt keine echte Entscheidung. Der Gebrauchtmarkt ist eine Liste ohne Ansehen oder Handeln. Herr Lindqvist ist als Großhändler angekündigt; ob seine Sammelangebote im Shop auftauchen, konnte der Helfer nicht finden.
