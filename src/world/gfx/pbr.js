@@ -41,6 +41,7 @@ const relief = {
   wood(u,v,n,f) { return 0.48 + 0.16*wave(v*38 + n*1.6) + 0.12*f - (edge(v*6)<0.025 || edge(u*2 + Math.floor(v*6)*0.5)<0.007 ? 0.6 : 0); },
   laminate(u,v,n,f) { return 0.62 + 0.08*wave(v*52 + n) + 0.07*f - (edge(v*8)<0.018 || edge(u*2 + Math.floor(v*8)*0.5)<0.005 ? 0.42 : 0); },
   concrete(u,v,n,f) { return 0.37 + 0.12*n + 0.18*f - Math.max(0,0.27-f)*0.46; },
+  fineConcrete(u,v,n,f) { return .44 + .10*f - Math.max(0,.27-f)*.32; },
   epoxy(u,v,n,f) { return 0.51 + 0.13*n + 0.07*f - (Math.min(edge(u),edge(v))<0.005 ? 0.25 : 0); },
   tiles(u,v,n,f) { return Math.min(edge(u),edge(v))<0.016 ? 0.11+0.12*f : 0.64+0.03*n; },
   plaster(u,v,n,f) { return 0.30 + 0.04*n + 0.30*f*f; },
@@ -67,7 +68,7 @@ export function surfacePixels(kind, size) {
     (.88 + .24 * random()) * ([3, 14, 28].includes(i) ? .73 : 1));
   const smooth = ['alu','steel','painted','plastic','gloss'].includes(kind);
   for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
-    const u = (x+0.5)/size, v = (y+0.5)/size, n = broad(u,v), f = fine(u,v);
+    const u = (x+0.5)/size, v = (y+0.5)/size, n = kind === 'fineConcrete' ? .5 : broad(u,v), f = fine(u,v);
     const p = y*size+x, i = p*4, h = height[p] = pattern(u,v,n,f);
     const value = Math.min(255, Math.max(34, 178 + h*82 + (n-0.5)*22 + (f-0.5)*12));
     // Raufaser hat fast einfarbigen Anstrich. Das Streiflicht zeichnet die Körnung.
@@ -76,9 +77,9 @@ export function surfacePixels(kind, size) {
     if (bricks) {
       const row = Math.floor(v*8), col = Math.floor(u*4 + row*.5) % 4;
       const light = bricks[row*4+col] * (.96 + .08*f);
-      if (h < .22) { color[i] = 185; color[i+1] = 178; color[i+2] = 166; }
+      if (h < .22) { color[i] = 107; color[i+1] = 101; color[i+2] = 93; }
       else {
-        color[i] = 170*light; color[i+1] = 104*light; color[i+2] = 77*light;
+        color[i] = 142*light; color[i+1] = 91*light; color[i+2] = 80*light;
       }
     }
     roughness[i] = shade;
@@ -90,7 +91,7 @@ export function surfacePixels(kind, size) {
 
 let quality = 'low';
 const families = new Map(), tiles = new Map();
-const roomSurfaces = new Set(['wood','laminate','epoxy','concrete','brick','plaster','corrugated']);
+const roomSurfaces = new Set(['wood','laminate','epoxy','concrete','fineConcrete','brick','plaster','corrugated']);
 function resolution(kind) {
   if (quality === 'low') return roomSurfaces.has(kind) ? 256 : 128;
   if (quality === 'high' && ['wood','laminate','brick'].includes(kind)) return 1024;

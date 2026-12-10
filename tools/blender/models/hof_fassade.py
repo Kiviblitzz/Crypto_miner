@@ -10,7 +10,7 @@ from lib import material, mesh
 from lib.export import ROOT
 
 NAME = "hof_fassade"
-NACHTFENSTER = {(0, 0), (0, 1), (0, 2), (1, 2)}
+NACHTFENSTER = {(0, 0): .62, (0, 1): .90, (0, 2): .72, (1, 2): .52}
 
 
 def linear(rgb):
@@ -21,7 +21,7 @@ def linear(rgb):
 class Hof:
     def __init__(self):
         self.punkte, self.flaechen, self.farben = [], [], []
-        self.glatt, self.leuchtflaechen = [], set()
+        self.glatt, self.leuchtflaechen = [], {}
 
     def teil(self, punkte, flaechen, farbe, *, glatt=False):
         start = len(self.punkte)
@@ -39,9 +39,9 @@ class Hof:
                    for k in (0, 1) for i, j in ((-1, -1), (1, -1), (1, 1), (-1, 1))],
                   wand, farbe)
 
-    def schild(self, x, y, z, breite, hoehe, farbe, *, leuchtet=False):
-        if leuchtet:
-            self.leuchtflaechen.add(len(self.flaechen))
+    def schild(self, x, y, z, breite, hoehe, farbe, *, licht=None):
+        if licht:
+            self.leuchtflaechen[len(self.flaechen)] = licht
         self.teil([(x+i*breite/2, y, z+j*hoehe)
                    for i, j in ((-1, 0), (1, 0), (1, 1), (-1, 1))], [(0, 1, 2, 3)], farbe)
 
@@ -86,9 +86,9 @@ class Hof:
         if self.leuchtflaechen:
             maske = obj.data.uv_layers.new(name="Nachtmaske", do_init=False)
             for flaeche in obj.data.polygons:
-                u = .75 if flaeche.index in self.leuchtflaechen else .25
-                for loop in flaeche.loop_indices:
-                    maske.uv[loop].vector = (u, .5)
+                licht = self.leuchtflaechen.get(flaeche.index)
+                for i, loop in enumerate(flaeche.loop_indices):
+                    maske.uv[loop].vector = (.25 + .5 * licht[i] if licht else .25, .5)
         return obj
 
 
@@ -120,13 +120,17 @@ def fenster(hof, x, z, stock, nummer, lod):
     hof.schild(x, .561, z, 1.12, 1.48, 0x878079)
     hof.schild(x, .546, z+.049, 1.010, 1.37, 0xDED9CB)
     farbe = (0x525D61, 0x555E65, 0x796C59, 0x515555, 0x657077)[(stock*3+nummer) % 5]
-    hof.schild(x, .537, z+.107, .907, 1.25, farbe, leuchtet=(stock, nummer) in NACHTFENSTER)
+    staerke = NACHTFENSTER.get((stock, nummer))
+    licht = tuple(staerke*k for k in (.42, .64, 1, .70)) if staerke else None
+    hof.schild(x, .537, z+.107, .907, 1.25, farbe, licht=licht)
     hof.schild(x, .531, z+.134, .048, 1.254, 0xD4D0C2)
     if lod < 2:
         hof.mauer(x, .467, z-.083, 1.33, .244, .084, 0xA39A8B)
         hof.schild(x, .530, z+.996, .923, .039, 0xD4D0C2)
         if (stock+nummer) % 3 == 1:
             hof.schild(x+.245, .534, z+.896, .390, .442 if lod == 0 else .30, 0xA39A86)
+    elif staerke:
+        hof.schild(x, .530, z+.996, .923, .039, 0xD4D0C2)
     else:
         hof.schild(x, .522, z-.082, 1.33, .082, 0xA39A8B)
     if lod == 0:
@@ -190,7 +194,7 @@ def laterne(hof, lod):
         hof.schild(x, .405, 2.954, .14, .15, 0x46433D)
     hof.mauer(x, .361, 2.92, .32, .29, .075, 0x3B3B36)
     hof.mauer(x, .361, 2.53, .24, .24, .064, 0x3B3B36)
-    hof.schild(x, .242, 2.594, .218, .326, 0xA89670, leuchtet=True)
+    hof.schild(x, .242, 2.594, .218, .326, 0xA89670, licht=(.78, .78, 1, 1))
     for k in (-1, 1):
         hof.schild(x+k*.114, .239, 2.58, .022, .35, 0x3B3B36)
     if lod == 0:

@@ -20,6 +20,7 @@ export const TEX = {
   wood: (rep) => surface('wood', rep, 0x97683f),
   laminate: (rep) => surface('laminate', rep, 0xc3a17c),
   concrete: (rep, tint = 140) => surface('concrete', rep, tint * 0x010101),
+  fineConcrete: (rep, tint) => surface('fineConcrete', rep, tint * 0x010101),
   epoxy: (rep) => surface('epoxy', rep, 0x969da4),
   tiles: (rep) => surface('tiles', rep, 0xbfc6cf),
   perfTile: (rep) => surface('perforated', rep, 0xbfc6cf),
@@ -74,18 +75,20 @@ const originalMaps = new WeakMap(), bakedSurfaces = new Map();
 let glow;
 export function fairyGlow() {
   if (!glow) {
-    const map = canvasTex('fairyGlow', 512, 96, (ctx, w, h) => {
+    const map = canvasTex('fairyGlow', 512, 64, (ctx, w, h) => {
       for (let i = 0; i <= 28; i++) {
-        const t = i / 28, x = (w - 40)*t + 20, y = 31 + 24*Math.sin(t*3*Math.PI)**2;
-        const gradient = ctx.createRadialGradient(x, y, 0, x, y, 30);
-        gradient.addColorStop(0, 'rgba(255,255,255,.82)');
+        const t = i / 28, x = w * (.21 + 3.3*t) / 3.72;
+        const y = h * (.202 + .12*Math.sin(t*3*Math.PI)**2) / .46;
+        const gradient = ctx.createRadialGradient(x, y, 0, x, y, 19);
+        gradient.addColorStop(0, 'white');
+        gradient.addColorStop(.38, 'rgba(255,255,255,.57)');
         gradient.addColorStop(1, 'rgba(255,255,255,0)');
-        ctx.fillStyle = gradient; ctx.fillRect(x-30, y-30, 60, 60);
+        ctx.fillStyle = gradient; ctx.fillRect(x-19, y-19, 38, 38);
       }
     });
     map.wrapS = map.wrapT = THREE.ClampToEdgeWrapping;
-    glow = new THREE.MeshBasicMaterial({ name: 'Lichterkettenschein', map, color: 0xffb060,
-      opacity: .25, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+    glow = new THREE.MeshBasicMaterial({ name: 'Lichterkettenschein', map, color: 0xffa354,
+      opacity: .04, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
     glow.userData.shared = true;
     glow.visible = surfaceQuality === 'high' || surfaceQuality === 'ultra';
   }
@@ -94,20 +97,25 @@ export function fairyGlow() {
 let surfaceQuality = 'low';
 function configureSurface(m, type) {
   // Die 25-cm-Ränder stecken stufenunabhängig in den Wandfarben.
-  if (type === 'WALL' && m.vertexColors) return;
-  const flag = 'HW_' + type;
+  if ((type === 'WALL' && m.vertexColors) || m.name === 'ceilBase') return;
   if (!originalMaps.has(m)) originalMaps.set(m,{ color:m.map,rough:m.roughnessMap });
   const original=originalMaps.get(m);
   m.map=original.color; m.roughnessMap=original.rough;
   const size = m.userData.floorSize;
   if (size) {
-    const key = m.name + '/' + original.rough.id;
+    const key = m.name + '/' + size.join('x') + '/' + original.rough.id;
     if (!bakedSurfaces.has(key)) bakedSurfaces.set(key, {
       rough: bakeFloorPatina(m.name, original.rough, ...size, m.roughness),
     });
     m.roughnessMap = bakedSurfaces.get(key).rough;
     m.defines.HW_FLOOR_PATINA = '';
+    if (type === 'POLISHED') {
+      delete m.defines.HW_POLISHED;
+      delete m.defines.HW_FLOOR;
+      if (!m.roughnessMap.userData.reflective) type = 'FLOOR';
+    }
   }
+  const flag = 'HW_' + type;
   if (surfaceQuality === 'ultra') {
     m.defines[flag] = '';
     m.onBeforeCompile = shader => { detailColor(shader); surfaceShader(shader); };
@@ -127,8 +135,8 @@ export function setSurfaceQuality(q) {
   if (glow) glow.visible = q === 'high' || q === 'ultra';
   for (const {color,ownsColor,rough} of bakedSurfaces.values()) { if (ownsColor) color.dispose(); rough.dispose(); }
   bakedSurfaces.clear();
-  for (const [key,m] of matCache) {
-    const type = roomSurface(key);
+  for (const m of matCache.values()) {
+    const type = roomSurface(m.name);
     if (type) configureSurface(m,type);
   }
 }
@@ -171,11 +179,13 @@ function detailColor(shader) {
      #endif`);
 }
 // Kleine Höhen an harten Oberflächen. Maßstab und Profil der Fugen bleiben im Normalbild erhalten.
-const reliefScale = { plaster:0.07, concrete:0.12, epoxy:0.17, tiles:0.23, brick:0.45, corrugated:0.56,
+const reliefScale = { plaster:0.07, concrete:0.12, fineConcrete:0.12, epoxy:0.17, tiles:0.23, brick:0.45, corrugated:0.56,
   wood:0.25, laminate:0.18, alu:0.06, gloss:0.04, plastic:0.04, steel:0.045, painted:0.06 };
 const roughRange = { plastic: [0.55,0.7], gloss: [0.48,0.54], painted: [0.40,0.50], alu: [0.31,0.4], concrete: [0.93,0.95] };
 export function mat(key, params) {
-  if (matCache.has(key)) return matCache.get(key);
+  // Metergebundene Bodenspuren gehören zur Grundfläche des Raums.
+  const cacheKey = params.floorSize ? key + '/' + params.floorSize.join('x') : key;
+  if (matCache.has(cacheKey)) return matCache.get(cacheKey);
   const { physical, floorSize, ...p } = params, kind = surfaceKind(key, p);
   if (kind) {
     const rep = p.map?.repeat.toArray(), tint = p.map?.userData.tint;
@@ -212,7 +222,7 @@ export function mat(key, params) {
   m.name = key;
   if (floorSize) m.userData.floorSize = floorSize;
   if ((surfaceQuality !== 'low' || floorSize) && roomSurface(key)) configureSurface(m,roomSurface(key));
-  m.userData.shared = true; matCache.set(key, m); return m;
+  m.userData.shared = true; matCache.set(cacheKey, m); return m;
 }
 
 export const M = {

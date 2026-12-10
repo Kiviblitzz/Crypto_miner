@@ -548,14 +548,14 @@ export function buildHouse() {
 }
 
 const hofMats = new Map();
-const hofLichtfarbe = 0xffc98a;
-// Die Nachtkurve erreicht 1,3. Die Maske ergibt auf Glas rund 1,2.
-const hofLichtmaske = 235;
+const hofLichtfarbe = 0xffa346;
+const hofLichtmaske = 160;
 function hofPanoramaMaterial() {
   const mask = new THREE.DataTexture(new Uint8Array([
     0, 0, 0, 255, hofLichtmaske, hofLichtmaske, hofLichtmaske, 255,
   ]), 2, 1);
   mask.channel = 1;
+  mask.minFilter = mask.magFilter = THREE.LinearFilter;
   mask.needsUpdate = true;
   mask.userData.shared = true;
   // rooms.js verwendet dieses Material für alle Detailstufen des GLB.
@@ -588,10 +588,17 @@ export function buildHof(nightMats, nightGround, facade) {
       const mask = ctex('hofFenstermaske', 256, 256, ctx => {
         ctx.fillStyle = '#000';
         ctx.fillRect(0, 0, 256, 256);
-        ctx.fillStyle = `rgb(${hofLichtmaske}, ${hofLichtmaske}, ${hofLichtmaske})`;
-        for (const [x, y] of [[0, 0], [2, 0], [1, 1], [3, 2]]) {
-          ctx.fillRect(22 + x * 58, 30 + y * 74, 15, 44);
-          ctx.fillRect(41 + x * 58, 30 + y * 74, 15, 44);
+        for (const [col, row, licht] of [[0, 0, .62], [2, 0, .90], [1, 1, .72], [3, 2, .52]]) {
+          const x = 22 + col*58, y = 30 + row*74, hell = Math.round(hofLichtmaske * licht);
+          const verlauf = ctx.createLinearGradient(x, y, x + 34, y + 44);
+          verlauf.addColorStop(0, `rgb(${hell},${hell},${hell})`);
+          const dunkel = Math.round(hell * .42);
+          verlauf.addColorStop(1, `rgb(${dunkel},${dunkel},${dunkel})`);
+          ctx.fillStyle = verlauf;
+          for (const dx of [0, 19]) {
+            ctx.fillRect(x+dx, y, 15, 14);
+            ctx.fillRect(x+dx, y+17, 15, 27);
+          }
         }
       }, false);
       for (const [slot, source] of [['map', base.map], ['emissiveMap', mask]]) {

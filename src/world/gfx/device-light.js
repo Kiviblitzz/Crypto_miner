@@ -56,6 +56,7 @@ export class DeviceLights {
   }
   sync(w,sm) {
     if (this.capacity < w.entries.size || !this.spill) this.allocate(w,Math.max(16,2**Math.ceil(Math.log2(w.entries.size || 1))));
+    this.spillMat.visible = w.facId !== 'halle' && w.facId !== 'rz';
     let count = 0;
     for (const [uid,e] of w.entries) {
       const kind = PLACEABLE[e.obj.type]?.kind;

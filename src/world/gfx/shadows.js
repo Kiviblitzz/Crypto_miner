@@ -86,7 +86,7 @@ export function shadowQuality(world) {
   const ceilingScale = hi && world.def?.h <= 3.6 && { bedroom: .8, basement: 1, workshop: 1.25 }[style];
   world.ceilingSpecs = ceilingScale ? (world.facilityLights || [])
     .filter(l => l.kind === 'room' && !l.aim && (l.shadow || l.intensity > 1) && l.pos[1] >= world.def.h - 1.1)
-    .map(l => ({ kind: 'room', pos: [l.pos[0], world.def.h - .42, l.pos[2]], color: l.color,
+    .map(l => ({ kind: 'room', ceilingHalo: true, pos: [l.pos[0], world.def.h - .42, l.pos[2]], color: l.color,
       intensity: l.intensity * ceilingScale, dist: l.dist })) : [];
   world.monitorSpec = ceilingScale ? monitorLightSpec(world) : null;
   // Gleiche zwei Plätze auf beiden Seiten der Haustreppe, auch im verstaubten Keller.

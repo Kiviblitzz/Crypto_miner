@@ -54,8 +54,9 @@ test('Deckenhöfe behalten ihre Lichtplätze bei Kamerawechsel und Stromausfall'
       assert.equal(halos.length, active && factor ? Math.min(count, 3) : 0, id + quality);
       assert.equal(ids.length, (quality === 'ultra' ? 9 : 7) + (active && factor ? (id === 'werkstatt' ? 3 : 2) : 0));
       for (const l of halos) {
-        assert.ok(Math.abs(l.intensity - 3 * factor * 1.35) < 1e-8);
-        assert.equal(l.distance, 7);
+        const night = { kinder: .25, werkstatt: .32 }[id] ?? 1;
+        assert.ok(Math.abs(l.intensity - 3 * factor * 1.35 * night) < 1e-8);
+        assert.equal(l.distance, night < 1 ? 3.5 : 7);
         assert.equal(l.color.getHex(), 0xffddaa);
         assert.equal(l.castShadow, false);
         if (count === 4) assert.notEqual(l.position.x, x ? 1 : 7);
@@ -68,7 +69,7 @@ test('Deckenhöfe behalten ihre Lichtplätze bei Kamerawechsel und Stromausfall'
     }
     assert.equal(w.hemi.groundColor.getHex(), ground);
     w.updateDaylight(23 / 24);
-    assert.equal(w.hemi.intensity, .22);
+    assert.equal(w.hemi.intensity, { kinder: .16, werkstatt: .14, halle: .34 }[id] ?? .22);
   }
 });
 
@@ -77,10 +78,10 @@ test('Monitorschein folgt der gedrehten Bildschirmfläche, Betrieb, Strom und Na
   desk.position.set(3, 0, 7); desk.rotation.y = Math.PI; desk.add(mesh);
   mesh.position.set(.2, 1, 0); w.room.screens.push({ kind: 'pc', mesh });
   shadowQuality(w); assignLamps(w); w.updateDaylight(22 / 24);
-  const light = w.scene.children.find(l => l.isPointLight && l.color.getHex() === 0x9fc4ff);
+  const light = w.scene.children.find(l => l.isPointLight && l.color.getHex() === 0x78aaff);
   assert.ok(light);
-  assert.ok(light.position.distanceTo(new T.Vector3(2.8, 1, 6.88)) < 1e-8);
-  assert.deepEqual([light.intensity, light.distance, light.castShadow], [.5, 1.6, false]);
+  assert.ok(light.position.distanceTo(new T.Vector3(2.8, .93, 6.58)) < 1e-8);
+  assert.deepEqual([light.intensity, light.distance, light.castShadow], [1.15, 1.2, false]);
   w.updateDaylight(.5);
   assert.equal(light.intensity, 0);
   w.game.s.flags.miningStarted = false; w.updateDaylight(22 / 24);
@@ -105,7 +106,7 @@ test('Wohnung und Keller teilen Lichtplätze, große Räume und kleine Stufen ge
     assert.equal(w.roomLights.length, count);
     assert.deepEqual(w.scene.children.filter(l => l.isLight), w.roomLights);
     if (id === 'keller') assert.deepEqual(w.roomLights, house);
-    const active = w.roomLights.filter(l => l.color.getHex() === 0x9fc4ff && l.intensity);
+    const active = w.roomLights.filter(l => l.color.getHex() === 0x78aaff && l.intensity);
     assert.equal(active.length, id === 'kinder' ? 1 : 0);
   }
 });
@@ -163,7 +164,7 @@ test('Der Bildschirm bleibt bei der Titelfahrt rechts von den Knöpfen und im Bi
   }
 });
 
-test('Die einzelne Steigleitung biegt sich vier Zentimeter und endet an einer Blechdose', () => {
+test('Die einzelne Leitung hängt um acht Prozent der Spannweite durch und endet unter der Trasse', () => {
   const w = world('werkstatt'), tray = { x0: .4, x1: 9.6, y: 3.2, z: 2.4 };
   const parts = w.trayRiser([3, .3, 2], .007, [tray]);
   const tube = parts.find(([g]) => g.type === 'TubeGeometry');
@@ -172,7 +173,8 @@ test('Die einzelne Steigleitung biegt sich vier Zentimeter und endet an einer Bl
   assert.equal(p.radius, .007);
   assert.equal(p.tubularSegments, 6);
   const mid = p.path.getPoint(.5);
-  assert.ok(Math.abs(Math.hypot(mid.x - 3, mid.z - 2) - .04) < 1e-6);
+  const chord = p.path.v0.clone().lerp(p.path.v2, .5);
+  assert.ok(Math.abs(mid.distanceTo(chord) / p.path.v0.distanceTo(p.path.v2) - .08) < 1e-6);
   assert.deepEqual([jacket.color.getHex(), jacket.roughness], [0x2b2d30, .6]);
-  assert.ok(parts.some(([g]) => g.parameters.width === .08 && g.parameters.height === .05 && g.parameters.depth === .08));
+  assert.ok(parts.some(([g]) => g.parameters.width === .14 && g.parameters.height === .10 && g.parameters.depth === .12));
 });

@@ -94,12 +94,12 @@ for (const def of FACILITIES) test('Paket B im Raum ' + def.id, () => withRoom(d
 test('Fuge und einzelne dunkle Steine liegen in der Farbkachel', () => {
   const {color} = surfacePixels('brick', 256);
   const rgb = (x,y) => Array.from(color.slice((y*256+x)*4,(y*256+x)*4+3));
-  assert.deepEqual(rgb(40,0), [185,178,166]);
+  assert.deepEqual(rgb(40,0), [107,101,93]);
   const stones = [];
   for (let row=0; row<8; row++) for (let col=0; col<4; col++)
     stones.push(rgb(col*64+(row%2 ? 8 : 32), row*32+16)[0]);
   assert.ok(new Set(stones).size > 12);
-  assert.ok(stones.filter(v => v < 145).length >= 2 && stones.filter(v => v < 145).length <= 4);
+  assert.ok(stones.filter(v => v < 121).length >= 2 && stones.filter(v => v < 121).length <= 4);
 });
 
 test('Werkstattpatina folgt Tor, Werkbank und Wandfuß in Metern', () => {

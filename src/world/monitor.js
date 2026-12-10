@@ -15,9 +15,10 @@ export function monitorLightSpec(world) {
   const mesh = pcScreen(world)?.mesh;
   if (!mesh) return null;
   mesh.updateWorldMatrix(true, false);
-  const pos = new THREE.Vector3(0, 0, 1).transformDirection(mesh.matrixWorld).multiplyScalar(.12)
-    .add(new THREE.Vector3().setFromMatrixPosition(mesh.matrixWorld));
-  return { kind: 'monitor', pos: pos.toArray(), intensity: .5, color: 0x9fc4ff, dist: 1.6 };
+  // Knapp vor der Tischkante erreicht das Licht auch deren senkrechte Vorderseite.
+  const pos = new THREE.Vector3(0, 0, 1).transformDirection(mesh.matrixWorld).multiplyScalar(.42)
+    .add(new THREE.Vector3().setFromMatrixPosition(mesh.matrixWorld)).addScaledVector(UP, -.07);
+  return { kind: 'monitor', pos: pos.toArray(), intensity: 1.15, color: 0x78aaff, dist: 1.2 };
 }
 
 // Zielpose vor dem Bildschirm: er füllt gut 85 % der Höhe unter der Topbar (top: deren Unterkante in px), Blick genau senkrecht

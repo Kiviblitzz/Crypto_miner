@@ -67,6 +67,11 @@ export class FloorReflection {
     this.target.texture.name = 'Bodenspiegelung';
   }
   prepare(room, id) {
+    // Ist selbst die glatteste Gebrauchsspur matt, liest der Boden keine Spiegelkarte.
+    if (room.floor?.material.roughnessMap?.userData.reflective === false) {
+      if (this.roomKey === room.root.uuid) this.roomKey = null;
+      return;
+    }
     if (room.root.visible && this.roomKey !== room.root.uuid && ['kinder','halle','rz','fjord'].includes(id)) {
       const geometry = fixtures(room, id);
       this.parts.forEach((m,i) => { m.geometry.dispose(); m.geometry = geometry[i]; m.visible = !!geometry[i].drawRange.count; });

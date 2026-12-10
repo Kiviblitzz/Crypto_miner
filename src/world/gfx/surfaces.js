@@ -64,6 +64,11 @@ export function bakeFloorPatina(key, source, w, d, roughness) {
   spots.forEach(([x,z,width,depth,delta=.05],i) =>
     stamp(x,z,x,z,width/2,depth/2,.12+.02*(i%5),delta));
   const map = new DataTexture(new Uint8Array(bytes.buffer),n,n);
+  map.userData.reflective = false;
+  for (let i=1; i<bytes.length; i+=4) if (bytes[i] <= 127) {
+    map.userData.reflective = true;
+    break;
+  }
   map.name = key+'-Patina'; map.generateMipmaps = true;
   map.minFilter = LinearMipmapLinearFilter; map.magFilter = LinearFilter;
   map.anisotropy = source.anisotropy; map.userData.shared = true; map.needsUpdate = true;
