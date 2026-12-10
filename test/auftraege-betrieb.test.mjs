@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { JOB } from '../src/data/auftraege.js';
+import { JOB, JOBS } from '../src/data/auftraege.js';
+import { EVENT } from '../src/data/events.js';
 import { Game } from '../src/sim/game.js';
 import { jobEventId, JOB_EVENTS } from '../src/sim/jobs.js';
 
@@ -13,6 +14,55 @@ function setup(chapter = 1) {
 }
 
 function nextDay(g) { g.jobsDay(++g.s.day); }
+
+test('15–40 Aufträge mit eindeutigen IDs, mindestens zwei je Kapitel', () => {
+  assert.ok(JOBS.length >= 15 && JOBS.length <= 40, `${JOBS.length} Aufträge`);
+  assert.equal(new Set(JOBS.map((j) => j.id)).size, JOBS.length);
+  for (const chapter of [0, 1, 2, 3, 4, 5]) {
+    assert.ok(JOBS.filter((j) => j.ch[0] <= chapter && chapter <= j.ch[1]).length >= 2, `Kapitel ${chapter + 1}`);
+  }
+});
+
+test('Alle Aufträge haben Pflichtfelder und eine passende Messung', () => {
+  const senders = ['Papa', 'Mama', 'Opa Heinz', 'Deniz', 'Kemal', 'Jonas', 'Herr Lindqvist'];
+  const g = setup();
+  for (const j of JOBS) {
+    assert.ok(senders.includes(j.from), j.id);
+    for (const field of ['title', 'ask', 'goal', 'yes', 'no', 'done', 'miss']) {
+      assert.ok(j[field], `${j.id}: ${field}`);
+    }
+    assert.match(j.ask, /^„.*“$/, j.id);
+    assert.ok(j.days > 0, `${j.id}: Frist`);
+    assert.ok(j.reward?.cash || j.reward?.pts || j.reward?.rel, `${j.id}: Belohnung`);
+    if (j.kind === 'fit') assert.ok(Number.isFinite(j.arg) && j.arg > 0, `${j.id}: Mindestzustand`);
+    if (j.kind !== 'clean' && j.kind !== 'fit') assert.ok(j.n > 0, `${j.id}: Zielwert`);
+    const [, target, progressText] = g.jobMeasure(j);
+    assert.ok(target > 0 && progressText, `${j.id}: Messung ${j.kind}`);
+  }
+});
+
+test('Alle Auftragsziele haben höchstens sieben Wörter', () => {
+  const tooLong = JOBS.filter((j) => j.goal.split(/\s+/).filter(Boolean).length > 7);
+  assert.deepEqual(tooLong.map((j) => j.goal), []);
+});
+
+test('Alle Aufträge haben zwei Antworten und sämtliche Auftragstexte sind frei von Papierkram', () => {
+  const paper = /Anw[aä]lt|Aufsicht|Prospekt|Formular|Steuerberater|Papierkram|Antrag|Vorkaufsrecht|Behörde|Bußgeld|Whitepaper/;
+  const matches = [];
+  for (const j of JOBS) {
+    const e = EVENT[jobEventId(j.id)];
+    assert.ok(e?.chain, j.id);
+    assert.deepEqual(e.choices.map((c) => c.label), ['Machen', 'Keine Zeit'], j.id);
+    assert.ok(!e.choices[1].cost && !e.choices[1].need, j.id);
+    const texts = [j.from, j.title, j.ask, j.goal, j.yes, j.no, j.done, j.miss, j.unit, e.title, e.text,
+      ...e.choices.flatMap((c) => [c.label, c.hint, c.reply])];
+    for (const value of texts) {
+      const text = String(value ?? '');
+      if (paper.test(text)) matches.push(`${j.id}: ${text}`);
+    }
+  }
+  assert.deepEqual(matches, []);
+});
 
 test('Staubauftrag ab 30 % Staub, erledigt mit höchstens 15 % an allen Geräten', () => {
   const g = setup(), j = JOB.opa_staub;

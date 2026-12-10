@@ -470,11 +470,18 @@ export const SCENARIOS_DATEN = [
     },
   },
   {
-    name: 'sim-auftraege', title: 'Aufträge: 15–25 Stück über alle Kapitel, Angebot nur in ruhigen Phasen („Machen“/„Keine Zeit“), höchstens zwei, Belohnung, Frist ohne Strafe, game.jobs() für die Oberfläche',
+    name: 'sim-auftraege', title: 'Aufträge: 15–40 Stück über alle Kapitel, Angebot nur in ruhigen Phasen („Machen“/„Keine Zeit“), höchstens zwei, Belohnung, nach Fristablauf 60 Tage Funkstille, game.jobs() für die Oberfläche',
     async run(t) {
       const SENDERS = ['Papa', 'Mama', 'Opa Heinz', 'Deniz', 'Kemal', 'Jonas', 'Herr Lindqvist'];
-      t.check(JOBS.length >= 15 && JOBS.length <= 25 && new Set(JOBS.map((j) => j.id)).size === JOBS.length, `${JOBS.length} Aufträge, IDs eindeutig`);
-      const miss = JOBS.filter((j) => !SENDERS.includes(j.from) || !j.title || !/^„.*“$/.test(j.ask) || !j.goal || !(j.days > 0) || !j.kind || !(j.n > 0) || !j.yes || !j.no || !j.done || !j.miss || !(j.reward?.cash || j.reward?.pts || j.reward?.rel)).map((j) => j.id);
+      t.check(JOBS.length >= 15 && JOBS.length <= 40 && new Set(JOBS.map((j) => j.id)).size === JOBS.length, `${JOBS.length} Aufträge, IDs eindeutig`);
+      const gMeasure = prep();
+      const hasMeasurement = (j) => {
+        if (j.kind === 'fit' && !(Number.isFinite(j.arg) && j.arg > 0)) return false;
+        if (j.kind !== 'clean' && j.kind !== 'fit' && !(j.n > 0)) return false; // auch load: Tage in Folge
+        const [, target, progressText] = gMeasure.jobMeasure(j);
+        return target > 0 && !!progressText;
+      };
+      const miss = JOBS.filter((j) => !SENDERS.includes(j.from) || !j.title || !/^„.*“$/.test(j.ask) || !j.goal || !(j.days > 0) || !hasMeasurement(j) || !j.yes || !j.no || !j.done || !j.miss || !(j.reward?.cash || j.reward?.pts || j.reward?.rel)).map((j) => j.id);
       t.check(!miss.length, `Jeder Auftrag: Absender, Anfrage „…“, Ziel, Frist, Messung, Belohnung, Texte (${miss.join(', ') || 'alle'})`);
       const per = [0, 1, 2, 3, 4, 5].map((c) => JOBS.filter((j) => j.ch[0] <= c && c <= j.ch[1]).length);
       t.check(per.every((n) => n >= 2), `Je Kapitel mindestens zwei (${per.join(' · ')})`);
@@ -487,7 +494,7 @@ export const SCENARIOS_DATEN = [
       { const g = quiet(), s = g.s, d0 = s.day, hit = run(g, 70);
         t.check(!!hit && hit.day - d0 >= JOB_GAP - 1, `Angebot in der Ruhephase: ${hit?.e.id} nach ${hit ? hit.day - d0 : '–'} Tagen („${hit?.e.title}“)`);
         if (hit) { const cash = s.cash, rel = JSON.stringify(s.rel), rep = g.chooseEvent(1);
-          t.check(s.cash === cash && JSON.stringify(s.rel) === rel && !g.jobs().length && s.jobs.done[hit.e.job] === 'no' && /^<b>/.test(rep), `„Keine Zeit“ kostet nichts (${rep})`); } }
+          t.check(s.cash === cash && JSON.stringify(s.rel) === rel && !g.jobs().length && s.jobs.done[hit.e.job] === 'no' && !Object.keys(s.jobs.mute).length && /^<b>/.test(rep), `„Keine Zeit“ kostet nichts und führt zu keiner Funkstille (${rep})`); } }
       // Nicht ruhig: Kapitel-1-Ziele offen, gerade Fortschritt → kein Angebot
       { const g = prep(), s = g.s; s.jobs.gDay = s.day; s.jobs.gk = s.chapter * 1000 + Object.keys(s.goals).length; s.jobs.last = s.day - 999; g.jobsDay(s.day);
         t.check(!s.ev.open && !g.jobQuiet(), 'Mitten im Kapitel (offene Ziele, gerade Fortschritt): kein Angebot'); }
@@ -496,13 +503,18 @@ export const SCENARIOS_DATEN = [
         const keys = J[0] ? Object.keys(J[0]).join(',') : '';
         t.check(J.length === 1 && keys === 'id,from,title,goal,progress,progressText,daysLeft,reward', `game.jobs(): ${keys}`);
         const j = J[0] || {}; t.check(typeof j.progress === 'number' && j.progress >= 0 && j.progress <= 1 && typeof j.progressText === 'string' && j.progressText && j.daysLeft === JOBS.find((x) => x.id === j.id)?.days && typeof j.reward === 'string' && j.reward, `Eintrag: ${JSON.stringify(j)}`); }
-      // Erfüllt: Belohnung + Nachricht; Frist vorbei: Nachricht ohne Strafe; höchstens JOB_MAX
+      // Erfüllt: Belohnung + Nachricht; Frist vorbei: 60 Tage Funkstille; höchstens JOB_MAX
       { const g = prep(), s = g.s, toasts = []; g.on('toast', (m) => toasts.push(m)); s.contacts.kemal = { met: s.day, on: s.day, n: 0 };
         const pts0 = s.sk.bonus || 0; g.jobAccept('kemal_reserve'); s.bag.rhd5770 = 4; g.jobsDay(s.day);
         const last = s.messages[s.messages.length - 1];
         t.check(!g.jobs().length && typeof s.jobs.done.kemal_reserve === 'number' && (s.sk.bonus || 0) === pts0 + 1 && last.from === 'Kemal' && toasts.some((x) => /Auftrag erledigt/.test(x)), `Erfüllt: Punkt, Nachricht von Kemal („${last.text}“), Hinweis „${toasts.find((x) => /Auftrag/.test(x))}“`);
-        g.jobAccept('papa_sicherung'); s.jobs.on[0].until = s.day; const cash = s.cash, rel = JSON.stringify(s.rel); g.jobsDay(s.day); const m2 = s.messages[s.messages.length - 1];
-        t.check(s.jobs.done.papa_sicherung === 'miss' && s.cash === cash && JSON.stringify(s.rel) === rel && m2.from === 'Papa', `Frist vorbei: freundlich, keine Strafe („${m2.text}“)`);
+        g.jobAccept('papa_sicherung'); s.jobs.on[0].until = s.day;
+        const cash = s.cash, rel = JSON.stringify(s.rel), pts = s.sk.bonus;
+        g.jobsDay(s.day); const m2 = s.messages[s.messages.length - 1];
+        t.check(s.jobs.done.papa_sicherung === 'miss' && !g.jobs().length && m2.from === 'Papa' &&
+          s.jobs.mute.papa === s.day + 60 && Object.keys(s.jobs.mute).length === 1 &&
+          s.cash === cash && JSON.stringify(s.rel) === rel && s.sk.bonus === pts,
+        `Frist vorbei: 60 Tage Funkstille von Papa, Geld, Beziehungen und Punkte bleiben gleich („${m2.text}“)`);
         const a = ['deniz_drei', 'mama_sauna', 'jonas_vierer'].map((id) => g.jobAccept(id)); t.check(JOB_MAX === 2 && a.join() === 'true,true,false' && g.jobs().length === 2, `Höchstens zwei gleichzeitig (${a.join(', ')})`); }
       // Alter Stand ohne Aufträge lädt
       { const g = prep(), raw = JSON.parse(JSON.stringify(g.s)); delete raw.jobs; const g2 = new Game(), ok = g2.load(JSON.stringify(raw));
