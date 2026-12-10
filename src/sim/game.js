@@ -15,7 +15,7 @@ import { ZUSTAND_METHODS, conditionStage } from './zustand.js';
 import { BETRIEB_METHODS } from './betrieb.js';
 import { STROMKREIS_METHODS } from './stromkreis.js';
 import { HYDRO } from '../data/strom.js';
-import { THERMIK_METHODS, inletCell, intakeMap, placementScore, heatThrottle } from './thermik.js';
+import { THERMIK_METHODS, inletCell, intakeMap, placementScore, heatThrottle, hourOffset, chipTemp } from './thermik.js';
 import { SKILL_METHODS, migrateSkills, skEmpty } from './skills.js'; // Fähigkeiten 2.0: Handgriffe statt Prozent-Boni
 import { XP_POT, BIOSMOD } from '../data/skills.js';
 import { HOME_EVENTS } from '../data/papa.js';
@@ -78,7 +78,7 @@ export class Game {
     for (const c of COINS) s.autoSell[c.id] = 0;
     this.initProgress(s);
     this.s = s;
-    this.cache = {}; this.broke = null;
+    this.cache = {}; this.summary = {}; this.broke = null;
     this.initEcon(diff);
     // Startgeld = Papas Umzugsdarlehen: ohne Frist und Zinsen, zurückzahlen über Papas Kontakt im Handy (repayPapa). Miete und Strom kommen monatlich (s.bills)
     s.papaLoan = { total: s.cash, left: s.cash, paid: 0, since: START_DAY, last: 0 }; s.bills = { acc: null, open: null, hist: [] };
@@ -166,7 +166,7 @@ export class Game {
       for (const id of Object.keys(s.contacts)) { const c = s.contacts[id]; if (!CONTACT[id] || !c || typeof c !== 'object') delete s.contacts[id]; else { c.met = +c.met || 0; c.on = +c.on || 0; c.n = Math.max(0, +c.n || 0); } }
       if (oldContacts) this.migrateContacts(s); // alte Stände: Kontakte, die man nach dem Spielstand schon hätte, still freischalten
       this.migrateOps(s);
-      this.s = s; this.cache = {}; this.broke = null;
+      this.s = s; this.cache = {}; this.summary = {}; this.broke = null;
       this.robiMigrate(); // keine Techniker mehr: alte Stände bekommen einen Robi samt Station (src/sim/skills.js)
       if (oldFull) { this.summary = {}; for (const id of s.unlocked) this.summary[id] = this.facSummary(id); this.checkFull(true); } // alte Stände: schon volle Standorte ohne Story-Moment merken
       this.achQuiet = true; try { this.dayUpdate(true); } finally { this.achQuiet = false; } // alter Stand: schon Erreichtes still eintragen, danach kommen Erfolge sofort
@@ -489,7 +489,7 @@ export class Game {
     const rects = objs.map((o) => { const d = PLACEABLE[o.type], [w, h] = o.rot % 2 ? [d.size[1], d.size[0]] : d.size; return { x0: o.x - w / 2, x1: o.x + w / 2, z0: o.z - h / 2, z1: o.z + h / 2 }; });
     const keep = L ? [...(L.doors || []).map((dd) => ({ x0: dd.c[0] - dd.s[0] / 2 - 0.6, x1: dd.c[0] + dd.s[0] / 2 + 0.6, z0: dd.c[2] - dd.s[2] / 2 - 0.6, z1: dd.c[2] + dd.s[2] / 2 + 0.6 })), ...(L.spawn ? [{ x0: L.spawn.x - 0.6, x1: L.spawn.x + 0.6, z0: L.spawn.z - 0.6, z1: L.spawn.z + 0.6 }] : [])] : [];
     keep.push(...this.homeRects(facId), ...this.crateRects(facId)); // Papas Ecke (Feldbett, Schreibtisch) und Umzugskisten in der Werkstatt
-    const field = !near && ['device', 'rig', 'holder'].includes(def.kind) && this.summary?.[facId]?.field;
+    const field = !near && ['device', 'rig', 'holder'].includes(def.kind) && this.summary?.[facId]?.fieldTarget;
     const intakes = field && intakeMap(field, objs);
     let best = null;
     for (const rot of field ? [0, 2, 1, 3] : [0, 1]) {
@@ -1335,7 +1335,7 @@ export class Game {
   }
 
   // Facility-Zusammenfassung
-  facSummary(facId, day = this.s.day, shed = null) {
+  facSummary(facId, day = this.s.day, shed = null, previous = day === this.s.day && this.s.speed != null ? this.summary : null) {
     const f = this.s.fac[facId], fd = FACILITY[facId];
     f.lastw = f.objects.some((o) => o.type === 'lastwaechter');
     const roomCool = fd.baseCool * this.fx('cool', facId);
@@ -1372,21 +1372,37 @@ export class Game {
     for (const c of circuits) c.r = c.watt / c.cap;
     if (f.lastw) {
       const more = this.shedLoads(per, circuits);
-      if (more.size) return this.facSummary(facId, day, new Set([...(shed || []), ...more]));
+      if (more.size) return this.facSummary(facId, day, new Set([...(shed || []), ...more]), previous);
     }
     const mainTrip = watt / 1000 > capKw && !(day < this.s.flags.opsGrace);
     const tripped = mainTrip || circuits.every((c) => c.tripped);
     if (tripped) for (const a of per.values()) a.heat = 0;
-    const field = this.fieldFor(facId, per, roomCool * mul + add, mul);
-    let sumT = 0, powerT = 0, tMax = ambient;
+    const fieldTarget = this.fieldFor(facId, per, roomCool * mul + add, mul);
+    const prev = previous?.[facId], field = prev?.field ?? fieldTarget, airAmbient = prev?.ambient ?? ambient;
+    const offset = previous && this.s.speed <= 2 ? hourOffset(this.s.opsHours) : 0;
+    let sameTarget = prev?.fieldTarget === fieldTarget && prev.ambientTarget === ambient;
+    let sumT = 0, powerT = 0, tMax = airAmbient, thermalWatch = false;
     for (const o of f.objects) {
       const a = per.get(o.uid);
-      a.tIn = ambient + field.dT[inletCell(field, o)];
+      const cell = inletCell(fieldTarget, o);
+      let before = prev?.per.get(o.uid);
+      // Ein umgezogener Miner bringt seine Temperatur an den neuen Platz mit.
+      if (!before && previous) for (const site of Object.values(previous)) {
+        before = site.per.get(o.uid); if (before) break;
+      }
+      a.tInTarget = ambient + fieldTarget.dT[cell];
+      a.air = airAmbient + field.dT[cell];
+      a.tIn = before?.tIn ?? a.air;
       a.dust = o.dust ?? 0; a.hp = o.hp ?? 100;
-      a.tDev = a.tIn + 6 * a.dust ** 2 + (a.hp < 40 ? 3 : 0);
-      a.st = conditionStage(a.hp, o.broken || a.status === 'broken'); a.thr = heatThrottle(a.tDev);
+      a.tDevTarget = chipTemp(a.tInTarget, a.dust, a.hp);
+      a.tDev = before?.tDev ?? chipTemp(a.tIn, a.dust, a.hp);
+      if (before?.tDevTarget !== a.tDevTarget) sameTarget = false;
+      a.st = conditionStage(a.hp, o.broken || a.status === 'broken'); a.thr = heatThrottle(a.tDev + offset);
+      if (o.hotOff) thermalWatch = true;
       if (a.units.length && a.watt > 0 && !tripped) {
-        powerT += a.watt; sumT += a.tDev * a.watt; tMax = Math.max(tMax, a.tIn);
+        powerT += a.watt; sumT += a.tDevTarget * a.watt; tMax = Math.max(tMax, a.tIn);
+        // Obergrenze mit vollem Staub, schleifendem Lüfter und dem wärmsten Tageszeitpunkt.
+        if (chipTemp(Math.max(a.air, a.tIn, a.tInTarget), 1, 0) + 2.5 >= 46) thermalWatch = true;
       }
       for (const u of a.units) {
         const k = tripped ? 0 : a.thr * (a.hp < 20 ? 0.85 : 1);
@@ -1396,8 +1412,11 @@ export class Game {
         if (u.algo) hashByAlgo[u.algo] = (hashByAlgo[u.algo] || 0) + u.h;
       }
     }
-    const temp = powerT ? sumT / powerT : ambient, throttle = this.fx('hash', facId);
-    return { watt, heat: tripped ? 0 : heat, cool, rev, per, capKw, tripped, mainTrip, temp, tMax, ambient, field, circuits, lastw: !!f.lastw, throttle, elec: elecP, hashByAlgo };
+    const tempTarget = powerT ? sumT / powerT : ambient, throttle = this.fx('hash', facId);
+    return { watt, heat: tripped ? 0 : heat, cool, rev, per, capKw, tripped, mainTrip, temp: prev?.temp ?? tempTarget,
+      tempTarget, tMax, thermalWatch, ambient: airAmbient, ambientTarget: ambient, field, fieldTarget,
+      fieldStart: sameTarget ? prev.fieldStart : field.dT, fieldRest: sameTarget ? prev.fieldRest : prev ? 1 : 0,
+      circuits, lastw: !!f.lastw, throttle, elec: elecP, hashByAlgo };
   }
   // Auto-Betrieb: nur so viele Geräte hochfahren, wie Anschluss und Kühlung hergeben – rentabelste zuerst,
   // Drosselung durch Hitze zählt mit. Der Rest pausiert ('full' = Anschluss voll, sonst zu heiß).
@@ -1487,11 +1506,12 @@ export class Game {
   techSalary(day = this.s.day) { return Math.round(2600 * Math.pow(1.03, (day - toDay('2014-01-01')) / 365)); }
 
   // Zusammenfassungen für alle Standorte neu berechnen
-  dayUpdate(silent = false) {
+  dayUpdate(silent = false, keepHeat = silent && this.s.speed <= 2) {
     if (this.s.bills?.open && !this.billBusy) { this.billBusy = true; try { this.billAutoPay(); } finally { this.billBusy = false; } } // offene Rechnung: zahlen, sobald das Konto reicht (nach Verkäufen, Krediten …)
     const old = this.sumS === this.s && this.sumDay === this.s.day ? this.dayRates() : null; // Leistung vor der Änderung (gleicher Tag, gleiches Spiel)
+    const previous = keepHeat ? this.summary : null;
     this.summary = {};
-    for (const id of this.s.unlocked) this.updateSiteSummary(id);
+    for (const id of this.s.unlocked) this.updateSiteSummary(id, previous);
     this.syncIncidents();
     this.sumS = this.s; this.sumDay = this.s.day;
     if (old) this.mineMark(old);
@@ -1502,7 +1522,8 @@ export class Game {
 
   // ---------- Zeit ----------
   advanceDay() {
-    const s = this.s; this.opsStep(24 - s.opsHours); s.opsHours = 0;
+    const s = this.s, rest = 24 - s.opsHours, keepHeat = s.speed <= 2 && rest < 1e-9;
+    this.opsStep(rest, !keepHeat); s.opsHours = 0;
     this.advancing = true; // Tageswechsel: keine Abschnitte merken (mineMark), frac gehört hier noch zum alten Tag
     s.day++;
     if (s.day > LAST_DATA_DAY) this.endlessStep();
@@ -1517,7 +1538,7 @@ export class Game {
     const netOwn = {}, perH = {}, coinPerH = (c) => (perH[c] ??= COIN[c].emission(day) * this.fx('rev') / (this.netHashPay(c, day) + (s.lastNet[c] || 0))); // je Coin einmal pro Tag
     const soloE = {}; let rentUSD = 0; // Solo-Coins (werden gewürfelt) und Miete in $ (src/sim/skills_geraete.js)
     for (const id of s.unlocked) {
-      const f = s.fac[id], sm = this.facSummary(id, day);
+      const f = s.fac[id], sm = this.facSummary(id, day, null, null);
       const wasTripped = f.mainTrip;
       f.tripped = sm.tripped; f.mainTrip = sm.mainTrip; f.temp = sm.temp;
       if (sm.mainTrip && !wasTripped) { this.toast(`Sicherung raus! ${(sm.watt / 1000).toFixed(1)} von ${sm.capKw} kW`, 'bad', 9000); s.flags.everTripped = true; }
@@ -1620,7 +1641,7 @@ export class Game {
       if (s.stats.history.length > 1200) s.stats.history.splice(0, s.stats.history.length - 1200);
     }
     if (d.getUTCDate() === 1) { this.save('month'); this.emit('autosave'); }
-    this.dayUpdate(); this.advancing = false;
+    this.dayUpdate(false, keepHeat); this.advancing = false;
     this.checkMilestones();
   }
   // Minus auf dem Konto: Coins von der Börse verkaufen, bis es wieder 50 $ im Plus ist (Zwangsverkauf: zählt in soldAuto, nicht als eigener Verkauf fürs Ziel „Bitcoin verkaufen“)

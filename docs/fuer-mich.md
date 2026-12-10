@@ -117,8 +117,12 @@ tools\blender\.venv\Scripts\python.exe tools\blender\build.py --all
 | 17 Räume einrichten (alle sechs Standorte) | Sol | fertig, geprüft: Bilder angesehen, Budget je Standort 432–588 Draw-Calls |
 | 18 Animierte Figuren im Spiel | Sol | fertig, geprüft: 8 Browser-Tests grün |
 | 19 Figur mit Gesicht, Händen, Kleidung | Sol | fertig, geprüft: im Spiel angesehen |
-| 20 Thermik spürbarer (Aufstellen, Vorhang, Abluft) | Astra | läuft |
+| 20 Thermik spürbarer (Aufstellen, Vorhang, Abluft) | Astra | fertig, geprüft: Warmgang bringt 6–10 K, vier Vorhänge 4,7 K; Langlauf ohne Befund |
 | 21/22 Vier rote Szenarien nach dem Einrichten | Sol | fertig, geprüft: alle wieder grün |
+| 23–26 Funde des kritischen Spielers (15 Stück: Strom-Anzeige, Alarm, Geräte-Fenster, Baum, Tipps, Fjord-Dach, Vorhang, Überlappungen, Hitze-Rand) | Sol | fertig, geprüft: 60 Browser-Tests grün, Bilder angesehen |
+| 27 Wärme-Trägheit (Raum heizt über Minuten auf) | Astra | läuft |
+| 28 Ladeanzeige beim Start | Sol | fertig, geprüft: 4 Browser-Tests grün |
+| 29 Kabel in großen Räumen, Fjord-Drähte, Startblick | Sol | läuft |
 
 **Balance.** Die erste Fassung der neuen Simulation war viel zu hart: Der vorsichtige Test-Spieler kam nie in die Halle und endete mit Schulden. Ursache: Die Planung pausierte PCs wegen Hitze, die das Wärmefeld gar nicht anzeigte. Nach der Korrektur (Brief 01b) liegt der Langlauf wieder auf dem alten Niveau:
 
@@ -133,7 +137,11 @@ tools\blender\.venv\Scripts\python.exe tools\blender\build.py --all
 
 **Modelle.** 89 GLB-Dateien, zusammen rund 13 MB (Budget 25 MB), jede mit drei Detailstufen. Liste mit Dreiecken und Lizenz: `docs/assets.md`. Bilder: `docs/img/umbau/modelle/`.
 
-**Commits.** `ddcf75c` Zwischenstand Welle 1, `0980007` Welle 2 (beide nicht gepusht).
+**Commits.** `ddcf75c` Zwischenstand Welle 1, `0980007` Welle 2, `caeb9d1` Feinschliff nach den Spieler-Funden (alle nicht gepusht).
+
+**Kritischer Spieler (14:40–14:53 Uhr).** Ein eigener Test-Spieler hat den Stand durchgespielt und 15 Funde gemeldet (Bericht: `playtest-out/vertreter-bericht.md`). Zwei waren wichtig (Knopf „Verkaufen“ abgeschnitten, zwei Fähigkeiten ohne Symbol), der Rest mittel bis klein. Alle 15 sind vergeben, 14 sind behoben und geprüft, „Wärme springt“ läuft noch.
+
+**Desktop-Fassung (Electron), 15:35 Uhr.** Startet auf der RX 6800 in 2560×1440, Titelbild mit den neuen Modellen, keine Konsolenfehler. Dabei gefunden und behoben: Die Sicherheitsrichtlinie in `electron/main.cjs` hat das Entpacken der neuen Modelle blockiert (WebAssembly). Ich habe `script-src` um `'wasm-unsafe-eval'` ergänzt. Das erlaubt nur WebAssembly, kein `eval` von JavaScript. Bitte einmal drüberschauen, weil es eine Sicherheitseinstellung ist. Neuer Rauchtest: `npx vite build`, dann `node scripts/playtest/electron-rauch.mjs`.
 
 **Voller Testlauf 14:37 Uhr.** 214 von 218 Browser-Szenarien grün, 177 Node-Tests grün. Die vier roten sind inzwischen behoben. Balance auch auf „entspannt“ und „schwer“ mit vier Test-Spielern geprüft: Kapiteltermine wenige Tage neben dem alten Spiel.
 

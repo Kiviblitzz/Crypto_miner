@@ -12,6 +12,8 @@
     try { if (window.hwDesktop && window.hwDesktop.logWrite) window.hwDesktop.logWrite(line); else localStorage.setItem('hashwerk_log', ((localStorage.getItem('hashwerk_log') || '') + line).slice(-60000)); } catch (e) { /* egal */ }
     var noGl = /webgl/i.test(msg), desk = !!window.hwDesktop; // keine 3D-Grafik: WebGL fehlt, ist abgeschaltet oder der Treiber streikt
     function put() {
+      var laden = document.getElementById('laden');
+      if (laden) laden.remove();
       var d = el('div', 'position:fixed;inset:0;z-index:99;display:flex;align-items:center;justify-content:center;padding:16px;background:#1d1510;color:#fff6e6;font:16px/1.45 Nunito,system-ui,sans-serif;text-align:center');
       d.id = 'bootfail'; d.setAttribute('role', 'alert');
       var box = el('div', 'max-width:420px');

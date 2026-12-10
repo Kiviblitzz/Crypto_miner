@@ -63,15 +63,23 @@ function windowFrame(group, from, to, y0, y1, thick, frameMat = M.white()) {
 }
 
 // Kabeltrassen unter der Decke (Stromkabel frei stehender Geräte laufen hoch und hinein, World.syncDevCables): list = [{ z, x0, x1, y }], h = Raumhöhe
-// Blech-Wanne mit Rand, alle 2 m an Gewindestangen von der Decke: zusammen zwei Draw-Calls je Raum
-function trays(parent, list, h) {
+// Blechwanne mit einer Gewindestange und Deckenanker je rund 3,6 m.
+function trays(parent, list, h, alongZ = false) {
   const pan = [], rods = [];
   for (const t of list) {
     const L = t.x1 - t.x0, cx = (t.x0 + t.x1) / 2;
     pan.push(boxGeo(L, 0.012, 0.3, cx, t.y, t.z), boxGeo(L, 0.05, 0.01, cx, t.y, t.z - 0.145), boxGeo(L, 0.05, 0.01, cx, t.y, t.z + 0.145));
-    for (let x = t.x0 + 0.3; x < t.x1; x += 2) { pan.push(boxGeo(0.04, 0.03, 0.36, x, t.y - 0.03, t.z)); for (const s of [-1, 1]) rods.push(new THREE.CylinderGeometry(0.006, 0.006, h - t.y, 6).translate(x, (h + t.y) / 2, t.z + s * 0.17)); }
+    const count = Math.max(1, Math.round(L / 3.6));
+    for (let i = 0; i < count; i++) {
+      const x = t.x0 + L * (i + .5) / count, z = t.z + .16;
+      pan.push(boxGeo(.045, .03, .36, x, t.y - .03, t.z));
+      rods.push(new THREE.CylinderGeometry(.006, .006, h - t.y, 8).translate(x, (h + t.y) / 2, z));
+      rods.push(boxGeo(.058, .026, .058, x, h - .026, z), boxGeo(.024, .015, .024, x, t.y + .012, z));
+    }
   }
-  merged(parent, pan, M.steel(), false); merged(parent, rods, M.steelRod(), false);
+  if (alongZ) for (const geo of [...pan, ...rods]) geo.rotateY(-Math.PI / 2);
+  merged(parent, pan, M.steel(), false);
+  merged(parent, rods, mat('trayRod', { color: 0x919ba4, roughness: .48, metalness: 1 }), false);
   return list;
 }
 // Notausgang-Schild (grün, hinterleuchtet, eigener Akku: leuchtet immer) und dazu ein Notlicht, das nur bei Stromausfall angeht
@@ -396,7 +404,7 @@ export function buildRoom(def, opt = {}) { // opt.home: Werkstatt nach dem Umzug
     const floorLine = new THREE.Mesh(new THREE.PlaneGeometry(w - 1, 0.08), mat('lineYellow', { color: 0xe6c200, roughness: 0.6 })); floorLine.rotation.x = -Math.PI / 2; floorLine.position.set(w / 2, 0.004, 1.3); g.add(floorLine);
     B.outside = 'yard';
     B.doors = [{ c: [8.5, 1.05, 0.06], s: [1.0, 2.1, 0.16], label: 'Ausgang durch den Laden' }, { c: [9.95, 1.5, 4.25], s: [0.16, 3.0, 3.5], label: 'Rolltor' }];
-    B.spawn = { x: 8.5, z: 1.4, look: [4.5, 5.0] };
+    B.spawn = { x: 8.5, z: 1.4, look: [1.6, .4], pitch: -.075 };
     B.props = [{ c: [1.6, 1.0, 0.4], s: [2.6, 0.3, 0.8], label: 'Werkbank', hint: 'Fähigkeiten', action: 'techs' }, { c: [0.9, 1.1, 0.35], s: [0.45, 0.35, 0.35], label: 'Alter Fernseher', hint: 'Börse', action: 'market' }];
     B.props.push({ c: [7.43, 1.52, 0.12], s: [0.54, 0.72, 0.25], label: 'Sicherungskasten', hint: 'Kasten öffnen', action: 'breaker' });
     if (opt.home) { // Nach dem Umzug: Papas Ecke hinten links – Feldbett an der Wand, dein Schreibtisch aus der Wohnung mit Monitor (Bereiche: HOME_RECTS in data/papa.js)
@@ -470,17 +478,16 @@ export function buildRoom(def, opt = {}) { // opt.home: Werkstatt nach dem Umzug
       decor('lamp_highbay', x, z, { y: h, scale: [1, .55, 1], overhead: true });
       B.lights.push({ pos: [x, h - 1, z], shadow: true, color: 0xdcebff, intensity: 18, dist: 16 });
     }
-    for (let z = 2; z < d; z += 2) {
-      decor('cable_tray', 18, z, { y: h, yaw: quarter, overhead: true });
-      decor('duct_segment', 22, z, { y: h, yaw: quarter, overhead: true });
-    }
+    decor('cable_tray', 18, 2, { y: h, yaw: quarter, overhead: true });
+    trays(g, [{ z: -18, x0: 3, x1: d - .6, y: h - .7 }], h, true);
+    for (let z = 2; z < d; z += 2) decor('duct_segment', 22, z, { y: h, yaw: quarter, overhead: true });
     B.trays = trays(g, [2.6, 5.5, 8.0, 10.5, 13.4].map((z) => ({ z, x0: 0.6, x1: w - 0.6, y: 3.8 })), h); // Kabeltrassen über den Säulenreihen und dazwischen
     B.walkways = [3.0, 8.0, 13.0].map((z) => ({ x0: 1, x1: w - 1, z0: z - 0.15, z1: z + 0.15 })); // gelbe Linien
     B.windowless = true; // Rolltore zu, nur die Container-Fenster
     exitSign(B, g, 5.0, 2.15, d - 1.4, [1, 0, 0]); // über der Container-Tür
     B.outside = 'industrial';
     B.doors = [{ c: [8, 2.25, 0.1], s: [4, 4.5, 0.2], label: 'Rolltor' }, { c: [16, 2.25, 0.1], s: [4, 4.5, 0.2], label: 'Rolltor' }];
-    B.spawn = { x: 8, z: 1.6, look: [12, 10] };
+    B.spawn = { x: 8, z: 1.6, look: [11.5, 12.5] };
     B.props = [{ c: [2.5, 1.3, d - 1.5], s: [5, 2.6, 3], label: 'Büro-Container', hint: 'Firma', action: 'company' }];
     B.props.push({ c: [5.49, 1.52, 0.12], s: [0.54, 0.72, 0.25], label: 'Sicherungskasten', hint: 'Kasten öffnen', action: 'breaker' });
   } else if (def.style === 'datacenter') {
@@ -518,14 +525,7 @@ export function buildRoom(def, opt = {}) { // opt.home: Werkstatt nach dem Umzug
     box(g, .04, .71, .30, M.steel(), -.24, .89, 21.31);
     decor('fire_extinguisher', -.211, 21.31, { y: .95, yaw: quarter });
     B.screens.push({ canvas: scr, tex: sTex, kind: 'dc' });
-    B.trays = [];
-    for (let z = 7; z < d; z += 8) {
-      const x0 = 11.2, x1 = w - 1.2, len = (x1 - x0) / 8;
-      B.trays.push({ z, x0, x1, y: h - .37 });
-      for (let i = 0; i < 8; i++) {
-        decor('cable_tray', x0 + len * (i + .5), z, { y: h, scale: [len / 2, .53, 1], overhead: true });
-      }
-    }
+    B.trays = trays(g, [7, 15, 23].map(z => ({ z, x0: 11.2, x1: w - 1.2, y: h - .37 })), h);
     for (let x = 4; x < w; x += 6) for (let z = 3; z < d; z += 6) { const p = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 0.6), M.tube()); p.rotation.x = Math.PI / 2; p.position.set(x, h - 0.02, z); g.add(p); }
     for (let x = 6; x < w; x += 12) for (let z = 8; z < d; z += 10) B.lights.push({ pos: [x, h - 0.6, z], shadow: true, color: 0xdcebff, intensity: 11, dist: 14 });
     // gelochte Bodenplatten-Reihen (Kaltgänge)
@@ -536,7 +536,7 @@ export function buildRoom(def, opt = {}) { // opt.home: Werkstatt nach dem Umzug
     { const dr = new THREE.Mesh(new THREE.BoxGeometry(1.0, 2.2, 0.06), mat('dcDoor', { color: 0x8a939e, roughness: 0.4, metalness: 0.5 })); dr.position.set(d - 20, 1.1, 0.16); S.left.add(dr); exitSign(B, g, 0, 2.45, 20, [1, 0, 0], 'AUSGANG');
       doorTrim(S.left, d - 20, 1.0, 2.2, 0.15, 0.19, mat('dcDoorFrame', { color: 0x5f6873, roughness: 0.4, metalness: 0.5 }), 1); }
     B.doors = [{ c: [0.08, 1.1, 20], s: [0.16, 2.2, 1.0], label: 'Ausgang' }];
-    B.spawn = { x: 1.3, z: 20, look: [18, 13] };
+    B.spawn = { x: 1.3, z: 20, look: [18, 9.5], pitch: .025 };
     B.props = [{ c: [18, 3.6, 0.3], s: [5.4, 2.7, 0.3], label: 'NOC-Großbildschirm', hint: 'Rangliste', action: 'ranking' }, { c: [3.7, 1.1, 2.1], s: [6.2, 0.75, 0.9], label: 'NOC-Arbeitsplätze', hint: 'Börse', action: 'market' }];
     B.props.push({ c: [0.12, 1.52, 18.86], s: [0.25, 0.72, 0.54], turn: Math.PI / 2, label: 'Sicherungskasten', hint: 'Kasten öffnen', action: 'breaker' });
   } else if (def.style === 'fjord') {
@@ -558,9 +558,7 @@ export function buildRoom(def, opt = {}) { // opt.home: Werkstatt nach dem Umzug
       decor('lamp_highbay', x, z, { y: h - .6, scale: [1, .4, 1], overhead: true });
       B.lights.push({ pos: [x, h - 1.3, z], shadow: true, color: 0xdcebff, intensity: 60, dist: 30 });
     }
-    for (let z = 7; z < 22; z += 2) {
-      decor('cable_tray', 3.1, z, { y: h, yaw: quarter, overhead: true });
-    }
+    trays(g, [{ z: -3.1, x0: 6, x1: 22, y: h - .7 }], h, true);
     // Techniknische an der Längswand, hinter der Raumgrenze.
     const bayWall = mat('fjordBay', { color: 0x53616b, roughness: .8 });
     box(g, 3, .18, 9, bayWall, -1.5, -.18, 11.5);
@@ -580,7 +578,7 @@ export function buildRoom(def, opt = {}) { // opt.home: Werkstatt nach dem Umzug
     { const dr = new THREE.Mesh(new THREE.BoxGeometry(1.2, 2.4, 0.06), mat('fjDoor', { color: 0x3b4450, roughness: 0.4, metalness: 0.6 })); dr.position.set(d - 20, 1.2, 0.165); S.left.add(dr); const pl = textTexture([{ text: 'UTGANG · AUSGANG', font: 'bold 40px Arial', color: '#fff' }], { w: 512, h: 96, bg: '#1a8f3a' }); poster(S.left, pl, 1.2, 0.22, d - 20, 2.7, 0.155);
       doorTrim(S.left, d - 20, 1.2, 2.4, 0.15, 0.195, frame, 1); }
     B.doors = [{ c: [0.1, 1.2, 20], s: [0.2, 2.4, 1.2], label: 'Ausgang' }];
-    B.spawn = { x: 1.6, z: 20, look: [32, 20] };
+    B.spawn = { x: 1.6, z: 20, look: [52, 18] };
     B.props = [{ c: [0.2, 8, 20], s: [0.3, 3.8, 12], label: 'HASHWERK NORD', hint: 'Rangliste', action: 'ranking' }];
     B.props.push({ c: [0.12, 1.52, 18.79], s: [0.25, 0.72, 0.54], turn: Math.PI / 2, label: 'Sicherungskasten', hint: 'Kasten öffnen', action: 'breaker' });
   }

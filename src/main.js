@@ -43,8 +43,22 @@ gfx.install();
 const store = new SaveStore(); store.migrateLegacy();
 loadSettings(); // Einstellungen und Tastenbelegung vor der Welt (alte Schalter werden einmalig übernommen)
 const game = new Game(); game.store = store;
+const laden = document.getElementById('laden');
+const ladebalken = laden.querySelector('progress'), ladeprozent = laden.querySelector('span');
 window.__hwLoading = 1; // Startschutz (boot-guard.js) wartet auf die Modelle
-await preloadAssets().catch(() => {}); // GLB-Modelle vor dem Aufbau der Welt; ohne sie bleiben die alten Formen
+try {
+  await preloadAssets((geladen, gesamt) => {
+    const prozent = gesamt ? Math.round(100 * geladen / gesamt) : 100;
+    ladebalken.value = prozent;
+    ladeprozent.textContent = String(prozent);
+  });
+} catch { /* Ohne Modelle bleiben die alten Formen. */ }
+finally {
+  laden.inert = true;
+  const entfernen = () => laden.remove();
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) entfernen();
+  else laden.animate([{ opacity: 1 }, { opacity: 0 }], 300).finished.then(entfernen, entfernen);
+}
 const world = new World(document.getElementById('c'), game);
 world.loadFacility('kinder');
 const ui = new UI(game, world);

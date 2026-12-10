@@ -526,12 +526,37 @@ export class Weltbetrieb {
     }
     for (let i = 0; i < this.markers.count; i++) {
       this.markers.getMatrixAt(i, m); v.setFromMatrixPosition(m);
-      bubble(MARKER_SIZE, MARKER_SIZE);
+      const size = MARKER_SIZE * m.elements[0];
+      bubble(size, size);
     }
+    const arrows = this.exhaust, vertices = this.arrow.attributes.position;
+    for (let i = 0; i < (arrows?.count ?? 0); i++) {
+      arrows.getMatrixAt(i, m); m.premultiply(cam.matrixWorldInverse);
+      const b = bubbles[n] ||= {};
+      b.left = b.bottom = Infinity; b.right = b.top = -Infinity;
+      let near = Infinity, far = -Infinity;
+      for (let j = 0; j < vertices.count; j++) {
+        v.fromBufferAttribute(vertices, j).applyMatrix4(m);
+        const z = -v.z;
+        near = Math.min(near, z); far = Math.max(far, z);
+        const depth = Math.max(cam.near, z), x = v.x / depth, y = v.y / depth;
+        b.left = Math.min(b.left, x); b.right = Math.max(b.right, x);
+        b.bottom = Math.min(b.bottom, y); b.top = Math.max(b.top, y);
+      }
+      if (far < cam.near || near > cam.far) continue;
+      // Schneidet der Pfeil die Nahgrenze, das Rechteck vorsichtshalber vergrößern.
+      if (near < cam.near) {
+        const extra = far / cam.near;
+        b.left = Math.min(b.left, b.left * extra); b.right = Math.max(b.right, b.right * extra);
+        b.bottom = Math.min(b.bottom, b.bottom * extra); b.top = Math.max(b.top, b.top * extra);
+      }
+      ++n;
+    }
+    const gap = 12 / ((globalThis.innerHeight ?? 768) * cam.projectionMatrix.elements[5]);
     for (let i = 0; i < this.temps.count; i++) {
       const o = this.hotList[i], entry = this.w.entries.get(o.uid);
       v.set(o.x, (entry?.group.userData.bbox?.max.y || .5) + .23, o.z).applyMatrix4(cam.matrixWorldInverse);
-      const z = -v.z, halfH = TEMP_H / 2 + .025;
+      const z = -v.z, halfH = TEMP_H / 2 + gap * z; // Sechs Pixel Luft bei jeder Tiefe.
       if (z >= cam.near && z <= cam.far) {
         // Im Kameraraum durch die Tiefe teilen. So stimmen die Rechtecke auch aus schräger Sicht.
         const left = (v.x - TEMP_W / 2) / z, right = (v.x + TEMP_W / 2) / z;

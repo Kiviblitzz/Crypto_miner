@@ -3,13 +3,38 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <script src="./boot-guard.js"></script><!-- Startschutz: Meldung statt leerem Bildschirm, wenn das Spiel nicht lädt (public/boot-guard.js) -->
+  <style>
+    #laden {
+      position: fixed; inset: 0; z-index: 90; display: grid; place-items: center;
+      background: #0c0e12; color: #fff6e6; text-align: center;
+      font: 600 15px/1.4 Nunito, system-ui, sans-serif;
+    }
+    #laden > div { width: min(280px, 85vw); }
+    #laden strong { font: 700 clamp(28px, 8vw, 42px)/1 Fredoka, system-ui, sans-serif; letter-spacing: .04em; }
+    #laden progress {
+      appearance: none; display: block; width: 100%; height: 4px; margin: 20px 0 10px;
+      border: 0; border-radius: 2px; overflow: hidden; background: #363b43; accent-color: #ff8a1f;
+    }
+    #laden progress::-webkit-progress-bar { background: #363b43; }
+    #laden progress::-webkit-progress-value { background: #ff8a1f; }
+    #laden progress::-moz-progress-bar { background: #ff8a1f; }
+    #laden[inert] { pointer-events: none; }
+    #laden:not([inert]) ~ #splash { visibility: hidden; }
+  </style>
   <title>HASHWERK – Von der Einzimmerbude zur Milliarde</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='14' fill='%2316181d'/><path d='M18 14v36M46 14v36M18 32h28' stroke='%23ffb000' stroke-width='8' stroke-linecap='round'/></svg>" />
   <link rel="stylesheet" href="/src/fonts.css" /><!-- Nunito und Fredoka lokal (@fontsource), keine Verbindung zu Google -->
   <link rel="stylesheet" href="/src/style.css" />
 </head>
 <body>
+  <div id="laden">
+    <div>
+      <strong>HASHWERK</strong>
+      <progress max="100" value="0" aria-label="Lade Modelle"></progress>
+      <div>Lade Modelle … <span>0</span> %</div>
+    </div>
+  </div>
+  <script src="./boot-guard.js"></script><!-- Startschutz: Meldung, wenn das Spiel nicht lädt (public/boot-guard.js) -->
   <canvas id="c"></canvas>
   <div id="heat"></div>
   <div id="hud">

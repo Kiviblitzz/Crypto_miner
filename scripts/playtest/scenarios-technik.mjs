@@ -220,4 +220,61 @@ export const SCENARIOS_TECHNIK = [
       t.check(r.imgs > 0, `Shop zeigt Vorschaubilder (${r.imgs} in der letzten Rubrik)`);
     },
   },
+  {
+    name: 'tech-ladeanzeige', title: 'Modellfortschritt beim Start, auch wenn ein Modell fehlt',
+    async run(t) {
+      const url = t.page.url();
+      const testen = async (page, fehler) => {
+        const erstes = Promise.withResolvers(), rest = Promise.withResolvers();
+        const glb = /\.glb(?:\?.*)?$/;
+        let anfragen = 0, abgebrochen = 0;
+        await page.route(glb, async (route) => {
+          const zuerst = ++anfragen === 1;
+          await (zuerst ? erstes.promise : rest.promise);
+          await new Promise(resolve => setTimeout(resolve, 120));
+          if (fehler && zuerst) {
+            await route.abort();
+            abgebrochen++;
+          } else await route.continue();
+        });
+        const fall = fehler ? 'Ein GLB abgebrochen' : 'Gedrosselt';
+        try {
+          await page.goto(url, { waitUntil: 'commit', timeout: 180000 });
+          const laden = page.locator('#laden');
+          await laden.waitFor({ state: 'visible', timeout: 30000 });
+          t.check(await laden.locator('span').textContent() === '0', fall + ' · Anzeige beginnt sichtbar bei 0 %');
+          erstes.resolve();
+          await page.waitForFunction(() => {
+            const wert = document.querySelector('#laden progress')?.value;
+            return wert > 0 && wert < 100;
+          }, null, { timeout: 30000 });
+          const prozent = await laden.locator('progress').evaluate(balken => balken.value);
+          t.check(await laden.isVisible() && await laden.locator('span').textContent() === String(prozent),
+            fall + ` · Balken und Text zeigen sichtbar ${prozent} %`);
+          t.check(await page.evaluate(() => window.__hwLoading === 1 && !window.__hwBoot),
+            fall + ' · Startschutz wartet auf die Modelle');
+          rest.resolve();
+          await laden.waitFor({ state: 'detached', timeout: 180000 });
+          await page.waitForFunction(() => window.__hwBoot === 1, null, { timeout: 180000 });
+          await page.locator('#btn-new').click({ timeout: 30000 });
+          await page.locator('[data-diff="normal"]').waitFor({ state: 'visible', timeout: 30000 });
+          t.check(true, fall + ' · Anzeige entfernt und Schwierigkeitswahl per Klick geöffnet');
+          if (fehler) t.check(abgebrochen === 1, 'Genau ein GLB-Download wurde abgebrochen');
+          await page.keyboard.press('Escape');
+        } finally {
+          erstes.resolve();
+          rest.resolve();
+          await page.unroute(glb);
+        }
+      };
+      await testen(t.page, false);
+      await t.boot();
+      // Der absichtlich abgebrochene Request erzeugt einen Netzwerkfehler in der Konsole.
+      const fehlerseite = await t.page.context().newPage();
+      try {
+        await fehlerseite.emulateMedia({ reducedMotion: 'reduce' });
+        await testen(fehlerseite, true);
+      } finally { await fehlerseite.close(); }
+    },
+  },
 ];

@@ -487,6 +487,40 @@ UI_SCENARIOS.push(
     },
   },
   {
+    name: 'hud-zahlen-frei', title: 'Jeweils eine Plus-Zahl rechts neben dem Kontostand', viewport: { width: 1366, height: 768 },
+    async run(t) {
+      await t.newGame('normal');
+      const uid = await start3(t);
+      t.note('Konto-Plus und Einbau einer Grafikkarte im selben Frame per window.__hw.');
+      const r = await t.hw((uid) => {
+        const { game: g, ui } = window.__hw;
+        const gpu = g.partList('gpu').filter(p => g.available(p)).sort((a, b) => g.itemPrice(a) - g.itemPrice(b))[0];
+        g.buyPart(gpu.id, 1); ui.top(); ui.liveWallet(); ui.goals();
+        const check = () => {
+          const numbers = [...document.querySelectorAll('.cashfly, .jumpfly')];
+          const rects = ['#st-cash .cv', '#st-wallet .wrate', '#goals .goal']
+            .map(sel => document.querySelector(sel)?.getBoundingClientRect());
+          const slot = numbers[0]?.getBoundingClientRect();
+          const overlap = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+          return { texts: numbers.map(el => el.textContent), free: !!slot?.width && rects.every(rect => rect?.width && rect.height)
+            && [slot, ...rects].every((rect, i, all) => all.slice(i + 1).every(other => !overlap(rect, other))),
+            right: !!slot && !!rects[0] && slot.left > rects[0].right && slot.top < rects[0].bottom && slot.bottom > rects[0].top };
+        };
+        ui.flashCash(1000);
+        const cash = check();
+        ui.inputAt = performance.now(); g.installPart(uid, gpu.id, null); ui.liveWallet();
+        const btc = check();
+        return { cash, btc };
+      }, uid);
+      t.check(r.cash.texts.length === 1 && r.cash.texts[0] === '+1.000 $' && r.cash.free && r.cash.right,
+        `Geld-Plus steht frei rechts am Konto (${r.cash.texts.join(', ')})`);
+      t.check(r.btc.texts.length === 1 && /^\+.+ BTC\/Tag$/.test(r.btc.texts[0]) && r.btc.free && r.btc.right,
+        `BTC-Plus ersetzt Geld-Plus am selben Platz (${r.btc.texts.join(', ')})`);
+      await t.wait(250);
+      await t.shot('plus-am-konto');
+    },
+  },
+  {
     name: 'gefuehl-hud-aufleuchten', title: 'HUD: Geld leuchtet kurz auf und hört wieder auf, überdeckt nicht „Abrechnung in … Tagen“',
     async run(t) {
       await t.newGame('normal');

@@ -147,7 +147,7 @@ export class UI {
     world.onUiEsc = () => { if (this.mg || this.stickyModal()) return; if (this.escLocal?.()) return; if (this.mk?.esc?.()) return; this.resume(); };
     world.onCanvasClickInUI = () => this.resume();
     world.onPowerChange = (off) => { if (off) this.audio?.powerCut?.(); else this.audio?.powerBack?.(); }; // Sicherung im laufenden Raum raus/rein (nicht beim Betreten): Licht flackert in der Welt, hier der Ton
-    world.onPlaced = (o, p) => { this.placedAt = { uid: o.uid, t: performance.now() }; const again = this.placedAgain(o, p); this.pauseHint(this.g.facOf(o.uid) || this.g.s.current); this.keysHint(); return again; }; // true = gleich noch einen setzen (Rigs, Miner, Regale)
+    world.onPlaced = (o, p) => { const again = this.placedAgain(o, p); this.pauseHint(this.g.facOf(o.uid) || this.g.s.current); this.keysHint(); return again; }; // true = gleich noch einen setzen (Rigs, Miner, Regale)
     world.onModeChange = (m) => { document.body.dataset.mode = m; this.dock(); };
     window.addEventListener('resize', () => this.dockFit());
     world.onLockChange = (locked) => { $('#clickhint').classList.toggle('hidden', locked || this.w.mode !== 'play' || this.w.touchMode || !!this.paused); };
@@ -275,7 +275,9 @@ export class UI {
     const ch = ((btc / btc7 - 1) * 100);
     let sh = g.algoHash('sha256'), shAlgo = 'sha256';
     if (!sh) { for (const a of ['scrypt', 'ethash', 'kawpow', 'kheavy', 'equihash', 'rx', 'cn']) { const v = g.algoHash(a); if (v) { sh = v; shAlgo = a; break; } } }
-    const smc = g.summary[s.current]; $('#heat').classList.toggle('on', !!smc && smc.temp > 38 && !smc.tripped);
+    const smc = g.summary[s.current], heat = $('#heat');
+    const heatLevel = smc && !smc.tripped ? Math.max(0, Math.min(1, (smc.temp - 38) / 12)) : 0;
+    if (heat.style.opacity !== String(heatLevel)) heat.style.opacity = heatLevel;
     const nw = g.netWorthFast();
     const now = performance.now(), k = 1 - Math.exp(-Math.min(2, (now - (this.lastTop || now - 200)) / 1000) / 0.22); this.lastTop = now;
     const ease = (cur, target) => (cur == null || Math.abs(target - cur) > Math.abs(target) * 0.5 + 1e4 || Math.abs(target - cur) < 0.005 ? target : cur + (target - cur) * k);
@@ -289,7 +291,7 @@ export class UI {
     const ob = g.owed?.() || 0, dl = (g.nextBillDay?.() ?? s.day + 99) - s.day, est = ob <= 0 && mOn && s.flags.miningStarted && dl <= 5 ? g.billEstimate() : 0;
     const bsub = ob > 0 ? `${BILL_STAGE[Math.min(3, s.bills.open.stage)]}: ${fmtUSD(ob)} offen` : est >= 1 ? `Abrechnung ${dl <= 1 ? 'morgen' : `in ${dl} Tagen`}: ~${fmtUSD(est)}` : ''; // Monatserster: Miete und Strom (Text unterm Kontostand)
     // Kontostand: feste Knoten, nur Text und Klasse wechseln – sonst begänne das Aufleuchten (flashCash) alle 200 ms von vorn und bliebe hängen
-    const ce = $('#st-cash'); if (!ce.querySelector('.cv')) ce.innerHTML = '<div class="l">Kontostand</div><div class="v cv"></div><div class="bill-due"></div>';
+    const ce = $('#st-cash'); if (!ce.querySelector('.cv')) ce.innerHTML = '<div class="l">Kontostand</div><div class="cash-row"><div class="v cv"></div></div><div class="bill-due"></div>';
     const cv = ce.querySelector('.cv');
     const whole = Math.abs(this.dCash) < 1 || (this.dCash !== s.cash && Math.abs(this.dCash) < 100);
     const ct = fmtUSD(whole ? Math.sign(this.dCash) * Math.round(Math.abs(this.dCash)) : this.dCash);
@@ -449,21 +451,17 @@ export class UI {
     if (fresh.length) { const c = fresh[0]; seen[c] = s.day || 1; this.classCard(c, rt); return; } // erstes Gerät dieser Klasse: Karte statt Toast (nicht beides)
     if (ratio) { const msg = `<b>${fmtHash(h[ra], ra)}</b> – ${rt}!`; setTimeout(() => this.jumpToast(msg), 0); }
   }
-  // Schwebende Zahl am Fenster bzw. über dem gerade aufgestellten Gerät, sonst unter dem Bitcoin-Bestand
   jumpToast(msg) { // eine Meldung statt zwei: der Einbau-Toast, der im selben Klick kam, wird zur zweiten Zeile
     const now = performance.now(), mate = [...$('#toasts').children].reverse().find((e) => now - (e._t || 0) < 400 && e.classList.contains('good') && /eingebaut/i.test(e.textContent));
     let sub = ''; if (mate) { sub = `<br><span class="tsub">${mate.innerHTML}</span>`; mate.remove(); }
     this.audio?.jump?.(); this.toast(msg + sub, 'good', 5500);
   }
-  jumpFly(text) {
+  jumpFly(text, kind = 'jumpfly') {
     this.jumpNumber?.remove();
     clearTimeout(this.jumpNumberT);
-    let x = null, y = null; const ins = this.inspUid && !$('#inspector').classList.contains('hidden') ? $('#inspector') : null, pa = this.placedAt && performance.now() - this.placedAt.t < 3000 ? this.g.findObj(this.placedAt.uid) : null;
-    if (ins) { const r = (ins.querySelector('#insp-stats') || ins).getBoundingClientRect(); x = r.left + r.width / 2; y = r.top + 12; }
-    else if (pa) { const bb = this.w.entries?.get(pa.uid)?.group?.userData?.bbox, sp = this.w.toScreen?.(pa.x, (bb ? bb.max.y : 1) + 0.25, pa.z); if (sp?.on) { x = sp.x; y = sp.y; } }
-    if (x == null) { const r = $('#st-wallet')?.getBoundingClientRect(); x = r?.width ? r.left + 150 : innerWidth / 2; y = r?.height ? r.bottom + 34 : innerHeight * 0.3; }
-    const el = h(`<div class="jumpfly">${esc(text)}</div>`); el.style.left = `${Math.round(Math.max(90, Math.min(innerWidth - 90, x)))}px`; el.style.top = `${Math.round(Math.max(60, y))}px`; document.body.append(el);
-    this.jumpNumber = el; this.jumpNumberT = setTimeout(() => { el.remove(); this.jumpNumber = null; }, 2000);
+    const row = $('#st-cash .cash-row'); if (!row) return;
+    const el = h(`<span class="${kind}">${esc(text)}</span>`); row.append(el);
+    this.jumpNumber = el; this.jumpNumberT = setTimeout(() => { el.remove(); this.jumpNumber = null; }, 1900);
   }
   // Erstes Gerät einer Klasse (Rig, FPGA, ASIC, Container): einmal eine kleine Karte mit dem, was es kann
   classCard(c, rt = '') {
@@ -681,6 +679,7 @@ export class UI {
   // Neues Spiel / Laden: UI-Zustand aus der alten Sitzung verwerfen
   resetSession() {
     this.marketCoin = 'BTC'; this.trade = null; this.lastSpeed = null; this.evSnooze = null; this.delArmed = null;
+    clearTimeout(this.jumpNumberT); this.jumpNumber?.remove(); this.jumpNumber = null;
     clearTimeout(this.featT); this.featQ = []; this.msgQ = []; this.xpQ = []; this.lvQ = null; this.lvBusy = false; $('#featcards').innerHTML = '';
     this.osWiz = null; this.mg?.cancel(); this.skView = null; // Fähigkeiten: Installer, Mini-Spiel, Baum-Ansicht
     clearTimeout(this.instT); this.installing = false; this.afterSnap = null; this.showRun = false; this.pickType = null; this.rate = 0; this.rateDay = null;
@@ -691,7 +690,7 @@ export class UI {
     clearTimeout(this.lesT); this.lesT = setTimeout(() => this.restoreLesson(), 1500); // geladen mitten in einer Lektion: die Karte kommt wieder
   }
   openInspector(uid) { this.g.learned?.('inspect'); this.openedAt = performance.now(); if (!this.g.s.flags.seenPc) { this.g.s.flags.seenPc = true; this.g.checkGoals?.(); } this.w.select(uid); this.openUI(); }
-  flashCash(u) { const el = $('#st-cash'); if (!el) return; el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); clearTimeout(this.flashT); this.flashT = setTimeout(() => el.classList.remove('flash'), 900); if (u > 0) { const f = h(`<div class="cashfly">+${fmtUSD(u)}</div>`); document.body.append(f); setTimeout(() => f.remove(), 1400); } }
+  flashCash(u) { const el = $('#st-cash'); if (!el) return; el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); clearTimeout(this.flashT); this.flashT = setTimeout(() => el.classList.remove('flash'), 900); if (u > 0) this.jumpFly(`+${fmtUSD(u)}`, 'cashfly'); }
   // „Neu freigeschaltet“-Karte mit kurzer Erklärung
   featureCard(f) {
     if (!FEATURES[f]) return;

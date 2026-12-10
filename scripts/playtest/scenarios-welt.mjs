@@ -470,47 +470,72 @@ const fillW = (t, fac, type, n, size, extra = null) => t.hw(([f, ty, k, sz, ex])
   g.dayUpdate(true); g.emit('objects', f); return placed;
 }, [fac, type, n, size, extra]);
 const RIG = { mobo: 'h55', cpu: 'cel33', psu: 'psu400', gpus: ['rhd5770', 'rhd5770'] };
-// Kabel aller Geräte: Bodenkabel (unter 0,5 m) mit Ausdehnung, Deckenkabel; ohne = Gerät mit Strombedarf ganz ohne Kabel
-const cableInfo = (t) => t.hw(() => {
-  const w = window.__hw.world, out = { floor: [], ceil: 0, none: [], cross: [] }, walks = w.room.walkways || [];
-  for (const e of w.entries.values()) {
-    const o = e.obj; if (!w.devExit(o)) continue;
-    if (!e.devCable) { if (!(w.pcCable && w.pcCable.parent === e.group)) out.none.push(o.type); continue; }
-    e.group.updateMatrixWorld(true); e.devCable.geometry.computeBoundingBox(); const bb = e.devCable.geometry.boundingBox.clone().applyMatrix4(e.devCable.matrixWorld);
-    if (bb.max.y > 1.5) { out.ceil++; continue; }
-    const len = Math.max(bb.max.x - bb.min.x, bb.max.z - bb.min.z); out.floor.push(+len.toFixed(2));
-    if (walks.some((r) => bb.max.x > r.x0 && bb.min.x < r.x1 && bb.max.z > r.z0 && bb.min.z < r.z1)) out.cross.push(o.type);
-  }
-  return out;
-});
 SCENARIOS_WELT.push(
   {
     name: 'welt-kabel-werkstatt', title: 'Werkstatt: jedes Gerät mit Strom hat ein Kabel, keins quer über den Boden oder die gelbe Linie',
     async run(t) {
+      const addInterior = (id) => t.hw((id) => {
+        const { game, world } = window.__hw, { w, d } = world.def;
+        const spot = game.freeSpot(id, { size: [.5, .5] }, [w / 2, d / 2]);
+        return spot ? game.addObject(id, 's9', spot.x, spot.z, spot.rot, undefined, true)?.uid : null;
+      }, id);
+      const checkCables = async (id, count, interior) => {
+        const r = await t.hw(([id, interior]) => {
+          const { game, world: w } = window.__hw;
+          const mesh = w.devCableMesh, data = mesh?.parent === w.room.root ? mesh.userData : {};
+          const walks = w.room.walkways || [];
+          const out = { n: 0, ceil: 0, rails: data.rails?.length || 0, walks: walks.length,
+            none: [], long: [], cross: [], interior: false, wallFar: [] };
+          const crosses = (b) => walks.some(r => b.x1 > r.x0 && b.x0 < r.x1 && b.z1 > r.z0 && b.z0 < r.z1);
+          for (const o of game.facObjects(id)) {
+            if (!w.devExit(o)) continue;
+            out.n++;
+            const name = `${o.type} #${o.uid}`, { art, floor } = data.byUid?.[o.uid] || {};
+            const tray = art === 'schiene' || art === 'steig';
+            const far = Math.min(o.x, w.def.w - o.x, o.z, w.def.d - o.z) > 2;
+            if (!floor || !(tray || art === 'dose')) out.none.push(name);
+            if (tray) out.ceil++;
+            if (far && !tray) out.wallFar.push(name);
+            if (o.uid === interior) out.interior = far && tray;
+            if (!floor) continue;
+            const len = Math.max(floor.x1 - floor.x0, floor.z1 - floor.z0);
+            if (len >= (art === 'dose' ? 2 : .6)) out.long.push(`${name} (${len.toFixed(2)} m)`);
+            if (crosses(floor)) out.cross.push(name);
+          }
+          for (const [i, rail] of (data.rails || []).entries()) if (crosses(rail)) out.cross.push(`Schiene ${i + 1}`);
+          return out;
+        }, [id, interior]);
+        const name = id === 'halle' ? 'Halle' : 'Werkstatt';
+        t.check(r.n === count && !r.none.length, `${name} – alle ${count} Geräte angeschlossen (${r.n} geprüft, ohne Anschluss: ${r.none.join(', ') || '–'})`);
+        t.check(r.interior && !r.wallFar.length, `${name} – Geräte mitten im Raum gehen zur Trasse (${r.ceil} zur Trasse, ohne Trasse: ${r.wallFar.join(', ') || '–'})`);
+        t.check(!r.long.length, `${name} – Anschlusskabel bleiben kurz (${r.long.join(', ') || '–'})`);
+        if (id === 'halle') t.check(r.rails > 0, 'Halle – die Minerreihe nutzt eine gemeinsame Schiene');
+        t.check(r.walks > 0 && !r.cross.length, `${name} – kein Kabel über der gelben Linie (${r.rails} Schienen, Kreuzungen: ${r.cross.join(', ') || '–'})`);
+      };
       await t.newGame('normal'); await playMode(t);
       t.note('Abkürzung: Werkstatt per ui.switchSite, Geräte ohne Kosten aufgestellt (freeSpot)');
       await site(t, 'werkstatt'); await t.advance(300);
       await fillW(t, 'werkstatt', 'frame6', 4, [1.0, 0.5], { parts: RIG });
-      await fillW(t, 'werkstatt', 's9', 8, [0.5, 0.5]);
+      await fillW(t, 'werkstatt', 's9', 7, [0.5, 0.5]);
       await fillW(t, 'werkstatt', 'tower', 2, [0.5, 0.5], { parts: { ...RIG, gpus: ['rhd5770'] } });
       await fillW(t, 'werkstatt', 'fan', 1, [0.5, 0.5]);
+      const wInterior = await addInterior('werkstatt');
       await t.advance(1500);
-      const r = await cableInfo(t);
-      t.note(`Bodenkabel ${r.floor.length} (Längen ${r.floor.join(', ') || '–'}), zur Deckentrasse ${r.ceil}`);
-      t.check(!r.none.length, `Alle Geräte mit Strombedarf haben ein Kabel (ohne: ${r.none.join(', ') || '–'})`);
-      t.check(r.floor.every((l) => l < 2.0), `Kein Bodenkabel länger als 2 m (längstes ${Math.max(0, ...r.floor)} m)`);
-      t.check(!r.cross.length, `Kein Kabel über der gelben Linie (${r.cross.join(', ') || '–'})`);
-      t.check(r.ceil > 0, `Geräte mitten im Raum gehen hoch zur Kabeltrasse (${r.ceil})`);
+      await checkCables('werkstatt', 15, wInterior);
       const blk = await t.hw(() => window.__hw.world.room.blocked.some((b) => b.n === 'vor Papas Werkbank'));
       t.check(blk, 'Streifen vor Papas Werkbank ist Sperrfläche');
       await pose(t, 9.2, 7.4, Math.PI / 4, -0.2); await t.advance(200); await t.shot('kabel-werkstatt'); // yaw 0 = Blick nach −z (Rückwand)
       await pose(t, 5, 4.5, 0, -0.3); await t.advance(200); await t.shot('kabel-werkstatt-rigs');
       t.note('Halle: 10 S9 und 4 Stahlrahmen ohne Kosten');
       await site(t, 'halle'); await t.advance(300);
-      await fillW(t, 'halle', 's9', 10, [0.5, 0.5]); await fillW(t, 'halle', 'frame12', 4, [1.5, 0.5], { parts: RIG });
+      await fillW(t, 'halle', 's9', 6, [0.5, 0.5]); await fillW(t, 'halle', 'frame12', 4, [1.5, 0.5], { parts: RIG });
+      await t.hw(() => {
+        const { game } = window.__hw;
+        for (const x of [3.5, 4.5, 5.5]) game.addObject('halle', 's9', x, 4.25, 0, undefined, true);
+      });
+      const hInterior = await addInterior('halle');
       await t.advance(1500);
-      const h = await cableInfo(t);
-      t.check(!h.none.length && h.floor.every((l) => l < 2.0) && !h.cross.length, `Halle: alle verkabelt, Bodenkabel kurz, keins über die gelben Linien (Boden ${h.floor.length}, Trasse ${h.ceil})`);
+      await checkCables('halle', 14, hInterior);
       await pose(t, 9, 7.5, 0.6, 0.1); await t.advance(200); await t.shot('kabel-halle');
     },
   },

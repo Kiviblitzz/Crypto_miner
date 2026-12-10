@@ -17,7 +17,7 @@ const vent = { type: 'indfan', x: 9.5, z: 3.75, rot: 1, cool: 12000, heat: 400 }
 const average = values => values.reduce((sum, t) => sum + t, 0) / values.length;
 const summerHall = () => {
   const g = new Game();
-  g.s.day = toDay('2014-08-01'); g.s.unlocked.push('halle'); g.dayUpdate(true);
+  g.s.speed = 1; g.s.day = toDay('2014-08-01'); g.s.unlocked.push('halle'); g.dayUpdate(true);
   return g;
 };
 test('Halle – fremde Abluft gegen Warmgang bei gleicher Last', t => {
@@ -33,8 +33,8 @@ test('Halle – fremde Abluft gegen Warmgang bei gleicher Last', t => {
     const rows = () => {
       const sm = g.facSummary('halle');
       assert.equal(sm.watt, 12 * PLACEABLE.s9.watt);
-      assert.ok(Math.abs(average(sm.field.dT) - 12 * sm.heat / sm.cool) < 0.001);
-      return [miners.slice(0, 6), miners.slice(6)].map(row => average(row.map(o => sm.per.get(o.uid).tIn)));
+      assert.ok(Math.abs(average(sm.fieldTarget.dT) - 12 * sm.heat / sm.cool) < 0.001);
+      return [miners.slice(0, 6), miners.slice(6)].map(row => average(row.map(o => sm.per.get(o.uid).tInTarget)));
     };
     const chain = rows(), bad = chain[0]; // Die zweite Reihe bläst in den Einlass der ersten.
     for (const o of miners.slice(0, 6)) o.rot = (rot + 2) % 4;
@@ -67,7 +67,7 @@ test('Halle – Abluft kühlt die nahen Einlässe stärker als die fernen', t =>
 test('Halle – frei stehender S9 hält seine bisherige Einlasstemperatur', t => {
   const g = summerHall(), o = g.addObject('halle', 's9', 12.25, 8.25, 0, null, true);
   o.mode = 'on';
-  const before = 25.3464, now = g.facSummary('halle').per.get(o.uid).tIn; // Gemessen vor der Umstellung.
+  const before = 25.3464, now = g.facSummary('halle').per.get(o.uid).tInTarget; // Gemessen vor der Umstellung.
   t.diagnostic(`${before.toFixed(2)} → ${now.toFixed(2)} °C`);
   assert.ok(Math.abs(now - before) <= 1);
 });
@@ -78,7 +78,7 @@ test('Halle – vier S19 mit fünf Metern Abstand bleiben im bisherigen Temperat
     o.mode = 'on'; return o;
   });
   const sm = g.facSummary('halle');
-  miners.forEach((o, i) => assert.ok(Math.abs(sm.per.get(o.uid).tIn - before[i]) <= 1));
+  miners.forEach((o, i) => assert.ok(Math.abs(sm.per.get(o.uid).tInTarget - before[i]) <= 1));
 });
 test('Halle – thermalField bei voller Belegung frisch berechnet', t => {
   const g = summerHall(), fac = g.s.fac.halle;
@@ -138,7 +138,7 @@ test('Gemischtes Rack hat einen Einlass, Hydro leitet seine Wärme nach draußen
   const a = g.summary.halle.per.get(rack.uid);
   assert.ok(Math.abs(a.heat - (340 + 5676 * 0.03)) < 0.01);
   assert.ok(Math.abs(a.watt - (340 + 5676 * 1.06)) < 0.01);
-  assert.ok(Math.abs(g.summary.halle.temp - a.tDev) < 1e-10); // Rundung beim Watt-Mittel.
+  assert.ok(Math.abs(g.summary.halle.tempTarget - a.tDevTarget) < 1e-10); // Rundung beim Watt-Mittel.
 });
 test('R5 – 200 Racks im RZ, Feld und Cache innerhalb des Zeitbudgets', () => {
   const objects = Array.from({ length: 200 }, (_, i) => ({ type: 'rack', x: 0.75 + i % 24 * 1.5, z: 1 + Math.floor(i / 24) * 2.5, rot: 0, heat: 12000 }));

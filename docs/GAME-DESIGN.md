@@ -54,7 +54,11 @@ Im Zeitraffer bremst das Spiel auf 1 h/s ab, wenn ein Vorfall Handarbeit braucht
   - Standventilator (`fan`): 30 % seines Werts als Ableitung, der Rest als gerichtete Durchmischung über 3 m.
 - `k` [W/K]: Durchmischung zwischen Nachbarzellen (Grundwert je Standort plus Luftströme).
 
-Das Feldmittel bleibt bei jeder Aufstellung `ΔT_Raum = 12 × Wärme / Kühlung`. Es setzt die Gesamtbilanz für das Wärmebild und die Einlässe.
+Im Gleichgewicht gilt bei jeder Aufstellung `ΔT_Raum = 12 × Wärme / Kühlung`. Das Raster liefert die Zielwerte für Wärmebild, Einlässe und Platzwahl.
+
+**Wärmeträgheit.** Bei 1× und 60× legt die Raumluft je Zeitschritt den Anteil `1 − exp(−dt/τ)` des verbleibenden Wegs zurück. Die Zeitkonstante beträgt in Wohnung, Keller und Werkstatt 8, 10 und 15 Spielminuten, in Halle, RZ und Fjord 20, 25 und 30 Minuten. Einlass und Chip folgen der Luft am Geräteplatz mit einer Zeitkonstante von 2 Spielminuten. Ein ausgeschalteter Miner kühlt am selben Platz weiter. Beim Versetzen behält er seine Temperatur. Eine Pause hält den Wärmeverlauf an.
+
+Nach zwölf Raumzeitkonstanten gilt das Gleichgewicht exakt. Ab Stundentempo sowie bei einem übersprungenen Tagesrest gilt es schon im ersten Schritt. Läuft die Uhr bei 1× oder 60× über Mitternacht, bleibt die Wärme erhalten. Beim Laden und beim ersten Aufbau eines Standorts startet die Thermik am Gleichgewicht.
 
 **Geräte.** Ein laufender Miner saugt vorn an und bläst hinten aus. Seine Front folgt `rot`. Der Luftstrom `F = Abwärme / 12 K` trägt die angesaugte Wärme vom Einlass zum Auslass. In niedrigen Räumen mischt der Auslass die nächsten zwei Zellen mit.
 
@@ -64,12 +68,12 @@ Das Feldmittel bleibt bei jeder Aufstellung `ΔT_Raum = 12 × Wärme / Kühlung`
 
 **Folgen je Gerät** (bisher je Standort):
 - Drosselung ab 38 °C: `max(0,35, 1 − 0,05 × (tDev − 38))`.
-- Selbstabschaltung ab 46 °C. Das Gerät fährt nach frühestens 2 Stunden unter 40 °C von selbst wieder hoch. Jede Abschaltung kostet Zustand.
+- Selbstabschaltung ab 46 °C. Bei 1× und 60× prüft der Schutz jede Spielsekunde. Das Gerät fährt nach frühestens 2 Stunden unter 40 °C von selbst wieder hoch. Jede Abschaltung kostet Zustand.
 - Verschleiß hängt an `tDev` (Abschnitt 6).
 
-**Standort-Temperatur** (HUD, alte Aufrufer): nach Leistung gewichtetes Mittel der `tDev` der laufenden Geräte. Dazu neu `tMax` (wärmster Einlass).
+**Standort-Temperatur.** Das HUD zeigt `summary[id].temp`. Ihr Ziel `tempTarget` ist das nach Leistung gewichtete Mittel der Chip-Zieltemperaturen der laufenden Geräte, bei Stillstand die Umgebung. `tMax` ist der wärmste aktive Einlass. Jeder `per`-Eintrag enthält `tIn` und `tDev` sowie die Ziele `tInTarget` und `tDevTarget`. Das Wärmebild liest das aktuelle Raster über `thermalField(id)`, die Platzwahl das stationäre `fieldTarget`.
 
-**Umgebung.** Wie bisher `21 + Standort + Jahreszeit`, neu mit Tagesgang ±2,5 °C (wärmste Stunde 15 Uhr). Abgerechnet wird mit dem Tagesmittel, Vorfälle nutzen die Stunde.
+**Umgebung.** Die Referenztemperatur für Raster und Standort ist `21 + Standort + Jahreszeit`. `devTemp(uid)` enthält zusätzlich den Tagesgang von ±2,5 °C mit der wärmsten Stunde um 15 Uhr. In Echtzeit bestimmt diese Gerätetemperatur Drosselung, Verschleiß und Selbstabschaltung. Die Tagesabrechnung nutzt weiterhin das Tagesmittel.
 
 **Eichung (Tests).**
 - R1: Das Feldmittel liegt für jede Aufstellung innerhalb ±10 % der alten Formel.

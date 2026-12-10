@@ -56,6 +56,61 @@ export function intakeMap(f, objects) {
 }
 export const inletCell = (f, o) => face(f, o, 1);
 export const heatThrottle = (t) => Math.max(0.35, 1 - 0.05 * Math.max(0, t - 38));
+export const chipTemp = (inlet, dust, hp) => inlet + 6 * dust ** 2 + (hp < 40 ? 3 : 0);
+
+const ROOM_MINUTES = [8, 10, 15, 20, 25, 30], DEVICE_MINUTES = 2;
+// Nach zwölf Zeitkonstanten bleiben sechs Millionstel des Sprungs.
+const SETTLED = Math.exp(-12) * (1 + 1e-9);
+
+// Das Wärmebild liest nur viermal pro Sekunde. Erst beim Abruf das Raster mischen.
+function mixedField(target, start, rest) {
+  let cells;
+  return { ...target, get dT() {
+    return cells ??= Float64Array.from(target.dT, (t, i) => t + (start[i] - t) * rest);
+  } };
+}
+
+export function stepThermal(sm, id, hours, steady) {
+  if (!sm.fieldRest) return;
+  const tau = ROOM_MINUTES[FACILITY[id].tier], minutes = hours * 60;
+  let room = steady ? 0 : Math.exp(-minutes / tau);
+  sm.fieldRest *= room;
+  if (sm.fieldRest <= SETTLED) { room = sm.fieldRest = 0; sm.fieldStart = sm.fieldTarget.dT; }
+  const device = room ? Math.exp(-minutes / DEVICE_MINUTES) : 0;
+  // Exakte Lösung für einen Einlass, dessen Umgebung selbst exponentiell folgt.
+  const carry = tau / (tau - DEVICE_MINUTES) * (room - device);
+  sm.temp = sm.tempTarget + (sm.temp - sm.tempTarget) * room;
+  sm.ambient = sm.ambientTarget + (sm.ambient - sm.ambientTarget) * room;
+  if (sm.field !== sm.fieldTarget) {
+    sm.field = room ? mixedField(sm.fieldTarget, sm.fieldStart, sm.fieldRest) : sm.fieldTarget;
+  }
+  sm.tMax = sm.ambient;
+  for (const a of sm.per.values()) {
+    const gap = a.air - a.tInTarget;
+    a.tIn = a.tInTarget + (a.tIn - a.tInTarget) * device + gap * carry;
+    a.tDev = a.tDevTarget + (a.tDev - a.tDevTarget) * device + gap * carry;
+    a.air = a.tInTarget + gap * room;
+    if (!sm.tripped && a.watt > 0 && a.units.length) sm.tMax = Math.max(sm.tMax, a.tIn);
+  }
+  // Während des Schritts wächst der Staub. Sein Wärmeziel steigt annähernd linear.
+  if (room) return {
+    room: 1 + Math.expm1(-minutes / tau) * tau / minutes,
+    device: 1 + Math.expm1(-minutes / DEVICE_MINUTES) * DEVICE_MINUTES / minutes,
+  };
+}
+
+// Nur Ertragsgrößen ändern sich beim Drosseln. Die Watt im Feld bleiben gleich.
+export function throttleDevice(sm, a, thr) {
+  const ratio = thr / a.thr;
+  for (const u of a.units) {
+    const h = u.h, rev = u.rev;
+    u.h *= ratio; u.rev *= ratio;
+    if (u.rent) u.thr *= ratio;
+    if (u.algo) sm.hashByAlgo[u.algo] += u.h - h;
+    sm.rev += u.rev - rev;
+  }
+  a.thr = thr;
+}
 
 // Maße in Metern, heat in Watt, baseCool und cool in den Kühlwerten des Katalogs.
 export function solveField({ w, d, h = 3, cell, baseCool, objects }) {
@@ -196,7 +251,7 @@ export const THERMIK_METHODS = {
     cache[id] = { key, field }; return field;
   },
   thermalField(id) { return this.summary?.[id]?.field ?? this.facSummary(id).field; },
-  // Aktuelle Gerätetemperatur. In per steht das Tagesmittel für die Abrechnung.
+  // Schutztemperatur zur Spielstunde. Die per-Werte beziehen sich auf das Tagesmittel der Umgebung.
   devTemp(uid, hour = this.s.opsHours) {
     const a = this.summary?.[this.facOf(uid)]?.per.get(uid);
     return a ? a.tDev + hourOffset(hour) : undefined;

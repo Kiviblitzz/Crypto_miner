@@ -162,7 +162,7 @@ function start() {
     wc.on('will-attach-webview', (e) => e.preventDefault());
   });
 
-  const CSP = ["default-src 'self'", "script-src 'self'", "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com", "font-src 'self' data:",
+  const CSP = ["default-src 'self'", "script-src 'self' 'wasm-unsafe-eval'", "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com", "font-src 'self' data:",
     "img-src 'self' data: blob:", "media-src 'self' data: blob:", "connect-src 'self' data: blob:", "worker-src 'self' blob:",
     "object-src 'none'", "base-uri 'none'", "form-action 'none'", "frame-src 'none'"].join('; ');
   const DIST_ROOT = path.resolve(DIST) + path.sep;

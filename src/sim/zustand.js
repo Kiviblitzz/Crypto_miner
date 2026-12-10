@@ -1,6 +1,7 @@
 import { FACILITY } from '../data/world.js';
 import { PLACEABLE } from '../data/hardware.js';
 import { T } from '../i18n/index.js';
+import { chipTemp } from './thermik.js';
 
 const isDevice = (o) => ['rig', 'device', 'holder'].includes(PLACEABLE[o?.type]?.kind);
 export const needsCleaning = (o, limit = 0.15) => isDevice(o) && (o.dust > limit || !!o.items?.some(it => it.dust > limit));
@@ -57,7 +58,7 @@ export const ZUSTAND_METHODS = {
     o.hp = Math.max(0, hp - loss * this.fx('fail', id) * this.wearMul(o, id));
     this.conditionChange(o, id, hp, o.dust);
   },
-  conditionHour(o, a, id, temp, hours = 1) {
+  conditionHour(o, a, id, temp, hours = 1, steady = true) {
     if (this.s.chapter === 0 || !isDevice(o) || o.broken) return false;
     const mul = a.wearFactor ??= this.fx('fail', id) * this.wearMul(o, id);
     const hp = o.hp ?? 100, dust = o.dust ?? 0;
@@ -80,7 +81,8 @@ export const ZUSTAND_METHODS = {
       }
     }
     a.dust = o.dust; a.hp = o.hp;
-    a.tDev = a.tIn + 6 * o.dust ** 2 + (o.hp < 40 ? 3 : 0);
+    a.tDevTarget = chipTemp(a.tInTarget, o.dust, o.hp);
+    if (steady) a.tDev = a.tDevTarget;
     return this.conditionChange(o, id, hp, dust) || slotFailed;
   },
   cleanDevice(uid, quiet = false) {

@@ -72,6 +72,65 @@ const DEV_EXIT = {
   splitac: [[0.35, 0.15, -0.18], [0.35, 0.12, -0.2], [0.35, 0.03, -0.214], [0.35, 0.006, -0.25]],
   indfan: [[0.3, 0.1, 0.17], [0.3, 0.068, 0.1], [0.3, 0.066, -0.18], [0.3, 0.05, -0.23], [0.3, 0.02, -0.25], [0.3, 0.006, -0.29]], // vom Schaltkasten über die Bodenplatte nach hinten
 };
+
+// Grundriss-Prüfung für die kurzen, geraden Kabelstücke und die Schiene.
+function clearCable(a, b, rects, bounds, margin, own) {
+  const x0 = Math.min(a[0], b[0]) - margin, x1 = Math.max(a[0], b[0]) + margin;
+  const z0 = Math.min(a[2], b[2]) - margin, z1 = Math.max(a[2], b[2]) + margin;
+  return x0 >= bounds.x0 && x1 <= bounds.x1 && z0 >= bounds.z0 && z1 <= bounds.z1
+    && !rects.some(r => r !== own && x0 < r.x1 && x1 > r.x0 && z0 < r.z1 && z1 > r.z0);
+}
+
+// Erst quer zur Gerätefront gruppieren. Für Reihen in Längsrichtung liegt die Schiene seitlich.
+export function planCableRows(devices, rects, bounds) {
+  const rows = [], used = new Set(), coord = ['x', '', 'z'];
+  const makeRow = (group, axis, rot) => {
+    const side = 2 - axis, k = coord[side];
+    const rear = axis === (rot % 2 ? 2 : 0);
+    const nearer = Math.sign(group.reduce((sum, d) => sum + d.f[side] - d.o[k], 0)) || 1;
+    const directions = rear ? [rot === 1 || rot === 2 ? 1 : -1] : [nearer, -nearer];
+    for (const dir of directions) {
+      const edge = k + (dir < 0 ? '0' : '1');
+      const offset = dir * (Math.max(...group.map(d => dir * d.rect[edge])) + .09);
+      const taps = new Map(group.map(d => {
+        const p = [...d.f]; p[side] = offset; p[1] = .02;
+        return [d, p];
+      }));
+      const start = [...taps.get(group[0])], end = [...taps.get(group.at(-1))];
+      const positions = [...taps.values()].map(p => p[axis]);
+      start[axis] = Math.min(...positions) - .06; end[axis] = Math.max(...positions) + .06;
+      if (!clearCable(start, end, rects, bounds, .04)) continue;
+      if ([...taps].some(([d, p]) => Math.abs(p[side] - d.f[side]) > .4
+        || !clearCable(d.f, p, rects, bounds, .008, d.rect))) continue;
+      return { start, end, taps };
+    }
+    return null;
+  };
+  for (const across of [true, false]) for (let rot = 0; rot < 4; rot++) {
+    const axis = across === (rot % 2 === 0) ? 0 : 2, key = coord[axis], side = coord[2 - axis];
+    const sorted = devices.filter(d => !used.has(d) && (d.o.rot || 0) === rot)
+      .sort((a, b) => a.o[side] - b.o[side]);
+    for (let i = 0; i < sorted.length;) {
+      let end = i + 1;
+      while (end < sorted.length && sorted[end].o[side] - sorted[i].o[side] <= .03) end++;
+      const line = sorted.slice(i, end).sort((a, b) => a.o[key] - b.o[key]);
+      i = end;
+      for (let j = 0; j < line.length;) {
+        let last = j + 1;
+        while (last < Math.min(line.length, j + 10) && line[last].o[key] - line[last - 1].o[key] <= 1.31) last++;
+        let row;
+        while (last > j + 1 && !(row = makeRow(line.slice(j, last), axis, rot))) last--;
+        if (row) {
+          rows.push(row);
+          for (const d of row.taps.keys()) used.add(d);
+        }
+        j = last;
+      }
+    }
+  }
+  return rows;
+}
+
 export class World {
   constructor(canvas, game) {
     this.game = game; this.canvas = canvas;
@@ -303,6 +362,7 @@ export class World {
     const t0 = performance.now();
     if (this.fpsMon) this.fpsMon.skipUntil = t0 + 2500; // Shader übersetzen und Aufbau verfälschen die Messung
     this.cancelPlacement(); this.select(null); this.onHover?.(null);
+    this.clearCableBatch();
     if (this.room) { this.scene.remove(this.room.root); this.scene.remove(this.outside); if (!this.room.cached) { disposeTree(this.room.root); disposeTree(this.outside); } }
     // Geräte: Wohnung und Keller behalten ihre Modelle (Wechsel auf der Treppe baut nichts neu), sonst freigeben
     const prevFac = this.facId; this.entryStash ||= {};
@@ -358,7 +418,7 @@ export class World {
     if (opt.pose && off) { const p = opt.pose; this.player.pos.set(p.x - off[0], p.y - off[1], p.z - off[2]); this.player.yaw = p.yaw; this.player.pitch = p.pitch; this.player.apply(); }
     else if (opt.at === 'bed' && this.room.bedSpawn) { const b = this.room.bedSpawn; this.player.setPose(b.x, b.z, 0); this.player.lookAtPoint(b.look[0], b.look[1]); this.player.apply(); } // Aufwachen am Feldbett (Werkstatt nach dem Umzug)
     else if (opt.at === 'haustuer' && off) { const hs = this.house.points.haustuerSpawn; sp = { x: hs.x - off[0], z: hs.z - off[2], look: [hs.look[0] - off[0], hs.look[1] - off[2]] }; this.player.setPose(sp.x, sp.z, 0, -0.08, hs.y - off[1]); this.player.lookAtPoint(sp.look[0], sp.look[1]); this.player.apply(); }
-    else { this.player.setPose(sp.x, sp.z, 0); this.player.lookAtPoint(sp.look[0], sp.look[1]); this.player.apply(); }
+    else { this.player.setPose(sp.x, sp.z, 0, sp.pitch ?? 0); this.player.lookAtPoint(sp.look[0], sp.look[1]); this.player.apply(); }
     assignLamps(this);
     this.transition = null;
     this.controls.target.set(def.w / 2, 0, def.d / 2);
@@ -371,6 +431,7 @@ export class World {
     // Freien Platz zum Erscheinen suchen (falls dort inzwischen etwas steht)
     if (!opt.pose && this.collides(this.player.pos.x, this.player.pos.z, this.player.radius)) {
       outer: for (let r = 0.5; r < span; r += 0.5) for (let a = 0; a < 16; a++) { const x = sp.x + Math.cos(a / 16 * Math.PI * 2) * r, z = sp.z + Math.sin(a / 16 * Math.PI * 2) * r; if (!this.collides(x, z, this.player.radius)) { this.player.pos.set(x, this.player.pos.y, z); break outer; } }
+      if (!opt.at) this.player.lookAtPoint(sp.look[0], sp.look[1]);
       this.player.apply();
     }
     for (const wl of this.room.walls) wl.group.visible = true;
@@ -400,7 +461,7 @@ export class World {
       const glow = new THREE.Sprite(new THREE.SpriteMaterial({
         map: this.haloTex(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: .46,
       }));
-      glow.name = 'Lampenschein'; glow.scale.set(.67, .67, 1);
+      glow.name = 'Lampenschein'; glow.scale.set(.30, .30, 1);
       glow.raycast = () => {}; bulb.add(glow); return glow;
     });
     built = { room, outside: buildOutside(room.outside, def, off) };
@@ -833,77 +894,262 @@ export class World {
     return null;
   }
   syncDevCables(objs, budget = Infinity, order = objs) {
-    const key = this.facId + '|' + objs.map((o) => `${o.uid}:${o.type}:${o.x}:${o.z}:${o.rot}:${o.parts?.psu ? 1 : 0}`).join(',');
-    const W = this.def.w, D = this.def.d, H = this.def.h, doors = this.room.doors || [], trays = this.room.trays?.length ? this.room.trays : null, walks = this.room.walkways || [];
-    const MAXF = trays ? 1.6 : 8; // mit Trasse nur kurze Bodenkabel (zur Wand direkt dahinter oder daneben)
-    const rects = objs.map((o) => [o, this.rectOf(o)]), blocked = this.room.blocked.filter((b) => !b.walk);
-    const inR = (r, x, z, m = 0.02) => x > r.x0 + m && x < r.x1 - m && z > r.z0 + m && z < r.z1 - m, t0 = performance.now();
+    const key = this.facId + '|' + objs.map(o => `${o.uid}:${o.type}:${o.x}:${o.z}:${o.rot}:${o.parts?.psu ? 1 : 0}`).join(',');
+    const trays = this.room.trays;
+    const rects = new Map(objs.map(o => [o, this.rectOf(o)]));
+    const blocked = this.room.blocked.filter(b => !b.walk), walks = this.room.walkways || [];
+    const context = { trays, rects, blocked, walks, bounds: { x0: 0, x1: this.def.w, z0: 0, z1: this.def.d } };
+    const t0 = performance.now();
     this.cablesLeft = false;
+    if (trays?.length) {
+      this.syncCableBatch(key, order, context, t0 + budget);
+      return;
+    }
     for (const o of order) {
       const e = this.entries.get(o.uid);
       if (!e || e.key === '__anim' || e.devCableKey === key) continue;
       const ex0 = this.devExit(o);
-      if (!ex0 || (this.pcCable && this.pcCable.parent === e.group)) { if (e.devCable) { e.devCable.parent?.remove(e.devCable); e.devCable.geometry.dispose(); e.devCable = null; } e.devCableKey = key; continue; } // Start-PC am Schreibtisch: hat sein eigenes Kabel (syncPcCable)
-      if (performance.now() - t0 > budget) { this.cablesLeft = true; break; }
-      if (e.devCable) { e.devCable.parent?.remove(e.devCable); e.devCable.geometry.dispose(); e.devCable = null; }
+      const needsCable = ex0 && this.pcCable?.parent !== e.group;
+      if (needsCable && performance.now() - t0 > budget) { this.cablesLeft = true; break; }
+      if (e.devCable) { e.group.remove(e.devCable); e.devCable.geometry.dispose(); e.devCable = null; }
       e.devCableKey = key;
-      const ex = ex0.pts;
-      const a = -(o.rot || 0) * Math.PI / 2, c = Math.cos(a), sn = Math.sin(a);
-      const toW = ([x, y, z]) => [o.x + x * c + z * sn, y, o.z - x * sn + z * c], toL = ([x, y, z]) => { const dx = x - o.x, dz = z - o.z; return [dx * c - dz * sn, y, dx * sn + dz * c]; };
-      const f = toW(ex[ex.length - 1]), back = [-sn, -c];
-      const walls = [[0, -1, 0, f[0]], [0, 1, 0, W - f[0]], [1, 0, -1, f[2]], [1, 0, 1, D - f[2]]] // [Achse (0 = x), dx, dz, Abstand]
-        .filter((w) => w[3] < MAXF && back[0] * w[1] + back[1] * w[2] > -0.3).sort((p, q) => p[3] - q[3]);
-      let path = null;
-      for (const [ax, dx, dz, dist] of this.room.raisedFloor ? [] : walls) { // Doppelboden (RZ): Strom kommt von unten, siehe unten
-        const end = ax === 0 ? [dx < 0 ? 0.03 : W - 0.03, f[2]] : [f[0], dz < 0 ? 0.03 : D - 0.03];
-        if (doors.some((d) => Math.abs(end[0] - d.c[0]) < d.s[0] / 2 + 0.15 && Math.abs(end[1] - d.c[2]) < d.s[2] / 2 + 0.15)) continue;
-        const x0 = Math.min(f[0], end[0]), x1 = Math.max(f[0], end[0]), z0 = Math.min(f[2], end[1]), z1 = Math.max(f[2], end[1]), hit = (r) => r.x1 >= x0 && r.x0 <= x1 && r.z1 >= z0 && r.z0 <= z1;
-        if (walks.some(hit)) continue; // nicht über den Laufweg
-        const nr = rects.filter(([u, r]) => u !== o && hit(r)).map(([, r]) => r), nb = blocked.filter(hit); // nur was am Weg liegt (volle Hallen: sonst Hunderte Geräte je Messpunkt)
-        const n = Math.max(2, Math.ceil(dist / 0.1)), pts = []; let ok = true;
-        for (let i = 1; i <= n && ok; i++) { const t = i / n, x = f[0] + (end[0] - f[0]) * t, z = f[2] + (end[1] - f[2]) * t; if (nr.some((r) => inR(r, x, z)) || nb.some((b) => inR(b, x, z, 0))) ok = false; pts.push([x, 0.006, z]); }
-        if (!ok) continue;
-        const wx = ax === 0 ? (dx < 0 ? 0.016 : W - 0.016) : end[0], wz = ax === 0 ? end[1] : (dz < 0 ? 0.016 : D - 0.016);
-        path = { ax, dx, dz, pts: [...pts.slice(0, -1), [end[0], 0.006, end[1]], [ax === 0 ? (end[0] + wx) / 2 : wx, 0.03, ax === 0 ? wz : (end[1] + wz) / 2], [wx, 0.1, wz], [wx, 0.27, wz]], wx, wz };
-        break;
-      }
-      const geos = [], parts = [], local = ex.map((q) => new THREE.Vector3(...q));
-      const inv = new THREE.Matrix4().makeRotationY(-a).multiply(new THREE.Matrix4().makeTranslation(-o.x, 0, -o.z));
-      if (ex0.plug) geos.push(new THREE.BoxGeometry(0.026, 0.018, 0.024).translate(...ex0.plug).deleteAttribute('uv')); // Kaltgerätestecker am Netzteil
-      if (path) {
-        const pts = [...local, ...path.pts.map((q) => new THREE.Vector3(...toL(q)))], curve = new THREE.CatmullRomCurve3(pts, false, 'centripetal');
-        geos.push(new THREE.TubeGeometry(curve, Math.min(200, Math.ceil(curve.getLength() / 0.03)), 0.004, 5).deleteAttribute('uv'));
-        const out = [path.ax === 0 ? -path.dx : 0, 0, path.ax === 0 ? 0 : -path.dz]; // zeigt von der Wand in den Raum
-        const sock = new THREE.BoxGeometry(path.ax === 0 ? 0.014 : 0.08, 0.08, path.ax === 0 ? 0.08 : 0.014), plug = new THREE.BoxGeometry(path.ax === 0 ? 0.026 : 0.034, 0.036, path.ax === 0 ? 0.034 : 0.026);
-        const wallX = path.ax === 0 ? (path.dx < 0 ? 0 : W) : path.wx, wallZ = path.ax === 0 ? path.wz : (path.dz < 0 ? 0 : D);
-        sock.translate(wallX + out[0] * 0.007, 0.3, wallZ + out[2] * 0.007); plug.translate(wallX + out[0] * 0.026, 0.29, wallZ + out[2] * 0.026);
-        sock.applyMatrix4(inv); plug.applyMatrix4(inv); sock.deleteAttribute('uv'); plug.deleteAttribute('uv');
-        geos.push(plug); parts.push([sock, M.white()]);
-      } else if (this.room.raisedFloor) { // RZ: durch eine Kabeldurchführung direkt hinterm Gerät in den Doppelboden (wie in echten Rechenzentren)
-        const [x, , z] = ex[ex.length - 1], curve = new THREE.CatmullRomCurve3([...local, new THREE.Vector3(x, 0.006, z - 0.05), new THREE.Vector3(x, -0.02, z - 0.07)]);
-        geos.push(new THREE.TubeGeometry(curve, 24, 0.004, 5).deleteAttribute('uv'));
-        parts.push([new THREE.BoxGeometry(0.12, 0.008, 0.07).translate(x, 0.004, z - 0.07).deleteAttribute('uv'), M.black()]); // Bürstenleiste im Bodenfeld
-      } else if (trays) { // hoch in die nächste Trasse: hinterm Gerät senkrecht nach oben, unter der Decke hinüber, in die Wanne
-        const t = trays.reduce((b, q) => (Math.abs(q.z - f[2]) < Math.abs(b.z - f[2]) ? q : b));
-        const p1 = ex[1], zb = ex[ex.length - 1][2], j = ((o.uid * 7919) % 9) * 0.011; // kleiner Versatz: parallele Kabel liegen nicht ineinander
-        const runY = H - t.y < 1 ? H - 0.05 - j : t.y + 0.14 + j, A = toW([p1[0], p1[1] + 0.05, zb]); // runY: bei niedriger Decke direkt darunter, sonst knapp über der Wanne
-        const near = [...local.slice(0, 2), new THREE.Vector3(p1[0], p1[1] + 0.02, (p1[2] + zb) / 2), new THREE.Vector3(p1[0], p1[1] + 0.05, zb), new THREE.Vector3(p1[0], p1[1] + 0.3, zb)];
-        const tx = Math.min(t.x1 - 0.15, Math.max(t.x0 + 0.15, A[0])), sz = Math.sign(t.z - A[2]) || 1, dzT = Math.abs(t.z - A[2]);
-        const far = [[A[0], p1[1] + 0.3, A[2]], [A[0], runY - 0.14, A[2]], [A[0], runY, A[2] + sz * Math.min(0.14, dzT / 2)]];
-        if (dzT > 0.3) far.push([A[0], runY, t.z - sz * 0.14]);
-        if (Math.abs(tx - A[0]) > 0.3) { const sx = Math.sign(tx - A[0]); far.push([A[0] + sx * 0.14, runY, t.z], [tx, runY, t.z]); } else far.push([A[0], runY, t.z]);
-        const last = far[far.length - 1]; far.push([last[0], t.y + 0.04, last[2] + 0.05]); // in die Wanne
-        const c1 = new THREE.CatmullRomCurve3(near, false, 'centripetal'), c2 = new THREE.CatmullRomCurve3(far.map((q) => new THREE.Vector3(...toL(q))), false, 'centripetal');
-        geos.push(new THREE.TubeGeometry(c1, 16, 0.004, 5).deleteAttribute('uv'), new THREE.TubeGeometry(c2, Math.min(90, Math.ceil(c2.getLength() / 0.08)), 0.0045, 5).deleteAttribute('uv'));
-        const box = new THREE.BoxGeometry(0.1, 0.05, 0.07).translate(last[0] + 0.1, t.y + 0.035, last[2] + 0.05).applyMatrix4(inv).deleteAttribute('uv'); // Steckdose auf der Trasse
-        parts.push([box, M.white()]);
-      } else { // keine freie Wand: Kabel endet als Rolle hinter dem Gerät
-        const [x, , z] = ex[ex.length - 1], curve = new THREE.CatmullRomCurve3([...local, new THREE.Vector3(x, 0.006, z - 0.12)]);
-        geos.push(new THREE.TubeGeometry(curve, 24, 0.004, 5).deleteAttribute('uv'), new THREE.TorusGeometry(0.06, 0.006, 5, 18).rotateX(Math.PI / 2).translate(x, 0.008, z - 0.18).deleteAttribute('uv'));
-      }
-      const all = [...geos.map((g) => [g, M.cable()]), ...parts]; // Kabel, Stecker und Steckdose: ein Mesh, ein Draw-Call
-      const m = new THREE.Mesh(vcGeometry(all), lodMat()); m.userData.sock = parts.length > 0; for (const [g] of all) g.dispose(); m.raycast = () => {}; m.receiveShadow = true; e.group.add(m); e.devCable = m;
+      if (!needsCable) continue;
+      const route = this.devCableRoute(o, ex0, context);
+      const { all, sock } = this.devCableParts(route, null, context);
+      const mesh = this.cableMesh(all);
+      if (mesh) { mesh.userData.sock = sock; e.group.add(mesh); e.devCable = mesh; }
     }
+  }
+
+  clearCableBatch() {
+    if (this.devCableMesh) {
+      this.devCableMesh.removeFromParent();
+      this.devCableMesh.geometry.dispose();
+      this.devCableMesh = null;
+    }
+    for (const [g] of this.cableBatch?.parts || []) g.dispose();
+    this.cableBatch = null;
+  }
+
+  syncCableBatch(key, order, context, deadline) {
+    const omit = this.placing?.moveUid, install = this.install?.uid;
+    key += `|${omit ?? ''}|${install ?? ''}`;
+    if (this.cableBatch?.key !== key) this.clearCableBatch();
+    if (this.cableBatch?.done || this.buildQueue.length) return;
+    if (performance.now() > deadline) { this.cablesLeft = true; return; }
+    if (!this.cableBatch) {
+      const batch = this.cableBatch = { key, parts: [], risers: 0, rowSizes: [], byUid: {}, rails: [], done: false };
+      batch.steps = this.buildCableBatch(order, context, batch, omit, install);
+    }
+    const batch = this.cableBatch;
+    while (performance.now() < deadline) {
+      if (!batch.steps.next().done) continue;
+      const mesh = this.devCableMesh = this.cableMesh(batch.parts);
+      batch.parts = []; batch.steps = null; batch.done = true;
+      if (mesh) {
+        mesh.name = 'Gerätekabel';
+        mesh.userData.risers = batch.risers;
+        mesh.userData.rowSizes = batch.rowSizes;
+        mesh.userData.byUid = batch.byUid;
+        mesh.userData.rails = batch.rails;
+        this.room.root.add(mesh);
+      }
+      return;
+    }
+    this.cablesLeft = true;
+  }
+
+  *buildCableBatch(order, context, batch, omit, install) {
+    const routes = [], { rects, bounds, blocked, walks } = context;
+    const bodyRects = new Map();
+    for (const [o, footprint] of rects) {
+      if (o.uid === omit) continue;
+      const group = this.entries?.get(o.uid)?.group, bbox = group?.userData.bbox;
+      if (bbox) {
+        group.updateMatrix();
+        const { min, max } = bbox.clone().applyMatrix4(group.matrix);
+        bodyRects.set(o, { x0: min.x, x1: max.x, z0: min.z, z1: max.z });
+      } else bodyRects.set(o, footprint);
+    }
+    const obstacles = [...bodyRects.values(), ...blocked, ...walks];
+    Object.assign(context, { obstacles, bodyRects });
+    for (const o of order) {
+      if (o.uid === omit || o.uid === install) continue;
+      const ex0 = this.devExit(o);
+      if (ex0) routes.push(this.devCableRoute(o, ex0, context));
+      yield;
+    }
+    const taps = new Map();
+    if (!this.room.raisedFloor) {
+      const candidates = routes.filter(r => !r.path && r.exitClear);
+      for (const { start, end, taps: connections } of planCableRows(candidates, obstacles, bounds)) {
+        const dx = Math.abs(start[0] - end[0]), dz = Math.abs(start[2] - end[2]);
+        const rail = new THREE.BoxGeometry(dx || .08, .04, dz || .08);
+        rail.translate((start[0] + end[0]) / 2, .02, (start[2] + end[2]) / 2);
+        rail.computeBoundingBox();
+        const { min, max } = rail.boundingBox;
+        batch.rails.push({ x0: min.x, x1: max.x, z0: min.z, z1: max.z });
+        batch.parts.push([rail, M.steel()]);
+        batch.parts.push(...this.trayRiser(end, .015, context.trays));
+        batch.risers++;
+        batch.rowSizes.push(connections.size);
+        for (const [route, tap] of connections) taps.set(route, tap);
+        yield;
+      }
+    }
+    for (const route of routes) {
+      const tap = taps.get(route);
+      const { all, riser, sock } = this.devCableParts(route, tap, context);
+      const art = riser ? 'steig' : tap ? 'schiene' : !route.exitClear ? null
+        : this.room.raisedFloor ? 'boden' : sock ? 'dose' : null;
+      const floor = { x0: Infinity, x1: -Infinity, z0: Infinity, z1: -Infinity };
+      for (const [g, material] of all) {
+        g.applyMatrix4(route.matrix);
+        batch.parts.push([g, material]);
+        // Nur den bodennahen Teil messen, auch bei einer Steigleitung.
+        const p = g.attributes.position;
+        for (let i = 0; i < p.count; i++) if (p.getY(i) < 1.5) {
+          const x = p.getX(i), z = p.getZ(i);
+          floor.x0 = Math.min(floor.x0, x); floor.x1 = Math.max(floor.x1, x);
+          floor.z0 = Math.min(floor.z0, z); floor.z1 = Math.max(floor.z1, z);
+        }
+      }
+      batch.byUid[route.o.uid] = { art, floor: Number.isFinite(floor.x0) ? floor : null };
+      batch.risers += riser;
+      yield;
+    }
+  }
+
+  cableMesh(parts) {
+    if (!parts.length) return null;
+    const mesh = new THREE.Mesh(vcGeometry(parts), lodMat());
+    for (const [g] of parts) g.dispose();
+    mesh.raycast = () => {}; mesh.receiveShadow = true;
+    return mesh;
+  }
+
+  devCableRoute(o, ex0, context) {
+    const { w: W, d: D } = this.def, doors = this.room.doors || [];
+    const { trays, rects, bodyRects, blocked, walks, obstacles, bounds } = context;
+    const MAXF = trays?.length ? 1.6 : 8;
+    const inR = (r, x, z, m = .02) => x > r.x0 + m && x < r.x1 - m && z > r.z0 + m && z < r.z1 - m;
+    const ex = ex0.pts;
+    const a = -(o.rot || 0) * Math.PI / 2, c = Math.cos(a), sn = Math.sin(a);
+    const toW = ([x, y, z]) => [o.x + x * c + z * sn, y, o.z - x * sn + z * c], toL = ([x, y, z]) => { const dx = x - o.x, dz = z - o.z; return [dx * c - dz * sn, y, dx * sn + dz * c]; };
+    const f = toW(ex.at(-1)), back = [-sn, -c], rect = (bodyRects || rects).get(o);
+    const walls = [[0, -1, 0, f[0]], [0, 1, 0, W - f[0]], [1, 0, -1, f[2]], [1, 0, 1, D - f[2]]] // [Achse (0 = x), dx, dz, Abstand]
+      .filter((w) => w[3] < MAXF && back[0] * w[1] + back[1] * w[2] > -0.3).sort((p, q) => p[3] - q[3]);
+    let path = null;
+    for (const [ax, dx, dz, dist] of this.room.raisedFloor ? [] : walls) { // Doppelboden (RZ): Strom kommt von unten, siehe unten
+      const end = ax === 0 ? [dx < 0 ? 0.03 : W - 0.03, f[2]] : [f[0], dz < 0 ? 0.03 : D - 0.03];
+      if (doors.some((d) => Math.abs(end[0] - d.c[0]) < d.s[0] / 2 + 0.15 && Math.abs(end[1] - d.c[2]) < d.s[2] / 2 + 0.15)) continue;
+      if (obstacles && !clearCable(f, [end[0], .006, end[1]], obstacles, bounds, .008, rect)) continue;
+      const x0 = Math.min(f[0], end[0]), x1 = Math.max(f[0], end[0]), z0 = Math.min(f[2], end[1]), z1 = Math.max(f[2], end[1]), hit = (r) => r.x1 >= x0 && r.x0 <= x1 && r.z1 >= z0 && r.z0 <= z1;
+      if (walks.some(hit)) continue; // nicht über den Laufweg
+      const nr = [...rects].filter(([u, r]) => u !== o && hit(r)).map(([, r]) => r), nb = blocked.filter(hit); // nur was am Weg liegt (volle Hallen: sonst Hunderte Geräte je Messpunkt)
+      const n = Math.max(2, Math.ceil(dist / 0.1)), pts = []; let ok = true;
+      for (let i = 1; i <= n && ok; i++) { const t = i / n, x = f[0] + (end[0] - f[0]) * t, z = f[2] + (end[1] - f[2]) * t; if (nr.some((r) => inR(r, x, z)) || nb.some((b) => inR(b, x, z, 0))) ok = false; pts.push([x, 0.006, z]); }
+      if (!ok) continue;
+      const wx = ax === 0 ? (dx < 0 ? 0.016 : W - 0.016) : end[0], wz = ax === 0 ? end[1] : (dz < 0 ? 0.016 : D - 0.016);
+      path = { ax, dx, dz, pts: [...pts.slice(0, -1), [end[0], 0.006, end[1]], [ax === 0 ? (end[0] + wx) / 2 : wx, 0.03, ax === 0 ? wz : (end[1] + wz) / 2], [wx, 0.1, wz], [wx, 0.27, wz]], wx, wz };
+      break;
+    }
+
+    const matrix = new THREE.Matrix4().makeRotationY(a).setPosition(o.x, 0, o.z);
+    const points = ex.map(toW);
+    const stop = obstacles ? points.slice(1).findIndex((p, i) => !clearCable(points[i], p, obstacles, bounds, .005, rect)) : -1;
+    return { o, ex0, f, toW, toL, rect, matrix, path, exitClear: stop < 0, points, stop };
+  }
+
+  devCableParts(route, tap, context) {
+    const { o, ex0, f, toW, toL, rect, matrix, path, exitClear } = route;
+    const { trays, bounds, obstacles } = context, { w: W, d: D, h: H } = this.def;
+    const ex = ex0.pts;
+    const geos = [], parts = [], local = ex.map((q) => new THREE.Vector3(...q));
+    const inv = matrix.clone().invert();
+    let riser = 0;
+    const tightExit = trays?.length && !this.room.raisedFloor && !tap && !path
+      && !clearCable(f, f, obstacles, bounds, .012, rect);
+    if (!exitClear || tightExit) {
+      // Im engen Spalt direkt aufsteigen, bei Bedarf schon am Stecker.
+      if (this.room.raisedFloor) return { all: [], riser };
+      const radius = .0045;
+      for (let i = exitClear ? route.points.length - 1 : route.stop; i >= 0; i--) {
+        const base = route.points[i];
+        if (!clearCable(base, base, obstacles, bounds, radius)) continue;
+        const all = this.trayRiser(base, radius, trays).map(([g, m]) => [g.applyMatrix4(inv), m]);
+        if (i > 0) {
+          const curve = new THREE.CatmullRomCurve3(local.slice(0, i + 1), false, 'centripetal');
+          all.push([new THREE.TubeGeometry(curve, 12, .004, 5), M.cable()]);
+        }
+        if (ex0.plug) all.push([new THREE.BoxGeometry(.026, .018, .024).translate(...ex0.plug), M.cable()]);
+        return { all, riser: 1 };
+      }
+      return { all: [], riser };
+    }
+    if (ex0.plug) geos.push(new THREE.BoxGeometry(0.026, 0.018, 0.024).translate(...ex0.plug).deleteAttribute('uv')); // Kaltgerätestecker am Netzteil
+    if (tap) {
+      const p = new THREE.Vector3(...toL(tap));
+      // Nach dem Stecker in einem kurzen Bogen zur Schiene.
+      const curve = new THREE.CurvePath();
+      curve.add(new THREE.LineCurve3(local[0], local[1]));
+      curve.add(new THREE.QuadraticBezierCurve3(local[1], local[2], p));
+      geos.push(new THREE.TubeGeometry(curve, 12, .004, 5));
+    } else if (path) {
+      const pts = [...local, ...path.pts.map((q) => new THREE.Vector3(...toL(q)))], curve = new THREE.CatmullRomCurve3(pts, false, 'centripetal');
+      geos.push(new THREE.TubeGeometry(curve, Math.min(200, Math.ceil(curve.getLength() / 0.03)), 0.004, 5).deleteAttribute('uv'));
+      const out = [path.ax === 0 ? -path.dx : 0, 0, path.ax === 0 ? 0 : -path.dz]; // zeigt von der Wand in den Raum
+      const sock = new THREE.BoxGeometry(path.ax === 0 ? 0.014 : 0.08, 0.08, path.ax === 0 ? 0.08 : 0.014), plug = new THREE.BoxGeometry(path.ax === 0 ? 0.026 : 0.034, 0.036, path.ax === 0 ? 0.034 : 0.026);
+      const wallX = path.ax === 0 ? (path.dx < 0 ? 0 : W) : path.wx, wallZ = path.ax === 0 ? path.wz : (path.dz < 0 ? 0 : D);
+      sock.translate(wallX + out[0] * 0.007, 0.3, wallZ + out[2] * 0.007); plug.translate(wallX + out[0] * 0.026, 0.29, wallZ + out[2] * 0.026);
+      sock.applyMatrix4(inv); plug.applyMatrix4(inv); sock.deleteAttribute('uv'); plug.deleteAttribute('uv');
+      geos.push(plug); parts.push([sock, M.white()]);
+    } else if (this.room.raisedFloor) { // RZ: durch eine Kabeldurchführung direkt hinterm Gerät in den Doppelboden (wie in echten Rechenzentren)
+      const [x, , z] = ex.at(-1), drop = toW([x, -.02, z - .07]);
+      const dz = clearCable(f, drop, obstacles, bounds, .06, rect) ? .07 : 0;
+      const curve = new THREE.CatmullRomCurve3([...local, new THREE.Vector3(x, -.02, z - dz)]);
+      geos.push(new THREE.TubeGeometry(curve, 24, 0.004, 5).deleteAttribute('uv'));
+      if (dz || clearCable(f, f, obstacles, bounds, .06, rect)) {
+        parts.push([new THREE.BoxGeometry(0.12, 0.008, 0.07).translate(x, 0.004, z - dz).deleteAttribute('uv'), M.black()]); // Bürstenleiste im Bodenfeld
+      }
+    } else if (trays?.length) { // hoch in die nächste Trasse: hinterm Gerät senkrecht nach oben, unter der Decke hinüber, in die Wanne
+      riser = 1;
+      const t = trays.reduce((b, q) => (Math.abs(q.z - f[2]) < Math.abs(b.z - f[2]) ? q : b));
+      const p1 = ex[1], zb = ex[ex.length - 1][2], j = ((o.uid * 7919) % 9) * 0.011; // kleiner Versatz: parallele Kabel liegen nicht ineinander
+      const runY = H - t.y < 1 ? H - 0.05 - j : t.y + 0.14 + j, A = toW([p1[0], p1[1] + 0.05, zb]); // runY: bei niedriger Decke direkt darunter, sonst knapp über der Wanne
+      const near = [...local.slice(0, 2), new THREE.Vector3(p1[0], p1[1] + 0.02, (p1[2] + zb) / 2), new THREE.Vector3(p1[0], p1[1] + 0.05, zb), new THREE.Vector3(p1[0], p1[1] + 0.3, zb)];
+      const tx = Math.min(t.x1 - 0.15, Math.max(t.x0 + 0.15, A[0])), sz = Math.sign(t.z - A[2]) || 1, dzT = Math.abs(t.z - A[2]);
+      const far = [[A[0], p1[1] + 0.3, A[2]], [A[0], runY - 0.14, A[2]], [A[0], runY, A[2] + sz * Math.min(0.14, dzT / 2)]];
+      if (dzT > 0.3) far.push([A[0], runY, t.z - sz * 0.14]);
+      if (Math.abs(tx - A[0]) > 0.3) { const sx = Math.sign(tx - A[0]); far.push([A[0] + sx * 0.14, runY, t.z], [tx, runY, t.z]); } else far.push([A[0], runY, t.z]);
+      const last = far[far.length - 1]; far.push([last[0], t.y + 0.04, last[2] + 0.05]); // in die Wanne
+      const c1 = new THREE.CatmullRomCurve3(near, false, 'centripetal'), c2 = new THREE.CatmullRomCurve3(far.map((q) => new THREE.Vector3(...toL(q))), false, 'centripetal');
+      geos.push(new THREE.TubeGeometry(c1, 16, 0.004, 5).deleteAttribute('uv'), new THREE.TubeGeometry(c2, Math.min(90, Math.ceil(c2.getLength() / 0.08)), 0.0045, 5).deleteAttribute('uv'));
+      const box = new THREE.BoxGeometry(0.1, 0.05, 0.07).translate(last[0] + 0.1, t.y + 0.035, last[2] + 0.05).applyMatrix4(inv).deleteAttribute('uv'); // Steckdose auf der Trasse
+      parts.push([box, M.white()]);
+    } else { // keine freie Wand: Kabel endet als Rolle hinter dem Gerät
+      const [x, , z] = ex[ex.length - 1], curve = new THREE.CatmullRomCurve3([...local, new THREE.Vector3(x, 0.006, z - 0.12)]);
+      geos.push(new THREE.TubeGeometry(curve, 24, 0.004, 5).deleteAttribute('uv'), new THREE.TorusGeometry(0.06, 0.006, 5, 18).rotateX(Math.PI / 2).translate(x, 0.008, z - 0.18).deleteAttribute('uv'));
+    }
+    return { all: [...geos.map(g => [g, M.cable()]), ...parts], sock: parts.length > 0, riser };
+  }
+
+  trayRiser(base, radius, trays) {
+    const [x, , z] = base;
+    const tray = trays.reduce((a, b) => Math.abs(z - a.z) <= Math.abs(z - b.z) ? a : b);
+    const runY = Math.min(this.def.h - .06, tray.y + .16);
+    const tx = THREE.MathUtils.clamp(x, tray.x0 + .08, tray.x1 - .08);
+    const points = [base, [x, runY, z], [tx, runY, tray.z], [tx, tray.y + .02, tray.z]];
+    const cable = [], up = new THREE.Vector3(0, 1, 0);
+    for (let i = 1; i < points.length; i++) {
+      const a = new THREE.Vector3(...points[i - 1]), b = new THREE.Vector3(...points[i]);
+      const axis = b.clone().sub(a), length = axis.length();
+      if (length < 1e-4) continue;
+      const q = new THREE.Quaternion().setFromUnitVectors(up, axis.normalize());
+      const m = new THREE.Matrix4().makeRotationFromQuaternion(q).setPosition(a.lerp(b, .5));
+      cable.push([new THREE.CylinderGeometry(radius, radius, length + radius, 6).applyMatrix4(m), M.cable()]);
+    }
+    return cable;
   }
   updateStatus() {
     const sm = this.game.summary[this.facId]; if (!sm) return;
@@ -1180,6 +1426,7 @@ export class World {
     this.placing = { type, def, ghost, rot, moveUid, template, valid: false, x: 0, z: 0 };
     if (moveUid) {
       const e = this.entries.get(moveUid); if (e) e.group.visible = false;
+      if (this.room.trays?.length) this.cablesLeft = true;
       this.betrieb.updateMarkers();
     }
     this.gridHelper.visible = true; this.footprint.visible = true;
@@ -1192,6 +1439,7 @@ export class World {
     this.scene.remove(this.placing.ghost); disposeTree(this.placing.ghost);
     if (this.placing.moveUid) {
       const e = this.entries.get(this.placing.moveUid); if (e) e.group.visible = true;
+      if (this.room.trays?.length) this.cablesLeft = true;
       this.betrieb.updateMarkers();
     }
     const old = this.placing; this.placing = null; this.betrieb.endPlacement(old);
@@ -1842,7 +2090,20 @@ export class World {
     this.renderFrame();
   }
 
+  updateBulbGlows() {
+    const glows = this.room?.bulbGlows;
+    if (!glows?.length) return;
+    const camera = this.camera;
+    camera.updateMatrixWorld();
+    for (const glow of glows) {
+      const depth = -glow.getWorldPosition(tmpV).applyMatrix4(camera.matrixWorldInverse).z;
+      // Maximal 12 % der Bildhöhe, auch direkt unter der Lampe.
+      const size = THREE.MathUtils.clamp(.24 * depth / camera.projectionMatrix.elements[5], 0, .30);
+      glow.scale.set(size, size, 1);
+    }
+  }
   renderFrame() {
+    this.updateBulbGlows();
     this.vmCam.position.copy(this.camera.position); this.vmCam.quaternion.copy(this.camera.quaternion);
     deviceShadows(this); updateShadows(this);
     this.probes.update(this);

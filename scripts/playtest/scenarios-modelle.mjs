@@ -473,4 +473,73 @@ export const SCENARIOS_MODELLE = [
       await t.advance(200); await t.shot('vorhang-sichtbar');
     },
   },
+  {
+    name: 'kabel-reihen', title: 'Zwei Minerreihen und ein Einzelgerät teilen sich drei Steigleitungen', quality: 'medium',
+    async run(t) {
+      await t.newGame('normal');
+      const result = await t.hw(() => {
+        const { game, ui, world: w } = window.__hw, s = game.s;
+        s.unlocked.push('halle');
+        const spots = [4.25, 9.25].flatMap(z => Array.from({ length: 10 }, (_, i) => [3.5 + i, z]));
+        spots.push([16.5, 6.5]);
+        s.fac.halle.objects = spots.map(([x, z]) => ({
+          uid: s.nextUid++, type: 's19', x, z, rot: 0, coin: 'auto', broken: false, bought: s.day,
+        }));
+        game.dayUpdate(true); ui.resume(); ui.switchSite('halle', { quiet: true });
+        w.syncObjects();
+        w.player.setPose(14.5, 15, 0, -.08);
+        w.player.lookAtPoint(10.4, 6.5); w.player.apply();
+        const mesh = w.devCableMesh;
+        if (!mesh) return { risers: 0, rows: [], draws: 0 };
+        let draws = 0;
+        const old = mesh.onBeforeRender;
+        mesh.onBeforeRender = () => { draws++; };
+        try { w.renderer.render(w.scene, w.camera); } finally { mesh.onBeforeRender = old; }
+        return { risers: mesh.userData.risers, rows: mesh.userData.rowSizes, draws };
+      });
+      t.check(result.rows?.join(',') === '10,10', `Zwei Schienen mit je zehn Anschlüssen (${result.rows?.join(', ') || '–'})`);
+      t.check(result.risers === 3, `Zwei Steigleitungen für die Reihen, eine für den einzelnen S19 (${result.risers})`);
+      t.check(result.draws === 1, `Gerätekabel in einem Draw-Call (${result.draws})`);
+      await t.page.waitForFunction(() => Number(getComputedStyle(document.getElementById('fade')).opacity) < .02);
+      await t.shot('halle');
+    },
+  },
+  {
+    name: 'startblick', title: 'Startblick auf Ausstattung oder in den Raum an allen Standorten', quality: 'medium',
+    async run(t) {
+      await t.newGame('normal');
+      for (const { id } of FACILITIES) {
+        const seen = await t.hw(id => {
+          const { game, ui, world: w } = window.__hw;
+          if (!game.s.unlocked.includes(id)) game.s.unlocked.push(id);
+          ui.resume(); ui.switchSite(id, { quiet: true });
+          const eye = w.camera.position;
+          const forward = w.camera.getWorldDirection(eye.clone());
+          const decor = w.room.decor.filter(node => node.visible && node.userData?.bbox).map(node => {
+            node.updateWorldMatrix(true, false);
+            const center = node.userData.bbox.getCenter(eye.clone()).applyMatrix4(node.matrixWorld);
+            return [node.userData.asset, center];
+          });
+          if (id === 'werkstatt') {
+            const [x, y, z] = w.room.props.find(p => p.label === 'Werkbank').c;
+            decor.push(['Werkbank', eye.clone().set(x, y, z)]);
+          }
+          if (id === 'rz') {
+            const [x, y, z] = w.room.props.find(p => p.action === 'ranking').c;
+            decor.push(['NOC-Wand', eye.clone().set(x, y, z)]);
+          }
+          decor.push(['Raummitte', eye.clone().set(w.def.w / 2, eye.y, w.def.d / 2)]);
+          return decor.filter(([, target]) => {
+            const d = target.clone().sub(eye);
+            return d.lengthSq() > .01 && forward.angleTo(d) <= Math.PI / 3;
+          }).map(([name]) => name).filter(Boolean);
+        }, id);
+        t.check(seen.length > 0, `${id} · im 60°-Kegel: ${seen.join(', ') || 'kein Ziel'}`);
+        if (id === 'werkstatt') t.check(seen.includes('Werkbank'), 'Werkbank im Startblick');
+        if (id === 'rz') t.check(seen.includes('NOC-Wand'), 'NOC-Wand im Startblick');
+        await t.page.waitForFunction(() => Number(getComputedStyle(document.getElementById('fade')).opacity) < .02);
+        await t.shot(id);
+      }
+    },
+  },
 ];

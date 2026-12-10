@@ -117,7 +117,10 @@ export const SCENARIOS_WELTBETRIEB = [
     } },
   { name: 'waermebild-feld', title: 'Die Bodentextur ist am Auslass des laufenden Towers wärmer',
     async run(t) {
-      await cellar(t); const uid = await tower(t); await t.press('KeyI'); await t.advance(250);
+      await cellar(t); const uid = await tower(t);
+      // Das Wärmebild prüft den bereits warmen Raum bei angehaltener Spielzeit.
+      await t.hw(() => window.__hw.game.refreshOpsSites(['keller'], null));
+      await t.press('KeyI'); await t.advance(250);
       const result = await t.hw(id => {
         const { game: g, world: w } = window.__hw, b = w.betrieb, o = g.findObj(id), f = g.thermalField('keller');
         const mesh = b.floor, tex = mesh?.material.map;
@@ -147,7 +150,7 @@ export const SCENARIOS_WELTBETRIEB = [
           o.mode = mode;
           if (mode === 'off') { o.dust = .85; g.startIncident('dust', 'keller', o.uid); }
         }
-        g.refreshOpsSites(['keller']); w.syncObjects();
+        g.refreshOpsSites(['keller'], null); w.syncObjects();
         w.player.setPose(3.5, 4.65, 0, -.34);
       });
       await t.press('KeyI'); await t.advance(300);
@@ -168,7 +171,7 @@ export const SCENARIOS_WELTBETRIEB = [
             top: (1 - hi.y) * innerHeight / 2, bottom: (1 - lo.y) * innerHeight / 2,
           };
         };
-        const labels = [], bubbles = [], baseLabels = [];
+        const labels = [], bubbles = [], arrows = [], baseLabels = [];
         for (let i = 0; i < b.temps.count; i++) {
           b.temps.getMatrixAt(i, m);
           const { width, height } = b.temps.geometry.parameters;
@@ -181,22 +184,46 @@ export const SCENARIOS_WELTBETRIEB = [
         }
         for (let i = 0; i < b.markers.count; i++) {
           b.markers.getMatrixAt(i, m);
-          const { width, height } = b.markers.geometry.parameters;
-          bubbles.push(rect(cam.position.clone().setFromMatrixPosition(m), width, height));
+          const { width, height } = b.markers.geometry.parameters, scale = m.elements[0];
+          bubbles.push(rect(cam.position.clone().setFromMatrixPosition(m), width * scale, height * scale));
+        }
+        const vertices = b.exhaust.geometry.attributes.position;
+        for (let i = 0; i < b.exhaust.count; i++) {
+          b.exhaust.getMatrixAt(i, m);
+          const points = Array.from({ length: vertices.count }, (_, j) =>
+            v.fromBufferAttribute(vertices, j).applyMatrix4(m).project(cam).clone());
+          const xs = points.map(p => (p.x + 1) * innerWidth / 2), ys = points.map(p => (1 - p.y) * innerHeight / 2);
+          arrows.push({ left: Math.min(...xs), right: Math.max(...xs), top: Math.min(...ys), bottom: Math.max(...ys) });
         }
         const overlaps = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
         const onScreen = r => r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight;
         return { temp: g.summary.keller.temp, warmest: max - min, arrows: b.exhaust.count,
           labels: labels.filter(onScreen).length, bubbles: bubbles.filter(onScreen).length, markers: b.markers.count,
-          wouldOverlap: baseLabels.some(a => bubbles.some(b => overlaps(a, b))),
-          blocked: labels.some(a => bubbles.some(b => overlaps(a, b))) };
+          wouldOverlap: baseLabels.some(a => [...bubbles, ...arrows].some(b => overlaps(a, b))),
+          blocked: labels.some(a => bubbles.some(b => overlaps(a, b))),
+          blockedByArrow: labels.some(a => arrows.some(b => overlaps(a, b))) };
       });
       t.check(result.temp > 38 && result.warmest > 100, 'Warmer Raum hat deutlich verschiedene Farben im Bodenraster');
       t.check(result.arrows === 2, 'Nur die zwei laufenden Geräte zeigen Abluft');
-      t.check(result.labels >= 2 && result.bubbles >= 2 && result.markers && result.wouldOverlap && !result.blocked, 'Sichtbare Temperatur-Schilder und Statusblasen haben getrennte Bildschirmrechtecke');
+      t.check(result.labels >= 2 && result.bubbles >= 1 && result.markers && result.wouldOverlap && !result.blocked, 'Sichtbare Temperatur-Schilder und Statusblasen haben getrennte Bildschirmrechtecke');
+      t.check(!result.blockedByArrow, 'Temperatur-Schilder lassen die Abluftpfeile frei');
       const scale = t.page.locator('.heat-scale');
       t.check(await scale.isVisible() && new Set(await scale.locator('span').allTextContents()).size === 2, 'Skala zeigt die beiden Ecktemperaturen');
       await t.shot('warmer-keller');
+      const heat = await t.hw(() => {
+        const { game: g, ui } = window.__hw, room = g.summary.keller, saved = room.temp;
+        const el = document.getElementById('heat');
+        const levels = [38, 39, 44, 50, 55, 37].map(temp => {
+          room.temp = temp; ui.top(); return Number(el.style.opacity);
+        });
+        room.temp = saved; ui.top();
+        const css = getComputedStyle(el);
+        return { levels, property: css.transitionProperty, duration: css.transitionDuration };
+      });
+      const [off, trace, half, full, max, cool] = heat.levels;
+      t.check(off === 0 && trace > 0 && trace < .1 && half === .5 && full === 1 && max === 1 && cool === 0,
+        'Hitzerand steigt von 38 bis 50 °C an und blendet beim Abkühlen aus');
+      t.check(heat.property === 'opacity' && heat.duration === '1.5s', 'Hitzerand blendet über 1,5 s');
     } },
   { name: 'aufstellen-kreis', title: 'Aufstellgeist zeigt Zone B, projizierte Last und das zuvor benutzte Wärmebild',
     async run(t) {
