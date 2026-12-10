@@ -18,6 +18,7 @@ const dDate = (d) => new Date(d * 86400000);
 const axisDate = (d, long) => { const t = dDate(d); return long ? `${MON[t.getUTCMonth()]} ${t.getUTCFullYear()}` : `${t.getUTCDate()}. ${MON[t.getUTCMonth()]}`; };
 const pct = (x) => `${x >= 0 ? '▲' : '▼'} ${Math.abs(x).toLocaleString('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} %`;
 const SYM = { BTC: '₿' };
+const isBuy = (side) => side === 'buy' || side === 'limitbuy';
 const ICON = {
   sell: '<svg viewBox="0 0 24 24" width="1.15em" height="1.15em" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="6" width="19" height="12" rx="2"/><circle cx="12" cy="12" r="2.6"/><path d="M6 9.5v.01M18 14.5v.01"/></svg>', // Geldschein: Coins zu Geld machen
   buy: '<svg viewBox="0 0 24 24" width="1.1em" height="1.1em" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20V7M6.5 12.5 12 7l5.5 5.5"/><path d="M5 3.5h14"/></svg>',
@@ -58,7 +59,7 @@ export class Market {
     this.where = null; // 'win' (Fenster) | 'pc' (auf dem Monitor in der Wohnung)
     this.tab = 'market'; this.pcTab = null;
     this.el = null; this.pg = null; // Browser bzw. Börsen-Seite darin
-    this.k = { sell: 1, buy: 0.25, limit: 1 }; this.up = 0.1; this.hov = null;
+    this.k = { sell: 1, buy: 0.25, limit: 1, limitbuy: 0.25 }; this.up = 0.1; this.down = -0.1; this.hov = null;
     window.addEventListener('resize', () => { if (this.where === 'pc') this.relayout(); else if (this.where === 'win') this.place(); });
     this.w.liveBtc = () => this.hold('BTC').total; // Mini-Ansicht auf dem Monitor zeigt denselben Bestand wie HUD und Börse
     this.w.pcUnread = () => unreadChats(this.g.s); // Monitor: „1 neue Nachricht“ (monitor.js)
@@ -340,18 +341,34 @@ export class Market {
     const el = this.pg; if (!el) return;
     const g = this.g, s = g.s, ui = this.ui, c = this.coin(), p = g.price(c.id), box = el.querySelector('.mkp-act');
     const hd = this.hold(c.id), sellV = hd.ex * p * (1 - this.fee()), canSell = sellV >= 0.01 && (c.id !== 'BTC' || ui.sellWorth?.() !== false), canBuy = g.has('buycoins') && s.cash >= 0.01 && p > 0, canLim = canSell && this.limitOk();
-    const ok = { sell: canSell, buy: canBuy, limit: canLim }, T = ui.trade && ui.trade.open && ok[ui.trade.mode] ? ui.trade : null;
+    const canLimitBuy = canBuy && g.knows('limitkauf');
+    const ok = { sell: canSell, buy: canBuy, limit: canLim, limitbuy: canLimitBuy }, T = ui.trade && ui.trade.open && ok[ui.trade.mode] ? ui.trade : null;
     box.innerHTML = ''; box.className = 'mkp-act';
     if (T) { // Betragsauswahl: 25 % · 50 % · Alles (bei Limit-Orders dazu der Kurs), Vorschau nach Gebühr, Bestätigen
       const mode = T.mode, k = this.k[mode], chips = (key, list, cur) => `<div class="mkp-chips" data-g="${key}">${list.map(([v, l]) => `<button data-v="${v}" class="${v === cur ? 'on' : ''}">${l}</button>`).join('')}</div>`;
       const AM = [[0.25, '25 %'], [0.5, '50 %'], [1, 'Alles']];
       let q, prev, go;
       if (mode === 'buy') { const usd = Math.max(0, s.cash) * k, got = (usd * (1 - this.fee())) / p; q = `<span>Wie viel kaufen?</span>${chips('k', AM, k)}`; prev = `<b>≈ ${fmtCoin(got)} ${c.id} <i>nach Gebühr</i></b><small>für ${money(usd)} · ${this.feeTxt(false, usd)}</small>`; go = 'Kaufen'; }
-      else if (mode === 'limit') { const lp = this.limitPrice(p), n = hd.ex * k, usd = n * lp * (1 - this.fee(true)); q = `<span>Wie viel?</span>${chips('k', AM, k)}<span>ab Kurs</span>${chips('up', [[0.05, '+5 %'], [0.1, '+10 %'], [0.25, '+25 %']], this.up)}`; prev = `<b>${approx(usd)} <i>nach Gebühr</i></b><small>${fmtCoin(n)} ${c.id}, sobald ${c.id} ${fmtUSD(lp)} erreicht · ${this.feeTxt(true, n * lp)}</small>`; go = 'Auftrag setzen'; }
+      else if (mode === 'limit' || mode === 'limitbuy') {
+        const buy = mode === 'limitbuy', offset = buy ? this.down : this.up, lp = this.limitPrice(p, offset);
+        const steps = [5, 10, 25].map(pc => [(buy ? -pc : pc) / 100, `${buy ? '−' : '+'}${pc} %`]);
+        q = `<span>Wie viel?</span>${chips('k', AM, k)}<span>ab Kurs</span>${chips('price', steps, offset)}`;
+        const n = buy ? s.cash * k / lp : hd.ex * k;
+        prev = buy
+          ? `<b>≈ ${fmtCoin(n)} ${c.id}</b><small>sobald ${c.id} ${fmtUSD(lp)} erreicht · Gebühr ${this.feePct(true)}</small>`
+          : `<b>${approx(n * lp * (1 - this.fee(true)))} <i>nach Gebühr</i></b><small>${fmtCoin(n)} ${c.id}, sobald ${c.id} ${fmtUSD(lp)} erreicht · ${this.feeTxt(true, n * lp)}</small>`;
+        go = 'Auftrag setzen'; box.classList.add('mkp-lim');
+      }
       else { const n = hd.ex * k, usd = n * p * (1 - this.fee()); q = `<span>Wie viel verkaufen?</span>${chips('k', AM, k)}`; prev = `<b>${approx(usd)} <i>nach Gebühr</i></b><small>für ${fmtCoin(n)} ${c.id} · ${this.feeTxt(false, n * p)}</small>`; go = 'Verkaufen'; }
-      box.classList.add('mkp-pick'); if (mode === 'limit') box.classList.add('mkp-lim');
-      box.innerHTML = `<div class="mkp-q">${q}</div><div class="mkp-prev">${prev}</div><div class="mkp-go"><button class="mkp-ok ${mode === 'buy' ? 'buy' : 'sell'}">${go}</button><button class="mkp-no">Zurück</button></div>`;
-      box.querySelectorAll('.mkp-chips button').forEach((b) => (b.onclick = () => { if (b.parentNode.dataset.g === 'up') this.up = +b.dataset.v; else this.k[mode] = +b.dataset.v; this.renderAct(); }));
+      box.classList.add('mkp-pick');
+      box.innerHTML = `<div class="mkp-q">${q}</div><div class="mkp-prev">${prev}</div><div class="mkp-go"><button class="mkp-ok ${isBuy(mode) ? 'buy' : 'sell'}">${go}</button><button class="mkp-no">Zurück</button></div>`;
+      box.querySelectorAll('.mkp-chips button').forEach((b) => (b.onclick = () => {
+        const value = +b.dataset.v;
+        if (b.parentNode.dataset.g === 'k') this.k[mode] = value;
+        else if (mode === 'limitbuy') this.down = value;
+        else this.up = value;
+        this.renderAct();
+      }));
       box.querySelector('.mkp-ok').onclick = () => this.confirm();
       box.querySelector('.mkp-no').onclick = () => this.closePicker();
       return;
@@ -359,10 +376,7 @@ export class Market {
     if (!canSell && hd.ex * p < 0.01 && hd.cold * p >= 0.01) { // Coins nur in der Cold-Wallet: Hinweis mit dem einen Knopf, der weiterhilft (Kaufen bleibt daneben)
       box.classList.add('mkp-msg'); box.innerHTML = `${ICON.wait}<p>Deine Coins liegen in der Cold-Wallet.</p>`;
       const b = h('<button class="mkp-big sell mkp-fetch">Auf die Börse holen</button>'); b.onclick = () => { g.transfer(c.id, false); this.render(); }; box.append(b);
-      if (canBuy) { const bb = h(`<button class="mkp-big buy">${ICON.buy}<span>Kaufen</span></button>`); bb.onclick = () => this.openPicker('buy'); box.append(bb); }
-      return;
-    }
-    if (!canSell && !canBuy) { // nichts zu verkaufen: Hinweis statt grauer Knöpfe (vor dem ersten Verkauf auch, solange es sich nicht lohnt)
+    } else if (!canSell && !canBuy) { // nichts zu verkaufen: Hinweis statt grauer Knöpfe (vor dem ersten Verkauf auch, solange es sich nicht lohnt)
       const cr = coinRate(g, c.id), r = cr.perDay, cold = hd.cold * p >= 0.01, who = cr.devices > 1 ? 'Deine Rechner schürfen' : 'Dein PC schürft';
       const t = cold ? 'Deine Coins liegen in der Cold-Wallet. Hol sie auf die Börse, dann kannst du verkaufen.'
         : hd.lim * p >= 0.01 ? 'Deine Coins stecken in der Limit-Order. Streichen kannst du sie unten.'
@@ -373,6 +387,7 @@ export class Market {
     if (canSell) { const b = h(`<button class="mkp-big sell">${ICON.sell}<span>Verkaufen</span></button>`); b.onclick = () => this.openPicker('sell'); box.append(b); }
     if (canLim) { const b = h(`<button class="mkp-big lim">${ICON.limit}<span>Limit-Order</span></button>`); b.onclick = () => this.openPicker('limit'); box.append(b); } // nur mit der Fähigkeit „Limit-Orders“
     if (canBuy) { const b = h(`<button class="mkp-big buy">${ICON.buy}<span>Kaufen</span></button>`); b.onclick = () => this.openPicker('buy'); box.append(b); }
+    if (canLimitBuy) { const b = h(`<button class="mkp-big buy limitbuy">${ICON.limit}<span>Limit-Kauf</span></button>`); b.onclick = () => this.openPicker('limitbuy'); box.append(b); }
   }
   // Freigeschaltete Extras: Cold-Wallet, Auto-Verkauf, Limit-Orders – je eine kurze Zeile mit Tooltip, zwei nebeneinander (market.css)
   renderMore() {
@@ -402,12 +417,17 @@ export class Market {
       const row = opt(`<span>Limit-Order: <b>${fmtCoin(l.n)} ${c.id} ab ${fmtUSD(l.p)}</b></span><button>Streichen</button>`, `Wird von selbst verkauft, sobald der Kurs ${fmtUSD(l.p)} erreicht (${this.feePct(true)} Gebühr). Bis dahin liegen die Coins reserviert auf der Börse.`);
       row.querySelector('button').onclick = () => { g.limitCancel(l.id); this.render(); };
     }
+    const order = g.knows('limitkauf') && s.limitBuys?.[c.id];
+    if (order) {
+      const row = opt(`<span>Limit-Kauf: <b>${money(order.usd)} in ${c.id} ab ${fmtUSD(order.p)}</b></span><button>Streichen</button>`, 'Das Geld bleibt verfügbar. Ein neuer Limit-Kauf für diesen Coin ersetzt den offenen Auftrag.');
+      row.querySelector('button').onclick = () => { g.limitBuyCancel(c.id); this.render(); };
+    }
     const recent = (s.trades || []).filter(t => t.coin === c.id).slice(-5).reverse();
     if (recent.length) {
       const history = h('<section class="mkp-history"><h3>Letzte Trades</h3></section>');
       const price = g.price(c.id);
       for (const t of recent) {
-        const buy = t.side === 'buy', label = buy ? 'Gekauft' : t.side === 'limit' ? 'Limit' : 'Verkauft';
+        const buy = isBuy(t.side), label = t.side === 'limitbuy' ? 'Limit-Kauf' : buy ? 'Gekauft' : t.side === 'limit' ? 'Limit' : 'Verkauft';
         const change = t.p > 0 ? (price / t.p - 1) * 100 : null;
         const benefit = buy ? change : -change;
         const trend = change == null ? '–' : change === 0 ? '0 %' : pct(change);
@@ -424,7 +444,7 @@ export class Market {
   }
   // Limit-Orders gibt es nur mit der Fähigkeit (sim/skills.js); Zielkurs = heutiger Kurs + 5/10/25 %, gerundet
   limitOk() { return !!this.g.knows?.('limit') && typeof this.g.limitAdd === 'function'; }
-  limitPrice(p) { const v = p * (1 + (this.up || 0.1)), e = Math.pow(10, Math.floor(Math.log10(v)) - 2); return Math.ceil(v / e) * e; }
+  limitPrice(p, offset = this.up) { const v = p * (1 + offset), e = Math.pow(10, Math.floor(Math.log10(v)) - 2); return (offset < 0 ? Math.floor(v / e) : Math.ceil(v / e)) * e; }
   openPicker(mode) { this.ui.trade = { mode, open: true }; this.renderAct(); }
   closePicker(silent = false) { if (this.ui.trade) this.ui.trade.open = false; if (!silent) this.renderAct(); }
   confirm() {
@@ -435,6 +455,10 @@ export class Market {
       const n = s.wallet[c.id].ex * k;
       if (T.mode === 'limit') { const lp = this.limitPrice(g.price(c.id)); if (!g.limitAdd(c.id, n, lp)) { ui.toast('Der Auftrag ging nicht durch.', 'bad', 2500); return; } ui.toast(`Limit-Order: ${fmtCoin(n)} ${c.id}, sobald der Kurs ${fmtUSD(lp)} erreicht`, 'good', 3600); }
       else { const u = g.sell(c.id, k); if (!u) return; ui.audio?.cash?.(); ui.flashCash?.(u); ui.toast(`${fmtCoin(n)} ${c.id} verkauft · +${money(u)}`, 'good', 3200); }
+    } else if (T.mode === 'limitbuy') {
+      const usd = s.cash * k, lp = this.limitPrice(g.price(c.id), this.down);
+      if (!g.limitBuyAdd(c.id, usd, lp)) { ui.toast('Der Auftrag ging nicht durch.', 'bad', 2500); return; }
+      ui.toast(`Limit-Kauf: ${money(usd)} in ${c.id} ab ${fmtUSD(lp)}`, 'good', 3600);
     } else {
       const fee = this.fee(), usd = Math.max(0, s.cash) * k, u = g.buy(c.id, k >= 1 ? s.cash : usd); if (!u) { ui.toast('Kauf ging nicht.', 'bad'); return; }
       ui.audio?.cash?.(); ui.toast(`${fmtCoin((u * (1 - fee)) / g.price(c.id))} ${c.id} gekauft · −${money(u)}`, 'good', 3200);
@@ -465,7 +489,9 @@ export class Market {
     this.colKey = ck; this.colS = s; this.cols = cols;
     const vals = []; for (const k of cols) if (k) vals.push(k.lo[1], k.hi[1]); if (!vals.length) return;
     const lims = (s.limits || []).filter((l) => l.coin === c.id && l.p > 0); // eigene Limit-Orders: gestrichelte Linie, also im Bild
-    const vmin = Math.min(...vals), vmax = Math.max(...vals, ...lims.map((l) => l.p)), log = vmax / vmin > 30;
+    const buyOrder = g.knows('limitkauf') && s.limitBuys?.[c.id];
+    if (buyOrder) lims.push(buyOrder);
+    const vmin = Math.min(...vals, buyOrder ? buyOrder.p : Infinity), vmax = Math.max(...vals, ...lims.map((l) => l.p)), log = vmax / vmin > 30;
     const tf = (v) => (log ? Math.log10(Math.max(v, vmin)) : v);
     let lo = tf(vmin), hi = tf(vmax), ticks = [];
     if (log) { for (let e = Math.ceil(lo - 1e-9); e <= Math.floor(hi + 1e-9); e++) ticks.push(e); if (ticks.length < 3) for (let e = Math.floor(lo); e <= Math.ceil(hi); e++) for (const m of [2, 5]) { const t = e + Math.log10(m); if (t > lo && t < hi) ticks.push(t); } ticks.sort((x, y) => x - y); const pad = (hi - lo) * 0.08 || 0.1; lo -= pad; hi += pad; }
@@ -527,16 +553,17 @@ export class Market {
     // eigene Limit-Orders: gestrichelte Linie mit kleinem Etikett
     for (const l of lims) {
       const y = Math.round(Y(l.p)) + 0.5; if (y < padT - fs || y > H - padB) continue;
-      ctx.strokeStyle = 'rgba(132,206,235,.8)'; ctx.lineWidth = 1.3; ctx.setLineDash([6, 4]); ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(W - padR + fs * 0.3, y); ctx.stroke(); ctx.setLineDash([]);
-      ctx.fillStyle = 'rgba(132,206,235,.95)'; ctx.textAlign = 'right'; ctx.textBaseline = y - fs * 1.1 < padT ? 'top' : 'bottom'; ctx.fillText(`Limit ${fmtUSD(l.p)}`, W - padR - fs * 0.4, y + (ctx.textBaseline === 'top' ? 3 : -3)); ctx.textBaseline = 'alphabetic';
+      const color = l === buyOrder && getComputedStyle(cv).getPropertyValue('--mk-up').trim();
+      ctx.strokeStyle = color || 'rgba(132,206,235,.8)'; ctx.lineWidth = 1.3; ctx.setLineDash([6, 4]); ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(W - padR + fs * 0.3, y); ctx.stroke(); ctx.setLineDash([]);
+      ctx.fillStyle = color || 'rgba(132,206,235,.95)'; ctx.textAlign = 'right'; ctx.textBaseline = y - fs * 1.1 < padT ? 'top' : 'bottom'; ctx.fillText(`${l === buyOrder ? 'Limit-Kauf' : 'Limit'} ${fmtUSD(l.p)}`, W - padR - fs * 0.4, y + (ctx.textBaseline === 'top' ? 3 : -3)); ctx.textBaseline = 'alphabetic';
     }
     // Marke „heute“
     const lv = cols[n]?.c[1] ?? g.price(c.id, d1); ctx.beginPath(); ctx.arc(X(n), Y(lv), fs * 0.62, 0, 7); ctx.fillStyle = 'rgba(240,181,74,.18)'; ctx.fill();
     ctx.beginPath(); ctx.arc(X(n), Y(lv), fs * 0.28, 0, 7); ctx.fillStyle = LINE; ctx.fill();
     for (const { x, y, side } of trades) {
-      const r = fs * 0.34, base = y + (side === 'buy' ? 1 : -1) * r * 1.8;
+      const buy = isBuy(side), r = fs * 0.34, base = y + (buy ? 1 : -1) * r * 1.8;
       ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(Math.max(0, x - r), base); ctx.lineTo(x + r, base); ctx.closePath();
-      ctx.fillStyle = side === 'buy' ? '#84ceeb' : '#73d99f'; ctx.fill();
+      ctx.fillStyle = buy ? '#84ceeb' : '#73d99f'; ctx.fill();
       ctx.strokeStyle = '#16130f'; ctx.lineWidth = 1; ctx.stroke();
     }
     // Hover / Touch: echter Tageswert – in breiten Spalten der Tag, dessen Kurs dem Zeiger am nächsten ist (oben das Hoch, unten das Tief)

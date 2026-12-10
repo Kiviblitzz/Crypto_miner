@@ -350,14 +350,38 @@ export const SKILL_METHODS = {
   limitMode() { const s = this.s; return !!s.autoLimit && this.knows('limit') && !s.payoutCold; },
   limitAdd(coin, n, p) { const s = this.s, w = s.wallet[coin]; if (!this.knows('limit') || !w || !(n > 0) || !(p > 0) || n > w.ex + 1e-9) return false; w.ex -= n; (s.limits ||= []).push({ id: (s.nextUid++), coin, n, p, day: s.day }); this.dayUpdate(true); return true; }, // reserviert die Coins
   limitCancel(id) { const s = this.s, i = (s.limits || []).findIndex((x) => x.id === id); if (i < 0) return false; const l = s.limits.splice(i, 1)[0]; s.wallet[l.coin].ex += l.n; this.dayUpdate(true); return true; },
+  limitBuyAdd(coin, usd, p) {
+    const s = this.s;
+    if (!this.knows('limitkauf') || !this.has('buycoins') || !Object.hasOwn(s.wallet, coin) || !(usd > 0) || !this.canAfford(usd) || !Number.isFinite(p) || p <= 0) return false;
+    (s.limitBuys ||= {})[coin] = { usd, p }; // fester Einsatz, das Geld bleibt verfügbar
+    this.dayUpdate(true); return true;
+  },
+  limitBuyCancel(coin) {
+    if (!this.s.limitBuys?.[coin]) return false;
+    delete this.s.limitBuys[coin]; this.dayUpdate(true); return true;
+  },
   limitDay(day) {
-    const s = this.s; if (!s.limits?.length) return;
-    for (const l of [...s.limits]) {
+    const s = this.s;
+    for (const l of [...(s.limits || [])]) {
       const p = this.price(l.coin, day); if (!(p >= l.p)) continue;
       const usd = l.n * p * (1 - this.tradeFee(true));
       s.cash += usd; s.stats.sold += usd; s.limits = s.limits.filter((x) => x !== l);
       this.tradeLog(l.coin, 'limit', l.n, p, usd, day);
       this.addEp('g', 10); this.toast(`Limit-Order ausgeführt: ${l.coin} zu ${p.toLocaleString('de-DE', { maximumFractionDigits: p < 10 ? 2 : 0 })} $ · +${Math.round(usd).toLocaleString('de-DE')} $`, 'good', 6000);
+    }
+    for (const [coin, order] of Object.entries(s.limitBuys || {})) {
+      const p = this.price(coin, day);
+      if (!(p > 0 && p <= order.p)) continue;
+      delete s.limitBuys[coin];
+      // Game.buy zieht die Gebühr vom Gesamtbetrag ab. Hier steht der Coin-Wert vorher fest.
+      const gross = order.usd / (1 - this.tradeFee(true));
+      const total = Math.max(order.usd, Math.round(gross * 100) / 100); // bei Bruchteilen eines Cents mindestens den Einsatz abbuchen
+      if (!this.canAfford(total)) { this.toast('Limit-Kauf geplatzt: zu wenig Geld.', 'bad', 6000); continue; }
+      const n = order.usd / p;
+      s.cash -= total; s.wallet[coin].ex += n;
+      this.tradeLog(coin, 'limitbuy', n, p, total, day);
+      this.addEp('g', 10);
+      this.toast(`Limit-Kauf ausgeführt: ${n.toLocaleString('de-DE', { maximumSignificantDigits: 3 })} ${coin} zu ${p.toLocaleString('de-DE', { maximumSignificantDigits: 6 })} $`, 'good', 6000);
     }
   },
   // ---------- Großhändler-Kontakt (Nr. 29): Herr Lindqvist macht befristete Sammelangebote (Ereignis 'lq_offer' in events.js) ----------
