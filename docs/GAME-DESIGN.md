@@ -42,23 +42,25 @@ Im Zeitraffer bremst das Spiel auf 1 h/s ab, wenn ein Vorfall Handarbeit braucht
 
 ## 4. Thermik 2.0 (`src/sim/thermik.js`)
 
-**Modell.** Jeder Standort hat ein Raster. Zellgröße: 0,5 m (Wohnung, Keller, Werkstatt), 1 m (Halle, RZ), 2 m (Fjord). Gesucht ist je Zelle die Übertemperatur ΔT über der Umgebung. Das Modell ist linear und stationär:
+**Modell.** Jede Zelle beschreibt die Übertemperatur ΔT über der Umgebung. Das Raster hat 0,5 m Zellweite, am Fjord 2 m. Bei gegebener Last gilt für das stationäre Feld:
 
-`Σ k(Nachbar) · (ΔT_Nachbar − ΔT) + q − g · ΔT = 0`
+`Σ k · (ΔT_Nachbar − ΔT) + Σ F_ein · ΔT_Quelle − Σ F_aus · ΔT + q − g · ΔT = 0`
 
 - `q` [W]: Abwärme, die in die Zelle geblasen wird.
 - `g` [W/K]: Ableitung nach draußen. Die alte Kühlleistung wird zum Leitwert: `g_gesamt = cool / 12`.
   - Raum (`baseCool`): je zur Hälfte gleichmäßig auf alle Zellen und auf die Zellen an den Wänden.
   - Klimageräte (`mobileac`, `splitac`, `evap`, `crac`): an ihrem Platz und zwei Zellen in Blasrichtung.
-  - Abluft (`winvent`, `indfan`): nur an ihrem Platz. Wer die warme Luft dorthin bläst, gewinnt.
+  - Abluft (`winvent`, `indfan`) wirkt in niedrigen Räumen am Gerät. Ab 5 m Deckenhöhe erfasst sie Luft auf offenen Rasterwegen bis 3 m um den Lüfter. Ihr Leitwert verteilt sich mit der Entfernung abnehmend auf diese Zellen. Vorhänge sperren den Weg, Gehäuse begrenzen ihn.
   - Standventilator (`fan`): 30 % seines Werts als Ableitung, der Rest als gerichtete Durchmischung über 3 m.
 - `k` [W/K]: Durchmischung zwischen Nachbarzellen (Grundwert je Standort plus Luftströme).
 
-Sind alle Zellen perfekt durchmischt, ergibt das Modell genau die alte Formel `ΔT = 12 × Wärme / Kühlung`. Die alte Formel ist also der Grenzfall, das Raster macht daraus Orte.
+Das Feldmittel bleibt bei jeder Aufstellung `ΔT_Raum = 12 × Wärme / Kühlung`. Es setzt die Gesamtbilanz für das Wärmebild und die Einlässe.
 
-**Geräte.** Jedes laufende Gerät saugt vorn an und bläst hinten aus. Vorn ist die Seite, in die das Gerät zeigt (`rot`). Die Abwärme landet in der Zelle hinter dem Gerät und wird von dort zwei Zellen weitergeschoben (gerichteter Leitwert, abklingend). Wände und Geräte blockieren.
+**Geräte.** Ein laufender Miner saugt vorn an und bläst hinten aus. Seine Front folgt `rot`. Der Luftstrom `F = Abwärme / 12 K` trägt die angesaugte Wärme vom Einlass zum Auslass. In niedrigen Räumen mischt der Auslass die nächsten zwei Zellen mit.
 
-**Ansaugtemperatur.** Das Wärmefeld mischt fünf Teile Raum-Mittel und einen Teil lokalen Rasterwert. So bleibt der Einlass auch in einer Raumecke an die gesamte Abwärme gekoppelt. `tIn = Umgebung + ΔT der Zelle vor dem Gerät`. Dazu kommt der Staub: `tDev = tIn + 6 K × Staub²`.
+**Halle, RZ und Fjord.** Am Boden mischt sich die Luft schwächer. Der Abluftstrahl trägt Wärme in Blasrichtung bis zum nächsten Hindernis oder rund 1,5 m weit (auf Rasterzellen aufgerundet). Hat er freie Bahn, gehen drei Viertel seiner Abwärme in die durchmischte Luft über den Geräten. Trifft er vorher auf ein Hindernis, bleibt die Wärme im Gang. Durch Lücken an den Rackseiten kann sie zum Einlass zurückströmen. Jedes Vorhangsegment sperrt die Rasterkanten auf seinem Meter Reihenlänge.
+
+**Ansaugtemperatur.** `tIn = Umgebung + ΔT der Zelle vor dem Gerät`. Unter niedrigen Decken mischt das Feld fünf Teile Raumluft mit einem Teil lokalem Rasterwert. In hohen Räumen bestimmt der lokal verbliebene Wärmeanteil die Temperaturunterschiede. Steigt das Raum-Mittel um mehr als 12 K, wächst auch bei freiem Einlass der Anteil warmer Raumluft. Staub erhöht `tDev` um `6 K × Staub²`, ein schleifender Lüfter um weitere 3 K.
 
 **Folgen je Gerät** (bisher je Standort):
 - Drosselung ab 38 °C: `max(0,35, 1 − 0,05 × (tDev − 38))`.
@@ -76,6 +78,9 @@ Sind alle Zellen perfekt durchmischt, ergibt das Modell genau die alte Formel `�
 - R4: Ein Gerät um 180° drehen ändert `tIn` des Nachbarn.
 - R5: Volles RZ (200 Racks) löst in unter 30 ms, der Abruf aus dem Zwischenspeicher in unter 0,1 ms.
 - R6: Die automatische Platzwahl (`freeSpot`) stellt so auf, dass typische Dichten höchstens 2 K über der alten Formel liegen.
+- Halle am 1. August, 12 S9 mit 15,876 kW. Bläst eine Reihe in die nächste, liegt ihr betroffener Einlass im Mittel mindestens 6 K über dem wärmeren Reihenmittel im Warmgang. Vier geschlossene Racklücken bringen im Vorhangtest mindestens 3 K gegenüber offenen Lücken.
+- Ein Industrie-Abluftlüfter senkt die Einlässe in seiner Nähe mindestens doppelt so stark wie am anderen Hallenende. Ein freier S9 und vier S19 mit je 5 m Abstand bleiben innerhalb 1 K ihrer bisherigen Einlasstemperaturen.
+- Die frische Berechnung über `thermalField('halle')` mit 60 voll bestückten Racks soll im Mittel unter 2 ms dauern. Der Zeittest lässt auf geteilten Rechnern bis zu 5 ms zu.
 
 **Sichtbar.** Das Wärmebild färbt den Boden nach dem echten Feld. Beim Aufstellen zeigt ein Pfeil die Blasrichtung.
 

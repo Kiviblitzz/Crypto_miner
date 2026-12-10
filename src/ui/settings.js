@@ -180,7 +180,7 @@ export function initSettings({ world, ui, audio }) {
       const flags = ui.g.s.flags, label = T`Zeitraffer bei Alarm bremsen`;
       const ctl = toggle(!flags.noBrake, (on) => { flags.noBrake = !on; render(); }, [T`An`, T`Aus`]);
       ctl.setAttribute('aria-label', label);
-      body.append(row(esc(label), '', ctl));
+      body.append(row(esc(label), esc(T`Wenn du vor Ort eingreifen musst, sinkt das Tempo auf eine Spielstunde pro Sekunde.`), ctl));
     }
   }
   function paneLang(body) {

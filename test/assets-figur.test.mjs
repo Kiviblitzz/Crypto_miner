@@ -44,11 +44,6 @@ test('Nahstufe hat geometrische Augen und behält Höhe und Hand-Slot', async ()
   const file = await readFile(datei);
   const gltf = JSON.parse(file.toString('utf8', 20, 20 + file.readUInt32LE(12)));
   const node = name => gltf.nodes.find(n => n.name === name);
-  const body = gltf.meshes[node('koerper').mesh];
-  for (const name of ['figur_haut', 'figur_hose', 'figur_schuh']) {
-    const detail = body.primitives.find(p => gltf.materials[p.material].name === name);
-    assert.ok(detail?.attributes.COLOR_0 !== undefined, name);
-  }
   const slot = node('slot_hand_r');
   assert.ok(new Vector3(...slot.translation).distanceTo(new Vector3(0, .051662, 0)) < .00001);
   const person = (await checkAssets()).find(model => model.name === 'person');
@@ -59,19 +54,22 @@ test('Nahstufe hat geometrische Augen und behält Höhe und Hand-Slot', async ()
 
   const data = file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength);
   const { scene } = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parseAsync(data, '');
-  const eyes = scene.getObjectByName('koerper').children.find(mesh =>
-    mesh.material.name === 'figur_streifen');
-  assert.ok(eyes?.isSkinnedMesh && !eyes.material.map);
-  const { position, color, skinIndex } = eyes.geometry.attributes;
-  for (const side of [-1, 1]) {
-    let white = 0, dark = 0;
-    for (let i = 0; i < color.count; i++) {
-      if (side * position.getX(i) <= 0) continue;
-      assert.equal(eyes.skeleton.bones[skinIndex.getX(i)].name, 'head');
-      if (color.getX(i) > .85) white++;
-      if (color.getX(i) < .15) dark++;
+  const body = scene.getObjectByName('koerper');
+  for (const [name, bright] of [['figur_streifen', true], ['figur_schuh', false]]) {
+    const mesh = body.children.find(mesh => mesh.material.name === name);
+    assert.ok(mesh?.isSkinnedMesh && !mesh.material.map, name);
+    assert.equal(mesh.material.color.r > .5, bright, name);
+    const { position, skinIndex } = mesh.geometry.attributes;
+    for (const side of [-1, 1]) {
+      let vertices = 0;
+      for (let i = 0; i < position.count; i++) {
+        const x = side * position.getX(i), y = position.getY(i);
+        if (x < .012 || x > .056 || y < 1.635 || y > 1.660) continue;
+        assert.equal(mesh.skeleton.bones[skinIndex.getX(i)].name, 'head');
+        vertices++;
+      }
+      assert.ok(vertices >= 12, name + ' auf Seite ' + side);
     }
-    assert.ok(white > 0 && dark > 0, 'Augenweiß und Iris auf Seite ' + side);
   }
 });
 

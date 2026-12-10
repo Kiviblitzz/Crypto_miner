@@ -29,7 +29,7 @@ test('Baum hat Lernwege, gültige Voraussetzungen und sechs spielbare Betriebskn
 
 test('Lastwächter wirkt erst aufgestellt, je Standort bis zum Verkauf des letzten Geräts', () => {
   const g = farm('halle'), s = g.s, d = PLACEABLE.lastwaechter;
-  assert.ok(!g.shopList('cool', 'keller').includes(d) && g.shopList('cool', 'werkstatt').includes(d));
+  assert.ok(!g.shopList(d.cat, 'keller').includes(d) && g.shopList(d.cat, 'werkstatt').includes(d));
   const buy = id => g.addObject(id, d.id, 4, 3, 0);
   assert.equal(buy('werkstatt'), null); learn(g, d.skill);
   assert.equal(buy('keller'), null);
@@ -48,7 +48,9 @@ test('Lastwächter wirkt erst aufgestellt, je Standort bis zum Verkauf des letzt
 
 test('Vorhänge schließen die Lücken zwischen Racks und kühlen die zweite Reihe', t => {
   const g = farm('halle'), backs = [];
-  assert.ok(!g.shopList('cool', 'werkstatt').includes(PLACEABLE.vorhang));
+  g.s.day = toDay('2014-08-01');
+  const curtain = PLACEABLE.vorhang;
+  assert.ok(!g.shopList(curtain.cat, 'werkstatt').includes(curtain) && g.shopList(curtain.cat, 'halle').includes(curtain));
   learn(g, 'kaltgang');
   for (let i = 0; i < 10; i++) {
     const o = g.addObject('halle', 'rack', 6.5 + (i % 5) * 2, i < 5 ? 5.75 : 8.75, i < 5 ? 2 : 0, null, true);
@@ -58,13 +60,18 @@ test('Vorhänge schließen die Lücken zwischen Racks und kühlen die zweite Rei
   g.addObject('halle', 'indfan', 5.5, 7.25, 1, null, true);
   const inlet = () => backs.reduce((sum, o) => sum + g.summary.halle.per.get(o.uid).tIn, 0) / backs.length;
   const open = inlet(), watts = g.summary.halle.watt, curtains = [];
-  for (let i = 0; i < 4; i++) curtains.push(g.addObject('halle', 'vorhang', 7.5 + i * 2, 9.05, 0));
+  curtains.push(g.addObject('halle', 'vorhang', 7.5, 9.05, 0));
+  const single = inlet();
+  for (let i = 1; i < 4; i++) curtains.push(g.addObject('halle', 'vorhang', 7.5 + i * 2, 9.05, 0));
   const closed = inlet();
-  assert.ok(open - closed > 0.3); assert.equal(g.summary.halle.watt, watts);
+  t.diagnostic(`Zweite Reihe offen / ein Segment / dicht: ${[open, single, closed].map(v => v.toFixed(2)).join(' / ')} °C`);
+  assert.ok(open - closed >= 3, String(open - closed));
+  assert.ok(open > single && single - closed >= (open - closed) / 2);
+  assert.equal(g.summary.halle.watt, watts);
   for (const o of curtains) o.rot = 1;
   g.dayUpdate(true); assert.ok(inlet() - closed > 0.25);
   for (const o of curtains) g.removeObject(o.uid);
-  assert.equal(inlet(), open); t.diagnostic(`Zweite Reihe: ${open.toFixed(2)} → ${closed.toFixed(2)} °C`);
+  assert.equal(inlet(), open);
 });
 
 test('Von Hand ein Einschub, mit Druckluft alle, auch nach Speichern mitten beim Putzen', () => {

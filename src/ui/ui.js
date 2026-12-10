@@ -23,7 +23,7 @@ import { Tipps } from './tipps.js'; // Tipps beim ersten Mal, Hilfe in der Pause
 import { jobRows, jobsPane, jobList } from './jobs.js'; // Aufträge (game.jobs): Zeilen unterm Ziel, Logbuch-Reiter
 import { geraeteSecs, geraeteStats, lentSec, stockFrom } from './geraete.js'; // Pool/Solo, Vermieten, Dual-Mining, Heizungs-Miner
 import { stromRows, stromSec, stromCool, stromHydro, stromInsp, stromBadge } from './strom.js'; // Stromtarif, Elektrik mit Opa, Sensoren, Fensterabluft, Hydro-Kühlkreislauf
-import { initBetrieb, updateBetriebHUD, betriebCompany, betriebInspect, openBreakerBox } from './betrieb.js';
+import { initBetrieb, updateBetriebHUD, betriebCompany, betriebInspect, openBreakerBox, circuitLoad, powerOutText } from './betrieb.js';
 import { ekTop, ekCat, ekUsedOk, ekUsedView, ekDevRow, ekTplBox, ekCfgSave, ekLastBuild, ekStockCard } from './einkauf.js'; // Lager, Vorbestellen, Gebrauchtmarkt, Serie, FPGA-Bausatz
 
 const $ = (s) => document.querySelector(s);
@@ -102,7 +102,7 @@ export class UI {
     world.onSelect = (uid) => this.inspect(uid);
     world.onHeat = () => this.sites();
     world.onEmpire = (on) => { this.dock(); this.hintKind = on ? 'empire' : null; this.modeHint(); document.body.classList.toggle('empire', on); };
-    world.onPlacing = (on) => { this.placingHint = on; this.placedRun = 0; this.prompt(null); this.hintKind = on ? 'place' : null; this.placeWhyTxt = on ? world.placeWhy || null : null; this.modeHint(); this.keysHint(); }; // Tastenleiste: beim Aufstellen „Esc Abbrechen“
+    world.onPlacing = (on) => { this.placingHint = on; this.placedRun = 0; this.placeAgainTxt = null; this.prompt(null); this.hintKind = on ? 'place' : null; this.placeWhyTxt = on ? world.placeWhy || null : null; this.modeHint(); this.keysHint(); }; // Tastenleiste: beim Aufstellen „Esc Abbrechen“
     world.onPlaceWhy = (why, click) => { this.placeWhyTxt = why || null; this.drawHint(); if (click && why) { const e = $('#hint'); e.classList.remove('nope'); void e.offsetWidth; e.classList.add('nope'); this.audio?.bad?.(); } }; // roter Platz: Grund in der Hinweiszeile, Klick darauf rüttelt sie
     world.onAim = (aim) => { document.body.classList.toggle('aiming', !!aim); this.prompt(aim); };
     world.onInteract = (uid) => this.openInspector(uid);
@@ -128,7 +128,7 @@ export class UI {
     // Haus (Wohnung ↔ Treppenhaus ↔ Keller): Standortwechsel zu Fuß, Türgeräusch, Hinweis auf die Taschenlampe
     world.onHouseMove = (id) => this.houseMove(id);
     world.onDoorSound = (key, open) => this.audio?.door?.(open);
-    world.onZone = (where) => { if (where === 'kel' && world.dusty && !world.vm?.lampOn && !this.lampHinted) { this.lampHinted = true; this.lampHint = this.toast(`Dunkel hier – ${kbd('lamp')} Taschenlampe`, 'info', 4500); } };
+    world.onZone = (where) => { this.sites(); if (where === 'kel' && world.dusty && !world.vm?.lampOn && !this.lampHinted) { this.lampHinted = true; this.lampHint = this.toast(`Dunkel hier – ${kbd('lamp')} Taschenlampe`, 'info', 4500); } };
     world.onInstalled = (uid) => { this.installing = false; this.flushXp(); if (this.inspUid === uid) this.inspect(uid); if (this.afterSnap) { this.toast(this.afterSnap, 'good', 2600); this.afterSnap = null; } };
     world.onLoose = (t) => { this.w.pickupFx(t); if (!this.g.s.loose?.[t]) return; this.toast(`${PNAME[t]} in der Tasche`, 'good', 2200); if (!this.g.pickUp(t)) return; this.lastPick = { t, at: performance.now() }; setTimeout(() => this.goals(), 1300); this.audio?.install?.(); this.goals(); };
     world.onKeep = (id) => this.pickKeep(id);
@@ -161,7 +161,7 @@ export class UI {
     // Ton, Grafik, Maus, Tasten: Einstellungen (settings.js, prefs.js) – hier nur noch der Jahresrückblick-Schalter (pref.year)
     Object.defineProperty(this, 'pref', { get: () => getPrefs(), configurable: true }); this.savePref = () => savePrefs(); // immer die aktuellen Einstellungen
     $('#clickhint').onclick = () => this.w.requestLock();
-    game.on('toast', (t, k, ms) => this.toast(t, k, ms));
+    game.on('toast', (t, k, ms) => { if (!String(t).startsWith('Sicherung raus!')) this.toast(t, k, ms); }); // Der Hauptanschluss hat seine eigene Alarmzeile.
     const showMsg = (m) => { if (document.querySelector('#featcards .featcard:not(.lesson)') || document.getElementById('lvup') || this.lvBusy) { setTimeout(() => showMsg(m), 1200); return; } this.toast(`<b>${esc(m.from)}:</b> ${esc(brief(m.text))}`, 'msg', 6000); this.dock(); };
     this.flushMsgs = (base = 3000) => { const q = this.msgQ || []; this.msgQ = []; q.forEach((m, i) => setTimeout(() => showMsg(m), base + i * 2500)); };
     game.on('message', (m) => {
@@ -290,7 +290,10 @@ export class UI {
     const bsub = ob > 0 ? `${BILL_STAGE[Math.min(3, s.bills.open.stage)]}: ${fmtUSD(ob)} offen` : est >= 1 ? `Abrechnung ${dl <= 1 ? 'morgen' : `in ${dl} Tagen`}: ~${fmtUSD(est)}` : ''; // Monatserster: Miete und Strom (Text unterm Kontostand)
     // Kontostand: feste Knoten, nur Text und Klasse wechseln – sonst begänne das Aufleuchten (flashCash) alle 200 ms von vorn und bliebe hängen
     const ce = $('#st-cash'); if (!ce.querySelector('.cv')) ce.innerHTML = '<div class="l">Kontostand</div><div class="v cv"></div><div class="bill-due"></div>';
-    const cv = ce.querySelector('.cv'), ct = fmtUSD(this.dCash); if (cv.textContent !== ct) cv.textContent = ct; cv.classList.toggle('neg', s.cash < 0);
+    const cv = ce.querySelector('.cv');
+    const whole = Math.abs(this.dCash) < 1 || (this.dCash !== s.cash && Math.abs(this.dCash) < 100);
+    const ct = fmtUSD(whole ? Math.sign(this.dCash) * Math.round(Math.abs(this.dCash)) : this.dCash);
+    if (cv.textContent !== ct) cv.textContent = ct; cv.classList.toggle('neg', s.cash < 0);
     const be = ce.querySelector('.bill-due'), bt = bsub; if (be.textContent !== bt) be.textContent = bt; be.classList.toggle('neg', ob > 0); be.style.display = bt ? '' : 'none';
     const put = (id, html) => { const c = (this.topHtml ||= {}); if (c[id] !== html) { c[id] = html; $(id).innerHTML = html; } }; // nur bei Änderung ins DOM (Animationen laufen durch)
     put('#st-nw', `<div class="l">Vermögen</div><div class="v">${fmtUSD(this.dNw)}</div>`);
@@ -385,7 +388,7 @@ export class UI {
     const ex = sp.side < 0 ? 150 : innerWidth - 150, ey = Math.min(innerHeight - 140, fcTop, Math.max(200, sp.front ? sp.y : innerHeight * 0.55));
     el.style.transform = sp.on ? `translate(${Math.round(sp.x)}px, ${Math.round(Math.min(sp.y, innerHeight - 120))}px)` : `translate(${ex}px, ${Math.round(ey)}px)`;
     // nicht mit Meldungen und Lektionskarten überlappen (der Marker scheint sonst durch die Handy-Karte)
-    const mr = el.querySelector('.om-in').getBoundingClientRect(); let hit = false; for (const t of document.querySelectorAll('#toasts .toast, #featcards .featcard, .hcard:not(.wait), #tipcard')) { const r = t.getBoundingClientRect(); if (mr.right > r.left - 12 && mr.left < r.right + 12 && mr.bottom > r.top - 12 && mr.top < r.bottom + 12) { hit = true; break; } } el.style.visibility = hit ? 'hidden' : '';
+    const mr = el.querySelector('.om-in').getBoundingClientRect(); let hit = false; for (const t of document.querySelectorAll('#alarm:not(.hidden), #toasts .toast, #featcards .featcard, .hcard:not(.wait), #tipcard')) { const r = t.getBoundingClientRect(); if (mr.right > r.left - 12 && mr.left < r.right + 12 && mr.bottom > r.top - 12 && mr.top < r.bottom + 12) { hit = true; break; } } el.style.visibility = hit ? 'hidden' : '';
     const t = el.querySelector('.om-t'), full = label; if (t.textContent !== full) t.textContent = full;
   }
   // Kleines Brief-Symbol über dem PC-Monitor: Ungelesenes wartet, ist aber gerade nicht das Ziel (kein Pfeil am Rand)
@@ -453,11 +456,14 @@ export class UI {
     this.audio?.jump?.(); this.toast(msg + sub, 'good', 5500);
   }
   jumpFly(text) {
+    this.jumpNumber?.remove();
+    clearTimeout(this.jumpNumberT);
     let x = null, y = null; const ins = this.inspUid && !$('#inspector').classList.contains('hidden') ? $('#inspector') : null, pa = this.placedAt && performance.now() - this.placedAt.t < 3000 ? this.g.findObj(this.placedAt.uid) : null;
     if (ins) { const r = (ins.querySelector('#insp-stats') || ins).getBoundingClientRect(); x = r.left + r.width / 2; y = r.top + 12; }
     else if (pa) { const bb = this.w.entries?.get(pa.uid)?.group?.userData?.bbox, sp = this.w.toScreen?.(pa.x, (bb ? bb.max.y : 1) + 0.25, pa.z); if (sp?.on) { x = sp.x; y = sp.y; } }
     if (x == null) { const r = $('#st-wallet')?.getBoundingClientRect(); x = r?.width ? r.left + 150 : innerWidth / 2; y = r?.height ? r.bottom + 34 : innerHeight * 0.3; }
-    const el = h(`<div class="jumpfly">${esc(text)}</div>`); el.style.left = `${Math.round(Math.max(90, Math.min(innerWidth - 90, x)))}px`; el.style.top = `${Math.round(Math.max(60, y))}px`; document.body.append(el); setTimeout(() => el.remove(), 2000);
+    const el = h(`<div class="jumpfly">${esc(text)}</div>`); el.style.left = `${Math.round(Math.max(90, Math.min(innerWidth - 90, x)))}px`; el.style.top = `${Math.round(Math.max(60, y))}px`; document.body.append(el);
+    this.jumpNumber = el; this.jumpNumberT = setTimeout(() => { el.remove(); this.jumpNumber = null; }, 2000);
   }
   // Erstes Gerät einer Klasse (Rig, FPGA, ASIC, Container): einmal eine kleine Karte mit dem, was es kann
   classCard(c, rt = '') {
@@ -494,8 +500,8 @@ export class UI {
         continue; // gesperrte Standorte nicht ankündigen
       }
       const kw = sm.watt / 1000, cap = sm.capKw, ci = this.capInfo(f.id), sb = this.siteBits(f.id);
-      const caps = `${sb.plc ? `<span class="cp ${ci.c.used >= ci.c.max ? 'full' : ''}" title="Stellplätze für Rigs, Miner und Regale"><em>Platz</em> ${ci.plc}<i><b style="width:${ci.sp}%"></b></i></span>` : ''}${sb.pw ? `<span class="cp ${ci.pp >= 90 ? 'full' : ''}" title="Last am Stromanschluss"><em>Strom</em> ${ci.pw}<i><b style="width:${ci.pp}%"></b></i></span>` : ''}`;
-      const b = h(`<div class="site ${g.s.current === f.id ? 'on' : ''}" data-fac="${f.id}"><div class="n">${f.short} ${sm.tripped ? '<b class="neg">· Sicherung raus</b>' : ''}${g.s.fac[f.id].mothball ? '<b class="moth">· eingemottet</b>' : ''}${stromBadge(g, f.id)}</div>
+      const caps = `${sb.plc ? `<span class="cp ${ci.c.used >= ci.c.max ? 'full' : ''}" title="Stellplätze für Rigs, Miner und Regale"><em>Platz</em> ${ci.plc}<i><b style="width:${ci.sp}%"></b></i></span>` : ''}${sb.pw || sm.circuits.length > 1 ? `<span class="cp power-load ${ci.pp >= 90 ? 'full' : ''}" title="Last am Stromanschluss"><em>Strom</em> ${ci.pw}<i><b style="width:${ci.pp}%"></b></i></span>` : ''}${circuitLoad(sm)}`;
+      const b = h(`<div class="site ${g.s.current === f.id ? 'on' : ''}" data-fac="${f.id}"><div class="n">${esc(f.id === g.s.current ? (this.w.locationName() ?? f.short) : f.short)} ${g.s.fac[f.id].mothball ? '<b class="moth">· eingemottet</b>' : ''}${stromBadge(g, f.id)}</div>
         ${sb.temp ? `<div class="m" title="${kw < 10 ? kw.toFixed(2) : kw.toFixed(0)} / ${cap} kW"><span class="${sm.temp > 38 ? 'neg' : ''}">${sm.temp.toFixed(0)} °C</span></div>` : ''}
         ${caps ? `<div class="caps">${caps}</div>` : ''}</div>`);
       b.onclick = () => { if (g.s.current !== f.id) this.goSite(f.id); };
@@ -809,12 +815,12 @@ export class UI {
       let line = '';
       if (a && a.units.length) { const rev = a.units.reduce((x, u) => x + u.rev, 0) * sm.throttle; const cost = a.watt / 1000 * 24 * sm.elec; line = `${a.units.filter((u) => u.h).map((u) => fmtHash(u.h * sm.throttle, u.algo)).join(' · ') || 'pausiert'} · <span class="${rev - cost >= 0 ? 'pos' : 'neg'}">${rev - cost >= 0 ? '+' : ''}${fmtUSD(rev - cost)}/Tag</span>`; }
       else if (def.kind === 'cooling') line = `kühlt ${fmtWatt(def.cool)}`;
-      const st = sm?.tripped && def.kind !== 'decor' ? 'Kein Strom – Sicherung raus' : a?.psuOff && a.status === 'ok' ? `Netzteil zu schwach – ${a.psuOff === 1 ? '1 Karte' : a.psuOff + ' Karten'} aus` : { broken: 'Defekt – reparieren', partial: 'Teilweise defekt', psu: 'Netzteil zu schwach', incomplete: 'Teile fehlen – bestücken', noos: 'Kein Betriebssystem – installieren', nobit: 'Bitstream fehlt – laden', empty: '➕ Leer – Geräte einsetzen', idle: { heat: 'pausiert (zu heiß)', event: 'gedrosselt (Ereignis)', loss: 'pausiert (kaum rentabel)' }[a?.limit] || 'pausiert (unrentabel)', full: 'pausiert (Anschluss voll)', off: '⏻ aus' }[a?.status];
+      const st = (def.kind !== 'decor' && powerOutText(sm, a?.ck)) || (a?.psuOff && a.status === 'ok' ? `Netzteil zu schwach – ${a.psuOff === 1 ? '1 Karte' : a.psuOff + ' Karten'} aus` : { broken: 'Defekt – reparieren', partial: 'Teilweise defekt', psu: 'Netzteil zu schwach', incomplete: 'Teile fehlen – bestücken', noos: 'Kein Betriebssystem – installieren', nobit: 'Bitstream fehlt – laden', empty: '➕ Leer – Geräte einsetzen', idle: { heat: 'pausiert (zu heiß)', event: 'gedrosselt (Ereignis)', loss: 'pausiert (kaum rentabel)' }[a?.limit] || 'pausiert (unrentabel)', full: 'pausiert (Anschluss voll)', off: '⏻ aus' }[a?.status]);
       const build = o.type === 'tower' && o.parts && !this.g.s.flags.miningStarted, first = this.g.isFirstPc(o), need = first ? this.g.firstNeed().length : 4, miss = build ? (first ? this.g.firstMissing(o) : this.g.pcMissing(o)).length : 0;
       const gp = !build && def.kind === 'rig' && o.parts?.mobo && o.parts.gpus.length < this.g.rigGpuCap(o) ? this.g.bagList('gpu') : []; // passende Karte im Lager und ein Platz frei: „Grafikkarte einbauen“ wie in der Ziel-Zeile
       const gpOk = gp.length && gp.some((b) => !this.g.psuWhy(o, b.id));
       if (gp.length) { html = `${kbd('use')}Grafikkarte einbauen${gpOk ? '' : '<div class="st">Netzteil zu schwach</div>'}`; el.innerHTML = this.w.betrieb.prompt(aim, html); el.classList.remove('hidden'); return; }
-      html = build ? `${kbd('use')}${miss ? 'Teile einbauen' : 'PC einschalten'}<div class="st">${need - miss} von ${need} Teilen eingebaut</div>` : `${kbd('use')}${esc(o.type === 'tower' ? (this.g.facObjects('kinder').find((x) => x.type === 'tower')?.uid === o.uid ? 'Dein PC' : 'Mining-PC') : (def.short || def.name.replace(/[-‑]Gehäuse|\s*\(.*\)/g, '')))}${st ? `<div class="st">${st}</div>` : line ? `<div class="ln">${line}</div>` : ''}`;
+      html = build ? `${kbd('use')}${miss ? 'Teile einbauen' : 'PC einschalten'}<div class="st">${need - miss} von ${need} Teilen eingebaut</div>` : `${kbd('use')}Ansehen${st ? `<div class="st">${esc(st)}</div>` : line ? `<div class="ln">${line}</div>` : ''}`;
     }
     el.innerHTML = this.w.betrieb.prompt(aim, html); el.classList.remove('hidden');
   }
@@ -927,6 +933,8 @@ export class UI {
   // ---------- Inspektor ----------
   inspect(uid, keep = false) {
     const el = $('#inspector');
+    const scroll = keep && uid === this.inspUid ? el.querySelector('.insp-body')?.scrollTop : 0;
+    const expanded = keep && uid === this.inspUid && !!el.querySelector('[data-umstecken][aria-expanded="true"]');
     if (uid !== this.inspUid) this.pickType = null;
     this.inspUid = uid;
     if (!uid) { el.classList.add('hidden'); this.pickType = null; this.showRun = false; this.w.focusObject?.(null); this.w.ghostPart?.(null); return; }
@@ -936,14 +944,20 @@ export class UI {
     const def = PLACEABLE[o.type], g = this.g;
     this.w.focusObject?.(o.type === 'tower' && o.parts && g.s.chapter === 0 ? uid : null);
     const firstPc = o.type === 'tower' && g.facObjects('kinder').find((x) => x.type === 'tower')?.uid === uid; // nur der allererste PC heißt „Dein PC“
-    el.innerHTML = `<div class="insp-h"><h3>${esc(firstPc ? 'Dein PC' : o.type === 'tower' ? 'Mining-PC' : (def.short || def.name.replace(/[-‑]Gehäuse|\s*\(.*\)/g, '')))}</h3><span id="insp-badge"></span><button class="modal-x insp-x" title="Schließen (E/ESC)">✕</button></div><div id="insp-stats"></div><div id="insp-ctrl"></div>`;
+    el.innerHTML = `<div class="insp-h"><h3>${esc(firstPc ? 'Dein PC' : o.type === 'tower' ? 'Mining-PC' : (def.short || def.name.replace(/[-‑]Gehäuse|\s*\(.*\)/g, '')))}</h3><span id="insp-badge"></span><button class="modal-x insp-x" title="Schließen (E/ESC)">✕</button></div><div class="insp-body"><div id="insp-stats"></div><div id="insp-ctrl"></div></div><div class="insp-foot"></div>`;
     el.querySelector('.insp-x').onclick = () => this.resume();
     this.inspectStats();
+    if (expanded) el.querySelector('[data-umstecken]')?.click();
     const c = $('#insp-ctrl');
     if (def.kind === 'rig' && o.parts && o.type === 'tower' && g.s.chapter === 0 && (!g.s.flags.miningStarted || this.showRun)) { c.append(this.pcBuild(o)); return; }
     if (this.osWiz?.uid === uid) { osWizard(this, o, c); return; } // Betriebssystem-Installer (Esc bricht nur ihn ab)
-    if ((def.kind === 'rig' || def.kind === 'device' || def.kind === 'holder') && g.has('coins')) {
-      const a = g.summary[g.facOf(uid)]?.per.get(uid);
+    const device = ['rig', 'device', 'holder'].includes(def.kind);
+    const setMode = (mode) => {
+      const was = o.mode; o.mode = mode;
+      if (was === 'off' && mode !== 'off') this.audio?.spinUp?.(1.6, 0.16);
+      g.dayUpdate(true); this.w.updateStatus();
+    };
+    if (device && g.has('coins')) {
       const sec = h(`<div class="sec"><h4>Coin</h4></div>`);
       const sel = h('<select></select>');
       const hashProf = this.hashProfile(o);
@@ -952,17 +966,23 @@ export class UI {
       sel.value = o.coin; sel.onchange = () => { o.coin = sel.value; g.dayUpdate(true); };
       sec.append(sel);
       const ms = h(`<select style="margin-top:6px"><option value="auto">Betrieb: Auto (nur wenn profitabel)</option><option value="on">Betrieb: Immer an</option><option value="off">Betrieb: Aus</option></select>`);
-      ms.value = o.mode || 'auto'; ms.onchange = () => { const was = o.mode || 'auto'; o.mode = ms.value; if (was === 'off' && o.mode !== 'off') this.audio?.spinUp?.(1.6, 0.16); g.dayUpdate(true); this.w.updateStatus(); this.inspectStats(); };
+      ms.value = o.mode || 'auto'; ms.onchange = () => setMode(ms.value);
       sec.append(ms); c.append(sec);
     }
     c.append(deviceSecs(this, o)); // Fähigkeiten: System, Tuning, Firmware, Wartung, Wasserkühlung, Bitstream, Robi
     c.append(geraeteSecs(this, o)); // Schürfen oder vermieten, Dual-Mining, Pool oder Solo, Zu Nachbarn bringen (src/ui/geraete.js)
     if (def.kind === 'rig') c.append(this.rigBuild(o));
     if (def.kind === 'holder') c.append(this.holderUI(o));
-    const row = h('<div class="row sec"></div>'), rrow = h('<div class="row sec repair-sec"></div>');
+    const row = h('<div class="row"></div>'), rrow = h('<div class="row sec repair-sec"></div>');
+    const foot = el.querySelector('.insp-foot');
+    if (device && g.s.flags.miningStarted) {
+      const off = o.mode === 'off', button = h(`<button class="btn">${off ? 'Einschalten' : 'Ausschalten'}</button>`);
+      button.onclick = () => setMode(off ? 'on' : 'off');
+      row.append(button);
+    }
     repairRow(this, o, rrow); // selbst (Mini-Spiel) · Routine · reparieren lassen
     const topFix = () => { if (rrow.childElementCount) c.prepend(rrow); }; // defekt: Defekt-Zeile und Knöpfe ganz nach oben, sonst rutschen sie bei kleinen Fenstern unten raus
-    if (!g.has('build')) { if (row.childElementCount) c.append(row); topFix(); return; }
+    if (!g.has('build')) { if (row.childElementCount) foot.append(row); topFix(); el.querySelector('.insp-body').scrollTop = scroll || 0; return; }
     const ks = def.kind === 'rig' && o.parts ? this.kitSec(o) : null;
     if (g.slotKind(def) && (def.kind !== 'rig' || g.has('rigs')) && !g.cloneBlocked(o.kit && !g.pcReady(o) ? { ...o, parts: o.kit } : o)) { // weitere PCs erst ab „Mehr PCs“ (nach der ersten Grafikkarte)
       const src = o.kit && !g.pcReady(o) ? { ...o, parts: o.kit } : o; // offener Bausatz: „noch so einen“ = derselbe Bausatz, nicht das leere Gehäuse
@@ -983,8 +1003,9 @@ export class UI {
     const rt = first ? null : h('<button class="btn">⟳ Drehen</button>'); if (rt) rt.onclick = () => { const r0 = o.rot; o.rot = (o.rot + 1) % 4; if (!this.w.canPlace(def, o.x, o.z, o.rot, uid)) { o.rot = r0; this.toast('Kein Platz zum Drehen.', 'bad'); } this.w.syncObjects(); }; if (rt) row.append(rt);
     if (def.kind !== 'decor' && !g.slotKind(def)) { const blk = g.cloneBlocked(o), pm = g.parcelMode(); const dp = h(`<button class="btn" title="${blk ? esc(blk) + ' gibt es nicht mehr zu kaufen' : pm ? 'Gleiches Gerät noch mal bestellen – Lieferung morgen' : 'Gleiches Objekt inkl. Teilen noch mal kaufen'}" ${blk ? 'disabled' : ''}>⧉ ${pm ? 'Nachbestellen' : 'Duplizieren'} ${blk ? '· Teile nicht mehr im Handel' : `(${fmtUSD(this.g.cloneCost ? this.g.cloneCost(o) : 0)})`}</button>`); dp.onclick = () => { if (pm) { this.orderAgain(o, false); return; } this.resume(); this.w.startPlacement(o.type, null, o); }; row.append(dp); }
     if (g.canSell(o)) { const sell = h(`<button class="btn danger">Verkaufen (+${fmtUSD(g.objectValue(o))})</button>`); sell.onclick = () => { const v = g.objectValue(o); if (!g.canSell(o)) return; g.removeObject(uid); this.resume(); this.audio?.cash?.(); this.toast(`Verkauft für ${this.money(v)}`, 'good', 2500); }; row.append(sell); } // nur, wo es auch wirklich geht
-    if (row.childElementCount) c.append(row);
+    if (row.childElementCount) foot.append(row);
     topFix();
+    el.querySelector('.insp-body').scrollTop = scroll || 0;
   }
   // „Noch so einen“ / Nachbestellen im Paket-Modus (Game.orderClone)
   orderAgain(src, kit) {
@@ -1053,11 +1074,12 @@ export class UI {
     const a = sm.per.get(uid) || g.analyze(o);
     betriebInspect(this, o, facId, sm, a);
     const badge = $('#insp-badge');
-    const st = sm.tripped ? ['bad', 'Kein Strom'] : a.status === 'broken' ? ['bad', 'Defekt'] : a.status === 'partial' ? ['warn', 'Teilweise defekt'] : a.status === 'psu' ? ['bad', 'Netzteil zu schwach'] : a.status === 'incomplete' ? ['warn', 'Unvollständig'] : a.status === 'noos' ? ['warn', 'Kein Betriebssystem'] : a.status === 'nobit' ? ['warn', 'Bitstream fehlt'] : a.status === 'empty' ? ['idle', 'Leer'] : a.status === 'idle' ? ['idle', PAUSE_LABEL[a.limit] || 'Pausiert (unrentabel)'] : a.status === 'full' ? ['idle', 'Pausiert (Anschluss voll)'] : a.status === 'off' ? ['idle', 'Aus'] : def.kind === 'decor' ? ['idle', 'Deko'] : a.psuOff ? ['warn', `${a.psuOff === 1 ? '1 Karte' : a.psuOff + ' Karten'} aus`] : ['ok', sm.throttle < 1 ? 'Läuft (gedrosselt)' : 'Läuft'];
-    if (this.showRun && g.s.flags.miningStarted && o.type === 'tower') { if (badge) badge.innerHTML = `<span class="badge ok"><i></i>Läuft</span>`; const se = $('#insp-stats'); if (se) se.innerHTML = ''; return; }
+    const outage = def.kind !== 'decor' && powerOutText(sm, a.ck);
+    const st = outage ? ['bad', 'Kein Strom'] : a.status === 'broken' ? ['bad', 'Defekt'] : a.status === 'partial' ? ['warn', 'Teilweise defekt'] : a.status === 'psu' ? ['bad', 'Netzteil zu schwach'] : a.status === 'incomplete' ? ['warn', 'Unvollständig'] : a.status === 'noos' ? ['warn', 'Kein Betriebssystem'] : a.status === 'nobit' ? ['warn', 'Bitstream fehlt'] : a.status === 'empty' ? ['idle', 'Leer'] : a.status === 'idle' ? ['idle', PAUSE_LABEL[a.limit] || 'Pausiert (unrentabel)'] : a.status === 'full' ? ['idle', 'Pausiert (Anschluss voll)'] : a.status === 'off' ? ['idle', 'Aus'] : def.kind === 'decor' ? ['idle', 'Deko'] : a.psuOff ? ['warn', `${a.psuOff === 1 ? '1 Karte' : a.psuOff + ' Karten'} aus`] : ['ok', sm.throttle < 1 ? 'Läuft (gedrosselt)' : 'Läuft'];
+    if (!outage && this.showRun && g.s.flags.miningStarted && o.type === 'tower') { if (badge) badge.innerHTML = `<span class="badge ok"><i></i>Läuft</span>`; const se = $('#insp-stats'); if (se) se.innerHTML = ''; return; }
     if (!g.s.flags.miningStarted && def.kind === 'rig' && o.parts) { const need = g.isFirstPc(o) ? g.firstNeed().length : 4, n = need - (g.isFirstPc(o) ? g.firstMissing(o) : g.pcMissing(o)).length; if (badge) badge.innerHTML = `<span class="badge ${n === need ? 'ok' : 'idle'}"><i></i>${n} / ${need} Teile</span>`; const se = $('#insp-stats'); if (se) se.innerHTML = ''; return; }
     if (badge) badge.innerHTML = `<span class="badge ${st[0]}"><i></i>${st[1]}</span>`;
-    if (sm.tripped && def.kind !== 'decor') { const el = $('#insp-stats'); if (el) el.innerHTML = `<div class="kv"><div class="k">Strom</div><div class="v"><span class="neg">${esc(this.tripText(facId))}</span></div><div class="k">Ertrag / Tag</div><div class="v">–</div></div><div class="trip-next">${esc(this.tripNext(facId))}</div>`; return; } // Sicherung raus: nichts läuft, also auch kein Ertrag
+    if (outage) { const el = $('#insp-stats'); if (el) el.innerHTML = `<div class="kv"><div class="k">Strom</div><div class="v"><span class="neg">${esc(outage)}</span>${sm.mainTrip ? `<br>${esc(this.tripText(facId))}` : ''}</div><div class="k">Ertrag / Tag</div><div class="v">–</div></div><div class="trip-next">${esc(sm.mainTrip ? this.tripNext(facId) : 'Schalter am Kasten zurücklegen.')}</div>`; return; }
     let rev = 0, hs = [];
     for (const u of a.units) { rev += u.rev * sm.throttle; if (u.idle) hs.push(`<span style="color:var(--dim)">pausiert – wäre ${fmtUSD(u.potential)}/Tag mit ${u.coin ? COIN[u.coin].name : '–'}</span>`); else if (u.coin) hs.push(`${fmtHash(u.h * sm.throttle, u.algo)} → ${COIN[u.coin].name}`); else if (Object.keys(u.hash).length) hs.push('kein lohnender Coin'); if (u.note) hs.push(`<span class="neg">${u.note}</span>`); }
     const cost = (a.watt / 1000) * 24 * sm.elec;
@@ -1227,7 +1249,13 @@ export class UI {
     const fin = () => { jobRows(this, el); this.evPill(el); el.classList.toggle('empty', !el.childElementCount); }; // unter dem Ziel: Aufträge (jobs.js), dann die aufgeschobene Entscheidung (evPill)
     const line = (txt, cls = '', title = '', extra = '') => (this.goalLine = txt, el.append(h(`<div class="goal ${cls}" ${title ? `title="${esc(title)}"` : ''}><div class="ck"></div><div>${esc(txt)}${extra}</div></div>`)));
     // Hindernis (offene Rechnung, Strom gesperrt, Papas Umschlag): ersetzt die Zeile, statt angehängt zu werden
-    const blk = g.blocker?.(); if (blk?.text) { line(blk.text, `next block ${blk.kind || ''}`); fin(); return; }
+    const blk = g.blocker?.();
+    if (blk?.text) {
+      const fac = blk.kind === 'trip' && s.unlocked.find((id) => !s.fac[id].mothball && g.summary[id]?.tripped);
+      const sm = fac && g.summary[fac];
+      const txt = sm ? `${powerOutText(sm)} (${FACILITY[fac].short}) · ${sm.mainTrip ? 'Gerät ausschalten' : 'Kasten öffnen'}` : blk.text;
+      line(txt, `next block ${blk.kind || ''}`); fin(); return;
+    }
     // Freischaltbarer Standort: eine Zeile – reicht das Konto nicht, erst sparen
     const fu = FACILITIES.find((f) => g.canUnlock(f.id));
     if (fu) { if (fu.cost > 0 && s.cash < fu.cost) line(`Spar ${this.money(fu.cost)} für ${FAC_ACC[fu.id] || fu.short}`, 'next', 'Kostet beim Einzug – dann durch die Tür', `<span class="cnt">${fmtNum(Math.max(0, Math.floor(s.cash)), 0)} / ${this.money(fu.cost)}</span>`); else line(`${fu.short} frei · ${this.unlockDoorText(fu.id)}`, 'next'); fin(); return; }
@@ -2040,7 +2068,8 @@ export class UI {
     let line = '';
     if (a && a.units.length) { const rev = a.units.reduce((x, u) => x + u.rev, 0) * sm.throttle; const cost = a.watt / 1000 * 24 * sm.elec; line = `${fmtWatt(a.watt)} · <span class="${rev - cost >= 0 ? 'pos' : 'neg'}">${fmtUSD(rev - cost)}/Tag</span>`; }
     else if (def.kind === 'cooling') line = `kühlt ${fmtWatt(def.cool)}`;
-    if (sm?.tripped && def.kind !== 'decor') line = '<span class="neg">Kein Strom – Sicherung raus</span>';
+    const outage = def.kind !== 'decor' && powerOutText(sm, a?.ck);
+    if (outage) line = `<span class="neg">${esc(outage)}</span>`;
     else if (a?.status && a.status !== 'ok') line += `<br/><span class="neg">${{ broken: 'Defekt', partial: 'Teilweise defekt', psu: 'Netzteil überlastet', incomplete: 'Unvollständig', noos: 'Kein Betriebssystem', nobit: 'Bitstream fehlt', empty: 'Leer', idle: 'Pausiert (unrentabel)', full: 'Anschluss voll', off: 'Aus' }[a.status] || ''}</span>`;
     if (o.items) line += `<br/>${o.items.length}/${def.slots} belegt`;
     el.innerHTML = `<b>${esc(def.name)}</b><br/>${line}`;
@@ -2074,7 +2103,7 @@ export class UI {
     this.msBusy = performance.now() + 3200;
     document.getElementById('milestone')?.remove();
     const el = h(`<div id="milestone"><div class="t1">${esc(kicker.toUpperCase())}</div><div class="t2">${esc(title)}</div><div class="t3">${esc(sub || '')}</div></div>`);
-    document.body.append(el); setTimeout(() => el.remove(), 4300);
+    $('#notice-cards').append(el); setTimeout(() => el.remove(), 4300);
     this.audio?.fanfare();
     if (this.msQ?.length) this.msPump();
   }
@@ -2093,7 +2122,7 @@ export class UI {
   hint(text) { this.hintBase = text || ''; this.drawHint(); }
   drawHint() { const e = $('#hint'); if (!e) return; const t = this.hintBase || '', why = this.hintKind === 'place' ? this.placeWhyTxt : null; if (!t && !why) { e.classList.add('hidden'); return; } e.innerHTML = `${why ? `<b class="hint-why">${esc(why)}</b>${t ? ' · ' : ''}` : ''}${esc(t)}`; e.classList.remove('hidden'); }
   // Hinweis unten für Karte bzw. Platzieren – Tasten nach der Belegung (refreshKeys zeichnet neu)
-  modeHint() { this.hint(this.hintKind === 'empire' ? `Ziehen = drehen · Rad = Zoom · ${K('map')} = zurück` : this.hintKind === 'place' ? this.w.betrieb.placeHint() : null); }
+  modeHint() { this.hint(this.hintKind === 'empire' ? `Ziehen = drehen · Rad = Zoom · ${K('map')} = zurück` : this.hintKind === 'place' ? this.w.betrieb.placeHint(this.placeAgainTxt) : null); }
 
   // ---------- Kern-Kreislauf: Belegung, Fertig-PCs, Bausätze, Teile-Lager, Einbau ----------
   // Windows-Lizenz, die ein Bausatz hier noch kostet (ohne Linux und ohne Automatik) – gehört in die Amortisation
@@ -2271,7 +2300,11 @@ export class UI {
     const empty = (d.kind === 'rig' && !g.pcReady(o)) || (d.kind === 'holder' && !o.items?.length), src = t?.kit ? t.src : t;
     if (t?.stock) { // aus dem Bestand „Ausgepackt“: gleich das nächste gleiche Stück, solange eins da ist und Platz bleibt
       const left = g.stockGroups().find((x) => x.key === t.stock)?.n || 0;
-      if (left && g.slotOk(fac, d)) { this.hint(`${n} aufgestellt · Klick = noch eins (${left} übrig) · ${K('rotate')} = drehen · Rechtsklick/Esc = fertig`); return true; }
+      if (left && g.slotOk(fac, d)) {
+        this.placeAgainTxt = `${n} aufgestellt · Klick = noch eins (${left} übrig) · ${K('rotate')} = drehen · Rechtsklick/Esc = fertig`;
+        this.hint(this.placeAgainTxt);
+        return true;
+      }
       let moved = false; try { moved = JSON.parse(t.stock)[6] === 1; } catch (e) { moved = false; } // Umzugskiste (Game.stockKey): das Gerät stand schon so in der Wohnung
       if (moved) this.toast(o.parts && !(o.parts.mobo && o.parts.cpu && o.parts.psu) ? 'Wieder aufgestellt – Teile fehlen noch' : 'Wieder aufgestellt', 'good', 3000);
       else if (empty) this.toast(o.kit ? 'Bausatz steht – Teile einbauen' : 'Steht – jetzt bestücken', 'good', 3500);
@@ -2282,7 +2315,11 @@ export class UI {
     if (!g.slotKind(d)) { tipE(); return false; }
     const cost = t?.build ? g.buildStats(t.build, fac, t.ready).price : src ? g.cloneCost(src, !!t.kit) : g.itemPrice(d);
     const why = !g.slotOk(fac, d) ? 'full' : !g.canAfford(cost) ? 'money' : (t?.build ? g.buildBlocked(t.build) : src ? g.cloneBlocked(src) || !g.cloneStockOk(src) : g.stockLeft(d) < 1) ? 'stock' : '';
-    if (!why) { this.hint(`${n} gesetzt · Klick = noch einer (${this.money(cost)}) · ${K('rotate')} = drehen · Rechtsklick/Esc = fertig`); return true; }
+    if (!why) {
+      this.placeAgainTxt = `${n} gesetzt · Klick = noch einer (${this.money(cost)}) · ${K('rotate')} = drehen · Rechtsklick/Esc = fertig`;
+      this.hint(this.placeAgainTxt);
+      return true;
+    }
     tipE();
     if (why === 'full') this.toast(`${n > 1 ? `${n} Stück gesetzt. ` : ''}Kein Platz mehr – Zeit für einen größeren Standort.`, 'info', 5000);
     else if (why === 'money' && n > 1) this.toast(`${n} Stück gesetzt – für den nächsten fehlen ${this.money(cost - g.s.cash)}.`, 'info', 4000);

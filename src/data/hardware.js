@@ -168,8 +168,8 @@ export const PLACEABLES = [
   { id: 'evap', kind: 'cooling', cat: 'cool', name: 'Verdunstungskühler', release: '2000-01', price: 8000, watt: 3000, cool: 85000, size: [1.5, 1.0], minTier: 3 },
   { id: 'crac', kind: 'cooling', cat: 'cool', name: 'Präzisionsklima (CRAC)', release: '2000-01', price: 45000, watt: 45000, cool: 260000, size: [2.0, 1.0], minTier: 4 },
   ...STROM_PLACEABLES, // src/data/strom.js
-  { id: 'lastwaechter', kind: 'betrieb', cat: 'cool', skill: 'lastwaechter', name: text`Lastwächter`, release: '2000-01', price: 350, size: [0.5, 0.5], minTier: 2, desc: text`Nimmt Geräte vom überlasteten Kreis und legt gefallene Schalter um.` },
-  { id: 'vorhang', kind: 'betrieb', cat: 'cool', skill: 'kaltgang', name: text`Kaltgang-Vorhang`, release: '2000-01', price: 90, size: [1, 0.1], minTier: 3, desc: text`Ein Meter Lamellenvorhang. Hält warme Abluft aus dem Kaltgang.` },
+  { id: 'lastwaechter', kind: 'betrieb', cat: 'betrieb', skill: 'lastwaechter', name: text`Lastwächter`, release: '2000-01', price: 350, size: [0.5, 0.5], minTier: 2, desc: text`Pausiert Geräte bei Überlast und legt gefallene Schalter zurück.` },
+  { id: 'vorhang', kind: 'betrieb', cat: 'betrieb', skill: 'kaltgang', name: text`Kaltgang-Vorhang`, release: '2000-01', price: 90, size: [1, 0.1], minTier: 3, desc: text`Hält warme Abluft aus dem Kaltgang.` },
 
   // Roboter (Fähigkeiten Nr. 46–48): Ladestation mit Robi – braucht Platz und Strom, kein Gehalt. Module im Inspektor (Game.roboMod)
   { id: 'robi', kind: 'robot', cat: 'robo', skill: 'robo_usb', name: 'Robi mit Ladestation', release: '2014-01', price: 6000, watt: 120, size: [1.0, 0.5], minTier: 2, desc: 'Fährt zu neuen Rigs und steckt den USB-Stick mit dem Mining-Image ein. Jede Ladestation versorgt ihren Standort – in großen Hallen einfach mehrere aufstellen. Nachrüstbar: Greifarm (Teile tauschen), Lötkopf (löten). Kein Gehalt, nur Material.' },
@@ -196,6 +196,7 @@ export const CATEGORIES = [
   { id: 'asic', name: 'Miner', icon: '⛏️' },
   { id: 'holder', name: 'Regale', icon: '🗄️' },
   { id: 'cool', name: 'Kühlung', icon: '❄️' },
+  { id: 'betrieb', name: text`Betrieb`, icon: '⚙️' },
   { id: 'robo', name: 'Roboter', icon: '🤖' },
   { id: 'decor', name: 'Deko', icon: '🪴' },
 ];

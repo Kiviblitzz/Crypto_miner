@@ -66,7 +66,7 @@ export const SCENARIOS_WELT = [
     },
   },
   {
-    name: 'welt-hinweise', title: 'Fensterlicht, Werkbank-Hinweis, Sicherungskasten = Fenstername',
+    name: 'welt-hinweise', title: 'Fensterlicht, Werkbank-Hinweis, Sicherungskasten öffnen',
     async run(t) {
       await t.newGame('normal');
       t.note('Standorte und Uhrzeit per window.__hw gesetzt.');
@@ -79,11 +79,23 @@ export const SCENARIOS_WELT = [
       t.check(wb === 'Fähigkeiten', `Werkbank-Hinweis „Fähigkeiten“ (${wb})`);
       t.check(await site(t, 'keller'), 'Wechsel in den Keller');
       await t.advance(300);
-      await pose(t, 5.3, 1.2, 0, 0.1); await t.advance(200);
+      await t.hw(() => {
+        const { world } = window.__hw;
+        const [x, y, z] = world.room.props.find((p) => p.action === 'breaker').c;
+        world.player.setPose(x - 1.2, z, -Math.PI / 2, Math.atan2(y - 1.62, 1.2));
+      });
+      await t.advance(200);
+      await t.page.waitForFunction(() => Number(getComputedStyle(document.getElementById('fade')).opacity) < .02);
       await t.state('vor dem Sicherungskasten');
-      const fb = await t.hw(() => { const { game, world } = window.__hw; return { label: world.aim?.prop?.label, hint: world.aim?.prop?.hint, name: game.s.flags?.gmbh ? 'Firma' : 'Meine Bude' }; });
-      t.check(fb.label === 'Sicherungskasten' && fb.hint === fb.name, `Sicherungskasten-Hinweis = Fenstername „${fb.name}“ (${fb.label}: ${fb.hint})`);
+      const fb = await t.hw(() => {
+        const prompt = document.getElementById('prompt');
+        return { aim: window.__hw.world.aim?.prop?.action, hint: prompt.classList.contains('hidden') ? '' : prompt.innerText };
+      });
+      t.check(fb.aim === 'breaker' && /Kasten öffnen/.test(fb.hint), `Am Kasten steht „Kasten öffnen“ (${fb.aim}: ${fb.hint})`);
       await t.shot('sicherungskasten');
+      await t.press('KeyE');
+      const title = await t.hw(() => document.querySelector('.breakerbox h2')?.innerText);
+      t.check((await t.state()).window === 'breakerbox' && title === 'Sicherungskasten · Keller', `Kurzes E öffnet „Sicherungskasten · Keller“ (${title})`);
     },
   },
   {

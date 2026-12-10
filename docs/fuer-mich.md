@@ -90,14 +90,14 @@ tools\blender\.venv\Scripts\python.exe tools\blender\build.py --all
 
 **Schnellere Tests.** Mit `PLAYTEST_GPU=1` laufen die Browser-Tests auf der echten Grafikkarte statt auf Software-Rendering. Der volle Lauf dauert damit rund 8 Minuten statt über einer Stunde. Ohne die Variable bleibt alles wie vorher.
 
-**Welle 1** (jeder Worker an eigenen Dateien, Stand 13:45 Uhr):
+**Welle 1** (jeder Worker an eigenen Dateien, Stand 14:50 Uhr):
 
 | Brief | Worker | Stand |
 |---|---|---|
 | 01 Sim-Kern (Wärmefeld, Stromkreise, Zustand, Vorfälle) | Astra | fertig, geprüft: Node-Tests grün, Langlauf ohne P0/P1 |
 | 01b Balance nacheichen | Astra | fertig, geprüft (siehe unten) |
 | 02 Rendering (AgX, Schatten, PBR-Materialien, Nachbearbeitung) | Astra | fertig, geprüft: 7 von 8 Technik-Tests grün, Bilder angesehen |
-| 02b Rendering nachbessern (Tageslicht, Metall, Muster auf Blech, Shader-Vorwärmen) | Astra | läuft |
+| 02b Rendering nachbessern (Tageslicht, Metall, Muster auf Blech, Shader-Vorwärmen) | Astra | fertig, geprüft: 10 Technik-Tests grün, Vergleichsbilder angesehen |
 | 03 Ego-Controller (Beschleunigung, Sprint, Ducken) | Astra | fertig, geprüft: 14 Node-Tests, 4 Browser-Tests grün |
 | 03b Hängenbleiben an der Türzarge | Astra | fertig, geprüft: `welt-ecken` wieder grün |
 | 04 Blender-Pipeline und erste 3 Modelle | Sol | fertig, geprüft: Modelle selbst neu gebaut, Vorschauen angesehen |
@@ -106,11 +106,19 @@ tools\blender\.venv\Scripts\python.exe tools\blender\build.py --all
 | 07 Technik-Modelle (23 Stück, zwei Worker) | Sol | fertig, geprüft: alle neu gebaut, Vorschauen angesehen |
 | 08 Möbel-Modelle (26 Stück, zwei Worker) | Sol | fertig, geprüft: alle neu gebaut, Vorschauen angesehen |
 | 09 Betriebs-Oberfläche (Alarmzeile, Sicherungskasten, Zustand) | Sol | fertig, geprüft: 8 Browser-Tests grün (eine zu strenge Textprüfung habe ich korrigiert) |
-| 10 Figur mit Skelett und vier Animationen | Sol | fertig, geprüft: Vorschauen angesehen; Einbau ins Spiel steht noch aus |
-| 11 Betrieb in der Welt (Halten-E, Kasten im Raum, Wärmebild, Tragen) | Astra | läuft |
+| 10 Figur mit Skelett und vier Animationen | Sol | fertig, geprüft: Vorschauen angesehen |
+| 11 Betrieb in der Welt (Halten-E, Kasten im Raum, Wärmebild, Tragen) | Astra | fertig, geprüft: 12 Browser-Tests grün, selbst durchgespielt |
+| 11b Sechs Befunde aus dem Durchspielen (Hauptanschluss im Kasten-Fenster, Wärmebild-Skala u. a.) | Sol | fertig, geprüft: 12 Browser-Tests grün |
 | 12 Einbau der Modelle ins Spiel | Sol | fertig, geprüft: 4 Browser-Tests grün |
-| 13 Modell-Nachtrag (Tower mit 3 Karten, Hydro-Container, Arcade, Robi, Neon) | Sol | läuft |
-| 14 Tipps und Hilfe für den neuen Betrieb | Sol | läuft |
+| 13 Modell-Nachtrag (Tower mit 3 Karten, Hydro-Container, Arcade, Robi, Neon) | Sol | fertig, geprüft: 8 Browser-Tests grün, Vorschauen angesehen |
+| 14 Tipps und Hilfe für den neuen Betrieb | Sol | fertig, geprüft: 8 Browser-Tests grün |
+| 15 Progression (Ast „Betrieb“, Lastwächter, Kaltgang-Vorhang, drei Bonusziele) | Astra | fertig, geprüft: 7 Browser-Tests grün, Langlauf ohne P0/P1 |
+| 16 Ausstattungs-Modelle (32 Stück, zwei Worker) | Sol | fertig, geprüft: alle neu gebaut, Vorschauen angesehen |
+| 17 Räume einrichten (alle sechs Standorte) | Sol | fertig, geprüft: Bilder angesehen, Budget je Standort 432–588 Draw-Calls |
+| 18 Animierte Figuren im Spiel | Sol | fertig, geprüft: 8 Browser-Tests grün |
+| 19 Figur mit Gesicht, Händen, Kleidung | Sol | fertig, geprüft: im Spiel angesehen |
+| 20 Thermik spürbarer (Aufstellen, Vorhang, Abluft) | Astra | läuft |
+| 21/22 Vier rote Szenarien nach dem Einrichten | Sol | fertig, geprüft: alle wieder grün |
 
 **Balance.** Die erste Fassung der neuen Simulation war viel zu hart: Der vorsichtige Test-Spieler kam nie in die Halle und endete mit Schulden. Ursache: Die Planung pausierte PCs wegen Hitze, die das Wärmefeld gar nicht anzeigte. Nach der Korrektur (Brief 01b) liegt der Langlauf wieder auf dem alten Niveau:
 
@@ -123,9 +131,11 @@ tools\blender\.venv\Scripts\python.exe tools\blender\build.py --all
 
 **Eigene Sichtung des Renderings (hohe Stufe, echte Grafikkarte).** Werkstatt, Halle und Keller sehen deutlich besser aus als vorher. Mängel, die gerade behoben werden (Brief 02b): Wohnung am Tag zu dunkel, Rauschmuster auf Blech und Alu der neuen Modelle, Metall zu dunkel.
 
-**Modelle.** 53 GLB-Dateien, zusammen rund 8,5 MB (Budget 25 MB), jede mit drei Detailstufen. Liste mit Dreiecken und Lizenz: `docs/assets.md`. Bilder: `docs/img/umbau/modelle/`.
+**Modelle.** 89 GLB-Dateien, zusammen rund 13 MB (Budget 25 MB), jede mit drei Detailstufen. Liste mit Dreiecken und Lizenz: `docs/assets.md`. Bilder: `docs/img/umbau/modelle/`.
 
-**Commits.** `ddcf75c` Zwischenstand Welle 1 (nicht gepusht).
+**Commits.** `ddcf75c` Zwischenstand Welle 1, `0980007` Welle 2 (beide nicht gepusht).
+
+**Voller Testlauf 14:37 Uhr.** 214 von 218 Browser-Szenarien grün, 177 Node-Tests grün. Die vier roten sind inzwischen behoben. Balance auch auf „entspannt“ und „schwer“ mit vier Test-Spielern geprüft: Kapiteltermine wenige Tage neben dem alten Spiel.
 
 ## Offene Fragen
 

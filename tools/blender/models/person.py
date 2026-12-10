@@ -19,23 +19,6 @@ ROUGHNESS = dict(haut=.66, haar=.82, oberteil=.84, hose=.87,
                  schuh=.69, weste=.78, helm=.49, streifen=.54)
 
 
-def use_vertex_colors(mat):
-    nodes, links = mat.node_tree.nodes, mat.node_tree.links
-    if nodes.get("Farbdetails"):
-        return
-    colors = nodes.new("ShaderNodeVertexColor")
-    colors.name = colors.layer_name = "Farbdetails"
-    multiply = nodes.new("ShaderNodeMix")
-    multiply.data_type = "RGBA"
-    multiply.blend_type = "MULTIPLY"
-    multiply.inputs[0].default_value = 1
-    inputs = {socket.identifier: socket for socket in multiply.inputs}
-    inputs["A_Color"].default_value = mat.diffuse_color
-    links.new(colors.outputs["Color"], inputs["B_Color"])
-    result = next(socket for socket in multiply.outputs if socket.identifier == "Result_Color")
-    links.new(result, nodes.get("Principled BSDF").inputs["Base Color"])
-
-
 def joints(sign):
     shoulder = Vector((sign * .202, 0, 1.397))
     elbow = Vector((sign * .360, .002, 1.166))
@@ -70,7 +53,6 @@ def skeleton():
 class Surface:
     def __init__(self):
         self.verts, self.weights, self.faces, self.parts = [], [], [], []
-        self.tints = {}
 
     def row(self, points, weight):
         start = len(self.verts)
@@ -78,17 +60,15 @@ class Surface:
         self.weights.extend([weight] * (len(self.verts) - start))
         return list(range(start, len(self.verts)))
 
-    def face(self, indices, part, tint=None):
-        if tint is not None:
-            self.tints[len(self.faces)] = tint
+    def face(self, indices, part):
         self.faces.append(indices)
         self.parts.append(part)
 
-    def bridge(self, a, b, part, omit=(), tint=None):
+    def bridge(self, a, b, part, omit=()):
         for i in range(len(a)):
             if i not in omit:
                 j = (i + 1) % len(a)
-                self.face((a[i], a[j], b[j], b[i]), part, tint)
+                self.face((a[i], a[j], b[j], b[i]), part)
 
     def align(self, boundary, row):
         """Ordnet den ersten Gliedmaßenring entlang der Körperöffnung an."""
@@ -97,7 +77,7 @@ class Surface:
         return min(candidates, key=lambda order: sum(
             (self.verts[a] - self.verts[b]).length_squared for a, b in zip(boundary, order)))
 
-    def mesh(self, name):
+    def mesh(self, name, recalc_normals=True):
         data = bpy.data.meshes.new(name)
         data.from_pydata(self.verts, [], self.faces)
         parts = list(dict.fromkeys(self.parts))
@@ -105,19 +85,12 @@ class Surface:
             data.materials.append(material("figur_" + part))
         for face, part in zip(data.polygons, self.parts):
             face.material_index = parts.index(part)
-        if self.tints:
-            for part in {self.parts[index] for index in self.tints}:
-                use_vertex_colors(material("figur_" + part))
-            colors = data.color_attributes.new(name="Farbdetails", type="BYTE_COLOR", domain="CORNER")
-            for face in data.polygons:
-                rgb = self.tints.get(face.index, (1, 1, 1))
-                for index in face.loop_indices:
-                    colors.data[index].color = (*rgb, 1)
-        bm = bmesh.new()
-        bm.from_mesh(data)
-        bmesh.ops.recalc_face_normals(bm, faces=list(bm.faces))
-        bm.to_mesh(data)
-        bm.free()
+        if recalc_normals:
+            bm = bmesh.new()
+            bm.from_mesh(data)
+            bmesh.ops.recalc_face_normals(bm, faces=list(bm.faces))
+            bm.to_mesh(data)
+            bm.free()
         uv = data.uv_layers.new(name="Meter")
         for face in data.polygons:
             face.use_smooth = True
@@ -208,21 +181,21 @@ def face_depth(x, z):
 
 
 def facial_features(surface):
-    def eye_oval(point, scales, tint):
+    def eye_oval(point, scales, part):
         for i, scale in enumerate(scales):
             row = surface.row((point(a, scale) for a in angles(12)), "head")
             if i:
-                surface.bridge(previous, row, "streifen", tint=tint)
+                surface.bridge(previous, row, part)
             previous = row
-        surface.face(previous, "streifen", tint)
+        surface.face(previous, part)
 
-    def line(points, part, tint=None):
+    def line(points, part):
         for i, (x, z, width, lift) in enumerate(points):
             row = surface.row(((x, face_depth(x, z + dz) - lift * depth, z + dz)
                                for dz, depth in ((-width, .5), (0, 1), (width, .5))), "head")
             if i:
                 for j in range(2):
-                    surface.face((previous[j], row[j], row[j + 1], previous[j + 1]), part, tint)
+                    surface.face((previous[j], row[j], row[j + 1], previous[j + 1]), part)
             previous = row
 
     for sign in (-1, 1):
@@ -234,7 +207,7 @@ def facial_features(surface):
             z = cz + .09 * sign * dx + (.008 if sin(a) > 0 else .006) * sin(a) * scale
             return (x, face_depth(x, z) - .0065 * (1 - scale ** 2) + .0013 * scale, z)
 
-        eye_oval(eye, (1, .77, .39), (1, 1, 1))
+        eye_oval(eye, (1, .77, .39), "streifen")
 
         def iris(a, scale):
             dx, dz = .0063 * cos(a) * scale, .0063 * sin(a) * scale
@@ -243,24 +216,22 @@ def facial_features(surface):
             r2 = (dx / .020) ** 2 + ((dz + .0007) / (.008 if dz >= -.0007 else .006)) ** 2
             return (x, face_depth(x, z) - .0076 + .0064 * r2, z)
 
-        eye_oval(iris, (1, .52), (.037, .025, .019))
+        eye_oval(iris, (1, .52), SHOES)
         brow = sorted((sign * x, z, w, lift) for x, z, w, lift in (
             (.016, 1.667, .0008, .0014), (.024, 1.671, .0028, .0022),
             (.037, 1.672, .0028, .0024), (.050, 1.671, .0020, .0020),
             (.060, 1.667, .0005, .0011)))
         line(brow, "haar")
 
-        # Der Rand steht vor der abgedunkelten Ohrmuschel.
-        for i, (scale, x, tint) in enumerate((
-                (1, .081, None), (.86, .096, None), (.58, .098, (1, .87, .80)),
-                (.30, .091, (.75, .59, .54)))):
+        # Der Rand steht vor der Ohrmuschel.
+        for i, (scale, x) in enumerate(((1, .081), (.86, .096), (.58, .098), (.30, .091))):
             row = surface.row(((sign * (x - .003 * sin(a)), -.002 + scale *
                                 (.015 * cos(a) + .007 * sin(a)), 1.615 + .025 * scale * sin(a))
                                for a in angles(10)), "head")
             if i:
-                surface.bridge(previous, row, SKIN, tint=tint)
+                surface.bridge(previous, row, SKIN)
             previous = row
-        surface.face(previous, SKIN, (.69, .52, .48))
+        surface.face(previous, SKIN)
 
     # Zwei schmale Lippen mit leicht angehobenen Mundwinkeln.
     line((
@@ -268,12 +239,12 @@ def facial_features(surface):
         (-.008, 1.570, .0014, .0031), (0, 1.570, .0011, .0032),
         (.008, 1.570, .0014, .0031), (.020, 1.571, .0012, .0022),
         (.027, 1.575, .0004, .0009),
-    ), SKIN, (.64, .37, .33))
+    ), SKIN)
     line((
         (-.021, 1.5698, .0006, .0015), (-.011, 1.5673, .0016, .0026),
         (0, 1.567, .0018, .0030), (.011, 1.5673, .0016, .0026),
         (.021, 1.5698, .0006, .0015),
-    ), SKIN, (.91, .69, .64))
+    ), SKIN)
 
 
 def torso_weight(z):
@@ -293,32 +264,28 @@ def body(rig, lod):
     torso_rows = (range(len(TORSO)), (0, 1, 3, 4, 5, 6, 7, 8, 9, 10, 11),
                   (0, 1, 3, 7, 8, 10))[lod]
     belt = (
-        (.969, .164, .111, .006, (.68, .69, .70)),
-        (.974, .166, .113, .006, (.29, .31, .33)),
-        (.992, .162, .111, .005, (.29, .31, .33)),
-        (.997, .157, .108, .005, (.70, .70, .70)),
+        (.969, .164, .111, .006, PANTS),
+        (.974, .166, .113, .006, SHOES),
+        (.992, .162, .111, .005, SHOES),
+        (.997, .157, .108, .005, SHOES),
     )
     torso = {}
     for index in torso_rows:
         z, width, depth, y = TORSO[index]
-        tint = None
         if lod == 0:
             if index == 3:
-                for height, w, d, offset, shade in belt:
+                for height, w, d, offset, part in belt:
                     row = surface.row((section(height, w, d, offset, a) for a in angles(count)),
                                       torso_weight(height))
-                    surface.bridge(previous, row, PANTS, tint=shade)
+                    surface.bridge(previous, row, part)
                     previous = row
-            if index == 4:
-                tint = (.61, .65, .67)
             if index == 10:
                 z, width, depth = 1.470, .065, .061
-                tint = (.72, .75, .77)
         weight = torso_weight(z) if index < 10 else blend("chest", "neck", .4 if index == 10 else .8)
         row = surface.row((section(z, width, depth, y, a) for a in angles(count)), weight)
         if torso:
             part = PANTS if index <= 3 else SHIRT if index <= 10 else SKIN
-            surface.bridge(previous, row, part, removed if index == 8 else (), tint=tint)
+            surface.bridge(previous, row, part, removed if index == 8 else ())
         if lod == 0 and index == 9:
             # Schmaler Stehkragen mit umgelegter Oberkante.
             collar = surface.row((section(1.462, .070, .064, .009, a) for a in angles(count)),
@@ -346,9 +313,9 @@ def body(rig, lod):
                 (-half, .983 - height), (half, .983 - height),
                 (half, .983 + height), (-half, .983 + height))), torso_weight(.983))
             if half == .016:
-                surface.bridge(buckle, row, PANTS, tint=(.80, .81, .80))
+                surface.bridge(buckle, row, PANTS)
             buckle = row
-        surface.face(buckle, PANTS, (.49, .52, .53))
+        surface.face(buckle, SHIRT)
 
     # Beide Hosenbeine teilen sich dieselbe Kante im Schritt.
     half = count // 2
@@ -418,18 +385,21 @@ def arm_surface(surface, opening, side, sign, lod):
 
 def hand_surface(surface, previous, wrist, palm, across, front, sign, bone):
     # Handfläche, Knöchel und gemeinsam gekrümmte Finger.
+    # Die Vorderseite hat Stützpunkte an den drei Fingerfugen.
+    profile = (
+        (0, 1), (.26, .97), (.52, .85), (.77, .64), (1, 0), (.68, -.73), (.36, -.93),
+        (0, -1), (-.36, -.93), (-.68, -.73), (-1, 0), (-.77, .64), (-.52, .85), (-.26, .97),
+    )
     for t, width, depth, curl, groove in (
             (.22, .029, .022, 0, 0), (.44, .030, .021, 0, 0),
-            (.57, .028, .018, .003, .13), (.70, .026, .016, .009, .20),
-            (.85, .023, .013, .016, .20), (.96, .017, .008, .021, .16),
+            (.57, .028, .018, .003, .19), (.70, .026, .016, .009, .25),
+            (.85, .023, .013, .016, .23), (.96, .017, .008, .021, .16),
             (.99, .010, .005, .020, 0)):
-        center = wrist.lerp(palm, t) + front * curl
+        center = wrist.lerp(palm, t) + front * curl + across * (sign * .0095 * t)
         points = []
-        for a in angles(len(previous)):
-            x = cos(a)
-            crease = cos(2 * tau * x) ** 8 * max(0, cos(2 * tau * x))
-            knuckles = 1 - groove * crease
-            points.append(center + across * (x * width) - front * (depth * sin(a) * knuckles))
+        for x, y in profile:
+            crease = max(0, cos(2 * tau * x)) ** 4
+            points.append(center + across * (x * width) + front * (depth * y * (1 - groove * crease)))
         row = surface.row(points, bone)
         surface.bridge(previous, row, SKIN)
         previous = row
@@ -478,13 +448,11 @@ def leg_surface(surface, hem, side, sign, lod):
         point, width, depth, weight, part = rows[index]
         row = surface.row((point + Vector((width * cos(a), depth * sin(a), 0))
                            for a in angles(len(hem))), weight)
-        tint = None
-        if lod == 0:
-            tint = {8: (.80, .82, .83), 12: (.59, .60, .60), 13: (.33, .34, .34),
-                    14: (.27, .28, .28)}.get(index)
-        surface.bridge(previous, surface.align(hem, row) if index == 0 else row, part, tint=tint)
+        if lod == 0 and index == 12:
+            part = PANTS
+        surface.bridge(previous, surface.align(hem, row) if index == 0 else row, part)
         previous = row
-    surface.face(previous, SHOES, (.27, .28, .28) if lod == 0 else None)
+    surface.face(previous, SHOES)
 
 
 def hair(rig, lod, suffix):
@@ -542,8 +510,7 @@ def helmet(rig, lod, suffix):
                                    width, depth, y - brim * max(0, -sin(a)) ** 5, a)
                            for a in angles((24, 12, 6)[lod])), "head")
         if i:
-            tint = (.67, .65, .60) if lod == 0 and index in (1, 2) else None
-            surface.bridge(previous, row, "helm", tint=tint)
+            surface.bridge(previous, row, "helm")
         previous = row
     surface.face(previous, "helm")
     attach(surface.mesh("helm" + suffix), rig, "head")
@@ -591,10 +558,11 @@ def vest(rig, lod, suffix):
                 (-width, -.0015), (-.0018, -.0035), (.0018, -.0035), (width, -.0015))),
                 torso_weight(z))
             if i:
-                for j, tint in enumerate(((.30, .32, .33), (.68, .72, .74), (.30, .32, .33))):
-                    surface.face((previous[j], previous[j + 1], row[j + 1], row[j]), "weste", tint)
+                for j, part in enumerate((SHOES, PANTS, SHOES)):
+                    surface.face((previous[j], previous[j + 1], row[j + 1], row[j]), part)
             previous = row
-    bind(surface.mesh("weste" + suffix), rig, surface.weights)
+    # Die Weste ist offen. Die Leiste braucht ihre vorgegebene Flächenrichtung.
+    bind(surface.mesh("weste" + suffix, recalc_normals=lod != 0), rig, surface.weights)
 
 
 def standing():
@@ -727,7 +695,7 @@ def preview(engine):
     rig.animation_data.action = bpy.data.actions["idle"]
     scene.frame_set(0)
     center = Vector((0, -.015, 1.605))
-    scene.camera.location = center + Vector((-.20, -3, .04))
+    scene.camera.location = center + Vector((-.46, -3, .04))
     scene.camera.rotation_euler = (center - scene.camera.location).to_track_quat("-Z", "Y").to_euler()
     scene.camera.data.ortho_scale = .380
     scene.render.resolution_x = 760

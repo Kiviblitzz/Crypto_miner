@@ -112,4 +112,158 @@ export const SCENARIOS_BETRIEB = [
       t.check(await t.hw(() => !window.__hw.ui.paused && document.getElementById('pause').classList.contains('hidden')), 'Spiel geht nicht in die Pause');
     },
   },
+  {
+    name: 'hud-kreis-warnung', title: 'Strom im HUD warnt vor dem vollsten Kreis',
+    async run(t) {
+      const { r } = await keller(t);
+      await t.hw(() => window.__hw.ui.resume());
+      const load = t.page.locator('#sites .on .cp.circuit-load');
+      t.check(Math.round(r * 100) === 141, 'Drei S9 lasten Kreis A zu 141 % aus');
+      t.check(await load.isVisible() && (await load.innerText()).includes('Kreis A 141 %'), 'HUD nennt Kreis A und seine Last');
+      t.check(await load.count() === 1 && await load.evaluate((el) => el.classList.contains('bad')), 'Bei 141 % ist die Anzeige rot');
+      for (const [ratio, tone] of [[1.13, 'bad'], [1.12, 'warn'], [1, 'warn'], [0.99, 'ok']]) {
+        await t.hw((ratio) => {
+          const { game: g, ui } = window.__hw;
+          g.summary.keller.circuits[0].r = ratio;
+          ui.sites();
+        }, ratio);
+        t.check(await load.count() === 1 && await load.evaluate((el, tone) => el.classList.contains(tone), tone), `Bei ${ratio * 100} % hat die Anzeige die Klasse „${tone}“`);
+      }
+      await t.hw(() => {
+        const { game: g, ui } = window.__hw;
+        const c = g.summary.keller.circuits[0];
+        g.s.fac.keller.breakers[0].tripped = true;
+        c.r = 0; c.tripped = true;
+        ui.sites();
+      });
+      t.check(await load.count() === 1 && await load.evaluate((el) => el.classList.contains('bad')), 'Bei gefallenem Schalter bleibt die Anzeige rot');
+      await t.page.locator('#sites .on button').filter({ hasText: 'Schalter A raus' }).click();
+      await box(t).getByRole('button', { name: 'Schalter rein' }).click();
+      t.check((await box(t).innerText()).includes('Noch zu viel Last. Fällt gleich wieder.'), 'Der Kasten warnt nach dem Zurücklegen vor der verbliebenen Überlast');
+    },
+  },
+  {
+    name: 'alarm-hauptsicherung', title: 'Die Hauptsicherung meldet sich im HUD und im Kasten',
+    async run(t) {
+      await keller(t);
+      await t.hw(() => {
+        const { game: g, ui } = window.__hw;
+        ui.resume();
+        const o = g.addObject('keller', 's9', 5.25, 2.25, 0, undefined, true);
+        o.mode = 'on';
+        g.refreshOpsSites(['keller']);
+      });
+      t.check(await t.hw(() => {
+        const sm = window.__hw.game.summary.keller;
+        return sm.mainTrip && sm.circuits.every((c) => !c.tripped);
+      }), 'Nur die Hauptsicherung ist raus');
+      t.check(await alarm(t).isVisible() && /Hauptsicherung raus\s*·\s*Keller/.test(await alarm(t).innerText()), 'Alarm nennt die Hauptsicherung und den Ort');
+      t.check(/Hauptsicherung raus/.test(await t.page.locator('#goals').innerText()), 'Zielzeile nutzt denselben Namen');
+      t.check(await t.page.locator('#sites .on button').filter({ hasText: '! Hauptsicherung raus' }).isVisible(), 'Standort hat die rote Alarmmarke');
+      if (await alarm(t).isVisible()) await alarm(t).getByRole('button').click();
+      t.check(await box(t).isVisible() && /Hauptsicherung raus/.test(await box(t).innerText()), 'Alarm öffnet den Kasten mit derselben Wortwahl');
+    },
+  },
+  {
+    name: 'alarm-vorrang', title: 'Alarm, Lernkarte und Meilenstein haben eigene Plätze',
+    viewport: { width: 1366, height: 768 },
+    async run(t) {
+      await keller(t, true);
+      await t.hw(() => {
+        const { ui } = window.__hw;
+        ui.resume();
+        ui.levelUp('sk', 'cold');
+        ui.milestone('1 GH/s Hashrate', 'Deine Leistung wächst.');
+      });
+      await t.wait(450);
+      const measure = (selectors) => t.hw((selectors) => {
+        const rects = selectors.map((s) => document.querySelector(s)?.getBoundingClientRect());
+        const visible = rects.every((r) => r?.width && r.height);
+        const disjoint = visible && rects.every((a, i) => rects.slice(i + 1).every((b) =>
+          a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top));
+        return { visible, disjoint };
+      }, selectors);
+      const cards = await measure(['#alarm', '#lvup.sklv', '#milestone']);
+      const icon = await measure(['#alarm', '#lvup .lv-ic']);
+      t.check(cards.visible, 'Alarm, „Gelernt“ und Meilenstein sind gleichzeitig sichtbar');
+      t.check(cards.disjoint && icon.disjoint, 'Alarm und Karten schneiden sich nicht');
+      await t.hw(() => {
+        const { ui } = window.__hw;
+        ui.toggleBuild();
+        ui.toast('Mietkeller · Bei den Eltern', 'info', 4000);
+      });
+      await t.wait(300);
+      const shop = await measure(['#alarm', '#toasts .toast:last-child', '#mkwin .mkb-bar']);
+      t.check(shop.visible && shop.disjoint, 'Alarm und Ortsmeldung liegen frei über der Shop-Kopfzeile');
+    },
+  },
+  {
+    name: 'alarm-bremse', title: 'Zeitraffer zeigt den Bremsgrund und pausiert Wiederholungen',
+    async run(t) {
+      const { uid } = await keller(t, true);
+      const heat = (hour) => t.hw(({ uid, hour }) => {
+        const { game: g, ui } = window.__hw;
+        const s = g.s;
+        s.flags.noBrake = false;
+        s.opsHours = hour;
+        ui.setSpeed(5);
+        g.startIncident('hot', 'keller', uid);
+        const reason = document.querySelector('#alarm').innerText;
+        g.finishIncident('hot', 'keller', uid);
+        const speed = s.speed;
+        ui.setSpeed(0);
+        return { speed, reason };
+      }, { uid, hour });
+      const first = await heat(1);
+      t.check(first.speed === 3 && /Swarm S9 zu heiß\s*· Keller/.test(first.reason), 'Beim Bremsen steht die konkrete Ursache vor dem offenen Schalteralarm');
+      t.check((await heat(6.99)).speed === 5, 'Derselbe Grund am selben Gerät bremst innerhalb von sechs Spielstunden kein zweites Mal');
+      t.check((await heat(7)).speed === 3, 'Nach sechs Spielstunden darf dieselbe Ursache wieder bremsen');
+      await alarm(t).getByRole('button').click();
+      t.check(await t.hw((uid) => window.__hw.ui.inspUid === uid, uid), 'Der Bremsalarm öffnet das betroffene Gerät');
+    },
+  },
+  {
+    name: 'inspektor-passt', title: '„Verkaufen“ bleibt nach „Umstecken“ ganz sichtbar',
+    viewport: { width: 1366, height: 768 },
+    async run(t) {
+      const { uid } = await keller(t);
+      await t.hw((uid) => {
+        const { game: g, ui } = window.__hw;
+        for (const x of [4.25, 5.25]) g.addObject('keller', 's9', x, 2.25, 0, undefined, true).mode = 'on';
+        g.refreshOpsSites(['keller']);
+        ui.openInspector(uid);
+      }, uid);
+      const panel = t.page.locator('#inspector');
+      await panel.getByRole('button', { name: 'Umstecken', exact: true }).click();
+      t.check(await panel.getByRole('button', { name: /Kreis B/ }).isVisible(), 'Die Auswahl zum Umstecken ist offen');
+      t.check(/Hauptsicherung raus/.test(await panel.innerText()) && !/läuft rund/.test(await panel.innerText()), 'Die Zustandsanzeige widerspricht dem Stromausfall nicht');
+      t.check(await t.hw(() => {
+        const panel = document.querySelector('#inspector'), bounds = panel.getBoundingClientRect();
+        const button = [...panel.querySelectorAll('button')].find((b) => b.textContent.startsWith('Verkaufen'));
+        const r = button?.getBoundingClientRect();
+        return r && bounds.top >= 0 && bounds.bottom <= innerHeight && r.top >= bounds.top &&
+          r.bottom <= bounds.bottom && document.elementFromPoint(r.left + r.width / 2, r.bottom - 3)?.closest('button') === button;
+      }), 'Fenster und Verkaufsbutton passen bei 1366×768 vollständig ins Bild');
+    },
+  },
+  {
+    name: 'geraet-ausschalten', title: 'Gerät im Inspektor aus- und wieder einschalten',
+    async run(t) {
+      const { uid } = await keller(t);
+      await t.hw((uid) => window.__hw.ui.openInspector(uid), uid);
+      const panel = t.page.locator('#inspector'), off = panel.getByRole('button', { name: 'Ausschalten', exact: true });
+      t.check(await off.isVisible(), 'Das laufende Gerät hat einen Knopf zum Ausschalten');
+      if (!await off.isVisible()) return;
+      await off.click();
+      const state = () => t.hw((uid) => {
+        const { game: g } = window.__hw;
+        return { mode: g.findObj(uid).mode, watt: g.summary.keller.per.get(uid).watt };
+      }, uid);
+      const stopped = await state();
+      t.check(stopped.mode === 'off' && stopped.watt === 0, 'Das Gerät ist aus und zieht keinen Strom');
+      await panel.getByRole('button', { name: 'Einschalten', exact: true }).click();
+      const running = await state();
+      t.check(running.mode === 'on' && running.watt > 0, 'Das Gerät läuft wieder');
+    },
+  },
 ];

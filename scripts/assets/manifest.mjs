@@ -95,7 +95,7 @@ export async function checkAssets() {
         throw new Error('Texturen oder Draco im GLB');
       }
       for (const { name: material } of gltf.materials ?? []) {
-        if (!allowed.has(material)) throw new Error('Unbekanntes Material: ' + material);
+        if (!allowed.has(material) && !(name === 'aisle_curtain' && material === 'pvc_lamelle')) throw new Error('Unbekanntes Material: ' + material); // PVC-Lamellen behalten ihr GLB-Material (Deckkraft)
       }
       const { triangles, bounds, byName } = measure(gltf);
       const category = Object.hasOwn(budgets.models, name) ? budgets.models[name] : null;

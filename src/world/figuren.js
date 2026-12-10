@@ -183,7 +183,12 @@ function bewegePerson(w, p, dt) {
   }
   richtung.multiplyScalar(1 / dist);
   const strecke = Math.min(dist, u.speed * dt);
-  p.position.addScaledVector(richtung, strecke);
+  const x = p.position.x + richtung.x * strecke, z = p.position.z + richtung.z * strecke;
+  if (!w.personSpace(x, z)) {
+    u.target = null; u.wait = .25;
+    return 0;
+  }
+  p.position.set(x, 0, z);
   p.rotation.y = Math.atan2(richtung.x, richtung.z);
   return dt > 0 ? strecke / dt : 0;
 }
@@ -229,10 +234,11 @@ export function syncPeople(w) {
   if (w.people.userData.me) want += 1;
   while (w.people.children.length > want) { const ch = w.people.children; let i = ch.length - 1; while (i >= 0 && ch[i].userData.static) i--; if (i < 0) break; disposePerson(ch[i]); }
   while (w.people.children.length < want) {
+    const pt = w.randomFloorPoint(); if (!pt) break;
     const first = !w.people.children.some((c) => !c.userData.static);
     const p = first ? w.makePerson(0x2e6fd6, false, 0xc89a72) : w.makePerson(0xff8a00, tier >= 3);
     talkHit(p, first ? 'deniz' : 'tech');
-    const pt = w.randomFloorPoint(); p.position.set(pt.x, 0, pt.z); w.people.add(p);
+    p.position.copy(pt); w.people.add(p);
   }
 }
 

@@ -121,7 +121,7 @@ function shell(def, { floorMat, wallMatA, wallMatB, thick = 0.15, holes = {}, ba
 const blk = (x0, z0, x1, z1, n) => (n ? { x0, z0, x1, z1, n } : { x0, z0, x1, z1 }); // n: wovor der Platzier-Geist warnt („Zu nah am Schreibtisch“, World.placeReason)
 
 export function buildRoom(def, opt = {}) { // opt.home: Werkstatt nach dem Umzug (Papas Ecke mit Feldbett und Schreibtisch)
-  const B = { blocked: [], lights: [], screens: [], spins: [], decor: [] };
+  const B = { blocked: [], lights: [], screens: [], spins: [], decor: [], figureBlocked: [] };
   let S;
   const { w, d, h } = def;
   const quarter = Math.PI / 2;
@@ -131,10 +131,11 @@ export function buildRoom(def, opt = {}) { // opt.home: Werkstatt nach dem Umzug
     if (scale) f.scale.set(...scale);
     if (overhead) f.traverse(m => { if (m.isMesh) m.castShadow = false; });
     S.root.add(f); B.decor.push(f);
-    if (solid && f.userData.asset) {
+    if (!overhead || solid) {
       f.updateMatrix();
       const { min, max } = f.userData.bbox.clone().applyMatrix4(f.matrix);
-      B.blocked.push({ ...blk(min.x, min.z, max.x, max.z), decor: true });
+      if (!overhead && max.y > .05 && min.y < 1.8) B.figureBlocked.push(blk(min.x, min.z, max.x, max.z));
+      if (solid && f.userData.asset) B.blocked.push({ ...blk(min.x, min.z, max.x, max.z), decor: true });
     }
     return f;
   };
@@ -317,7 +318,8 @@ export function buildRoom(def, opt = {}) { // opt.home: Werkstatt nach dem Umzug
     cyl(g, 0.05, 0.05, w, mat('pipe', { color: 0x9aa0a6, roughness: 0.4, metalness: 0.6 }), w / 2, h - 0.15, 0.3, 10, 'x');
     cyl(g, 0.035, 0.035, w, mat('pipeCopperOld', { color: 0x8a5a3c, roughness: 0.6, metalness: 0.5 }), w / 2, h - 0.25, 0.45, 10, 'x');
     B.bulbs = [];
-    for (const x of [2, 5]) { const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.06, 12, 10), M.ledWhite()); bulb.position.set(x, h - 0.2, 2.5); bulb.userData.bulb = B.bulbs.length; g.add(bulb); B.bulbs.push(bulb); cyl(g, 0.022, 0.022, 0.05, mat('bulbSocket', { color: 0x2a2622, roughness: 0.5 }), x, h - 0.13, 2.5, 14); cyl(g, 0.004, 0.004, 0.11, M.black(), x, h - 0.055, 2.5, 6); B.lights.push({ pos: [x, h - 0.7, 2.5], shadow: true, color: x === 2 ? 0xffddbc : 0xd3e2f5, intensity: x === 2 ? 3.2 : 2.4, dist: 7 }); }
+    const bulbMat = mat('basementBulb', { color: 0x5d564d, roughness: .48, emissive: 0xfff0de, emissiveIntensity: .82 });
+    for (const x of [2, 5]) { const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.06, 12, 10), bulbMat); bulb.position.set(x, h - 0.2, 2.5); bulb.userData.bulb = B.bulbs.length; g.add(bulb); B.bulbs.push(bulb); cyl(g, 0.022, 0.022, 0.05, mat('bulbSocket', { color: 0x2a2622, roughness: 0.5 }), x, h - 0.13, 2.5, 14); cyl(g, 0.004, 0.004, 0.11, M.black(), x, h - 0.055, 2.5, 6); B.lights.push({ pos: [x, h - 0.7, 2.5], shadow: true, color: x === 2 ? 0xffddbc : 0xd3e2f5, intensity: x === 2 ? 3.2 : 2.4, dist: 7 }); }
     for (const x of [1.7, 4.1]) B.lights.push({ pos: [x, 1.98, 0.24], color: 0xfff1dc, intensity: 2.0, dist: 4, kind: 'window' });
     { // gerahmtes Urlaubsfoto
       const c = document.createElement('canvas'); c.width = 320; c.height = 256; const x = c.getContext('2d');
@@ -379,7 +381,7 @@ export function buildRoom(def, opt = {}) { // opt.home: Werkstatt nach dem Umzug
     decor('wall_clock', 2.83, .02, { y: 2.02, overhead: true });
     decor('fire_extinguisher', .02, .22, { y: .95, yaw: quarter });
     decor('ladder', .18, .66, { yaw: quarter, scale: [.65, 1, .28] });
-    decor('stool', 1.9, .815);
+    decor('stool', 2.55, .91, { solid: true });
     decor('tool_trolley', .68, .874, { scale: [.8, .82, .54] });
     box(g, 0.45, 0.35, 0.35, M.black(), 0.9, 0.91, 0.35); box(g, 0.4, 0.28, 0.01, M.screen(), 0.9, 0.95, 0.53);
     B.blocked.push(blk(0, 0, 3.0, 1.0, 'an der Werkbank'));
@@ -435,8 +437,16 @@ export function buildRoom(def, opt = {}) { // opt.home: Werkstatt nach dem Umzug
     for (const x of [6, 12, 18]) for (const z of [5.5, 10.5]) { box(g, 0.35, h, 0.35, col, x, 0, z); B.blocked.push(blk(x - 0.5, z - 0.5, x + 0.5, z + 0.5, 'an der Säule')); }
     box(g, w, 0.4, 0.25, col, w / 2, h - 0.5, 0.3);
     // Büro-Container
-    box(g, 5, 2.6, 3, mat('officeCont', { color: 0xe7e9ec, roughness: 0.6 }), 2.5, 0, d - 1.5);
-    box(g, 1.2, 0.8, 0.02, M.window(), 1.5, 1.2, d - 3.01); box(g, 1.2, 0.8, 0.02, M.window(), 3.5, 1.2, d - 3.01);
+    const siding = mat('officeCont', { map: TEX.corrugated([2.5, 1], '#7a868a'), roughness: .55 });
+    const trim = mat('officeContTrim', { color: 0x38434a, roughness: .45, metalness: .3 });
+    box(g, 5, 2.6, 3, siding, 2.5, 0, d - 1.5);
+    for (const y of [.04, 2.51]) box(g, 5.04, .09, 3.04, trim, 2.5, y, d - 1.5);
+    const glass = mat('officeContGlass', { color: 0x354752, roughness: .23, metalness: .35 });
+    for (const x of [1.5, 3.5]) {
+      box(g, 1.28, .88, .036, trim, x, 1.16, d - 3.018);
+      box(g, 1.2, .8, .014, glass, x, 1.2, d - 3.04);
+      box(g, .032, .8, .018, trim, x, 1.2, d - 3.046);
+    }
     { const dg = new THREE.Group(); dg.position.set(5.0, 0, d - 1.4); dg.rotation.y = Math.PI / 2; g.add(dg); // Tür zur Halle (lokal: Raumseite +z = Halle)
       box(dg, 0.9, 2.0, 0.03, mat('contDoor', { color: 0x9aa3ad, roughness: 0.5, metalness: 0.3 }), 0, 0, 0.015, 0, 0.005);
       doorTrim(dg, 0, 0.9, 2.0, 0, 0.03, mat('contFrame', { color: 0x5c636b, roughness: 0.5, metalness: 0.5 }), 1); }
@@ -538,6 +548,7 @@ export function buildRoom(def, opt = {}) { // opt.home: Werkstatt nach dem Umzug
     });
     const g = S.root;
     const frame = mat('fjFrame', { color: 0x2b2f36, roughness: 0.5, metalness: 0.7 });
+    S.ceil.material = mat('ceilFj', { map: TEX.corrugated([w / 2, d / 2], '#424d58'), roughness: .46, side: THREE.DoubleSide });
     for (let x = 0; x <= w; x += 8) { box(g, 0.4, h, 0.4, frame, x, 0, 0); box(g, 0.4, h, 0.4, frame, x, 0, d); B.blocked.push(blk(x - 0.5, 0, x + 0.5, 0.5)); B.blocked.push(blk(x - 0.5, d - 0.5, x + 0.5, d)); }
     for (let x = 0; x <= w; x += 8) box(g, 0.3, 0.6, d, frame, x, h - 0.6, d / 2);
     box(g, w, 0.4, 0.3, frame, w / 2, h - 0.4, 0); box(g, w, 0.3, 0.3, frame, w / 2, 3.0, 0);
@@ -574,7 +585,7 @@ export function buildRoom(def, opt = {}) { // opt.home: Werkstatt nach dem Umzug
     B.props.push({ c: [0.12, 1.52, 18.79], s: [0.25, 0.72, 0.54], turn: Math.PI / 2, label: 'Sicherungskasten', hint: 'Kasten öffnen', action: 'breaker' });
   }
   // Decken-Material passend zum Raum
-  const ceilMat = { bedroom: mat('ceilBed', { color: 0xf3f0ea, roughness: 1, side: THREE.DoubleSide }), basement: mat('ceilBase', { map: TEX.concrete([3, 2], 150), roughness: 1, side: THREE.DoubleSide }), workshop: mat('ceilWork', { map: TEX.concrete([4, 3], 120), roughness: 1, side: THREE.DoubleSide }), warehouse: mat('ceilWh', { map: TEX.corrugated([10, 6], '#6f7780'), roughness: 0.8, side: THREE.DoubleSide }), datacenter: mat('ceilDc', { map: TEX.tiles([w / 1.2, d / 1.2]), roughness: 0.9, side: THREE.DoubleSide }), fjord: mat('ceilFj', { color: 0x1e252d, roughness: 0.6, metalness: 0.4, transparent: true, opacity: 0.55, side: THREE.DoubleSide }) }[def.style];
+  const ceilMat = { bedroom: mat('ceilBed', { color: 0xf3f0ea, roughness: 1, side: THREE.DoubleSide }), basement: mat('ceilBase', { map: TEX.concrete([3, 2], 150), roughness: 1, side: THREE.DoubleSide }), workshop: mat('ceilWork', { map: TEX.concrete([4, 3], 120), roughness: 1, side: THREE.DoubleSide }), warehouse: mat('ceilWh', { map: TEX.corrugated([10, 6], '#6f7780'), roughness: 0.8, side: THREE.DoubleSide }), datacenter: mat('ceilDc', { map: TEX.tiles([w / 1.2, d / 1.2]), roughness: 0.9, side: THREE.DoubleSide }) }[def.style];
   if (ceilMat) S.ceil.material = ceilMat;
   B.shafts = lightShafts(def, B.lights);
   if (B.shafts) S.root.add(B.shafts);

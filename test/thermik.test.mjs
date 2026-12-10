@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { Game } from '../src/sim/game.js';
 import { PLACEABLE } from '../src/data/hardware.js';
 import { toDay } from '../src/data/history.js';
+import { FACILITY } from '../src/data/world.js';
 import * as thermik from '../src/sim/thermik.js';
 
 const rig = (x, z, rot = 0, heat = 750) => ({ type: 'tower', x, z, rot, heat });
@@ -13,6 +14,89 @@ function field(objects, opt = {}) {
 }
 const inlet = (f, o) => f.dT[thermik.inletCell(f, o)];
 const vent = { type: 'indfan', x: 9.5, z: 3.75, rot: 1, cool: 12000, heat: 400 };
+const average = values => values.reduce((sum, t) => sum + t, 0) / values.length;
+const summerHall = () => {
+  const g = new Game();
+  g.s.day = toDay('2014-08-01'); g.s.unlocked.push('halle'); g.dayUpdate(true);
+  return g;
+};
+test('Halle – fremde Abluft gegen Warmgang bei gleicher Last', t => {
+  const meanRise = [];
+  for (const [rot, spacing, pitch] of [[0, 1.5, 1], [1, 1, 1], [2, 2, 1.5], [3, 1.75, 0.5]]) {
+    const g = summerHall();
+    const [dx, dz] = [[0, 1], [-1, 0], [0, -1], [1, 0]][rot];
+    const miners = Array.from({ length: 12 }, (_, i) => {
+      const along = (i % 6 - 3) * pitch, across = 0.75 + (i < 6 ? 0 : spacing);
+      const o = g.addObject('halle', 's9', 12 + dz * along + dx * across, 8 + dx * along + dz * across, rot, null, true);
+      o.mode = 'on'; return o;
+    });
+    const rows = () => {
+      const sm = g.facSummary('halle');
+      assert.equal(sm.watt, 12 * PLACEABLE.s9.watt);
+      assert.ok(Math.abs(average(sm.field.dT) - 12 * sm.heat / sm.cool) < 0.001);
+      return [miners.slice(0, 6), miners.slice(6)].map(row => average(row.map(o => sm.per.get(o.uid).tIn)));
+    };
+    const chain = rows(), bad = chain[0]; // Die zweite Reihe bläst in den Einlass der ersten.
+    for (const o of miners.slice(0, 6)) o.rot = (rot + 2) % 4;
+    const warm = rows(), good = Math.max(...warm);
+    meanRise.push(average([...chain, ...warm]) - g.summary.halle.ambient);
+    t.diagnostic(`${spacing - PLACEABLE.s9.size[1]} m freier Gang: ${bad.toFixed(2)} / ${good.toFixed(2)} °C`);
+    assert.ok(bad - good >= 6, String(bad - good));
+    assert.ok(good <= g.summary.halle.ambient + 12 * miners.length * PLACEABLE.s9.watt / FACILITY.halle.baseCool);
+  }
+  t.diagnostic(`Mittlerer Einlass über alle Aufstellungen: vorher +4,59 K, jetzt +${average(meanRise).toFixed(2)} K`);
+  assert.ok(average(meanRise) <= 4.60); // Vorher +4,592 K bei denselben Positionen.
+});
+test('Halle – Abluft kühlt die nahen Einlässe stärker als die fernen', t => {
+  const { w, d, h, baseCool } = FACILITY.halle, { field: { cell }, ambient } = summerHall().summary.halle;
+  const miners = Array.from({ length: 12 }, (_, i) => ({
+    type: 's9', heat: PLACEABLE.s9.watt, rot: 0, z: 6.25 + (i % 6) * 0.5,
+    x: i < 6 ? 2.25 : w - 2.25,
+  }));
+  // Gleiche Verbraucher und Motorwärme, einmal mit geschlossenem Abluftweg.
+  const motor = { type: 'indfan', x: 0.5, z: 8, rot: 1, heat: PLACEABLE.indfan.watt * 0.05 };
+  const temps = cool => {
+    const f = field([...miners, { ...motor, cool }], { w, d, h, baseCool, cell });
+    return [miners.slice(0, 6), miners.slice(6)].map(row => ambient + average(row.map(o => inlet(f, o))));
+  };
+  const off = temps(0), on = temps(PLACEABLE.indfan.cool);
+  const [near, far] = off.map((v, i) => v - on[i]);
+  t.diagnostic(`Nah −${near.toFixed(2)} K, fern −${far.toFixed(2)} K`);
+  assert.ok(near >= 2 * far && near >= 1 && far >= 0);
+});
+test('Halle – frei stehender S9 hält seine bisherige Einlasstemperatur', t => {
+  const g = summerHall(), o = g.addObject('halle', 's9', 12.25, 8.25, 0, null, true);
+  o.mode = 'on';
+  const before = 25.3464, now = g.facSummary('halle').per.get(o.uid).tIn; // Gemessen vor der Umstellung.
+  t.diagnostic(`${before.toFixed(2)} → ${now.toFixed(2)} °C`);
+  assert.ok(Math.abs(now - before) <= 1);
+});
+test('Halle – vier S19 mit fünf Metern Abstand bleiben im bisherigen Temperaturbereich', () => {
+  const g = summerHall(), before = [28.1682, 28.2349, 28.2407, 28.1839];
+  const miners = before.map((_, i) => {
+    const o = g.addObject('halle', 's19', 4.25 + 5 * i, 8.25, 0, null, true);
+    o.mode = 'on'; return o;
+  });
+  const sm = g.facSummary('halle');
+  miners.forEach((o, i) => assert.ok(Math.abs(sm.per.get(o.uid).tIn - before[i]) <= 1));
+});
+test('Halle – thermalField bei voller Belegung frisch berechnet', t => {
+  const g = summerHall(), fac = g.s.fac.halle;
+  fac.power = 2; fac.objects = Array.from({ length: FACILITY.halle.slots }, (_, i) => ({
+    type: 'rack', x: 1 + (i % 10) * 2, z: 1 + Math.floor(i / 10) * 2.5,
+    rot: 0, uid: i + 2, mode: 'on', items: Array.from({ length: 12 }, () => ({ id: 's9' })),
+  }));
+  assert.equal(g.facSummary('halle').heat, fac.objects.length * 12 * PLACEABLE.s9.watt);
+  delete g.summary.halle;
+  const run = () => { fac.objects[0].rot ^= 2; return g.thermalField('halle'); };
+  for (let i = 0; i < 30; i++) run();
+  assert.notEqual(run(), run());
+  const start = performance.now(), count = 100;
+  for (let i = 0; i < count; i++) run();
+  const ms = (performance.now() - start) / count;
+  t.diagnostic(`60 volle Racks, ${ms.toFixed(3)} ms im Mittel (Ziel 2 ms)`);
+  assert.ok(ms < 5, String(ms)); // Spielraum für geteilte Testrechner.
+});
 test('R1 – Feldmittel bei verteilter Last, Wärmenest und Abluft', () => {
   for (const objects of [rows(true), [rig(0.5, 0.5, 1, 2000)], [...rows(true), vent]]) {
     const f = field(objects), mean = f.dT.reduce((n, t) => n + t, 0) / f.dT.length;
@@ -54,11 +138,11 @@ test('Gemischtes Rack hat einen Einlass, Hydro leitet seine Wärme nach draußen
   const a = g.summary.halle.per.get(rack.uid);
   assert.ok(Math.abs(a.heat - (340 + 5676 * 0.03)) < 0.01);
   assert.ok(Math.abs(a.watt - (340 + 5676 * 1.06)) < 0.01);
-  assert.equal(g.summary.halle.temp, a.tDev);
+  assert.ok(Math.abs(g.summary.halle.temp - a.tDev) < 1e-10); // Rundung beim Watt-Mittel.
 });
 test('R5 – 200 Racks im RZ, Feld und Cache innerhalb des Zeitbudgets', () => {
   const objects = Array.from({ length: 200 }, (_, i) => ({ type: 'rack', x: 0.75 + i % 24 * 1.5, z: 1 + Math.floor(i / 24) * 2.5, rot: 0, heat: 12000 }));
-  const run = () => field(objects, { w: 36, d: 24, cell: 1, baseCool: 220000 });
+  const run = () => field(objects, { ...FACILITY.rz, cell: 0.5 });
   run();
   const times = Array.from({ length: 5 }, () => { const start = performance.now(); run(); return performance.now() - start; });
   assert.ok(times.sort((a, b) => a - b)[2] < 30, String(times));

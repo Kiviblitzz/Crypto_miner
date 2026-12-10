@@ -1,7 +1,22 @@
 from math import cos, sin, tau
 
+import bpy
+
 from lib.geometry import box, cylinder, mesh
-from lib.moebel_b import glass, levels
+from lib.moebel_b import levels
+
+
+def _pvc():
+    mat = bpy.data.materials.new("pvc_lamelle")
+    mat.diffuse_color = (.80, .69, .36, .55)
+    mat.use_nodes = True
+    mat.use_backface_culling = True
+    mat.surface_render_method = "BLENDED"
+    shader = mat.node_tree.nodes.get("Principled BSDF")
+    shader.inputs["Base Color"].default_value = mat.diffuse_color
+    shader.inputs["Alpha"].default_value = .55
+    shader.inputs["Roughness"].default_value = .52
+    return mat
 
 
 def _detail(lod, stage):
@@ -25,9 +40,9 @@ def _detail(lod, stage):
                 t = row / rows
                 for col in range(cols + 1):
                     u = col / cols
-                    x = center + (u - .5) * .116 + (1 - t) * .001 * sin(i * 1.7)
-                    y = -.014 + side * .0015 + .003 * (i % 2)
-                    y += (1 - t) * .025 * sin(tau * (u * .55 + t * .23) + i * .65)
+                    x = center + (u - .5) * .142 + (1 - t) * .001 * sin(i * 1.7)
+                    y = -.014 + side * .0015 + .018 * (i % 2)
+                    y += (1 - t) * .006 * sin(tau * (u * .55 + t * .23) + i * .65)
                     z = .042 + t * 2.124 + (1 - t) * .010 * cos(u * 3 + i)
                     verts.append((x, y, z))
         stride = cols + 1
@@ -45,11 +60,14 @@ def _detail(lod, stage):
                      + [r * stride for r in range(rows - 1, 0, -1)])
         for a, b in zip(perimeter, perimeter[1:] + perimeter[:1]):
             faces.append((b, a, a + layer, b + layer))
-        glass(mesh(f"Streifen_{i}", verts, faces, "glas", smooth=True))
+        obj = mesh(f"Streifen_{i}", verts, faces, "kunststoff_weiss", smooth=True)
+        obj.data.materials[0] = bpy.data.materials["pvc_lamelle"]
+        obj.parent = stage
         if lod == 0:
             cylinder("Klemmniete", (center, -.033, 2.170), .004, .004,
                      "stahl", 8, (0, -1, 0))
 
 
 def build():
+    _pvc()
     levels("aisle_curtain", _detail)

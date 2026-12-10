@@ -1,4 +1,14 @@
-#alarm { padding: 0; }
+#notices {
+  position: fixed;
+  top: var(--notice-top, 120px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(460px, calc(100vw - 32px));
+  z-index: 31;
+  pointer-events: none;
+}
+.alarm-slot { display: flex; justify-content: center; min-height: 30px; }
+#alarm { position: static; transform: none; padding: 0; }
 #alarm :is(button, .alarm-info) {
   display: flex;
   align-items: center;
@@ -6,11 +16,50 @@
   min-width: 0;
   padding: 6px 12px;
 }
-#alarm button { border: 0; background: none; color: inherit; font: inherit; border-radius: inherit; }
+#alarm button { border: 0; background: none; color: inherit; font: inherit; border-radius: inherit; cursor: pointer; pointer-events: auto; }
 #alarm button:focus-visible { outline-offset: -2px; }
 #alarm .alarm-place { flex-shrink: 0; max-width: 42%; }
+#notice-cards { display: grid; justify-items: center; gap: 12px; }
+#notice-cards:not(:empty) { padding-top: 12px; }
+#notice-cards :is(#lvup, #milestone) {
+  position: static;
+  transform: none;
+  width: fit-content;
+  min-width: 0;
+  max-width: 100%;
+}
+#notice-cards #lvup { animation: fadeIn .25s ease-out; }
+#notice-cards #lvup .lv-ic { width: 42px; height: 42px; margin: 0 auto 6px; }
+#notice-cards #milestone { animation: notice-milestone 4.2s ease-out forwards; }
+@keyframes notice-milestone { 0%, 100% { opacity: 0; } 10%, 80% { opacity: 1; } }
+body:is(.mk-win, .at-monitor) #notice-cards { display: none; }
+body:has(#modal:not(.hidden)) #notices { z-index: 23; }
+body.mk-win {
+  --shop-notice-top: max(var(--mk-top, 96px), calc(var(--notice-top, 120px) + 38px));
+}
+body.mk-win #mkwin .mkw-card { top: calc(var(--shop-notice-top) + var(--toast-height, 0px) + 8px); }
+body.mk-win:not(.at-monitor) #toasts {
+  top: var(--shop-notice-top) !important;
+  left: 50% !important;
+  right: auto !important;
+  transform: translateX(-50%) !important;
+  max-width: min(520px, calc(100vw - 36px));
+}
+@media (min-width: 1051px) {
+  body:not(.mk-win, .at-monitor) #toasts .toast { max-width: min(340px, calc((100vw - 460px) / 2 - 38px)); }
+}
+@media (max-width: 1050px) {
+  body[data-mode="play"]:not(.mk-win, .at-monitor):has(#notices :is(#alarm:not(.hidden), #lvup, #milestone)) #toasts {
+    top: calc(var(--notice-top) + var(--notice-height) + 8px) !important;
+  }
+}
 #sites .n .chip { margin-inline-start: 4px; }
 #sites .n button.chip { border: 0; }
+#sites .site .caps { flex-wrap: wrap; column-gap: 12px; row-gap: 3px; }
+#sites .site .caps:has(.circuit-load.warn) { --circuit-color: var(--warn); }
+#sites .site .caps:has(.circuit-load.bad) { --circuit-color: var(--bad-text); }
+#sites .site .caps:has(.circuit-load:is(.warn, .bad)) :is(.circuit-load, .power-load, .power-load em) { color: var(--circuit-color); }
+#sites .site .caps:has(.circuit-load:is(.warn, .bad)) .power-load i b { background: var(--circuit-color); }
 @media (min-width: 721px) {
   body[data-mode="play"] #sites .site.betrieb-vorfall { display: block; }
   body[data-mode="play"] #sites .site.betrieb-vorfall:not(.on) :is(.m, .caps) { display: none; }
@@ -30,6 +79,19 @@
 .betrieb-inspect { display: grid; gap: 8px; margin: 10px 0; }
 .betrieb-inspect > button { justify-self: start; }
 .betrieb-meters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.betrieb-meters small { display: block; margin-top: 3px; }
+
+#inspector {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+@media (min-width: 721px) {
+  #inspector { max-height: calc(100dvh - 142px - 22px); }
+}
+.insp-h, .insp-foot { flex: none; }
+.insp-body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.insp-foot:not(:empty) { margin-top: 6px; padding-top: 4px; border-top: 1px solid var(--line); }
 
 .heat-scale {
   position: fixed;
@@ -55,4 +117,7 @@
   background: linear-gradient(90deg, #2b6cff calc(50% - var(--heat-half)), #ffc53d, #ff3b1f calc(50% + var(--heat-half)));
 }
 .heat-scale.isothermal::before { background: #ffc53d; }
+.heat-scale span::before { display: block; color: var(--dim); }
+.heat-scale span:first-child::before { content: 'Minimum'; }
+.heat-scale span:last-child::before { content: 'Maximum'; }
 .heat-scale[hidden], body:not([data-mode="play"]) .heat-scale { display: none; }

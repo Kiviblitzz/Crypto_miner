@@ -13,33 +13,62 @@ const grace = (g) => g.s.flags?.opsGrace > g.s.day;
 const pct = (v) => T`${num(v * 100)} %`;
 const boxLabel = (id) => T`Sicherungskasten · ${FACILITY[id].short}`;
 const isDevice = (o) => ['rig', 'device', 'holder'].includes(PLACEABLE[o.type]?.kind);
-const alarmKind = { breaker: 'trip', hot: 'heat', unstable: 'fan', fan: 'fan', dust: 'dust' };
+const alarmKind = { main: 'trip', breaker: 'trip', hot: 'heat', unstable: 'fan', fan: 'fan', dust: 'dust' };
 const priority = Object.keys(alarmKind);
+const boxAlarm = (e) => e.kind === 'main' || e.kind === 'breaker';
+const mainTripText = () => T`Hauptsicherung raus`;
+const switchTripText = (name) => T`Schalter ${name} raus`;
+export function powerOutText(sm, ck) {
+  if (sm?.mainTrip) return mainTripText();
+  const c = ck == null ? (sm?.tripped && sm.circuits.find((c) => c.tripped)) : sm?.circuits[ck];
+  return c?.tripped ? switchTripText(c.name) : '';
+}
+
+export function circuitLoad(sm) {
+  if (sm.circuits.length < 2) return '';
+  const c = sm.circuits.reduce((a, b) => b.r > a.r ? b : a);
+  const tone = sm.mainTrip || sm.circuits.some((c) => c.tripped) || c.r >= 1.13 ? 'bad' : c.r >= 1 ? 'warn' : 'ok';
+  return `<span class="cp circuit-load ${tone}">${esc(T`Kreis ${c.name} ${pct(c.r)}`)}</span>`;
+}
 
 function incidents(g) {
   return (g.s.inc || []).filter((e) => e.open && alarmKind[e.kind] && g.s.unlocked.includes(e.fac) &&
-    (e.kind === 'breaker' || g.facOf(e.uid) === e.fac));
+    (boxAlarm(e) || g.facOf(e.uid) === e.fac));
 }
 
 function incidentText(g, e) {
   const o = e.uid == null ? null : g.findObj(e.uid), d = PLACEABLE[o?.type];
   const name = d?.short || d?.name || T`Gerät`;
   switch (e.kind) {
+    case 'main': return mainTripText();
     case 'breaker': {
       const name = g.summary[e.fac]?.circuits[e.ck]?.name ?? String.fromCharCode(65 + e.ck);
-      return T`Schalter ${name} raus`;
+      return switchTripText(name);
     }
-    case 'hot': return T`${name} überhitzt`;
-    case 'fan': return T`Lüfter schleift`;
+    case 'hot': return T`${name} zu heiß`;
+    case 'fan': return T`${name}: Lüfter schleift`;
     case 'unstable': return T`${name} instabil`;
     case 'dust': return T`${name} stark verstaubt`;
   }
 }
 
 export function initBetrieb(ui) {
-  const g = ui.g, alarm = document.getElementById('alarm'), top = document.getElementById('top');
-  const position = () => { alarm.style.top = `${Math.ceil(top.getBoundingClientRect().bottom + 8)}px`; };
-  new ResizeObserver(position).observe(top);
+  const g = ui.g, top = document.getElementById('top'), notices = document.getElementById('notices');
+  const cards = document.getElementById('notice-cards'), toasts = document.getElementById('toasts');
+  const position = () => {
+    const root = document.documentElement;
+    root.style.setProperty('--notice-top', `${Math.ceil(top.getBoundingClientRect().bottom + 8)}px`);
+    root.style.setProperty('--notice-height', `${Math.ceil(notices.offsetHeight)}px`);
+    root.style.setProperty('--toast-height', `${Math.ceil(toasts.offsetHeight)}px`);
+  };
+  const resize = new ResizeObserver(position);
+  for (const node of [top, notices, toasts]) resize.observe(node);
+  // Die Lernkarte wird vom Fähigkeiten-Baum am body angehängt.
+  new MutationObserver((changes) => {
+    for (const change of changes) for (const node of change.addedNodes) {
+      if (node.id === 'lvup') cards.prepend(node);
+    }
+  }).observe(document.body, { childList: true });
   let queued = false;
   const update = () => {
     if (queued) return;
@@ -56,9 +85,27 @@ export function initBetrieb(ui) {
   g.on('incidentDone', update);
 }
 
+export function showBrakeAlarm(ui, e) {
+  const g = ui.g;
+  if (grace(g) || !alarmKind[e.kind] || !document.getElementById('notices').checkVisibility() ||
+      ui.w.cine || ui.sleeping || ui.paused || ui.modalKind || ui.mk?.where) return false;
+  const pin = { e, state: g.s };
+  ui.brakeAlarm = pin;
+  ui.sites();
+  setTimeout(() => {
+    if (ui.brakeAlarm !== pin) return;
+    ui.brakeAlarm = null;
+    ui.sites();
+  }, 6500);
+  return true;
+}
+
 export function updateBetriebHUD(ui, sites) {
   const g = ui.g, alarm = document.getElementById('alarm');
   const all = incidents(g);
+  for (const fac of g.s.unlocked) {
+    if (g.summary[fac]?.mainTrip) all.push({ kind: 'main', fac, open: true, day: g.s.day, hour: g.s.opsHours });
+  }
   for (const site of sites.querySelectorAll('.site[data-fac]')) {
     const id = site.dataset.fac;
     betriebSite(ui, site, id, all.filter((e) => e.fac === id));
@@ -66,40 +113,40 @@ export function updateBetriebHUD(ui, sites) {
   const open = grace(g) ? [] : all.map((e) => ({ e, hand: g.incidentNeedsHand(e) }));
   open.sort((a, b) => Number(b.hand) - Number(a.hand) || priority.indexOf(a.e.kind) - priority.indexOf(b.e.kind) ||
     Number(b.e.fac === g.s.current) - Number(a.e.fac === g.s.current) || b.e.day - a.e.day || b.e.hour - a.e.hour);
-  const first = open[0];
+  const pin = ui.brakeAlarm?.state === g.s && ui.brakeAlarm.e;
+  const pinned = pin && pin.fac === g.s.current;
+  const first = pinned ? { e: pin, hand: true } : open[0];
   alarm.classList.toggle('hidden', !first);
   if (!first) { alarm.replaceChildren(); return; }
   const { e, hand } = first, here = e.fac === g.s.current;
-  const text = `<span class="alarm-icon" aria-hidden="true">${e.kind === 'breaker' ? '⚡' : '⚠'}</span><span class="alarm-text">${esc(incidentText(g, e))}</span><span class="alarm-place">· ${esc(FACILITY[e.fac].short)}</span>${open.length > 1 ? `<b>${esc(T`+${num(open.length - 1)}`)}</b>` : ''}`;
+  const more = open.length - Number(open.some((item) => item.e === e));
+  const text = `<span class="alarm-icon" aria-hidden="true">!</span><span class="alarm-text">${esc(incidentText(g, e))}</span><span class="alarm-place"> · ${esc(FACILITY[e.fac].short)}</span>${more > 0 ? `<b>${esc(T`+${num(more)}`)}</b>` : ''}`;
   alarm.classList.toggle('bad', hand); alarm.classList.toggle('warn', !hand);
-  const markup = here ? `<button type="button">${text}</button>` : `<span class="alarm-info">${text}</span>`;
+  const markup = here || boxAlarm(e) ? `<button type="button">${text}</button>` : `<span class="alarm-info">${text}</span>`;
   if (alarm.dataset.content !== markup || !alarm.firstChild) { alarm.innerHTML = markup; alarm.dataset.content = markup; }
   const b = alarm.querySelector('button');
   if (b) b.onclick = () => {
-    if (!e.open || e.fac !== g.s.current) return;
-    if (e.kind === 'breaker') openBreakerBox(ui, e.fac);
+    if ((!boxAlarm(e) && e.fac !== g.s.current) || (!pinned && !e.open)) return;
+    if (ui.mk?.where || document.body.classList.contains('show-build')) ui.resume();
+    if (boxAlarm(e)) openBreakerBox(ui, e.fac);
     else if (g.facOf(e.uid) === e.fac) ui.openInspector(e.uid);
   };
 }
 
 function betriebSite(ui, site, id, open) {
   const name = site.querySelector('.n');
-  const legacy = name.querySelector('.neg');
-  const trip = ui.g.s.fac[id].breakers?.some((c) => c.tripped);
-  if (legacy) {
-    const b = h(`<button type="button" class="chip bad" title="${esc(boxLabel(id))}"></button>`);
-    b.textContent = legacy.textContent; legacy.replaceWith(b);
-    b.onclick = (e) => { e.stopPropagation(); openBreakerBox(ui, id); };
-  }
+  const sm = ui.g.summary[id];
+  const trips = sm?.circuits.filter((c) => c.tripped).map((c) => switchTripText(c.name)) || [];
+  const trip = sm?.mainTrip ? mainTripText() : trips.join(' · ');
   if (!open.length && !trip) return;
   site.classList.add('betrieb-vorfall');
-  const bad = trip && !open.length || open.some((e) => ui.g.incidentNeedsHand(e));
+  const bad = trip || open.some((e) => ui.g.incidentNeedsHand(e));
   const text = esc(T`Offener Vorfall`);
-  if (trip && !legacy) {
-    const b = h(`<button type="button" class="chip ${bad ? 'bad' : 'warn'}" title="${esc(boxLabel(id))}" aria-label="${esc(boxLabel(id))}">⚡</button>`);
+  if (trip) {
+    const b = h(`<button type="button" class="chip bad" title="${esc(trip)}" aria-label="${esc(T`${trip} · ${boxLabel(id)}`)}">! ${esc(trip)}</button>`);
     b.onclick = (e) => { e.stopPropagation(); openBreakerBox(ui, id); };
     name.append(b);
-  } else if (open.length && !legacy) name.append(h(`<span class="chip ${bad ? 'bad' : 'warn'}" title="${text}" aria-label="${text}">!</span>`));
+  } else name.append(h(`<span class="chip ${bad ? 'bad' : 'warn'}" title="${text}" aria-label="${text}">!</span>`));
 }
 
 export function betriebCompany(ui, id) {
@@ -123,12 +170,13 @@ export function openBreakerBox(ui, facId) {
   let mainHtml, listHtml;
   const draw = () => {
     const sm = g.summary[facId] ?? g.facSummary(facId), f = g.s.fac[facId], cap = sm.capKw * 1000;
-    const mainState = sm.mainTrip ? T`raus` : T`an`;
-    const mainHelp = sm.mainTrip ? `<div>${esc(T`Zu viel Last am Haus. Schalte Geräte aus oder drossle sie, dann kommt der Strom von selbst zurück.`)}</div>` : '';
+    const mainState = sm.mainTrip ? mainTripText() : T`Hauptanschluss · an`;
+    const mainHelp = sm.mainTrip ? `<div>${esc(T`Geräte ausschalten oder drosseln. Der Strom kommt von selbst zurück.`)}</div>` : '';
     const nextMain = `<div class="breaker ${sm.mainTrip ? 'tripped' : 'on'}"><div class="breaker-data">
-      <div class="betrieb-line"><b>${esc(T`Hauptanschluss · ${mainState}`)}</b><span>${watts(sm.watt, cap)}</span></div>
+      <div class="betrieb-line"><b>${esc(mainState)}</b><span>${watts(sm.watt, cap)}</span></div>
       ${load(sm.watt / cap)}${mainHelp}</div></div>${f.lastw ? `<div>${esc(T`Lastwächter aktiv`)}</div>` : ''}${grace(g) ? `<div>${esc(T`Schonfrist bis ${dateShort(dayToDate(g.s.flags.opsGrace))}: bis dahin fällt nichts aus.`)}</div>` : ''}`;
     if (nextMain !== mainHtml) { main.innerHTML = nextMain; mainHtml = nextMain; }
+    if (sm.circuits.length === 1) { list.replaceChildren(); listHtml = ''; return; }
     const devices = sm.circuits.map(() => []);
     for (const o of f.objects) {
       if (isDevice(o) || PLACEABLE[o.type]?.watt > 0) devices[g.circuitOf(o, facId)].push(o);
@@ -136,12 +184,13 @@ export function openBreakerBox(ui, facId) {
     const nextList = sm.circuits.map((c) => {
       // Bei offenem Schalter ist die gemessene Last null. Für den Hinweis zählt der Bedarf beim Einschalten.
       const demand = c.tripped && !f.cut && !f.mothball && !g.diyOff(facId) ? devices[c.i].reduce((w, o) => w + (o.hotOff ? 0 : g.analyze(o, g.s.day, sm.elec, facId).watt), 0) : 0;
-      const excess = demand - c.cap;
-      const reason = excess > 0 ? `<div class="neg">${esc(T`Bis zu ${num(excess / 1000, 1, { maximumFractionDigits: 2 })} kW zu viel – erst ein Gerät umstecken oder drosseln`)}</div>` : '';
+      const warning = demand > c.cap ? T`Noch zu viel Last. Steck ein Gerät um.` :
+        !sm.mainTrip && !c.tripped && c.r > 1.13 && c.h >= 0.6 ? T`Noch zu viel Last. Fällt gleich wieder.` : '';
+      const reason = warning ? `<div class="neg">${esc(warning)}</div>` : '';
       const count = devices[c.i].length, label = count === 1 ? T`${num(count)} Gerät` : T`${num(count)} Geräte`;
-      const state = sm.mainTrip ? T`ohne Strom` : c.tripped ? T`gefallen` : T`an`;
+      const state = c.tripped ? switchTripText(c.name) : T`${c.name} · ${sm.mainTrip ? T`ohne Strom` : T`an`}`;
       return `<div class="breaker ${c.tripped ? 'tripped' : sm.mainTrip ? '' : 'on'}"><div class="breaker-data">
-        <div class="betrieb-line"><b>${esc(T`${c.name} · ${state}`)}</b><span>${watts(c.watt, c.cap)}</span></div>
+        <div class="betrieb-line"><b>${esc(state)}</b><span>${watts(c.watt, c.cap)}</span></div>
         ${load(c.r)}<div class="betrieb-line"><span>${esc(label)}</span>${c.tripped ? `<button type="button" class="btn small" data-reset="${c.i}">${esc(T`Schalter rein`)}</button>` : ''}</div>${reason}</div></div>`;
     }).join('');
     if (nextList !== listHtml) {
@@ -167,26 +216,27 @@ export function openBreakerBox(ui, facId) {
   }, 1000);
 }
 
-function meter(label, value, ratio, tone) {
-  return `<div class="meter ${tone}"><span>${esc(label)}</span><b>${esc(value)}</b><div class="bar" style="--p:${ratio}" aria-hidden="true"></div></div>`;
+function meter(label, value, ratio, tone, note = '') {
+  return `<div class="meter ${tone}"><span>${esc(label)}</span><b>${esc(value)}</b><div class="bar" style="--p:${ratio}" aria-hidden="true"></div>${note ? `<small>${esc(note)}</small>` : ''}</div>`;
 }
 
 export function betriebInspect(ui, o, facId, sm, a) {
   const stats = document.getElementById('insp-stats');
+  const expanded = stats?.parentElement.querySelector('[data-umstecken]')?.getAttribute('aria-expanded') === 'true';
   stats?.parentElement.querySelector('.betrieb-inspect')?.remove();
   if (!stats || !isDevice(o) || !Number.isFinite(a.tIn) || !ui.g.s.flags.miningStarted || (ui.showRun && o.type === 'tower')) return;
   const g = ui.g, c = sm.circuits[a.ck], { tIn, dust } = a;
   const broken = o.broken || a.status === 'broken' || o.items?.some((it) => it.b);
   const hp = broken ? 0 : a.hp, stage = conditionStage(hp, broken);
-  const [tone, label] = { ok: ['ok', T`läuft rund`], fan: ['warn', T`Lüfter schleift`], unstable: ['bad', T`instabil`], broken: ['bad', T`defekt`] }[stage];
+  const [tone, label] = { ok: ['ok', ''], fan: ['warn', T`Lüfter schleift`], unstable: ['bad', T`instabil`], broken: ['bad', T`defekt`] }[stage];
   const zone = zoneOf(o.x, FACILITY[facId].w, sm.circuits.length);
   const targets = sm.circuits.filter((n) => n.i !== c.i && Math.abs(n.i - zone) <= 1);
   const canClean = needsCleaning(o), canSwap = g.knows('lueftertausch');
   const fanLabel = !broken && g.canReplaceFan(o) ? (canSwap ? T`Lüfter tauschen` : T`Lüfterservice · ${num(g.repairCost(o))} $`) : '';
-  const panel = h(`<section class="betrieb-inspect"><div class="betrieb-line"><b>${esc(T`Zustand`)}</b><span class="chip ${tone}">${esc(label)}</span></div>
-    <div class="betrieb-meters">${meter(T`Einlass`, T`${num(tIn, 1)} °C`, tIn / 46, tIn <= 27 ? 'ok' : tIn <= 32 ? 'warn' : 'bad')}${meter(T`Staub`, pct(dust), dust, dust >= 0.8 ? 'bad' : dust > 0.15 ? 'warn' : 'ok')}${meter(T`Zustand`, pct(hp / 100), hp / 100, tone)}</div>
-    <div class="betrieb-line"><span>${esc(T`Stromkreis ${c.name} · ${pct(c.r)}`)}</span>${targets.length ? `<button class="btn small" data-umstecken aria-expanded="false">${esc(T`Umstecken`)}</button>` : ''}</div>
-    ${targets.length ? `<div class="betrieb-actions hidden" data-kreise>${targets.map((n) => `<button class="btn small" data-ck="${n.i}">${esc(T`Kreis ${n.name} · ${n.tripped ? T`gefallen` : pct(n.r)}`)}</button>`).join('')}</div>` : ''}
+  const panel = h(`<section class="betrieb-inspect">
+    <div class="betrieb-meters">${meter(T`Einlass`, T`${num(tIn, 1)} °C`, tIn / 46, tIn <= 27 ? 'ok' : tIn <= 32 ? 'warn' : 'bad')}${meter(T`Staub`, pct(dust), dust, dust >= 0.8 ? 'bad' : dust > 0.15 ? 'warn' : 'ok')}${meter(T`Zustand`, pct(hp / 100), hp / 100, tone, label)}</div>
+    ${sm.circuits.length > 1 ? `<div class="betrieb-line"><span>${esc(c.tripped ? switchTripText(c.name) : T`Kreis ${c.name} · ${pct(c.r)}`)}</span>${targets.length ? `<button class="btn small" data-umstecken aria-expanded="${expanded}">${esc(T`Umstecken`)}</button>` : ''}</div>` : ''}
+    ${targets.length ? `<div class="betrieb-actions${expanded ? '' : ' hidden'}" data-kreise>${targets.map((n) => `<button class="btn small" data-ck="${n.i}">${esc(n.tripped ? switchTripText(n.name) : T`Kreis ${n.name} · ${pct(n.r)}`)}</button>`).join('')}</div>` : ''}
     ${sm.tripped || c.tripped ? `<button class="btn small" data-kasten>${esc(T`Sicherungskasten`)}</button>` : ''}
     <div class="betrieb-actions">${canClean ? `<button class="btn small" data-clean>${esc(T`Sauber machen`)}</button>` : ''}${fanLabel ? `<button class="btn small" data-fan>${esc(fanLabel)}</button>` : ''}</div></section>`);
   stats.after(panel);

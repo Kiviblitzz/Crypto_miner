@@ -92,10 +92,20 @@ export const SCENARIOS_WELTBETRIEB = [
         const sm = window.__hw.game.summary.keller;
         return sm.mainTrip && sm.circuits.every(c => !c.tripped);
       }), 'Nur der Hauptanschluss ist gefallen');
-      await aim(t, 'breaker'); await t.press('KeyE');
+      await aim(t, 'breaker');
+      t.check(await t.hw(() => {
+        const { world: w } = window.__hw, { markers, boxPos } = w.betrieb;
+        if (!markers.visible || !markers.count) return false;
+        const matrix = markers.matrixWorld.clone();
+        markers.getMatrixAt(0, matrix);
+        const pos = boxPos.clone().setFromMatrixPosition(matrix);
+        const aboveBox = boxPos.clone(); aboveBox.y += .30;
+        return pos.distanceTo(aboveBox) < .001 && w.toScreen(pos.x, pos.y, pos.z).on;
+      }), 'Der „!“-Marker ist mittig über dem Kasten sichtbar');
+      await t.press('KeyE');
       const main = t.page.locator('.breaker-main'), circuits = t.page.locator('.breaker-list .breaker b');
-      t.check(await main.locator('.tripped').isVisible() && /Hauptanschluss · raus/.test(await main.innerText()), 'Hauptanschluss zeigt die rote Marke und „raus“');
-      t.check((await main.innerText()).includes('Zu viel Last am Haus. Schalte Geräte aus oder drossle sie, dann kommt der Strom von selbst zurück.'), 'Kasten erklärt die automatische Rückkehr');
+      t.check(await main.locator('.tripped').isVisible() && (await main.innerText()).includes('Hauptsicherung raus'), 'Kasten zeigt „Hauptsicherung raus“ in Rot');
+      t.check((await main.innerText()).includes('Geräte ausschalten oder drosseln. Der Strom kommt von selbst zurück.'), 'Kasten erklärt die automatische Rückkehr');
       t.check((await circuits.allTextContents()).join(', ') === 'A · ohne Strom, B · ohne Strom', 'Beide Kreise melden „ohne Strom“');
       await t.shot('hauptschalter-raus');
       await t.hw(uid => {
@@ -220,5 +230,46 @@ export const SCENARIOS_WELTBETRIEB = [
       await t.press('KeyZ');
       t.check(await t.hw(id => { const { game: g, world: w } = window.__hw, o = g.findObj(id); return !w.placing && !w.player.load && (o.x !== 2.25 || o.z !== 2.25) && o.rot === 1 && g.summary.keller.per.get(id).watt > 0; }, uid), 'Dasselbe Gerät steht gedreht am neuen Platz und läuft');
     } },
+  { name: 'lampe-aus-oben', title: 'Die Keller-Taschenlampe geht in der Wohnung aus',
+    async run(t) {
+      await cellar(t); await t.press('KeyF');
+      t.check(await t.hw(() => window.__hw.world.vm.lampOn), 'Taschenlampe leuchtet im Keller');
+      await t.hw(() => {
+        const { world: w } = window.__hw;
+        w.player.pos.y = w.house.switchUp + .05 - w.hoff[1]; w.checkHouseSwitch();
+        const { x, z } = w.room.spawn;
+        w.player.setPose(x, z, 0, 0);
+      });
+      await t.advance(100);
+      t.check(await t.hw(() => {
+        const w = window.__hw.world;
+        return w.houseWhere() === 'apt' && !w.vm.lampOn;
+      }), 'Taschenlampe ist in der Wohnung aus');
+    },
+  },
+  { name: 'abzeichen-eins', title: 'Ein heißes, pausiertes Gerät zeigt genau ein kleines Abzeichen',
+    async run(t) {
+      await cellar(t); const uid = await tower(t);
+      await t.hw(uid => {
+        const { game: g, world: w } = window.__hw, o = g.findObj(uid);
+        o.mode = 'off'; o.hotOff = true; o.dust = .85;
+        g.refreshOpsSites(['keller']);
+        g.startIncident('hot', 'keller', uid); g.startIncident('dust', 'keller', uid);
+        w.updateStatus(); w.player.setPose(o.x, o.z + .75, 0, -.55);
+      }, uid);
+      await t.advance(100);
+      const result = await t.hw(uid => {
+        const { world: w } = window.__hw, cam = w.camera, m = w.betrieb.markers, e = w.entries.get(uid);
+        const matrix = m.matrixWorld.clone();
+        m.getMatrixAt(0, matrix);
+        const position = cam.position.clone().setFromMatrixPosition(matrix).applyMatrix4(cam.matrixWorldInverse);
+        const size = cam.position.clone().setFromMatrixColumn(matrix, 1).length();
+        return { count: m.count + Number(e.sprite.visible),
+          ratio: m.geometry.parameters.height * size * cam.projectionMatrix.elements[5] / (-2 * position.z) };
+      }, uid);
+      t.check(result.count === 1, `Genau ein Abzeichen sichtbar (${result.count})`);
+      t.check(result.ratio > 0 && result.ratio <= .061, `Abzeichen belegt ${(100 * result.ratio).toFixed(1)} % der Bildhöhe`);
+    },
+  },
 ];
 

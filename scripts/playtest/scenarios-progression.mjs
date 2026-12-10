@@ -1,3 +1,5 @@
+import { TREE } from '../../src/data/skills.js';
+
 async function stand(t, site) {
   await t.newGame('normal');
   await t.hw(site => {
@@ -63,10 +65,11 @@ export const SCENARIOS_PROGRESSION = [
         const { game: g, ui } = window.__hw;
         g.givePoints(2); g.startLearn('lastwaechter');
         for (const z of [2, 3, 4]) g.addObject('werkstatt', 's19', 1, z, 0, null, true).mode = 'on';
-        g.dayUpdate(true); ui.cat = 'cool'; ui.openShop();
+        g.dayUpdate(true); ui.openShop();
         return { cash: g.s.cash, r: g.summary.werkstatt.circuits[0].r };
       });
       t.check(before.r > 1.13, 'Kreis A ist überlastet');
+      await t.page.locator('.cats').getByRole('button', { name: /Betrieb/ }).click();
       const card = t.page.locator('[data-id="lastwaechter"][data-price]');
       const cost = Number(await card.getAttribute('data-price'));
       await card.getByRole('button', { name: /Platzieren/ }).click();
@@ -100,6 +103,71 @@ export const SCENARIOS_PROGRESSION = [
       const msg = t.page.locator('#toasts .toast, #milestone').filter({ hasText: 'Eine Woche ohne gefallenen Schalter' });
       t.check(await msg.first().isVisible(), 'Die Bonusmeldung erscheint auf dem Bildschirm');
       await t.shot('wochenbonus');
+    },
+  },
+  {
+    name: 'baum-symbole', title: 'Alle Fähigkeiten im Baum tragen ein eigenes Symbol',
+    async run(t) {
+      await stand(t, 'halle');
+      const symbole = await t.hw((ids) => {
+        const { game: g, ui } = window.__hw;
+        for (const id of ids) g.s.sk.known[id] = g.s.day;
+        ui.skills();
+        return [...document.querySelectorAll('.skn-sym')].map(e => e.textContent.trim());
+      }, TREE.map(({ id }) => id));
+      t.check(symbole.length === TREE.length - 2 + 1, `${symbole.length} Knoten sichtbar, Robis drei Stufen stehen gemeinsam`);
+      t.check(symbole.every(s => s && s !== '•') && new Set(symbole).size === symbole.length, 'Jeder sichtbare Knoten trägt ein eigenes Symbol');
+      await t.shot('symbole');
+    },
+  },
+  {
+    name: 'baum-karte-frei', title: 'Detailkarte lässt den Knoten und seine Nachbarn frei',
+    viewport: { width: 1366, height: 768 },
+    async run(t) {
+      await stand(t, 'halle');
+      await t.hw(() => {
+        const { game: g, ui } = window.__hw;
+        g.givePoints(8); g.startLearn('druckluft'); g.learnSkill('image', 'msg'); ui.skills();
+      });
+      const id = 'robo_putzt';
+      await t.page.locator(`[data-sk="${id}"] .skn-c`).click();
+      const layout = await t.hw((id) => {
+        const { L, view } = window.__hw.ui.skTree;
+        const n = L.N[id], card = document.querySelector('.skt-tip').getBoundingClientRect();
+        const box = view.getBoundingClientRect();
+        const nodes = [id, ...n.par, ...n.kids].map(key => view.querySelector(`[data-sk="${key}"]`)).filter(Boolean);
+        const frei = nodes.every(node => {
+          const r = node.getBoundingClientRect();
+          return r.left >= box.left && r.right <= box.right && r.top >= box.top && r.bottom <= box.bottom &&
+            (r.right <= card.left || r.left >= card.right || r.bottom <= card.top || r.top >= card.bottom);
+        });
+        const hint = document.querySelector('.skt-tip .tp-act');
+        return { frei, anzahl: nodes.length, hint: hint.textContent, button: !!hint.querySelector('button') };
+      }, id);
+      t.check(layout.anzahl >= 3 && layout.frei, 'Knoten und direkte Nachbarn liegen vollständig im Bild neben der Karte');
+      t.check(/Erst.*Robi: USB-Stick.*lernen/.test(layout.hint) && !layout.button, 'Robis Voraussetzung ist als Hinweis lesbar');
+      await t.shot('karte-frei');
+      await t.press('Escape');
+      t.check(await t.page.locator('.skt-tip').isHidden() && await t.page.locator('.skt-view').isVisible(), 'Einmal Esc schließt die Detailkarte');
+      await t.press('Escape');
+      t.check(await t.page.locator('.skt-view').isHidden(), 'Erst der nächste Druck schließt den Baum');
+    },
+  },
+  {
+    name: 'shop-betrieb', title: 'Lastwächter und Kaltgang-Vorhang stehen unter Betrieb',
+    async run(t) {
+      await stand(t, 'halle');
+      await t.hw(() => {
+        const { game: g, ui } = window.__hw;
+        g.givePoints(4); g.startLearn('lastwaechter'); g.startLearn('kaltgang'); ui.openShop();
+      });
+      const cats = t.page.locator('.cats');
+      await cats.getByRole('button', { name: /Kühlung/ }).click();
+      const teile = t.page.locator('.items').locator('[data-id="lastwaechter"], [data-id="vorhang"]');
+      t.check(await teile.count() === 0, 'Kühlung enthält weder Lastwächter noch Vorhang');
+      await cats.getByRole('button', { name: /Betrieb/ }).click();
+      t.check(await teile.count() === 2, 'Beide Teile sind im Reiter Betrieb verfügbar');
+      await t.shot('shop-betrieb');
     },
   },
 ];

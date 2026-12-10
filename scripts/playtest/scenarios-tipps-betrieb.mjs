@@ -102,4 +102,40 @@ export const SCENARIOS_TIPPS_BETRIEB = [
       await t.shot('hilfe-betrieb');
     },
   },
+  {
+    name: 'tipp-kreis-vorher', title: 'Stromkreis am Limit erscheint vor dem Fall des Schalters',
+    async run(t) {
+      await keller(t);
+      const auslastung = await t.hw(() => {
+        const { game: g, ui } = window.__hw, s = g.s;
+        ui.tipps.setOn(true);
+        ui.tipps.startAt = performance.now();
+        s.day = Math.round(Date.UTC(2020, 0, 8) / 864e5);
+        const alt = s.fac.keller.objects.find(o => o.type === 's9');
+        alt.mode = 'off';
+        for (const [type, x] of [['m20', 0.75], ['fpga1', 1.75], ['mobileac', 5]]) {
+          g.addObject('keller', type, x, 2, 0, undefined, true).mode = 'on';
+        }
+        g.dayUpdate(true);
+        return Math.round(g.summary.keller.circuits[0].r * 100);
+      });
+      t.check(auslastung > 100 && auslastung < 125, `Kreis A ist zu ${auslastung} % ausgelastet`);
+      // Die Neu-Karte für das FPGA-Board blendet das Spiel selbst aus.
+      await t.page.locator('#jumpcard:not(.out)').waitFor({ state: 'hidden', timeout: 15000 });
+      await t.hw(() => {
+        const { ui } = window.__hw;
+        ui.tipps.startAt = -1e9; // Wartezeit nach Spielstart überspringen, Tipp normal prüfen.
+        ui.tipps.tick();
+      });
+      const card = t.page.locator('#tipcard[data-tip="kreisvoll"]:not(.out)');
+      t.check(await card.isVisible() && await t.hw(() => !window.__hw.game.summary.keller.circuits[0].tripped),
+        'Die Warnung erscheint beim ersten Prüfen und bei eingelegtem Schalter');
+      await t.shot('kreis-vorher');
+      t.check(await t.hw(() => {
+        const g = window.__hw.game;
+        g.opsStep(6);
+        return g.summary.keller.circuits[0].tripped;
+      }), 'Bei anhaltender Überlast fällt der Schalter später');
+    },
+  },
 ];

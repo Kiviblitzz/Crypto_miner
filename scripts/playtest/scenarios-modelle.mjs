@@ -350,34 +350,38 @@ export const SCENARIOS_MODELLE = [
     },
   },
   {
-    name: 'raum-deko-budget', title: 'Renderbudget aller Standorte mit je 40 ASICs', quality: 'high',
+    name: 'raum-deko-budget', title: 'Renderbudget aller Standorte mit bis zu 40 ASICs', quality: 'high',
     async run(t) {
       await t.newGame('normal');
-      for (const { id } of FACILITIES) {
+      // Bei einer fertigen Farm sind die Startteile aus dem Kellerregal schon eingesammelt.
+      await t.hw(() => { window.__hw.game.s.loose = {}; });
+      for (const { id, slots } of FACILITIES) {
         const view = ROOM_VIEWS[id];
-        const ids = await t.hw(({ id, view }) => {
+        const count = Math.min(40, slots);
+        const ids = await t.hw(({ id, view, count }) => {
           const { game, ui, world } = window.__hw, s = game.s;
           if (!s.unlocked.includes(id)) s.unlocked.push(id);
           if (world.facId !== id) ui.switchSite(id, { quiet: true });
           const { room, def } = world, spots = [], ids = [];
           const [ex, ez, tx, tz] = view;
           const cx = (ex + tx) / 2, cz = (ez + tz) / 2;
-          // Synthetische Renderlast. In der Wohnung enger als im Bauraster.
-          for (let z = .25; z <= def.d - .25; z += id === 'kinder' ? .31 : .5) {
-            for (let x = .25; x <= def.w - .25; x += id === 'kinder' ? .29 : .5) {
-              if (!room.blocked.some(r => r.x0 < x + .24 && r.x1 > x - .24 && r.z0 < z + .24 && r.z1 > z - .24)) {
+          // S19 belegen ein Rasterfeld.
+          const half = def.grid / 2;
+          for (let z = half; z <= def.d - half; z += def.grid) {
+            for (let x = half; x <= def.w - half; x += def.grid) {
+              if (!room.blocked.some(r => r.x0 < x + half && r.x1 > x - half && r.z0 < z + half && r.z1 > z - half)) {
                 spots.push({ x, z, distance: Math.hypot(x - cx, z - cz) });
               }
             }
           }
           spots.sort((a, b) => a.distance - b.distance);
-          s.fac[id].objects = spots.slice(0, 40).map(({ x, z }) => {
+          s.fac[id].objects = spots.slice(0, count).map(({ x, z }) => {
             const uid = s.nextUid++; ids.push(uid);
             return { uid, type: 's19', x, z, rot: 0, coin: 'auto', broken: false, bought: s.day };
           });
           game.dayUpdate(true); world.syncObjects();
           return ids;
-        }, { id, view });
+        }, { id, view, count });
         await t.page.waitForFunction(ids => ids.every(id => window.__hw.world.entries.has(id)), ids);
         const measured = await t.hw(({ ids, view }) => {
           const w = window.__hw.world, info = w.renderer.info, auto = info.autoReset;
@@ -419,10 +423,54 @@ export const SCENARIOS_MODELLE = [
         }, { ids, view });
         const { calls, triangles, decorCalls, decorTriangles, quality, devices } = measured;
         t.note(`${id} · ${devices} S19 · ${calls} Draw-Calls · ${triangles} Dreiecke · Ausstattung +${decorCalls} / +${decorTriangles}`);
-        t.check(quality === 'high' && devices === 40, `${id} · Hoch, ${devices} von 40 S19 als GLB`);
+        t.check(quality === 'high' && devices === count, `${id} · Hoch, ${devices} von ${count} S19 als GLB`);
         t.check(calls > 0 && calls <= 1000 && triangles > 0 && triangles <= 1500000, `${id} · Renderbudget eingehalten`);
         t.check(decorCalls <= 120 && decorTriangles <= 150000, `${id} · Ausstattungsbudget eingehalten`);
       }
+    },
+  },
+  {
+    name: 'fjord-dach', title: 'Neun Strahlen treffen das geschlossene Fjord-Dach', quality: 'medium',
+    async run(t) {
+      await t.newGame('normal');
+      const hits = await t.hw(() => {
+        const { game, ui, world: w } = window.__hw;
+        game.s.unlocked.push('fjord'); ui.resume(); ui.switchSite('fjord', { quiet: true });
+        const roof = w.room.ceil, ray = w.raycaster;
+        roof.updateWorldMatrix(true, false);
+        const fractions = [.12, .51, .87];
+        const covered = fractions.flatMap(x => fractions.map(z => {
+          ray.ray.origin.set(x * w.def.w, 1.62, z * w.def.d);
+          ray.ray.direction.set(0, 1, 0);
+          return ray.intersectObject(roof, false).length > 0;
+        })).filter(Boolean).length;
+        w.player.setPose(4, 17, -Math.PI / 2, .70);
+        return { covered, opaque: roof.visible && !roof.material.transparent && roof.material.opacity === 1 };
+      });
+      t.check(hits.covered === 9 && hits.opaque, `${hits.covered}/9 Strahlen treffen ein blickdichtes Dach`);
+      await t.page.waitForFunction(() => Number(getComputedStyle(document.getElementById('fade')).opacity) < .02);
+      await t.advance(200); await t.shot('fjord-dach');
+    },
+  },
+  {
+    name: 'vorhang-sichtbar', title: 'PVC-Lamellen sind aus vier Metern erkennbar', quality: 'medium',
+    async run(t) {
+      await t.newGame('normal');
+      const uid = await t.hw(() => {
+        const { game: g, ui, world: w } = window.__hw;
+        g.s.unlocked.push('halle'); ui.resume(); ui.switchSite('halle', { quiet: true });
+        const o = g.addObject('halle', 'vorhang', 11, 7, 0, null, true);
+        w.syncObjects(); return o.uid;
+      });
+      const result = await t.hw(uid => {
+        const w = window.__hw.world, { group } = w.entries.get(uid);
+        const mats = group.levels.map(({ object }) => object.children.find(m => m.material?.name === 'pvc_lamelle')?.material);
+        w.player.setPose(11, 11, 0, -.13);
+        return { asset: group.userData.asset, valid: mats.length === 3 && mats.every(m => m?.transparent && m.opacity >= .45) };
+      }, uid);
+      t.check(result.asset === 'aisle_curtain' && result.valid, 'Alle drei Modellstufen zeigen halbtransparentes PVC');
+      await t.page.waitForFunction(() => Number(getComputedStyle(document.getElementById('fade')).opacity) < .02);
+      await t.advance(200); await t.shot('vorhang-sichtbar');
     },
   },
 ];

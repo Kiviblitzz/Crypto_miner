@@ -396,6 +396,13 @@ export class World {
     const room = buildRoom(def, this.roomOpt(id));
     if (id === 'keller') room.root.traverse(m => { if (m.material?.name === 'fusebox') m.parent.visible = false; });
     if (dusty) { const dc = buildDustyClutter(def); room.root.add(dc.group); room.blocked.push(...dc.blocked); room.dustPts = dc.group.userData.dust; for (const L of room.lights) { L.intensity *= 0.3; L.dist = 3.6; L.color = 0xffc98a; } room.lights.splice(1); room.lights.push({ pos: [6.45, 1.9, 3.85], color: 0xffd9a8, intensity: 0.35, dist: 3.2 }); const bl = room.bulbs || []; if (bl[1]) bl[1].material = mat('bulbDead', { color: 0x4a443c, roughness: 0.3 }); if (bl[0]) { bl[0].material = bl[0].material.clone(); bl[0].material.userData.shared = false; room.dustBulb = bl[0]; } room.props = room.props.filter(p => p.action === 'breaker'); }
+    room.bulbGlows = (room.bulbs || []).slice(0, dusty ? 1 : 2).map(bulb => {
+      const glow = new THREE.Sprite(new THREE.SpriteMaterial({
+        map: this.haloTex(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: .46,
+      }));
+      glow.name = 'Lampenschein'; glow.scale.set(.67, .67, 1);
+      glow.raycast = () => {}; bulb.add(glow); return glow;
+    });
     built = { room, outside: buildOutside(room.outside, def, off) };
     if (ck) {
       room.cached = true; this.roomCache.set(ck, built);
@@ -471,6 +478,9 @@ export class World {
     if (!this.hoff) return null;
     if (this.playerInRoom()) return this.facId === 'kinder' ? 'apt' : 'kel';
     return this.houseXYZ()[1] > -1.0 ? 'up' : 'low';
+  }
+  locationName(id = this.facId) {
+    return id === this.facId && this.hoff && !this.playerInRoom() ? 'Treppenhaus' : FACILITY[id]?.short;
   }
   // Nächster Wegpunkt (Szenen-Koordinaten) zu einem Ziel im Haus: 'keller' | 'kinder' | 'haustuer' | 'parcels'
   houseRoute(target) {
@@ -554,7 +564,16 @@ export class World {
   // und würden durch die Wände scheinen) – an der Wechselstelle auf der Treppe in beiden Szenen gleich
   updateZone(dt) {
     const inRoom = !this.hoff || this.playerInRoom(), tgt = this.empire || this.mode === 'title' ? AMB.room : !inRoom ? AMB.hall : this.dusty ? AMB.dusty : AMB.room;
-    const where = this.hoff ? this.houseWhere() : null; if (where !== this._where) { this._where = where; if (where) this.onZone?.(where); }
+    const where = this.hoff ? this.houseWhere() : null;
+    const zone = where || this.facId;
+    if (zone !== this._zone) {
+      this._zone = zone;
+      const litRoom = this.facId !== 'keller' && !this.game.summary[this.facId]?.tripped;
+      if (this.vm?.lampOn && (where === 'up' || (inRoom && litRoom))) {
+        const on = this.vm.toggleLamp(); this.onLamp?.(on);
+      }
+      if (where) this.onZone?.(where);
+    }
     const k = 1 - Math.exp(-dt * 2.2); for (const key in this.amb) this.amb[key] += (tgt[key] - this.amb[key]) * k;
     if (!this.hoff || !this.house) { this.lk.room = 1; this.lk.hall = 0; return; }
     const d = this.house.doors[this.facId === 'kinder' ? 'apt' : 'keller'], hy = this.houseXYZ()[1];
@@ -888,10 +907,9 @@ export class World {
   }
   updateStatus() {
     const sm = this.game.summary[this.facId]; if (!sm) return;
-    const span = 6; const sc = 0.2;
     // Große Hallen: ein Symbol je 2,5-m-Feld, am Gerät mit dem schlimmsten Zustand (sonst schwebt über vollen Rack-Reihen eine Wolke aus Symbolen)
     const PRI = { power: 5, broken: 4, warn: 3, empty: 2, sleep: 1 }, cells = this.def.w * this.def.d > 150 ? new Map() : null;
-    this.betrieb.syncBox(sm.circuits); this.betrieb.updateMarkers(); this.betrieb.updateHotLights(sm);
+    this.betrieb.syncBox(sm.circuits); this.betrieb.updateHotLights(sm);
     for (const [uid, e] of this.entries) {
       const a = sm.per.get(uid); const def = PLACEABLE[e.obj.type];
       let icon = null;
@@ -905,10 +923,11 @@ export class World {
       e.running = !sm.tripped && a && a.watt > 0;
       this.betrieb.status(e, a, sm);
       let show = !!icon && this.mode !== 'title' && !(this.focus && this.focusUid === uid);
-      if (show && cells) { const k = Math.floor(e.obj.x / 2.5) + ',' + Math.floor(e.obj.z / 2.5), c = cells.get(k); if (!c || PRI[icon] > c.p) { if (c) c.e.sprite.visible = false; cells.set(k, { e, p: PRI[icon] }); } else show = false; }
-      e.sprite.visible = show;
-      if (icon) { e.sprite.material = this.statusMaterial(icon); const bb = e.group.userData.bbox; e.sprite.position.set(0, (bb ? bb.max.y : 1) + (e.obj.type === 'tower' ? 0.1 : 0.22), 0); e.sprite.scale.set(sc, sc, sc); }
+      if (show && cells) { const k = Math.floor(e.obj.x / 2.5) + ',' + Math.floor(e.obj.z / 2.5), c = cells.get(k); if (!c || PRI[icon] > c.p) { if (c) c.e.statusVisible = false; cells.set(k, { e, p: PRI[icon] }); } else show = false; }
+      e.statusVisible = show;
+      if (icon) { e.sprite.material = this.statusMaterial(icon); const bb = e.group.userData.bbox; e.sprite.position.set(0, (bb ? bb.max.y : 1) + (e.obj.type === 'tower' ? 0.1 : 0.22), 0); }
     }
+    this.betrieb.updateMarkers();
     // Glimmen in laufenden Tower-PCs (fester Pool, keine neuen Lichter pro Gerät)
     { let i = 0; for (const e of this.entries.values()) { if (i >= this.towerLights.length) break; if (e.obj.type !== 'tower' || !e.running) continue; const l = this.towerLights[i++]; l.position.set(e.group.position.x, 0.34, e.group.position.z); l.intensity = 0.35; } for (; i < this.towerLights.length; i++) this.towerLights[i].intensity = 0; }
     if (this.selected) this.refreshSelBox();
@@ -933,7 +952,7 @@ export class World {
     const q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(pos, look, new THREE.Vector3(0, 1, 0)));
     this.focus = { pos, q, light: rotV(0.4, 0.55, 0.12) };
     if (!this.focusLight) { this.focusLight = new THREE.PointLight(0xfff2df, 0, 0.75, 1.6); this.scene.add(this.focusLight); }
-    if (e.sprite) e.sprite.visible = false;
+    this.betrieb.updateMarkers();
   }
   // Einbau-Animation: das neue Teil gleitet von der offenen Seite ins Gehäuse und rastet ein
   animateInstall(uid, type) {
@@ -993,7 +1012,7 @@ export class World {
   updateDusty(dt) {
     if (!this.dusty) return;
     // dunkler, staubiger Keller: weniger Umgebungslicht (updateZone: AMB.dusty), flackernde Birne
-    const L = this.roomLights?.[0]; if (L) { const f = Math.sin(this.t * 23) * Math.sin(this.t * 7.3) > 0.82 ? 0.3 : 1; L.intensity *= f; if (this.dustBulb) this.dustBulb.material.emissiveIntensity = 2.5 * f; }
+    const L = this.roomLights?.[0]; if (L) { const f = Math.sin(this.t * 23) * Math.sin(this.t * 7.3) > 0.82 ? 0.3 : 1; L.intensity *= f; if (this.dustBulb) this.dustBulb.material.emissiveIntensity = .82 * f * this.pw; this.room.bulbGlows[0].material.opacity = .46 * f * this.pw; }
     if (this.dustPts?.visible) { const a = this.dustPts.geometry.attributes.position, h = this.def.h; for (let i = 0; i < a.count; i++) { let y = a.getY(i) + Math.sin(this.t * 0.4 + i) * dt * 0.02 - dt * 0.006; if (y < 0.15) y = h - 0.3; a.setY(i, y); a.setX(i, a.getX(i) + Math.cos(this.t * 0.3 + i * 1.7) * dt * 0.01); } a.needsUpdate = true; }
   }
   // Herumliegende Teile im Zimmer (leuchten, bis man sie aufhebt)
@@ -1156,8 +1175,13 @@ export class World {
     const model = objectModel(src), ghost = this.betrieb.makeGhost(model); disposeTree(model);
     this.scene.add(ghost);
     this.vm.setTablet(moveUid ? 'Verschieben: ' + def.name : def.name);
-    this.placing = { type, def, ghost, rot: moveUid ? this.game.findObj(moveUid).rot : template ? template.rot : 0, moveUid, template, valid: false, x: 0, z: 0 };
-    if (moveUid) { const e = this.entries.get(moveUid); if (e) e.group.visible = false; }
+    let rot = src.rot ?? 0;
+    if (!moveUid && type === 'lastwaechter') rot = -Math.round(this.player.yaw / (Math.PI / 2)) & 3;
+    this.placing = { type, def, ghost, rot, moveUid, template, valid: false, x: 0, z: 0 };
+    if (moveUid) {
+      const e = this.entries.get(moveUid); if (e) e.group.visible = false;
+      this.betrieb.updateMarkers();
+    }
     this.gridHelper.visible = true; this.footprint.visible = true;
     this.updateAim();
     this.betrieb.beginPlacement(this.placing);
@@ -1166,7 +1190,10 @@ export class World {
   cancelPlacement() {
     if (!this.placing) return;
     this.scene.remove(this.placing.ghost); disposeTree(this.placing.ghost);
-    if (this.placing.moveUid) { const e = this.entries.get(this.placing.moveUid); if (e) e.group.visible = true; }
+    if (this.placing.moveUid) {
+      const e = this.entries.get(this.placing.moveUid); if (e) e.group.visible = true;
+      this.betrieb.updateMarkers();
+    }
     const old = this.placing; this.placing = null; this.betrieb.endPlacement(old);
     this.gridHelper.visible = false; this.footprint.visible = false;
     this.setPlaceWhy(null);
@@ -1669,17 +1696,21 @@ export class World {
   }
   syncPeople() { syncPeople(this); }
   updatePeople(dt) { updatePeople(this, dt); }
+  personSpace(x, z) {
+    const r = .3;
+    const hit = a => a.x0 < x + r && a.x1 > x - r && a.z0 < z + r && a.z1 > z - r;
+    return x >= r && x <= this.def.w - r && z >= r && z <= this.def.d - r
+      && !this.room.blocked.some(a => !a.walk && hit(a))
+      && !this.room.figureBlocked.some(hit)
+      && !this.game.facObjects(this.facId).some(o => hit(this.rectOf(o)))
+      && !this.game.crateRects?.(this.facId).some(hit);
+  }
   randomFloorPoint() {
     for (let i = 0; i < 30; i++) {
       const x = 0.5 + Math.random() * (this.def.w - 1), z = 0.5 + Math.random() * (this.def.d - 1);
-      const r = { x0: x - 0.3, x1: x + 0.3, z0: z - 0.3, z1: z + 0.3 };
-      const hit = (a) => a.x0 < r.x1 && a.x1 > r.x0 && a.z0 < r.z1 && a.z1 > r.z0;
-      if (this.room.blocked.some(hit)) continue;
-      if (this.game.facObjects(this.facId).some((o) => hit(this.rectOf(o)))) continue;
-      if (this.game.crateRects?.(this.facId).some((c) => hit({ x0: c.x0 - 0.15, x1: c.x1 + 0.15, z0: c.z0 - 0.15, z1: c.z1 + 0.15 }))) continue; // nicht in oder direkt an den Umzugskisten stehen
-      return new THREE.Vector3(x, 0, z);
+      if (this.personSpace(x, z)) return new THREE.Vector3(x, 0, z);
     }
-    return new THREE.Vector3(this.def.w / 2, 0, this.def.d / 2);
+    return null;
   }
   // ---------- Rauch für defekte Geräte ----------
   updateSmoke(dt) {
@@ -1858,10 +1889,11 @@ export class World {
     this.lampBase ||= new Map();
     if (!this.lampMats || this.lampFac !== this.room) { // Lampen-Materialien des Raums (Röhren, Schirme, Glühbirnen) und Geräte-Leuchten
       this.lampFac = this.room; const set = new Set([M.tube(), M.lampShade(), M.ledWhite(), M.ledBlue(), M.ledRed(), M.screen()]);
-      this.room?.root.traverse((o) => { for (const m of [].concat(o.material || [])) if (/^(bareBulb|fairyBulb)$/.test(m.name)) set.add(m); });
+      this.room?.root.traverse((o) => { for (const m of [].concat(o.material || [])) if (/^(bareBulb|fairyBulb|basementBulb)$/.test(m.name)) set.add(m); });
       this.lampMats = [...set];
     }
     for (const m of this.lampMats) { if (!this.lampBase.has(m)) this.lampBase.set(m, m.emissiveIntensity); m.emissiveIntensity = this.lampBase.get(m) * f; }
+    for (const glow of this.room?.bulbGlows || []) glow.material.opacity = .46 * f;
     LOD_U.power.value = f; // Leuchten der zusammengefügten Fern-Stufen
   }
   updateDaylight(frac) {

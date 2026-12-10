@@ -386,13 +386,15 @@ UI_SCENARIOS.push(
         kit(); kit(); const grp = g.stockGroups().find((x) => x.n >= 2); if (!grp) return { err: 'keine zwei Bausätze im Bestand' };
         ui.placeFromStock(grp.e.sid); const rd = (s) => (document.querySelector(s)?.innerText || '').replace(/\s+/g, ' ').trim(), before = { keys: rd('#keys'), hint: rd('#hint') };
         const p = w.placing, fs = p && g.freeSpot('kinder', p.def); if (!p || !fs) return { err: 'kein Platz', before };
-        const n0 = g.facObjects('kinder').length; p.x = fs.x; p.z = fs.z; p.rot = 0; p.valid = true; w.confirmPlacement();
-        return { before, after: { keys: rd('#keys'), hint: rd('#hint') }, placing: !!w.placing, placed: g.facObjects('kinder').length - n0 };
+        const n0 = g.facObjects('kinder').length; p.x = fs.x; p.z = fs.z; p.rot = 0; p.valid = w.canPlace(p.def, p.x, p.z, p.rot); w.confirmPlacement();
+        const next = g.freeSpot('kinder', p.def);
+        return { before, after: { keys: rd('#keys'), hint: rd('#hint') }, placing: !!w.placing, placed: g.facObjects('kinder').length - n0, next: next && w.canPlace(p.def, next.x, next.z, 0) };
       });
-      if (m.err) t.note(`Mehrfach-Aufstellen nicht nachstellbar (${JSON.stringify(m)})`);
+      if (m.err) t.check(false, `Mehrfach-Aufstellen fehlgeschlagen (${m.err})`);
       else {
         t.note('Abkürzung: zweiter Bausatz per Game.stockAdd, Platz per Game.freeSpot statt Zielen.');
         t.check(/Esc\s*Abbrechen/.test(m.before.keys) && /Rechtsklick\/Esc = abbrechen/.test(m.before.hint), `Vor dem ersten Setzen: „Esc Abbrechen“ („${m.before.keys}“ · „${m.before.hint}“)`);
+        t.check(m.next, 'Ein weiterer Stellplatz für das Gehäuse ist frei');
         t.check(m.placed === 1 && m.placing && /Esc\s*Fertig/.test(m.after.keys) && /Rechtsklick\/Esc = fertig/.test(m.after.hint), `Nach dem ersten: noch eins möglich, „Esc Fertig“ („${m.after.keys}“ · „${m.after.hint}“)`);
         await t.press('Escape'); await t.wait(200); await t.advance(50);
         const e = await t.hw(() => ({ placing: !!window.__hw.world.placing, paused: !!window.__hw.ui.paused, keys: (document.getElementById('keys')?.innerText || '').replace(/\s+/g, ' ').trim() }));

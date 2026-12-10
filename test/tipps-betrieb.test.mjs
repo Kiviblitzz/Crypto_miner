@@ -1,15 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { TIPP, TIPP_PRIO, TIPP_THEMEN } from '../src/data/tipps.js';
+import { TIPP, TIPPS, TIPP_PRIO, TIPP_THEMEN } from '../src/data/tipps.js';
 
 const ids = ['kreise', 'schalter', 'kreisvoll', 'einlass', 'staub', 'luefter', 'instabil', 'abschaltung', 'bremse', 'schonfrist', 'ducken', 'tragen'];
 const c = {
   g: { knows: () => false },
   s: { day: 16000, flags: { opsGrace: 16014 }, stats: {} }, did: {},
-  kreise: [{ i: 0, r: 1.2 }, { i: 1, r: 0.4, tripped: true }],
+  kreise: [{ i: 0, name: 'A', r: 1.2 }, { i: 1, name: 'B', r: 0.4, tripped: true }],
   geraete: 3, kreisvoll: 0, einlassMax: 33, staubMax: 0.6,
   stufenZustand: new Set(['fan', 'unstable']), offen: (kind) => kind === 'hot',
-  unten: true, tragbar: true, taste: () => true, has: (aktion) => aktion === 'heat',
+  unten: true, tragbar: true, taste: () => true, has: (aktion) => aktion === 'heat' || aktion === 'company',
+  load: { id: 'werkstatt', kw: 24, cap: 25 }, walletShown: true, lossShown: true,
+  facIn: () => 'In der Werkstatt', bude: 'Meine Bude', num: (v, d) => v.toFixed(d).replace('.', ','),
   k: (aktion) => `<kbd>${aktion}</kbd>`, datum: () => '01.01.2014',
 };
 
@@ -21,7 +23,9 @@ test('Staubtipp erklärt Handarbeit und ganzes Rack je nach Druckluft-Fähigkeit
   }
 });
 
-for (const id of ids) {
+const kurzeTipps = new Set([...ids, 'zahlen', 'anschluss',
+  ...TIPPS.filter(t => t.thema === 'strom' || t.thema === 'betrieb').map(t => t.id)]);
+for (const id of kurzeTipps) {
   test(`Betriebstipp ${id} hat alle Felder und kurze Texte`, () => {
     const t = TIPP[id];
     assert.ok(t, 'Tipp vorhanden');
@@ -30,16 +34,34 @@ for (const id of ids) {
     assert.equal(TIPP_PRIO.filter((key) => key === id).length, 1);
     assert.ok(t.titel);
     assert.ok(Number.isFinite(t.halten) && t.halten > 0);
-    for (const feld of ['text', 'wann', 'kennt', 'hilfe']) assert.equal(typeof t[feld], 'function', feld);
-    for (const feld of ['text', 'hilfe']) {
-      const text = t[feld](c).replace(/<[^>]*>/g, '');
-      assert.ok(text.length > 0 && text.length <= 240, text);
-      assert.ok((text.match(/[.!?](?=\s|$)/g) || []).length <= 3, text);
+    for (const feld of ['text', 'wann']) assert.equal(typeof t[feld], 'function', feld);
+    const satz = new Intl.Segmenter('de', { granularity: 'sentence' });
+    for (const ctx of [c, { ...c, has: () => false, lossShown: false }]) {
+      for (const variante of [t.text, t.hilfe || t.text]) {
+        const text = variante(ctx).replace(/<[^>]*>/g, '');
+        assert.ok(text.length > 0 && text.length <= 160, text);
+        assert.ok([...satz.segment(text)].length <= 2, text);
+      }
     }
     assert.doesNotThrow(() => t.wann({ s: {} }));
-    assert.doesNotThrow(() => t.kennt({ s: {} }));
+    assert.doesNotThrow(() => t.kennt?.({ s: {} }));
   });
 }
+
+test('Stromkreis am Limit warnt nur über 100 % bei eingelegtem Schalter', () => {
+  const [a] = c.kreise;
+  assert.ok(TIPP.kreisvoll.wann(c));
+  assert.equal(TIPP.kreisvoll.halten, 1, 'Warnung bei der ersten passenden Prüfung');
+  assert.ok(!TIPP.kreisvoll.wann({ ...c, kreise: [{ ...a, r: 1 }] }));
+  assert.ok(!TIPP.kreisvoll.wann({ ...c, kreise: [{ ...a, tripped: true }] }));
+  assert.ok(!TIPP.kreisvoll.wann({ ...c, kreisvoll: null }));
+});
+
+test('Hitzestopp steht bei Strom & Hitze und der Schaltertipp nennt den Kreis', () => {
+  assert.equal(TIPP.abschaltung.thema, 'strom');
+  assert.match(TIPP.schalter.text(c), /Schalter B raus/);
+  assert.match(TIPP.anschluss.hilfe(c), /Hauptsicherung raus/);
+});
 
 test('Betriebstipps reagieren auf ihre jeweilige Situation', () => {
   for (const id of ids) assert.ok(TIPP[id].wann({ ...c, did: { braked: 1 }, offen: () => id === 'abschaltung' }), id);

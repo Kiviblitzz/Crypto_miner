@@ -84,7 +84,7 @@ function labels(count, map, width, height, atlas = false) {
   const mat = new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false, toneMapped: false });
   mat.onBeforeCompile = shader => {
     shader.vertexShader = shader.vertexShader.replace('#include <project_vertex>',
-      'vec4 mvPosition = modelViewMatrix * instanceMatrix * vec4(0.,0.,0.,1.); mvPosition.xy += position.xy; gl_Position = projectionMatrix * mvPosition;');
+      'vec4 mvPosition = modelViewMatrix * instanceMatrix * vec4(0.,0.,0.,1.); mvPosition.xy += position.xy * instanceMatrix[0].x; gl_Position = projectionMatrix * mvPosition;');
     if (atlas) shader.vertexShader = shader.vertexShader.replace('#include <uv_vertex>',
       '#include <uv_vertex>\n vMapUv.y = (vMapUv.y + float(' + (count - 1) + ' - gl_InstanceID)) / ' + count.toFixed(1) + ';');
   };
@@ -153,6 +153,7 @@ export class Weltbetrieb {
     }
     this.boxPos = new THREE.Vector3(); this.forward = new THREE.Vector3(); this.up = new THREE.Vector3();
     this.pose = new THREE.Object3D(); this.point = new THREE.Vector3();
+    this.markerMatrix = new THREE.Matrix4(); this.markerPoint = new THREE.Vector3();
     this.sources = []; this.nextSound = this.nextHeat = 0;
     this.arrow = arrowGeometry();
     this.boxGreen = new THREE.MeshBasicMaterial({ color: 0x3ddc84, toneMapped: false });
@@ -293,21 +294,50 @@ export class Weltbetrieb {
   }
   updateMarkers() {
     const w = this.w, p = this.pose, m = this.markers;
+    const devices = new Set(), breakers = [];
+    for (const e of w.game.s.inc) {
+      if (!e.open || e.fac !== w.facId) continue;
+      if (e.kind === 'breaker' && this.boxProp) breakers.push(e);
+      else if (e.uid != null) devices.add(e.uid);
+    }
+    if (this.boxProp && w.game.summary[w.facId]?.mainTrip) breakers.unshift({ ck: null });
     let i = 0;
     p.rotation.set(0, 0, 0); p.scale.setScalar(1);
-    for (const e of w.game.s.inc) {
-      if (!e.open || e.fac !== w.facId || i === 20) continue;
-      const entry = w.entries.get(e.uid);
-      if (e.kind === 'breaker' && this.boxProp) { p.position.copy(this.boxPos); p.position.y += .48; }
-      else if (entry?.group.visible) { p.position.copy(entry.group.position); p.position.y += (entry.group.userData.bbox?.max.y || .5) + .42; }
-      else continue;
-      // Mehrere Meldungen am selben Gerät bleiben einzeln erkennbar.
-      const k = ['breaker','hot','fan','unstable','dust'].indexOf(e.kind);
-      p.position.x += e.kind === 'breaker' ? (e.ck % 4) * .17 : (k - 2) * .16;
-      if (e.kind === 'breaker') p.position.y += Math.floor(e.ck / 4) * .18;
+    for (const e of breakers) {
+      if (i === m.instanceMatrix.count) break;
+      p.position.copy(this.boxPos);
+      if (e.ck == null) p.position.y += .30;
+      else { p.position.x += (e.ck % 4) * .17; p.position.y += .48 + Math.floor(e.ck / 4) * .18; }
+      p.updateMatrix(); m.setMatrixAt(i++, p.matrix);
+    }
+    for (const [uid, entry] of w.entries) {
+      const show = w.mode !== 'title' && !(w.focus && w.focusUid === uid) && entry.group?.visible;
+      const incident = show && devices.has(uid) && i < m.instanceMatrix.count;
+      if (entry.sprite) entry.sprite.visible = !!show && !incident && !!entry.statusVisible;
+      if (!incident) continue;
+      p.position.copy(entry.group.position);
+      p.position.y += (entry.group.userData.bbox?.max.y ?? .5) + .23;
       p.updateMatrix(); m.setMatrixAt(i++, p.matrix);
     }
     m.count = i; m.instanceMatrix.needsUpdate = true;
+  }
+  sizeBadges(cam) {
+    cam.updateMatrixWorld();
+    const point = this.markerPoint, matrix = this.markerMatrix, m = this.markers;
+    const maxHeight = .12 / cam.projectionMatrix.elements[5];
+    for (const { group, sprite } of this.w.entries.values()) {
+      if (!group?.visible || !sprite?.visible) continue;
+      sprite.getWorldPosition(point).applyMatrix4(cam.matrixWorldInverse);
+      sprite.scale.setScalar(Math.min(.2, maxHeight * Math.max(0, -point.z)));
+    }
+    for (let i = 0; i < m.count; i++) {
+      m.getMatrixAt(i, matrix);
+      point.setFromMatrixPosition(matrix).applyMatrix4(cam.matrixWorldInverse);
+      const scale = Math.min(1, maxHeight * Math.max(0, -point.z) / MARKER_SIZE);
+      matrix.elements[0] = matrix.elements[5] = matrix.elements[10] = scale;
+      m.setMatrixAt(i, matrix);
+    }
+    if (m.count) m.instanceMatrix.needsUpdate = true;
   }
   updateHotLights(sm) {
     let n = 0;
@@ -370,6 +400,7 @@ export class Weltbetrieb {
       this.puff.position.y += dt * .34; this.puff.scale.setScalar(.18 + t * .85); this.puff.material.opacity = Math.max(0, .64 - t);
     }
     if (w.heatMode && w.t >= this.nextHeat) this.updateHeat();
+    this.sizeBadges(cam);
     if (this.heat?.visible && this.temps?.count && !w.empire) this.layoutTemps(cam);
   }
   updateHeat() {
@@ -443,7 +474,18 @@ export class Weltbetrieb {
     if (typeof document === 'undefined') return;
     if (!this.heatScale) {
       this.heatScale = document.createElement('div'); this.heatScale.className = 'heat-scale';
-      this.heatScale.append(document.createElement('span'), document.createElement('span'));
+      Object.assign(this.heatScale.style, {
+        left: '50%', right: 'auto', bottom: '26px', transform: 'translateX(-50%)',
+        width: 'min(292px, 30vw)', padding: '9px 12px', fontSize: '15px',
+        lineHeight: '1.2', background: 'rgba(18,20,24,.92)', flexWrap: 'wrap', gap: '5px 12px',
+      });
+      const title = document.createElement('strong');
+      title.textContent = T`Bodentemperatur`;
+      title.style.order = '-2';
+      const bar = document.createElement('div');
+      bar.style.cssText = 'height:8px;border-radius:4px;order:-1';
+      title.style.width = bar.style.width = '100%';
+      this.heatScale.append(title, document.createElement('span'), document.createElement('span'), bar);
       document.body.append(this.heatScale);
     }
     const { min, max } = this.heatRange;
@@ -451,11 +493,12 @@ export class Weltbetrieb {
       this.scaleRange = this.heatRange;
       const span = max - min;
       const half = span > 0 ? 50 * Math.max(4, span) / span : 50;
-      this.heatScale.style.setProperty('--heat-half', `${half}%`);
-      this.heatScale.classList.toggle('isothermal', !span);
+      this.heatScale.lastElementChild.style.background = span
+        ? `linear-gradient(90deg, #2b6cff ${50 - half}%, #ffc53d, #ff3b1f ${50 + half}%)`
+        : '#ffc53d';
     }
-    const [cold, warm] = this.heatScale.children;
-    const lo = T`${num(ambient + min, 1)} °C`, hi = T`${num(ambient + max, 1)} °C`;
+    const [, cold, warm] = this.heatScale.children;
+    const lo = T`Min. ${num(ambient + min, 1)} °C`, hi = T`Max. ${num(ambient + max, 1)} °C`;
     if (cold.textContent !== lo) cold.textContent = lo;
     if (warm.textContent !== hi) warm.textContent = hi;
   }
@@ -503,6 +546,7 @@ export class Weltbetrieb {
       p.position.copy(v.applyMatrix4(cam.matrixWorld));
       p.rotation.set(0, 0, 0); p.scale.setScalar(1); p.updateMatrix();
       this.temps.setMatrixAt(i, p.matrix);
+      bubble(TEMP_W, TEMP_H);
     }
     this.temps.instanceMatrix.needsUpdate = true;
   }
@@ -516,15 +560,18 @@ export class Weltbetrieb {
     const w = this.w; this.cancelHold();
     p.autoHeat = !w.heatMode && w.game.has('heat') && (w.game.s.flags.heatSeen || w.game.s.learn?.done?.heat);
     if (p.autoHeat) w.toggleHeat(true);
-    const depth = p.def.size[1];
     this.placeArrows ||= new THREE.Group();
     if (!this.placeArrows.children.length) {
       for (const color of [0x428cff, 0xff5338]) this.placeArrows.add(new THREE.Mesh(this.arrow, new THREE.MeshBasicMaterial({ color, toneMapped: false })));
       this.root.add(this.placeArrows);
     }
-    this.placeArrows.visible = true;
-    this.placeArrows.children[0].position.z = depth / 2 + .20;
-    this.placeArrows.children[1].position.z = -depth / 2 - .20;
+    const { kind, hydro } = p.def;
+    const items = (p.moveUid ? w.game.findObj(p.moveUid) : p.template)?.items;
+    this.placeArrows.visible = kind === 'rig' || (kind === 'device' && !hydro) || kind === 'cooling'
+      || (kind === 'holder' && !!items?.some(item => !PLACEABLE[item.id]?.hydro));
+    const depth = p.def.size[1] / 2 + .20;
+    this.placeArrows.children[0].position.z = depth;
+    this.placeArrows.children[1].position.z = -depth;
     const circuits = w.game.summary[w.facId]?.circuits || [];
     if (circuits.length > 1) {
       if (!this.zones) {
@@ -565,10 +612,10 @@ export class Weltbetrieb {
     if (p.lastMaterial !== mat) { p.lastMaterial = mat; p.ghost.traverse(m => { if (m.isMesh) m.material = mat; }); }
     this.placeArrows.position.set(p.x, .044, p.z); this.placeArrows.rotation.y = -p.rot * Math.PI / 2;
   }
-  placeHint() {
+  placeHint(base) {
     const p = this.w.placing, info = p?.info;
     const action = p?.carried ? keyLabel('carry') + '/Klick = absetzen' : 'Klick = setzen';
-    const hint = action + ' · ' + keyLabel('rotate') + ' = drehen · Rechtsklick/Esc = abbrechen';
+    const hint = (!p?.carried && base) || action + ' · ' + keyLabel('rotate') + ' = drehen · Rechtsklick/Esc = abbrechen';
     return info ? hint + ' · Kreis ' + info.name + ' · ' + Math.round(100 * info.r) + ' %' : hint;
   }
   endPlacement(p) {

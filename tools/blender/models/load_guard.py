@@ -27,7 +27,15 @@ def _detail(lod, stage):
         cylinder("Kabelverschraubung", (x, -.074, .342), .020, .033, dark, 6)
         if lod < 2:
             cylinder("Überwurfmutter", (x, -.074, .337), .023, .011, "alu", 6)
+    box("Lüftungsgitter hinten", (0, .163, .889), (.270, .012, .150), dark, edge)
+    slats("Gitterlamelle", (0, .171, .889), (.242, .009, .009), "stahl", 6, .020, axis=2)
+    box("Typenschild", (.095, .164, .668), (.115, .009, .068), "alu", edge)
+    box("Kabeleinführung", (-.083, .164, .458), (.155, .025, .078), dark, edge)
+    for x in (-.120, -.046):
+        cylinder("Kabeltülle hinten", (x, .187, .458), .019, .026, "gummi", 10, (0, 1, 0))
     if lod == 0:
+        for z, width in ((.687, .073), (.673, .056), (.659, .079)):
+            box("Aufdruck Typenschild", (.087, .169, z), (width, .001, .004), dark, 0)
         for z in (.515, .978):
             box("Türband", (-.186, -.166, z), (.027, .015, .047), "stahl", .002)
         for x in (-.20, .20):

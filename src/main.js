@@ -4,7 +4,7 @@ import { SaveStore } from './sim/saves.js';
 import { preloadAssets } from './world/assets.js';
 import { World } from './world/world.js';
 import { UI } from './ui/ui.js';
-import { setHold } from './ui/betrieb.js';
+import { setHold, showBrakeAlarm } from './ui/betrieb.js';
 import { CHAPTERS, DIFFICULTY } from './data/world.js';
 import { ACHIEVEMENTS } from './data/achievements.js';
 import { PLACEABLE } from './data/hardware.js';
@@ -219,10 +219,19 @@ window.addEventListener('keydown', (e) => { if (!keyIs('phone', e) || ui.mg || t
 document.addEventListener('change', (e) => { const t = e.target; if (t?.matches?.('select, input[type=range], input[type=checkbox], input[type=radio]') && !t.closest('#settings')) t.blur(); }, true);
 
 // Spielschleife
+let brakeSave;
+const lastBrake = new Map();
 game.on('incident', (e) => {
   const s = game.s;
   world.betrieb.incident(e);
-  if (s.speed > 3 && !s.flags.noBrake && e.fac === s.current && game.incidentNeedsHand(e)) ui.setSpeed(3);
+  if (s.speed <= 3 || s.flags.noBrake || e.fac !== s.current || !game.incidentNeedsHand(e)) return;
+  if (brakeSave !== s) { brakeSave = s; lastBrake.clear(); }
+  const hour = e.day * 24 + e.hour;
+  for (const [key, since] of lastBrake) if (hour - since >= 6) lastBrake.delete(key);
+  const key = e.uid == null ? `${e.kind}:${e.fac}:${e.ck}` : `${e.kind}:${e.uid}`;
+  if (lastBrake.has(key) || !showBrakeAlarm(ui, e)) return;
+  lastBrake.set(key, hour);
+  ui.setSpeed(3);
 });
 game.on('incidentDone', () => world.betrieb.updateMarkers());
 let last = performance.now();

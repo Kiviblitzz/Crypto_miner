@@ -28,8 +28,11 @@ const GROUPS = { robo: { ids: ['robo_usb', 'robo_steck', 'robo_loet'], name: 'Ro
 const GROUP_OF = Object.fromEntries(Object.entries(GROUPS).flatMap(([g, G]) => G.ids.map((id) => [id, g])));
 const SYM = { start: '⭐', bauen: '🔧', riser: '🔌', cpustart: '🖥️', gpuminer: '🎮', windows: '🪟', linux: '🐧', image: '💾', fpga: '🧩', asic: '⛏️', firmware: '📟', fernwartung: '📡', skript: '📜', takt: '⏱️', biosmod: '🧬', autotuning: '🎛️', luefter: '🌀', asictakt: '⚙️', wasser: '💧', immersion: '🛢️', lastman: '⚡', abwaerme: '♨️', wartung: '🧹', loeten: '🔥', stecken: '🔍', hashboard: '💠', psumod: '🔋', boerse: '💱', limit: '📈', cold: '🧊', robo: '🤖' };
 Object.assign(SYM, { pool: '🎲', vermieten: '☁️', dual: '🔀', heizung: '🏠' }); // Fähigkeiten „Geräte“ (src/ui/geraete.js)
-Object.assign(SYM, { druckluft: '💨', lueftertausch: '🪛', lastwaechter: '🔌', kaltgang: '🚪', robo_putzt: '🧽', robo_schalter: '🎚️' });
-Object.assign(SYM, { lager: '📦', vorbestellen: '📅', gebraucht: '♻️', serie: '📋', fpgakit: '🪛' }); // Fähigkeiten „Einkauf“ (src/ui/einkauf.js)
+Object.assign(SYM, { abluft: '🌬️', elektrik: '🛠️', tarif: '🧾', sensoren: '🌡️', hydro: '🚰' });
+Object.assign(SYM, { druckluft: '💨', lueftertausch: '🪛', lastwaechter: '🛡️', kaltgang: '🚪', robo_putzt: '🧽', robo_schalter: '🎚️' });
+Object.assign(SYM, { lager: '📦', vorbestellen: '📅', gebraucht: '♻️', serie: '📋', fpgakit: '🧰' }); // Fähigkeiten „Einkauf“ (src/ui/einkauf.js)
+Object.assign(SYM, { robo_usb: '💽', robo_steck: '🦾', robo_loet: '🔩' }); // auf der Karte je Stufe
+export const skSymbol = (id) => SYM[id] || '•';
 const ORDER = { robo_usb: '2015-09-01', robo_steck: '2016-06-01', robo_loet: '2017-03-01', windows: '2010-11-01', wartung: '2010-10-20', loeten: '2010-11-15', stecken: '2011-03-01', gpuminer: '2010-10-25', boerse: '2010-11-01' }; // nur die Reihenfolge am Ast (nicht sichtbar)
 const ICON = {
   check: '<path d="M5 12.5l4.2 4.2L19 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>',
@@ -92,15 +95,15 @@ export function skillsMenu(ui, sel = undefined) {
   const L = (LAYOUT ||= layout());
   const v = (ui.skView ||= { k: 1, tx: null, ty: 0, tip: null, pin: false });
   v.tip = null; v.pin = false; v.userPin = false; v.just = null; v.reveal = sel ? GROUP_OF[sel] || sel : null; v.seen = null;
-  const body = h(`<div class="skt"><div class="skt-head"></div><div class="skt-view" tabindex="0"><div class="skt-tip hidden" role="dialog"></div><div class="skt-foot">Ziehen = verschieben · Rad oder zwei Finger = zoomen · Symbol ${ui.w?.touchMode ? 'antippen' : 'anklicken'} = Details</div></div></div>`);
+  const body = h(`<div class="skt" style="position:relative"><div class="skt-head"></div><div class="skt-view" tabindex="0"><div class="skt-foot">Ziehen = verschieben · Rad oder zwei Finger = zoomen · Symbol ${ui.w?.touchMode ? 'antippen' : 'anklicken'} = Details</div></div><div class="skt-tip hidden" role="dialog" style="flex:none;max-height:45%;overflow:auto"></div></div>`);
   ui.openModal(body, 'skt-card', 'skills');
-  const view = body.querySelector('.skt-view');
+  const view = body.querySelector('.skt-view'), tip = body.querySelector('.skt-tip'), foot = view.querySelector('.skt-foot');
   const svg = sv('svg', { class: 'skt-svg', width: '100%', height: '100%' }), root = sv('g'); svg.append(root); view.prepend(svg);
   const vw = () => view.clientWidth || 900, vh = () => view.clientHeight || 500;
   const clamp = () => { const k = v.k; v.tx = Math.min(vw() / 2 - L.minX * k, Math.max(vw() / 2 - L.maxX * k, v.tx)); v.ty = Math.min(vh() / 2 - L.minY * k, Math.max(vh() / 2 - L.maxY * k, v.ty)); };
-  const apply = () => { clamp(); root.setAttribute('transform', `translate(${v.tx.toFixed(1)},${v.ty.toFixed(1)}) scale(${v.k.toFixed(3)})`); placeTip(ui); };
+  const apply = (mitKarte = true) => { clamp(); root.setAttribute('transform', `translate(${v.tx.toFixed(1)},${v.ty.toFixed(1)}) scale(${v.k.toFixed(3)})`); if (mitKarte) placeTip(ui); };
   const zoomAt = (px, py, f) => { const k1 = Math.max(0.35, Math.min(2.2, v.k * f)); v.tx = px - ((px - v.tx) * k1) / v.k; v.ty = py - ((py - v.ty) * k1) / v.k; v.k = k1; apply(); };
-  ui.skTree = { body, root, view, apply, L };
+  ui.skTree = { body, root, view, tip, foot, apply, L };
   renderHead(ui); drawTree(ui);
   // Beim Öffnen: auf den gezeigten, sonst einen lernbaren, sonst den zuletzt gelernten Knoten zentrieren
   const F = v.fog, known = g.s.sk?.known || {};
@@ -114,7 +117,7 @@ export function skillsMenu(ui, sel = undefined) {
   if (L.N[v.reveal]) showTip(ui, v.reveal, true);
   // Ziehen, Pinch, Rad, Tippen (Maus, Touch, Stift); Hover zeigt den Tooltip nur mit der Maus
   const pts = new Map(); let moved = 0, pinch = null;
-  view.addEventListener('pointerdown', (e) => { if (e.target.closest('.skt-tip')) return; view.setPointerCapture?.(e.pointerId); pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); moved = 0; if (pts.size === 2) { const [a, b] = [...pts.values()]; pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), k: v.k }; } });
+  view.addEventListener('pointerdown', (e) => { view.setPointerCapture?.(e.pointerId); pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); moved = 0; if (pts.size === 2) { const [a, b] = [...pts.values()]; pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), k: v.k }; } });
   view.addEventListener('pointermove', (e) => {
     const p = pts.get(e.pointerId); if (!p) return; const dx = e.clientX - p.x, dy = e.clientY - p.y; p.x = e.clientX; p.y = e.clientY; moved += Math.abs(dx) + Math.abs(dy);
     if (pts.size === 1) { v.tx += dx; v.ty += dy; apply(); }
@@ -125,9 +128,11 @@ export function skillsMenu(ui, sel = undefined) {
     const el = document.elementFromPoint(e.clientX, e.clientY)?.closest?.('[data-sk]'); if (el) { v.just = null; showTip(ui, el.dataset.sk, true); v.userPin = true; ui.audio?.click?.(); } else hideTip(ui, true); // erneut antippen: Stufen-Knoten zeigt die nächste Stufe
   };
   view.addEventListener('pointerup', up); view.addEventListener('pointercancel', (e) => { pts.delete(e.pointerId); pinch = null; });
-  view.addEventListener('wheel', (e) => { if (e.target.closest('.skt-tip')) return; e.preventDefault(); const r = view.getBoundingClientRect(); zoomAt(e.clientX - r.left, e.clientY - r.top, e.deltaY < 0 ? 1.12 : 1 / 1.12); }, { passive: false });
-  view.addEventListener('keydown', (e) => { if (e.target.closest?.('.skt-tip')) return; const st = { ArrowLeft: [60, 0], ArrowRight: [-60, 0], ArrowUp: [0, 60], ArrowDown: [0, -60] }[e.key]; if (st) { v.tx += st[0]; v.ty += st[1]; apply(); e.preventDefault(); } if (e.key === '+' || e.key === '-') zoomAt(vw() / 2, vh() / 2, e.key === '+' ? 1.15 : 1 / 1.15); const n = e.target.closest?.('[data-sk]'); if (n && (e.key === 'Enter' || e.key === ' ')) { v.just = null; showTip(ui, n.dataset.sk, true); e.preventDefault(); } });
-  const tipEl = view.querySelector('.skt-tip'); tipEl.addEventListener('pointerenter', () => clearTimeout(v.hideT)); tipEl.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') hideTip(ui); });
+  view.addEventListener('wheel', (e) => { e.preventDefault(); const r = view.getBoundingClientRect(); zoomAt(e.clientX - r.left, e.clientY - r.top, e.deltaY < 0 ? 1.12 : 1 / 1.12); }, { passive: false });
+  view.addEventListener('keydown', (e) => { const st = { ArrowLeft: [60, 0], ArrowRight: [-60, 0], ArrowUp: [0, 60], ArrowDown: [0, -60] }[e.key]; if (st) { v.tx += st[0]; v.ty += st[1]; apply(); e.preventDefault(); } if (e.key === '+' || e.key === '-') zoomAt(vw() / 2, vh() / 2, e.key === '+' ? 1.15 : 1 / 1.15); const n = e.target.closest?.('[data-sk]'); if (n && (e.key === 'Enter' || e.key === ' ')) { v.just = null; v.userPin = true; showTip(ui, n.dataset.sk, true); e.preventDefault(); } });
+  tip.addEventListener('pointerenter', () => clearTimeout(v.hideT)); tip.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') hideTip(ui); });
+  const resize = new ResizeObserver(() => { if (!body.isConnected) resize.disconnect(); else apply(); });
+  resize.observe(body);
 }
 // Tooltip: Esc schließt zuerst ihn (main.js über ui.escLocal)
 // Esc schließt zuerst nur eine selbst angeklickte Detailkarte. Hover-Tooltip (die Maus liegt zufällig auf einem Knoten) und die beim Öffnen
@@ -168,7 +173,7 @@ function drawTree(ui) {
     const inner = sv('g', { class: 'skn-in' }); grp.append(inner);
     if (st === 'open') inner.append(sv('circle', { r: R + 6, fill: 'none', stroke: col, 'stroke-width': 2, class: 'skn-pulse' }));
     inner.append(sv('circle', { r: R, class: 'skn-c', fill: n.id === 'start' ? 'url(#skstart)' : st === 'known' ? col : '#121722', 'fill-opacity': st === 'known' ? 0.3 : 1, stroke: st === 'known' || st === 'open' ? col : '#353c49', 'stroke-width': st === 'open' ? 2.6 : 2 }));
-    const t = sv('text', { class: 'skn-sym', 'text-anchor': 'middle', 'dominant-baseline': 'central', y: 1, 'font-size': n.id === 'start' ? 26 : 22 }); t.textContent = SYM[n.id] || '•'; inner.append(t);
+    const t = sv('text', { class: 'skn-sym', 'text-anchor': 'middle', 'dominant-baseline': 'central', y: 1, 'font-size': n.id === 'start' ? 26 : 22 }); t.textContent = skSymbol(n.id); inner.append(t);
     if (n.group) { const tt = sv('text', { class: 'skn-stage', 'text-anchor': 'middle', y: R + 15 }); tt.textContent = `${S.n}/${S.of}`; inner.append(tt); }
     if (n.id === 'start') { const tt = sv('text', { class: 'skn-stage', 'text-anchor': 'middle', y: R + 16 }); tt.textContent = 'Start'; inner.append(tt); }
     if (newK.includes(n.id)) { grp.classList.add('pop'); grp.append(sv('circle', { r: R, fill: 'none', stroke: col, 'stroke-width': 3, class: 'skn-burst' })); }
@@ -185,24 +190,29 @@ function drawTree(ui) {
 // Tooltip (Paket 18, ganz kurz): Name, ein Satz, was man danach tun kann, ein Knopf
 function showTip(ui, id, pin = false) {
   const g = ui.g, s = g.s, v = ui.skView, T = ui.skTree, n = T?.L.N[id]; if (!n) return;
-  const el = T.view.querySelector('.skt-tip'); clearTimeout(v.hideT); v.tip = id; v.pin = pin || (v.pin && v.tip === id);
+  const el = T.tip, neu = v.tip !== id, fixiert = pin && (neu || !v.pin);
+  clearTimeout(v.hideT); clearTimeout(v.showT); v.pin = pin || (v.pin && !neu); v.tip = id;
   for (const x of T.root.querySelectorAll('.skn')) x.classList.toggle('sel', x.dataset.sk === id);
-  if (id === 'start') { el.innerHTML = '<div class="tp-h"><span class="tp-sym">⭐</span><b>Start</b></div><p>Dein erster PC in der Einzimmerwohnung. Was du lernst, deckt den Baum auf.</p>'; el.classList.remove('hidden'); placeTip(ui); return; }
+  if (id === 'start') { el.innerHTML = '<div class="tp-h"><span class="tp-sym">⭐</span><b>Start</b></div><p>Dein erster PC in der Einzimmerwohnung. Was du lernst, deckt den Baum auf.</p>'; el.classList.remove('hidden'); placeTip(ui, fixiert); return; }
   const S = v.fog?.S[id] || nodeState(g, n), G = n.group ? GROUPS[id] : null, jl = G && v.just?.node === id && g.knows(v.just.sk) ? v.just.sk : null; // Stufe gerade gekauft: erst „Gelernt“, die nächste erst nach erneutem Antippen (kein Doppelklick-Kauf)
   const k = SKILL[jl || S.cur], col = CAT_COLOR[n.cat];
   const name = G ? `${G.name} · Stufe ${jl ? G.ids.indexOf(jl) + 1 : S.st === 'known' && !S.part ? S.of : Math.min(S.n + 1, S.of)}/${S.of}` : k.name;
-  el.innerHTML = `<div class="tp-h" style="--c:${col}"><span class="tp-sym">${SYM[id] || '•'}</span><b>${esc(name)}</b><button class="tp-x" title="Schließen (Esc)">✕</button></div><p>${esc(k.can)}</p><div class="tp-act"></div>`;
+  el.innerHTML = `<div class="tp-h" style="--c:${col}"><span class="tp-sym">${skSymbol(k.id)}</span><b>${esc(name)}</b><button class="tp-x" title="Schließen (Esc)">✕</button></div><p>${esc(k.can)}</p><div class="tp-act"></div>`;
   el.querySelector('.tp-x').onclick = () => hideTip(ui, true);
   const act = el.querySelector('.tp-act');
   if (jl || (S.st === 'known' && !S.part)) { act.append(h('<span class="tp-done">✓ Gelernt</span>')); if (k.where && whereOk(ui, k)) { const b = h('<button class="btn small tp-where">Zeig mir wo</button>'); b.onclick = () => showWhere(ui, k); act.append(b); const wait = 500 - (performance.now() - (v.just?.at || 0)); if (wait > 0) { b.disabled = true; setTimeout(() => { b.disabled = false; }, wait); } } } // gerade gekauft: der zweite Klick eines Doppelklicks trifft hier nichts
   else if (S.st === 'auto') act.append(h('<span class="tp-done dim">Kommt von selbst, sobald du es brauchst</span>'));
   else {
-    const w = g.skillWays(S.cur)[0], st0 = g.skillState(S.cur), need = st0.st === 'soon' && /^braucht /.test(st0.why || '') ? `Erst ${st0.why.replace(/^braucht /, '')} lernen` : '';
-    const b = h(`<button class="btn primary tp-buy" ${w?.ok ? '' : 'disabled'}>${esc(need || w?.label || 'Freischalten')}</button>`); act.append(b);
-    const why = w && !w.ok && !need ? (st0.st === 'open' ? w.why : lockWhy(g, S.cur)) : ''; if (why) act.append(h(`<small class="tp-why">${esc(why)}</small>`)); // gesperrt: immer mit Grund
+    const w = g.skillWays(S.cur)[0], st0 = g.skillState(S.cur), need = st0.st === 'soon' && /^braucht /.test(st0.why || '') ? st0.why.slice(8) : '';
+    if (need) {
+      act.append(h(`<small class="tp-why">Erst „${esc(need)}“ lernen.</small>`));
+      el.classList.remove('hidden'); placeTip(ui, fixiert); return;
+    }
+    const b = h(`<button class="btn primary tp-buy" ${w?.ok ? '' : 'disabled'}>${esc(w?.label || 'Freischalten')}</button>`); act.append(b);
+    const why = w && !w.ok ? (st0.st === 'open' ? w.why : lockWhy(g, S.cur)) : ''; if (why) act.append(h(`<small class="tp-why">${esc(why)}</small>`)); // gesperrt: immer mit Grund
     b.onclick = (e) => { e.stopPropagation(); const sk = S.cur, r = g.startLearn(sk); if (r) { ui.toast(esc(r), 'bad', 3000); return; } v.just = { node: G ? id : null, sk, at: performance.now() }; ui.toast(`<b>Gelernt:</b> ${esc(k.name)}`, 'good', 3000); skRefresh(ui); ui.dock?.(); };
   }
-  el.classList.remove('hidden'); placeTip(ui);
+  el.classList.remove('hidden'); placeTip(ui, fixiert);
 }
 // Grund für einen gesperrten Knopf: Datum/Standort und fehlende Vorgänger zusammen („ab Januar 2017 · braucht Löten“)
 function lockWhy(g, id) {
@@ -213,16 +223,54 @@ function lockWhy(g, id) {
 }
 function hideTip(ui, now = false) {
   const v = ui.skView, T = ui.skTree; if (!T || !v) return; clearTimeout(v.hideT);
-  const go = () => { if (!ui.skTree) return; v.tip = null; v.pin = false; v.userPin = false; v.just = null; T.view.querySelector('.skt-tip')?.classList.add('hidden'); T.root.querySelectorAll('.skn.sel').forEach((x) => x.classList.remove('sel')); };
+  const go = () => { if (ui.skTree !== T) return; v.tip = null; v.pin = false; v.userPin = false; v.just = null; T.tip.classList.add('hidden'); T.root.querySelectorAll('.skn.sel').forEach((x) => x.classList.remove('sel')); };
   if (now) go(); else if (!v.pin) v.hideT = setTimeout(go, 260);
 }
-// Tooltip neben den Knoten (rechts, sonst links), in der Ansicht gehalten; schmal (Handy): unten angedockt
-function placeTip(ui) {
-  const v = ui.skView, T = ui.skTree; if (!v?.tip || !T) return; const el = T.view.querySelector('.skt-tip'), n = T.L.N[v.tip]; if (!n || el.classList.contains('hidden')) return;
-  const W = T.view.clientWidth, H = T.view.clientHeight; if (W < 600) { el.style.left = el.style.top = ''; el.classList.add('dock'); return; } el.classList.remove('dock');
-  const x = v.tx + n.x * v.k, y = v.ty + n.y * v.k, w = el.offsetWidth || 280, hh = el.offsetHeight || 140, off = (NR + 14) * v.k;
-  const left = x + off + w < W - 8 ? x + off : Math.max(8, x - off - w), top = Math.max(8, Math.min(H - hh - 8, y - hh / 2));
-  el.style.left = `${Math.round(left)}px`; el.style.top = `${Math.round(top)}px`;
+// Karte zuerst an die nächste freie Seite setzen. Bei wenig Platz bekommt sie eine eigene Zeile.
+function placeTip(ui, fixiert = false) {
+  const v = ui.skView, T = ui.skTree; if (!v?.tip || !T || T.tip.classList.contains('hidden')) return;
+  const { body, view, foot, tip: el, L: { N } } = T, n = N[v.tip];
+  const fuss = foot.offsetHeight ? foot.offsetHeight + 8 : 0;
+  const W = view.clientWidth, H = body.clientHeight - view.offsetTop - fuss;
+  const w = el.offsetWidth, h = el.offsetHeight, pad = 8;
+  const nahe = [n.id, ...n.par, ...n.kids].filter((id) => v.fog.vis.has(id)).map((id) => N[id]);
+  const radius = NR + 13, unten = (m) => m.id === 'start' || m.group ? 54 : radius;
+  const insBild = (hoch) => {
+    const l = Math.min(...nahe.map((m) => m.x)) - radius, r = Math.max(...nahe.map((m) => m.x)) + radius;
+    const t = Math.min(...nahe.map((m) => m.y)) - radius, b = Math.max(...nahe.map((m) => m.y + unten(m)));
+    v.k = Math.max(0.1, Math.min(v.k, (W - 2 * pad) / (r - l), (hoch - 2 * pad) / (b - t)));
+    v.tx = Math.max(pad - l * v.k, Math.min(W - pad - r * v.k, v.tx));
+    v.ty = Math.max(pad - t * v.k, Math.min(hoch - pad - b * v.k, v.ty));
+    T.apply(false);
+  };
+  if (fixiert) insBild(view.clientHeight - fuss);
+  const x = v.tx + n.x * v.k, y = v.ty + n.y * v.k;
+  const rect = (m) => ({
+    l: v.tx + (m.x - radius) * v.k, r: v.tx + (m.x + radius) * v.k,
+    t: v.ty + (m.y - radius) * v.k, b: v.ty + (m.y + unten(m)) * v.k,
+  });
+  const frei = (box, a, b) => box.r <= a || box.l >= a + w || box.b <= b || box.t >= b + h;
+  const alle = [...v.fog.vis].map((id) => rect(N[id]));
+  const nachbarn = nahe.map(rect);
+  const at = (z, end) => Math.round(Math.max(pad, Math.min(end - pad, z)));
+  const xs = new Set([x - w / 2, pad, W - w - pad, ...nachbarn.flatMap((b) => [b.l - w - pad, b.r + pad])].map((a) => at(a, W - w)));
+  const ys = new Set([y - h / 2, pad, H - h - pad, ...nachbarn.flatMap((b) => [b.t - h - pad, b.b + pad])].map((b) => at(b, H - h)));
+  let platz = null;
+  if (W >= w + 2 * pad && H >= h + 2 * pad) {
+    for (const a of xs) for (const b of ys) {
+      if (!alle.every((box) => frei(box, a, b))) continue;
+      const abstand = Math.hypot(Math.max(a - x, x - a - w, 0), Math.max(b - y, y - b - h, 0));
+      if (!platz || abstand < platz.abstand) platz = { a, b, abstand };
+    }
+  }
+  if (platz) {
+    el.style.position = '';
+    el.style.left = `${platz.a}px`; el.style.top = `${view.offsetTop + platz.b}px`;
+  } else {
+    const wechselt = el.style.position !== 'static';
+    el.style.position = 'static';
+    if (wechselt) insBild(view.clientHeight - fuss);
+  }
 }
 
 // „Zeig mir wo“: Baum zu, dann das passende Fenster (nie zwei übereinander). Inspektor: gleich zum passenden Abschnitt („Inspektor → Wartung“) scrollen und kurz aufleuchten
