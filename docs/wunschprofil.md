@@ -173,3 +173,8 @@ Zitate sind wörtlich (Tippfehler bleiben stehen), damit der Ton erhalten bleibt
 - **Vertreter, Baum:** Der Tooltip bekommt eine zweite Zeile „Wo: …“. Zwei neue Knoten (Feilschen, Limit-Kauf). Weitere Betriebs-Knoten erst, wenn es dafür neue Handgriffe gibt: „Noch nicht gebaute Fähigkeiten erscheinen nicht im Baum“.
 - **Vertreter, Börse:** Bleibt „Ganz simpel“. Dazu nur Limit-Kauf als Knoten, erst nach Deniz' Nachricht zum Kaufen. Kein Kurs-Wecker: Die Limit-Order erledigt dasselbe mit weniger Knöpfen.
 - **Vertreter, verworfen:** „Lindqvist braucht 5 Rigs“ (er ist Großhändler und verkauft selbst Miner, das wäre ein Logikfehler).
+
+## Paket 27 – Wirklich alles, auch Oberfläche, Chats und Grafik (10.12.2026, 23:15 Uhr)
+- **Wörtlich:** „es soll alles komplett überarbeitet werden, also auch so wie man mit leuten schreibt, die ganze ansicht etc und mit look updaten meinte ich du sollst alle graphiken nochmal anpassen“
+- **Damit beantwortet:** die offene Frage „Umfang“ aus Paket 26. Es wird nicht nur dazugebaut: Auch die ganze Oberfläche (alle Fenster, HUD), die Art, wie man mit Leuten schreibt (Nachrichten/Chats), und alle Grafiken werden neu angepasst.
+- **Deutung des Planers (nicht sein Wort):** „Grafiken“ meint beides, die 3D-Welt (Licht, Material, Modelle) und die Bilder der Oberfläche (Symbole, Fensterrahmen, Karten). Die Grundregeln und wörtlichen Einzel-Wünsche (echte Kurse, keine Prozent-Boni, kurze Texte, Esc-Regel, Ausblenden statt Ausgrauen) gelten weiter.
