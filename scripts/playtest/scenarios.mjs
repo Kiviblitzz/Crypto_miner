@@ -44,6 +44,7 @@ import { SCENARIOS_PROGRESSION } from './scenarios-progression.mjs';
 import { SCENARIOS_SKALA } from './scenarios-skala.mjs';
 import { SCENARIOS_EINKAUF } from './scenarios-einkauf.mjs'; // Lager, Vorbestellen, Gebrauchtmarkt, Serienbau, FPGA-Bausatz
 import { SCENARIOS_PRUEFER6B } from './scenarios-pruefer6b.mjs'; // Funde des Code-Prüfers nach Runde 6b
+import { SCENARIOS_NACHT } from './scenarios-nacht.mjs';
 
 const words = (s) => (s || '').split(/\s+/).filter(Boolean).length;
 // sichtbar: nicht .hidden, hat eine Fläche, nicht unsichtbar gestellt (offsetParent taugt nicht: bei position: fixed immer null)
@@ -462,4 +463,5 @@ export const SCENARIOS = [
   ...SCENARIOS_SKALA,
   ...SCENARIOS_EINKAUF,
   ...SCENARIOS_PRUEFER6B,
+  ...SCENARIOS_NACHT,
 ];
