@@ -58,7 +58,7 @@ Sind alle Zellen perfekt durchmischt, ergibt das Modell genau die alte Formel `�
 
 **Geräte.** Jedes laufende Gerät saugt vorn an und bläst hinten aus. Vorn ist die Seite, in die das Gerät zeigt (`rot`). Die Abwärme landet in der Zelle hinter dem Gerät und wird von dort zwei Zellen weitergeschoben (gerichteter Leitwert, abklingend). Wände und Geräte blockieren.
 
-**Ansaugtemperatur.** `tIn = Umgebung + ΔT der Zelle vor dem Gerät`. Dazu kommt der Staub: `tDev = tIn + 6 K × Staub²`.
+**Ansaugtemperatur.** Das Wärmefeld mischt fünf Teile Raum-Mittel und einen Teil lokalen Rasterwert. So bleibt der Einlass auch in einer Raumecke an die gesamte Abwärme gekoppelt. `tIn = Umgebung + ΔT der Zelle vor dem Gerät`. Dazu kommt der Staub: `tDev = tIn + 6 K × Staub²`.
 
 **Folgen je Gerät** (bisher je Standort):
 - Drosselung ab 38 °C: `max(0,35, 1 − 0,05 × (tDev − 38))`.

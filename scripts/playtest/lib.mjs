@@ -50,7 +50,8 @@ export function launch(chromium, { headed = false } = {}) {
   return chromium.launch({
     headless: !(headed || ECHT),
     executablePath: process.env.PLAYTEST_CHROMIUM || undefined,
-    args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--autoplay-policy=no-user-gesture-required'],
+    // PLAYTEST_GPU=1: echte Grafikkarte (Windows/D3D11) statt Software-Rendering – für Bildrate und Screenshots auf „high“
+    args: process.env.PLAYTEST_GPU === '1' ? ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required'] : ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--autoplay-policy=no-user-gesture-required'],
   });
 }
 // Mausfang wie im echten Chrome nachgebildet (headless gibt es keinen echten): sonst laufen alle Esc-Prüfungen in einer Welt,

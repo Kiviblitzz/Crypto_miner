@@ -4,12 +4,53 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
-import { M, mat } from './materials.js';
+import { M, mat, libMaterial } from './materials.js';
 import { PLACEABLE, PART } from '../data/hardware.js';
 import { stromModel } from './models_strom.js'; // Fensterabluft und Trockenkühler (Fähigkeiten Nr. 8 und 39)
+import { assetScene, hasAsset, setMaterialResolver } from './assets.js';
+import { assetFor, RIG_MOUNTS, RACK_SCALE } from './modelmap.js';
 
 // Detailstufe beim Bauen (lo = Fernansicht: einfache Quader, keine Schrauben)
 export const Q = { lo: false, mid: false };
+setMaterialResolver(libMaterial);
+
+function fitsFootprint(bounds, [w, d], eps = .00001) {
+  const { min, max } = bounds;
+  return !bounds.isEmpty() && min.x >= -w / 2 - eps && max.x <= w / 2 + eps
+    && min.z >= -d / 2 - eps && max.z <= d / 2 + eps;
+}
+
+export function glbModel(kind, type, look) {
+  const name = assetFor(kind, type, look);
+  if (!name || !hasAsset(name)) return null;
+  const root = assetScene(name, { lod: Q.lo ? 2 : Q.mid ? 1 : 0 });
+  if (!root) return null;
+  const size = PLACEABLE[type]?.size ?? (kind === 'device' ? [.5, .5] : null);
+  if (size) {
+    const bounds = new THREE.Box3().setFromObject(root, true);
+    // Beim GLB-Export können Kanten um Bruchteile eines Millimeters verrutschen.
+    if (!fitsFootprint(bounds, size, .0005)) return null;
+    if (!fitsFootprint(bounds, size)) {
+      const { min, max } = bounds;
+      root.scale.setScalar(Math.min(size[0] / (2 * Math.max(-min.x, max.x)), size[1] / (2 * Math.max(-min.z, max.z))));
+    }
+  }
+  root.userData.asset = name;
+  const status = ['rig', 'device', 'holder', 'cooling'].includes(kind);
+  root.traverse(node => {
+    if (!node.isMesh) return;
+    if (node.userData.led) {
+      if (node.name === 'led_bulb') node.material = M.ledWhite();
+      else if (status && node.name !== 'led_err' && node.material !== M.ledAmber()) node.material = M.ledGreen();
+    }
+    // Auch ein Originalmaterial aus dem Lader hängt an mehreren Klonen.
+    for (const material of [].concat(node.material)) material.userData.shared = true;
+    node.castShadow = !Q.mid && !Q.lo && !node.material.transparent;
+    node.receiveShadow = true;
+  });
+  return root;
+}
+
 const gcache = new Map();
 const cached = (k, fn) => { const key = k + (Q.lo ? '|lo' : Q.mid ? '|mid' : ''); let g = gcache.get(key); if (!g) { g = fn(); g.userData.shared = true; gcache.set(key, g); } return g; }; // shared: beim Aufräumen nicht freigeben
 const V3 = (a) => new THREE.Vector3(a[0], a[1], a[2]);
@@ -321,9 +362,91 @@ function riser(root, x, y, z, gx, gy, gz) {
   box(root, 0.026, 0.008, 0.006, M.black(), x, y + 0.003, z + 0.007);
   tube(root, [[x - 0.006, y + 0.008, z], [x - 0.01, y + 0.05, z + 0.02], [gx, (y + gy) / 2, gz - 0.03], [gx, gy - 0.03, gz]], 0.0025, M.cableBlue(), 16, 5);
 }
+function glbGpu(look) {
+  const part = glbModel('part', 'gpu', look);
+  if (part && look) {
+    const cover = M.black(), accent = look.brand === 'crimson' ? M.crimson() : M.verdant();
+    part.traverse(node => { if (node.isMesh && node.material === cover) node.material = accent; });
+  }
+  return part;
+}
+
+function glbRig(type, parts, gpus, only) {
+  const rules = RIG_MOUNTS[type];
+  if (!rules || gpus.length > rules.gpuSlots) return null;
+  const frame = glbModel('rig', type);
+  if (!frame) return null;
+  // Die Nahkamera für den Einbau steht rechts. Die GLB-Front bleibt bei +Z.
+  if (type === 'tower') frame.scale.x *= -1;
+  const getSlot = name => frame.getObjectByName('slot_' + name);
+  if (type !== 'tower' && !only) {
+    const rail = getSlot('gpu0');
+    if (!rail) return null;
+    box(frame, .013, .008, .004, M.ledGreen(), rail.position.x - .028, rail.position.y - .021, rail.position.z + .017);
+  }
+  const partsToMount = [];
+  const mount = (kind, slot, look) => {
+    if (!slot) return false;
+    const part = kind === 'gpu' ? glbGpu(look) : glbModel('part', kind);
+    if (!part) return false;
+    const rule = rules[kind];
+    if (rule?.rotation) part.rotation.set(...rule.rotation, 'YXZ');
+    if (rule?.position) part.position.set(...rule.position);
+    // Bei stehenden Karten sitzt das Slotblech an derselben Schiene.
+    if (type !== 'tower' && part.userData.asset === 'gpu_triple') part.position.z -= .015;
+    slot.userData.mount = true;
+    slot.add(part);
+    partsToMount.push({ kind, part });
+    return true;
+  };
+
+  // Platinen und Netzteil der Milchkisten-Vorschau sind mit dem Gehäuse exportiert.
+  const integrated = type === 'crate'
+    ? ['pcb_gruen', 'pcb_schwarz', 'blech_schwarz', 'blech_weiss', 'alu', 'kunststoff_schwarz']
+    : type === 'tower' ? ['pcb_gruen'] : [];
+  const materials = integrated.map(libMaterial);
+  const remove = [];
+  if (materials.length) frame.traverse(node => { if (node.isMesh && materials.includes(node.material)) remove.push(node); });
+  for (const node of remove) node.removeFromParent();
+
+  const board = getSlot('mobo');
+  if (parts?.mobo && !mount('mobo', board)) return null;
+  if (parts?.psu && (!mount('psu', getSlot('psu')) || (rules.secondPsu && !mount('psu', getSlot('psu1'))))) return null;
+  if (parts?.cpu) {
+    let cpu = getSlot('cpu');
+    if (!cpu && type !== 'tower' && board) {
+      const socket = (board.children[0] ?? glbModel('part', 'mobo'))?.getObjectByName('slot_cpu');
+      if (!socket) return null;
+      cpu = new THREE.Group();
+      cpu.name = 'slot_cpu';
+      cpu.position.copy(board.position).add(socket.position);
+      board.parent.add(cpu);
+    }
+    if (!mount('cpu', cpu)) return null;
+  }
+  for (let i = 0; i < gpus.length; i++) {
+    if (!mount('gpu', getSlot('gpu' + i), gpus[i].look)) return null;
+  }
+  if (!fitsFootprint(new THREE.Box3().setFromObject(frame, true), PLACEABLE[type].size)) return null;
+  if (!only) {
+    if (!Q.mid && !Q.lo) for (const { kind, part } of partsToMount) {
+      if (kind !== 'gpu') continue;
+      const { min, max } = new THREE.Box3().setFromObject(part, true);
+      part.userData.mountBounds = [min.toArray(), max.toArray()];
+    }
+    return frame;
+  }
+  const result = new THREE.Group();
+  const selected = partsToMount.filter(entry => entry.kind === only);
+  for (const { part } of only === 'gpu' ? selected.slice(-1) : selected) result.attach(part);
+  return result;
+}
+
 export function buildRig(type, parts, only = null) {
   const root = new THREE.Group();
   const gpus = (parts?.gpus || []).map((id) => PART[id]).filter(Boolean);
+  const asset = glbRig(type, parts, gpus, only);
+  if (asset) return asset;
   if (type === 'tower') {
     const W = 0.22, H = 0.47, D = 0.46, y0 = 0.02, sh = X.caseBlack();
     if (!only) {
@@ -432,6 +555,8 @@ function beam(parent, len, axis, x, y, z, material) {
 
 // ---------- Einzelgeräte ----------
 export function buildDevice(look, parent = new THREE.Group()) {
+  const asset = glbModel('device', null, look);
+  if (asset) { parent.add(asset); return asset; }
   const g = new THREE.Group(); parent.add(g);
   if (look === 'asic' || look === 'whirl') {
     const wh = look === 'whirl';
@@ -520,7 +645,29 @@ export function buildDevice(look, parent = new THREE.Group()) {
 }
 
 // ---------- Halter ----------
+function glbHolder(type, items) {
+  const asset = glbModel('holder', type);
+  if (!asset) return null;
+  if (type === 'container') {
+    const hydro = asset.getObjectByName('hydro');
+    if (!items.some(it => PLACEABLE[it.id]?.hydro)) hydro?.removeFromParent();
+    else if (!hydro) return null;
+    box(asset, 10.98, .06, .02, items.length ? M.ledGreen() : M.ledAmber(), 0, 2.65, 1.47);
+    return asset;
+  }
+  for (const [i, item] of items.entries()) {
+    const look = PLACEABLE[item.id]?.look, slot = asset.getObjectByName('slot_' + i);
+    const device = look && glbModel('device', null, look);
+    if (!slot || !device) return null;
+    if (type === 'rack') device.scale.setScalar(RACK_SCALE[look] ?? 1);
+    slot.add(device);
+  }
+  return fitsFootprint(new THREE.Box3().setFromObject(asset, true), PLACEABLE[type].size) ? asset : null;
+}
+
 export function buildHolder(type, items = []) {
+  const asset = glbHolder(type, items);
+  if (asset) return asset;
   const root = new THREE.Group();
   if (type === 'shelf') {
     const W = 0.96, D = 0.46, H = 1.8, up = X.blueUp();
@@ -600,6 +747,11 @@ export function buildHolder(type, items = []) {
 
 // ---------- Kühlung & Deko ----------
 export function buildCooling(type) {
+  const asset = glbModel('cooling', type);
+  if (asset) {
+    if (type === 'splitac') box(asset, .008, .006, .004, M.ledGreen(), .402, .495, .215);
+    return asset;
+  }
   const root = new THREE.Group();
   if (type === 'fan') {
     // Standventilator: gedrehter Fuß, Teleskop-Stange, Motorgehäuse, Drahtkorb
@@ -670,7 +822,7 @@ function leafGeo(len, wid) {
     g.computeVertexNormals(); return g;
   });
 }
-// Robi mit Ladestation (Fähigkeiten Nr. 46–48): Garage + kleiner Roboter (Untergruppe „robo“, die Welt lässt ihn zum Gerät fahren)
+// Die Welt setzt den Roboter getrennt von der Ladestation ein.
 function buildRobi(root) {
   const body = mat('robiBody', { color: 0xf2b134, roughness: 0.5, metalness: 0.1 }), dark = mat('robiDark', { color: 0x2b2f36, roughness: 0.7 }), glow = mat('robiEye', { color: 0x7fe3ff, emissive: 0x3ab8ff, emissiveIntensity: 1.2 });
   box(root, 0.5, 0.42, 0.44, dark, -0.24, 0.21, 0); // Garage
@@ -680,6 +832,14 @@ function buildRobi(root) {
   box(root, 0.46, 0.012, 0.4, mat('robiPad', { color: 0x3a3f48, roughness: 0.9 }), 0.24, 0.006, 0); // Ladefläche – der Roboter selbst ist ein eigenes Teil (buildRobiBot), damit die Welt ihn fahren lassen kann
 }
 export function buildRobiBot() {
+  const asset = glbModel('robot', 'robi');
+  const bot = asset?.getObjectByName('bot');
+  if (bot) {
+    bot.removeFromParent();
+    bot.position.set(0, 0, 0);
+    bot.userData.asset = asset.userData.asset;
+    return bot;
+  }
   const body = mat('robiBody', { color: 0xf2b134, roughness: 0.5, metalness: 0.1 }), dark = mat('robiDark', { color: 0x2b2f36, roughness: 0.7 }), glow = mat('robiEye', { color: 0x7fe3ff, emissive: 0x3ab8ff, emissiveIntensity: 1.2 });
   const r = new THREE.Group(); r.name = 'robo';
   cyl(r, 0.13, 0.14, 0.16, body, 0, 0.13, 0, 24);
@@ -691,6 +851,15 @@ export function buildRobiBot() {
   return r;
 }
 export function buildDecor(type) {
+  const asset = glbModel(type === 'robi' ? 'robot' : 'decor', type);
+  if (asset) {
+    if (type === 'robi') asset.getObjectByName('bot')?.removeFromParent();
+    if (type === 'neon') {
+      const yellow = asset.getObjectByName('led_gelb');
+      if (yellow) yellow.material = mat('neonGelb', { color: 0x2a1a0a, emissive: 0xffc53d, emissiveIntensity: 3 });
+    }
+    return asset;
+  }
   const root = new THREE.Group();
   if (type === 'robi') { buildRobi(root); return root; }
   if (type === 'plant') {
@@ -837,9 +1006,15 @@ export function vcGeometry(list) {
 // far: null (Nahstufe, Lüfter drehen sich) | 'mid' | 'lo'
 function bake(root, far = null) {
   root.updateMatrixWorld(true);
-  const buckets = new Map(); const spins = [], vc = [];
-  const visit = (o) => {
-    if (o.userData.spin && !far) { spins.push({ obj: o, m: o.matrixWorld.clone() }); return; }
+  const asset = root.userData.asset;
+  const bbox = new THREE.Box3().setFromObject(root, !!asset);
+  const buckets = new Map(); const spins = [], mounts = [], vc = [];
+  const visit = (o, mounted = false) => {
+    const mount = !far && o.userData.mount && !mounted;
+    if (o.userData.spin && !far) {
+      if (mounted) return o.clone(true);
+      spins.push({ obj: o, m: o.matrixWorld.clone() }); return;
+    }
     if (o.isMesh) {
       const g = o.geometry.clone();
       for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(k)) g.deleteAttribute(k);
@@ -847,25 +1022,51 @@ function bake(root, far = null) {
       if (!g.attributes.uv) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
       if (!g.index) { const n = g.attributes.position.count, ix = n > 65535 ? new Uint32Array(n) : new Uint16Array(n); for (let i = 0; i < n; i++) ix[i] = i; g.setIndex(new THREE.BufferAttribute(ix, 1)); }
       g.applyMatrix4(o.matrixWorld);
+      if (o.matrixWorld.determinant() < 0) {
+        const index = g.index.array;
+        for (let i = 0; i < index.length; i += 3) {
+          const b = index[i + 1]; index[i + 1] = index[i + 2]; index[i + 2] = b;
+        }
+      }
       if (far && mergeable(o.material, far)) { paint(g, o.material); vc.push(g); }
       else { if (!buckets.has(o.material)) buckets.set(o.material, []); buckets.get(o.material).push(g); }
     }
-    for (const c of o.children) visit(c);
+    const kept = [];
+    for (const c of o.children) {
+      const child = visit(c, mounted || mount);
+      if (child) kept.push(child);
+    }
+    // Starre Bauteile kommen in dieselben Materialgruppen wie der Rahmen.
+    // Einbauplätze und Rotoren behalten ihre lokalen Transformationen.
+    if (!mount && (!mounted || (!kept.length && !o.userData.asset))) return;
+    const obj = new THREE.Group();
+    obj.name = o.name;
+    obj.userData = { ...o.userData };
+    obj.position.copy(o.position); obj.quaternion.copy(o.quaternion); obj.scale.copy(o.scale);
+    if (kept.length) obj.add(...kept);
+    if (!mount) return obj;
+    mounts.push({ obj, m: o.matrixWorld.clone() });
   };
   visit(root);
   const meshes = [];
   if (vc.length) { const merged = mergeGeometries(vc, false); merged.computeBoundingSphere(); merged.userData.shared = true; meshes.push({ geom: merged, mat: lodMat() }); vc.forEach((g) => g.dispose()); }
   for (const [m, gs] of buckets) { const merged = mergeGeometries(gs, false); merged.computeBoundingSphere(); merged.userData.shared = true; meshes.push({ geom: merged, mat: m }); gs.forEach((g) => g.dispose()); }
   const spinT = spins.map(({ obj, m }) => { obj.parent?.remove(obj); obj.position.set(0, 0, 0); obj.rotation.set(0, 0, 0); obj.scale.set(1, 1, 1); obj.updateMatrix(); obj.traverse((c) => { if (c.geometry) c.geometry.userData.shared = true; }); return { obj, m }; });
-  const bbox = new THREE.Box3().setFromObject(root);
-  return { meshes, spins: spinT, bbox, far };
+  return { asset, meshes, spins: spinT, mounts, bbox, far };
 }
 // Fern-Stufen werfen keine Schatten (der Schattenpass zeichnet sonst jedes Gerät im Raum, auch außer Sicht)
 function fromTemplate(t) {
   const g = new THREE.Group();
+  if (t.asset) g.userData.asset = t.asset;
   for (const { geom, mat: m } of t.meshes) { const mesh = new THREE.Mesh(geom, m); mesh.castShadow = !t.far && !m.transparent; mesh.receiveShadow = true; g.add(mesh); }
   g.userData.fans = [];
   for (const { obj, m } of t.spins) { const c = obj.clone(true); m.decompose(c.position, c.quaternion, c.scale); g.add(c); g.userData.fans.push(c); }
+  for (const { obj, m } of t.mounts) {
+    const c = obj.clone(true);
+    m.decompose(c.position, c.quaternion, c.scale);
+    g.add(c);
+    c.traverse(node => { if (node.userData.spin) g.userData.fans.push(node); });
+  }
   return g;
 }
 export function instance(key, builder, { lod = true, dist = LOD_DIST } = {}) {
@@ -881,6 +1082,7 @@ export function instance(key, builder, { lod = true, dist = LOD_DIST } = {}) {
   if (!t.lo) { hi.userData.bbox = t.hi.bbox; hi.userData.tkey = key; return hi; }
   const mid = fromTemplate(t.mid), lo = fromTemplate(t.lo);
   const l = new THREE.LOD(); l.addLevel(hi, 0); l.addLevel(mid, dist); l.addLevel(lo, dist * 2.8);
+  if (t.hi.asset) l.userData.asset = t.hi.asset;
   l.userData.fans = hi.userData.fans; l.userData.bbox = t.hi.bbox; l.userData.tkey = key; // nur die Nahstufe hat drehende Lüfter
   return l;
 }
@@ -896,6 +1098,7 @@ export function releaseModel(root) {
   while (spare.length > SPARE) {
     const k = spare.shift(), s = templates.get(k); if (!s || s.uses > 0) continue;
     templates.delete(k);
+    // Nur die von dieser Vorlage gebackenen Geometrien gehören ihr.
     for (const b of [s.hi, s.mid, s.lo]) if (b) for (const { geom } of b.meshes) geom.dispose();
   }
 }
@@ -936,7 +1139,12 @@ export function loosePartModel(type, id) {
     });
     box(root, 0.13, 0.092, 0.13, lbl, 0, 0, 0, 0, 0.004);
   }
-  else if (type === 'gpu') { const m = gpuModel(root, part.look); const L = part.look.len, T = 0.016 + 0.016 * part.look.slot; m.rotation.x = -Math.PI / 2; m.position.set(-L / 2, T / 2, 0.056); }
+  else if (type === 'gpu') {
+    const asset = glbGpu(part.look);
+    if (asset) return asset;
+    const m = gpuModel(root, part.look), L = part.look.len, T = 0.016 + 0.016 * part.look.slot;
+    m.rotation.x = -Math.PI / 2; m.position.set(-L / 2, T / 2, 0.056);
+  }
   else if (type === 'psu') psuBox(root, 0, 0, 0, 0.15, 0.086, 0.16, part.cap);
   return root;
 }
@@ -1036,7 +1244,7 @@ function modelSpec(o) {
   const def = PLACEABLE[o.type];
   if (def.kind === 'rig') { const p = o.parts || {}; return { key: `rig:${o.type}:${p.mobo}:${p.cpu}:${p.psu}:${(p.gpus || []).join(',')}`, build: () => buildRig(o.type, p) }; }
   if (def.kind === 'device') return { key: `dev:${def.look}`, build: () => buildDevice(def.look) };
-  if (def.kind === 'holder') { const items = o.items || []; return { key: `hold:${o.type}:${o.type === 'container' ? (items.length ? (PLACEABLE[items[0].id]?.hydro ? 'h' : 'a') : 'e') : items.map((i) => i.id).join(',')}`, build: () => buildHolder(o.type, items), opt: { dist: o.type === 'container' ? 12 : 4 } }; }
+  if (def.kind === 'holder') { const items = o.items || []; return { key: `hold:${o.type}:${o.type === 'container' ? (items.length ? (items.some(it => PLACEABLE[it.id]?.hydro) ? 'h' : 'a') : 'e') : items.map((i) => i.id).join(',')}`, build: () => buildHolder(o.type, items), opt: { dist: o.type === 'container' ? 12 : 4 } }; }
   if (def.kind === 'cooling') return stromModel(o, def) || { key: `cool:${o.type}`, build: () => buildCooling(o.type) }; // Fensterabluft, Trockenkühler: src/world/models_strom.js
   return { key: `decor:${o.type}`, build: () => buildDecor(o.type) };
 }
@@ -1044,6 +1252,12 @@ export function objectModel(o) { const sp = modelSpec(o); return instance(sp.key
 // Nur die Nahstufe, ohne LOD und ohne neue Vorlage (Vorschaubilder im Shop): vorhandene Vorlage weiterbenutzen, sonst einfach bauen
 export function previewModel(o) {
   const sp = modelSpec(o), t = templates.get(sp.key);
-  if (t) return fromTemplate(t.hi);
-  Q.lo = Q.mid = false; return sp.build();
+  Q.lo = Q.mid = false;
+  const root = t ? fromTemplate(t.hi) : sp.build();
+  if (o.type === 'robi') {
+    const bot = buildRobiBot();
+    bot.position.x = .24;
+    root.add(bot);
+  }
+  return root;
 }

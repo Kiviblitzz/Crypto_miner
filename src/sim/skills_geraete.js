@@ -110,7 +110,7 @@ export const GERAETE_METHODS = {
   rentUSD(o, day = this.s.day, r = null) { return this.rentCards(o, r).reduce((a, id) => a + this.rentPerCard(id, day), 0); },
   rentApply(o, r, day) { const u0 = r.units[0], cards = this.rentCards(o, r); r.units = [{ hash: {}, vram: u0.vram, w: u0.w ?? r.watt, coin: null, algo: null, h: 0, rev: this.rentUSD(o, day, r), rent: cards.length, cards }]; },
   // Miete einer laufenden Einheit am Tag (wie die Coins: Preis von morgen – dayRates, Gutschrift in advanceDay und Inspektor rechnen damit dieselbe Zahl)
-  rentRate(u, day = this.s.day + 1) { return u?.rent && u.rev > 0 && !u.idle ? (u.cards || []).reduce((a, id) => a + this.rentPerCard(id, day), 0) * (u.part ?? 1) : 0; },
+  rentRate(u, day = this.s.day + 1) { return u?.rent && u.rev > 0 && !u.idle ? (u.cards || []).reduce((a, id) => a + this.rentPerCard(id, day), 0) * (u.part ?? 1) * (u.thr ?? 1) : 0; },
   setRent(uid, on) {
     const o = this.findObj(uid); if (!o || (on && this.rentWhy(o))) return false;
     if (on) o.rent = 1; else delete o.rent;

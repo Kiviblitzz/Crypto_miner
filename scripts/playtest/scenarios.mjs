@@ -36,6 +36,8 @@ import { SCENARIOS_ECHT } from './scenarios-echt.mjs';
 import { SCENARIOS_MENUE_C } from './scenarios-menue-c.mjs';
 import { SCENARIOS_GERAETE } from './scenarios-geraete.mjs'; // Pool/Solo, Vermieten, Dual-Mining, Heizungs-Miner
 import { SCENARIOS_STROM } from './scenarios-strom.mjs'; // Stromtarif, Elektrik mit Opa, Sensoren, Fensterabluft, Trockenkühler
+import { SCENARIOS_MODELLE } from './scenarios-modelle.mjs';
+import { SCENARIOS_BETRIEB } from './scenarios-betrieb.mjs';
 import { SCENARIOS_EINKAUF } from './scenarios-einkauf.mjs'; // Lager, Vorbestellen, Gebrauchtmarkt, Serienbau, FPGA-Bausatz
 import { SCENARIOS_PRUEFER6B } from './scenarios-pruefer6b.mjs'; // Funde des Code-Prüfers nach Runde 6b
 
@@ -82,6 +84,29 @@ export const SCENARIOS = [
       t.check(d > 0.3, `Spieler bewegt sich (${d.toFixed(2)} m)`);
       t.check(st.player.y > -0.5 && st.player.y < 3, `Spieler bleibt auf dem Boden (y=${st.player.y})`);
       await t.shot('gelaufen');
+    },
+  },
+  {
+    name: 'ducken', title: 'Mit V ducken, geduckt gehen und wieder aufstehen',
+    async run(t) {
+      await t.newGame('normal');
+      if ((await t.state('nach dem Aufwachen')).screen !== 'play') { await t.press('Escape'); await t.wait(400); }
+      const read = () => t.hw(() => {
+        const { player: p, camera } = window.__hw.world;
+        return { eye: p.eye, height: camera.position.y - p.pos.y, speed: p.speed };
+      });
+      await t.page.keyboard.down('KeyV'); await t.advance(50);
+      const mid = await read();
+      t.check(mid.eye > 1.01 && mid.eye < 1.61, `Augenhöhe federt ein (${mid.eye.toFixed(2)} m)`);
+      await t.advance(250);
+      const low = await read();
+      t.check(Math.abs(low.height - 1) < 0.02, `Kamera im Ducken auf ${low.height.toFixed(2)} m`);
+      await t.page.keyboard.down('KeyW'); await t.advance(150);
+      const walking = await read();
+      t.check(Math.abs(walking.speed - 1.3) < 0.02, `Geducktes Gehen mit ${walking.speed.toFixed(2)} m/s`);
+      await t.page.keyboard.up('KeyW'); await t.page.keyboard.up('KeyV'); await t.advance(500);
+      const up = await read();
+      t.check(Math.abs(up.height - 1.62) < 0.01 && up.speed === 0, 'Nach dem Loslassen steht der Spieler aufrecht und still');
     },
   },
   {
@@ -425,6 +450,8 @@ export const SCENARIOS = [
   ...SCENARIOS_MENUE_C,
   ...SCENARIOS_GERAETE,
   ...SCENARIOS_STROM,
+  ...SCENARIOS_MODELLE,
+  ...SCENARIOS_BETRIEB,
   ...SCENARIOS_EINKAUF,
   ...SCENARIOS_PRUEFER6B,
 ];

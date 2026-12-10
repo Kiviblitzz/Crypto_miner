@@ -37,7 +37,9 @@ function snapshot(game, world, ui, crash, gfx) {
     date: tryGet(() => dayToDate(s.day).toISOString().slice(0, 10)), hour: round((s.frac || 0) * 24, 1), speed: s.speed, chapter: s.chapter,
     cash: round(s.cash), btc: round(btc, 6), netWorth: round(tryGet(() => game.netWorthFast())),
     site: s.current, sites: s.unlocked,
-    power: { watt: round(sm.watt), temp: round(sm.temp, 1), tripped: !!sm.tripped },
+    power: { watt: round(sm.watt), temp: round(sm.temp, 1), tMax: round(sm.tMax, 1), tripped: !!sm.tripped, circuits: sm.circuits || [] },
+    devices: Array.from(sm.per || [], ([uid, a]) => ({ uid, ck: a.ck, tIn: round(a.tIn, 1), tDev: round(a.tDev, 1), now: round(game.devTemp(uid), 1), thr: round(a.thr, 3), dust: round(a.dust, 3), hp: round(a.hp, 2), st: a.st })),
+    incidents: s.inc || [],
     goal: rawText('#goals'), goalHidden: !shown('#goals'), prompt: visible('#objmark') ? textOf('#objmark .om-t', 80) : '', crosshair: visible('#prompt') ? textOf('#prompt', 80) : '', // prompt = Ziel-Marker/Randpfeil, crosshair = Hinweis am Fadenkreuz
     toasts: [...document.querySelectorAll('#toasts .toast')].map((e) => e.innerText.replace(/\s+/g, ' ').trim().slice(0, 120)).slice(-5),
     player: p ? { x: round(p.pos.x, 2), y: round(p.pos.y, 2), z: round(p.pos.z, 2), yaw: (((round((p.yaw * 180) / Math.PI)) % 360) + 360) % 360, pitch: round((p.pitch * 180) / Math.PI), moving: !!p.moving } : null,

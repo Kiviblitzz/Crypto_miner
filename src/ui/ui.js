@@ -23,6 +23,7 @@ import { Tipps } from './tipps.js'; // Tipps beim ersten Mal, Hilfe in der Pause
 import { jobRows, jobsPane, jobList } from './jobs.js'; // Aufträge (game.jobs): Zeilen unterm Ziel, Logbuch-Reiter
 import { geraeteSecs, geraeteStats, lentSec, stockFrom } from './geraete.js'; // Pool/Solo, Vermieten, Dual-Mining, Heizungs-Miner
 import { stromRows, stromSec, stromCool, stromHydro, stromInsp, stromBadge } from './strom.js'; // Stromtarif, Elektrik mit Opa, Sensoren, Fensterabluft, Hydro-Kühlkreislauf
+import { initBetrieb, updateBetriebHUD, betriebCompany, betriebInspect } from './betrieb.js';
 import { ekTop, ekCat, ekUsedOk, ekUsedView, ekDevRow, ekTplBox, ekCfgSave, ekLastBuild, ekStockCard } from './einkauf.js'; // Lager, Vorbestellen, Gebrauchtmarkt, Serie, FPGA-Bausatz
 
 const $ = (s) => document.querySelector(s);
@@ -94,6 +95,7 @@ function faceSvg(who) {
 export class UI {
   constructor(game, world) {
     this.g = game; this.w = world; this.cat = 'rigs'; this.marketCoin = 'BTC'; this.lastBuildDay = -1;
+    initBetrieb(this);
     this.mk = new Market(this); // Browser „Shop | Börse“ (market.js): Fenster und PC-Monitor
     this.dock(); this.speedBar();
     this.tipps = new Tipps(this, SPEEDS);
@@ -492,12 +494,13 @@ export class UI {
       }
       const kw = sm.watt / 1000, cap = sm.capKw, ci = this.capInfo(f.id), sb = this.siteBits(f.id);
       const caps = `${sb.plc ? `<span class="cp ${ci.c.used >= ci.c.max ? 'full' : ''}" title="Stellplätze für Rigs, Miner und Regale"><em>Platz</em> ${ci.plc}<i><b style="width:${ci.sp}%"></b></i></span>` : ''}${sb.pw ? `<span class="cp ${ci.pp >= 90 ? 'full' : ''}" title="Last am Stromanschluss"><em>Strom</em> ${ci.pw}<i><b style="width:${ci.pp}%"></b></i></span>` : ''}`;
-      const b = h(`<div class="site ${g.s.current === f.id ? 'on' : ''}"><div class="n">${f.short} ${sm.tripped ? '<b class="neg">· Sicherung raus</b>' : ''}${g.s.fac[f.id].mothball ? '<b class="moth">· eingemottet</b>' : ''}${stromBadge(g, f.id)}</div>
+      const b = h(`<div class="site ${g.s.current === f.id ? 'on' : ''}" data-fac="${f.id}"><div class="n">${f.short} ${sm.tripped ? '<b class="neg">· Sicherung raus</b>' : ''}${g.s.fac[f.id].mothball ? '<b class="moth">· eingemottet</b>' : ''}${stromBadge(g, f.id)}</div>
         ${sb.temp ? `<div class="m" title="${kw < 10 ? kw.toFixed(2) : kw.toFixed(0)} / ${cap} kW"><span class="${sm.temp > 38 ? 'neg' : ''}">${sm.temp.toFixed(0)} °C</span></div>` : ''}
         ${caps ? `<div class="caps">${caps}</div>` : ''}</div>`);
       b.onclick = () => { if (g.s.current !== f.id) this.goSite(f.id); };
       el.append(b);
     }
+    updateBetriebHUD(this, el);
     const hb = h(`<div class="site ${this.w.heatMode ? 'on' : ''}" title="Wärmebild ein/aus (Taste ${KH('heat')})"><div class="n">Wärmebild</div><div class="m">Taste ${KH('heat')}</div></div>`);
     hb.onclick = () => this.toggleHeat(); if (g.has('heat')) el.append(hb);
     const br = g.brokenIn(g.s.current);
@@ -1046,6 +1049,7 @@ export class UI {
     const o = this.g.findObj(uid); if (!o) { this.inspect(null); return; }
     const g = this.g, def = PLACEABLE[o.type], facId = g.facOf(uid), sm = g.summary[facId]; if (!sm) return;
     const a = sm.per.get(uid) || g.analyze(o);
+    betriebInspect(this, o, facId, sm, a);
     const badge = $('#insp-badge');
     const st = sm.tripped ? ['bad', 'Kein Strom'] : a.status === 'broken' ? ['bad', 'Defekt'] : a.status === 'partial' ? ['warn', 'Teilweise defekt'] : a.status === 'psu' ? ['bad', 'Netzteil zu schwach'] : a.status === 'incomplete' ? ['warn', 'Unvollständig'] : a.status === 'noos' ? ['warn', 'Kein Betriebssystem'] : a.status === 'nobit' ? ['warn', 'Bitstream fehlt'] : a.status === 'empty' ? ['idle', 'Leer'] : a.status === 'idle' ? ['idle', PAUSE_LABEL[a.limit] || 'Pausiert (unrentabel)'] : a.status === 'full' ? ['idle', 'Pausiert (Anschluss voll)'] : a.status === 'off' ? ['idle', 'Aus'] : def.kind === 'decor' ? ['idle', 'Deko'] : a.psuOff ? ['warn', `${a.psuOff === 1 ? '1 Karte' : a.psuOff + ' Karten'} aus`] : ['ok', sm.throttle < 1 ? 'Läuft (gedrosselt)' : 'Läuft'];
     if (this.showRun && g.s.flags.miningStarted && o.type === 'tower') { if (badge) badge.innerHTML = `<span class="badge ok"><i></i>Läuft</span>`; const se = $('#insp-stats'); if (se) se.innerHTML = ''; return; }
@@ -1783,6 +1787,7 @@ export class UI {
     }
     if (g.knows('lastman') && FACILITY[fid].tier >= 2) { const on = !!f.peak; const r = h(`<div class="fx-row ${on ? 'on' : ''}"><div class="fx-t"><b>Lastmanagement</b><small>Bei Preisspitzen abschalten: Strom ×0,85, läuft 92 % der Zeit</small></div><button class="btn small ${on ? '' : 'primary'}">${on ? 'Ausschalten' : 'Einschalten'}</button></div>`); r.querySelector('button').onclick = () => { g.peakToggle(fid); this.reCompany(); }; box.append(r); }
     for (const r of stromRows(this, fid)) box.append(r); // Selbst ausbauen mit Opa, Stromtarif (src/ui/strom.js)
+    box.append(betriebCompany(this, fid));
     if (g.canMothball(fid)) {
       const keep = g.upgrades(fid).some((u) => u.keepRent && g.upActive(fid, u));
       const rentTxt = FACILITY[fid].rent ? (keep ? 'Miete bleibt (Mietvertrag)' : 'Miete 30 %') : 'keine Miete';
@@ -2059,6 +2064,7 @@ export class UI {
     if (this.mg) { this.mg.cancel(); return true; } if (this.osWiz) return osAbort(this); if (skCloseDetail(this)) return true;
     if (this.modalKind === 'phone' && this.phoneTab === 'msgs' && this.phoneChat?.back()) return true; // Handy-Chat: erst zurück zur Liste
     const b = this.modalBack; if (b && !$('#modal').classList.contains('hidden') && !this.stickyModal()) { if (b === 'company') { this.modalBack = null; this.company(); return true; } this.closeModal(); if (b === 'shop' && !this.mk?.where) this.toggleBuild(); return true; } // im Browser „Shop | Börse“ springt der Shop-Reiter von selbst zurück // Unterfenster: zurück zu Inspektor, Shop bzw. Meine Bude (Handy aus der Bude: gleich das Bude-Fenster statt zu und wieder auf)
+    if (this.modalKind === 'breakerbox') { this.closeModal(); return true; }
     return false;
   }
   milestone(title, sub, kicker = 'Meilenstein') {

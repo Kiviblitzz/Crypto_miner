@@ -4,6 +4,8 @@
 // Zufall nur im Klang (Auswahl der Folge, Melodietöne) – eigener Zufallsgenerator, die Simulation bleibt unberührt.
 // Läuft auf der Zeitachse des AudioContext: hält der Kontext an (Hintergrund-Tab), wird nichts nachgeholt.
 
+import { holdParam } from './audio3d.js';
+
 const mtof = (m) => 440 * 2 ** ((m - 69) / 12);
 function rng(seed) { let a = seed >>> 0; return () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 
@@ -27,12 +29,24 @@ export class Music {
     this.ctx = ctx; this.out = out; this.r = rng(seed); this.offline = typeof OfflineAudioContext !== 'undefined' && ctx instanceof OfflineAudioContext;
     this.on = false; this.voices = 0; this.chords = 0; this.notes = 0; this.rounds = 0; this.prog = null; this.idx = 0; this.mix = null;
     // Klangkette (bleibt): sanfter Tiefpass → Ausgang; trocken + Hall
-    const tone = (this.tone = ctx.createBiquadFilter()); tone.type = 'lowpass'; tone.frequency.value = 4200; tone.Q.value = 0.4; tone.connect(out);
+    const tone = (this.tone = ctx.createBiquadFilter()); tone.type = 'lowpass'; tone.frequency.value = 4200; tone.Q.value = 0.4;
+    this.duckGain = ctx.createGain(); tone.connect(this.duckGain).connect(out);
     this.dry = ctx.createGain(); this.dry.gain.value = 0.8; this.dry.connect(tone);
     this.verb = ctx.createConvolver(); this.verb.buffer = this.impulse(3.4); const vg = ctx.createGain(); vg.gain.value = 0.5; this.verb.connect(vg).connect(tone);
     // Echo für die E-Piano-Töne
     this.dly = ctx.createDelay(2); this.dly.delayTime.value = 0.64; const fb = ctx.createGain(); fb.gain.value = 0.3; const fl = ctx.createBiquadFilter(); fl.type = 'lowpass'; fl.frequency.value = 1700;
     this.dly.connect(fl).connect(fb).connect(this.dly); const dw = ctx.createGain(); dw.gain.value = 0.32; fl.connect(dw); dw.connect(this.dry); dw.connect(this.verb);
+  }
+  duck(seconds) {
+    const t = this.ctx.currentTime, p = this.duckGain.gain;
+    const down = this.duckUntil > t ? Math.max(t, this.duckDown) : t + 0.3;
+    this.duckDown = down;
+    this.duckUntil = Math.max(this.duckUntil || 0, t + seconds, down);
+    holdParam(p, t);
+    if (down > t) p.linearRampToValueAtTime(0.34, down);
+    else p.setValueAtTime(0.34, t);
+    p.setValueAtTime(0.34, this.duckUntil);
+    p.linearRampToValueAtTime(1, this.duckUntil + 0.8);
   }
   // Nachklang: abklingendes, nach hinten dunkler werdendes Rauschen (Stereo)
   impulse(sec) {

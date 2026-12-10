@@ -43,8 +43,8 @@ const cell = (rs, f, fmt = 'd') => {
 
 // ---------------------------------------------------------------- 1 Läufe
 console.log(`## 1 Läufe (${runs.length}${crashes.length ? `, ${crashes.length} abgestürzt` : ''})\n`);
-table(['Lauf', 'K2 Keller', 'K3 Werkst.', 'K4 Halle', 'K5 RZ', 'K6 Fjord', 'Sieg', 'Kap Ende', 'Vermögen', 'BTC', 'Strom aus (T)', 'Mahn.', 'Bank', 'Papa', 'ms/Tag'],
-  runs.map((r) => { const ch = { ...r.chapters, 6: r.wonDay }, ev = r.events || {}; return [name(r), ...[1, 2, 3, 4, 5, 6].map((i) => ch[i] || '–'), (r.end?.chapter ?? 0) + 1, M(r.end?.nw), Math.round(+r.end?.btc || 0), Q(r.cutDays), ev.mahnung || 0, ev.bank || 0, r.end?.papa?.help || 0, Q(r.perf?.msPerDay)]; }));
+table(['Lauf', 'K2 Keller', 'K3 Werkst.', 'K4 Halle', 'K5 RZ', 'K6 Fjord', 'Sieg', 'Kap Ende', 'Vermögen', 'BTC', 'Strom aus (T)', 'Defekte', 'Schalter', 'Hitze-Aus', 'Mahn.', 'Bank', 'Papa', 'ms/Tag'],
+  runs.map((r) => { const ch = { ...r.chapters, 6: r.wonDay }, ev = r.events || {}; return [name(r), ...[1, 2, 3, 4, 5, 6].map((i) => ch[i] || '–'), (r.end?.chapter ?? 0) + 1, M(r.end?.nw), Math.round(+r.end?.btc || 0), Q(r.cutDays), Q(r.failures), Q(r.incidents?.breaker ?? 0), Q(r.incidents?.hot ?? 0), ev.mahnung || 0, ev.bank || 0, r.end?.papa?.help || 0, Q(r.perf?.msPerDay)]; }));
 
 // ---------------------------------------------------------------- 2 Über Seeds
 if (keys.some((k) => groups[k].length > 1)) {

@@ -34,5 +34,5 @@
     if ((t && t !== window) || /ResizeObserver loop/i.test(e.message || '')) return;
     show((e.message || 'Fehler') + (e.filename ? ' (' + e.filename.split('/').pop() + ':' + e.lineno + ')' : ''));
   }, true);
-  window.addEventListener('load', function () { setTimeout(function () { if (!window.__hwBoot) show('Das Spiel wurde nicht geladen.'); }, 0); });
+  window.addEventListener('load', function () { setTimeout(function () { if (!window.__hwBoot && !window.__hwLoading) show('Das Spiel wurde nicht geladen.'); }, 0); });
 })();

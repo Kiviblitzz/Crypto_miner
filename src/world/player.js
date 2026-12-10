@@ -1,17 +1,76 @@
-// Ego-Spieler: Maus-Blick (Pointer Lock oder Ziehen), WASD-Bewegung, Sprint, Kollision, Kopfwippen
-import * as THREE from 'three';
+// Ego-Spieler: Maus-Blick, Bewegung und Kamerafedern.
 import { held } from '../keys.js';
+
+const WALK = 2.6, RUN = 1.7, EYE = 1.62;
+const unit = (v) => Math.max(0, Math.min(1, v));
+
+// Start mit { x, z, vx: 0, vz: 0 }, danach den Rückgabewert weiterreichen. dt in Sekunden.
+export function stepMove(state, { forward = 0, side = 0, yaw = 0, sprint = false, crouch = false }, dt,
+  { speedScale = 1, load = 0, radius = 0.28, collides } = {}) {
+  const len = Math.hypot(forward, side), active = len > 0.05;
+  const running = active && sprint && !crouch && forward >= 0;
+  const limit = WALK * speedScale * (1 - 0.35 * unit(load)) * (crouch ? 0.5 : running ? RUN : 1);
+  const gain = active ? limit / Math.max(1, len) : 0;
+  const sin = Math.sin(yaw), cos = Math.cos(yaw);
+  const wish = { x: (cos * side - sin * forward) * gain, z: (-cos * forward - sin * side) * gain };
+  // Beim Loslassen zählt das letzte Lauftempo, auch wenn Umschalt zeitgleich losgelassen wird.
+  const brake = active ? limit / 0.18 : state.brake ?? limit / 0.18;
+  const ax = wish.x - state.vx, az = wish.z - state.vz;
+  const delta = Math.hypot(ax, az), maxDelta = dt * (active ? 28 : brake);
+  let vx = wish.x, vz = wish.z;
+  if (delta > maxDelta) {
+    vx = state.vx + ax / delta * maxDelta;
+    vz = state.vz + az / delta * maxDelta;
+  }
+
+  const dx = vx * dt, dz = vz * dt, step = Math.hypot(dx, dz);
+  let x = state.x, z = state.z;
+  if (step > 0) {
+    let r = radius;
+    // Nach einem Höhenwechsel aus der Wand herausgehen können.
+    if (collides?.(x, z, r)) {
+      let lo = 0, hi = r;
+      for (let i = 0; i < 6; i++) {
+        const mid = (lo + hi) / 2;
+        if (collides(x, z, mid)) hi = mid; else lo = mid;
+      }
+      r = Math.min(r, lo + step * 0.5);
+    }
+    if (dx && collides?.(x + dx, z, r)) vx = 0; else x += dx;
+    if (dz && collides?.(x, z + dz, r)) vz = 0; else z += dz;
+    // An knappen Ecken bis 20 cm seitlich suchen. Jeden Teilschritt prüfen.
+    if (collides && step > 1e-5 && (x - state.x) * dx + (z - state.z) * dz < step * step * 0.3) {
+      // Nach Wandkontakt richtet sich der Seitenschritt weiter nach der Eingabe.
+      const slideStep = active ? Math.hypot(wish.x, wish.z) * dt : step;
+      slide: for (const off of [0.02, 0.05, 0.1, 0.15, 0.2]) for (const sign of [1, -1]) {
+        const px = -dz / step * sign, pz = dx / step * sign;
+        if (collides(x + px * off + dx, z + pz * off + dz, r)) continue;
+        const m = Math.min(slideStep, off), nx = x + px * m, nz = z + pz * m;
+        if (!collides(nx, nz, r)) { x = nx; z = nz; break slide; }
+      }
+    }
+  }
+  const moved = Math.hypot(x - state.x, z - state.z);
+  return { x, z, vx, vz, brake, wish, running, limit, moved, blocked: step > 1e-5 && moved < step * 0.3 };
+}
+
+// Kritisch gedämpfte Feder. Die geschlossene Lösung bleibt auch bei langen Bildern stabil.
+function spring(value, velocity, target, rate, dt) {
+  const offset = value - target, slope = velocity + rate * offset, decay = Math.exp(-rate * dt);
+  return [target + (offset + slope * dt) * decay, (velocity - rate * slope * dt) * decay];
+}
 
 export class Player {
   constructor(camera, dom) {
     this.camera = camera; this.dom = dom;
-    this.pos = new THREE.Vector3(1, 0, 1);
-    this.yaw = 0; this.pitch = 0; this.eye = 1.62; this.radius = 0.28;
+    this.pos = camera.position.clone().set(1, 0, 1);
+    this.yaw = 0; this.pitch = 0; this.eye = EYE; this.radius = 0.28; this.load = 0;
     this.keys = {}; this.locked = false; this.enabled = false;
-    this.bob = 0; this.moving = false; this.stepDist = 0;
+    this.bob = 0; this.bobAmp = 0; this.roll = 0; this.stepDist = 0;
+    this.eyeV = 0; this.groundOffset = 0; this.groundV = 0;
     this.sens = 0.0022; this.invertY = false; // Einstellungen: Empfindlichkeit, Maus umkehren (oben/unten)
     this.touch = { x: 0, y: 0 }; // virtueller Joystick (-1..1)
-    this.euler = new THREE.Euler(0, 0, 0, 'YXZ');
+    this.euler = camera.rotation.clone().set(0, 0, 0, 'YXZ');
     this.lockAt = 0; this.avgMag = 12;
     document.addEventListener('mousemove', (e) => {
       if (!this.enabled || !this.locked) return;
@@ -48,49 +107,66 @@ export class Player {
     this.yaw -= mx * this.sens; this.pitch -= my * this.sens * (this.invertY ? -1 : 1);
     this.pitch = Math.max(-1.45, Math.min(1.45, this.pitch));
   }
-  setPose(x, z, yaw, pitch = -0.08, y = 0) { this.pos.set(x, y, z); this.yaw = yaw; this.pitch = pitch; this.apply(); }
+  get enabled() { return this._enabled; }
+  set enabled(on) {
+    this._enabled = on;
+    // Die Welt überspringt update() in Fenstern und am Monitor.
+    this.#stop();
+  }
+  #stop() {
+    this.motion = { vx: 0, vz: 0 }; this.wish = { x: 0, z: 0 };
+    this.speed = 0; this.fovAdd = 0; this.moving = false; this.blocked = false;
+  }
+  setPose(x, z, yaw, pitch = -0.08, y = 0) {
+    this.#stop(); this.eye = EYE; this.eyeV = this.groundOffset = this.groundV = 0;
+    this.roll = this.bobAmp = this.bob = this.stepDist = 0;
+    this.pos.set(x, y, z); this.yaw = yaw; this.pitch = pitch; this.apply();
+  }
   lookAtPoint(x, z) { this.yaw = Math.atan2(-(x - this.pos.x), -(z - this.pos.z)); }
-  forward(out = new THREE.Vector3()) { return out.set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw)); }
+  forward(out = this.pos.clone()) { return out.set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw)); }
   // ground(x, z, y): Bodenhöhe unter dem Spieler (Treppen, Podeste) oder null = flacher Raum
   update(dt, collides, speedScale = 1, ground = null) {
-    const k = this.keys, H = (a) => (held(a, k) ? 1 : 0); // Tasten nach der Belegung (keys.js)
-    let fx = H('fwd') - H('back') + -this.touch.y;
-    let sx = H('right') - H('left') + this.touch.x;
-    const len = Math.hypot(fx, sx); if (len > 1) { fx /= len; sx /= len; }
-    const sprint = H('sprint') ? 2.1 : 1;
-    const speed = 2.6 * sprint * speedScale;
-    const sin = Math.sin(this.yaw), cos = Math.cos(this.yaw);
-    const dx = (-sin * fx + cos * sx) * speed * dt, dz = (-cos * fx - sin * sx) * speed * dt;
-    this.moving = len > 0.05;
-    this.wish = { x: dt > 0 ? dx / dt : 0, z: dt > 0 ? dz / dt : 0 }; // gewollte Laufrichtung (Türen, Türtrichter)
-    if (this.moving) {
-      const x0 = this.pos.x, z0 = this.pos.z, step = Math.hypot(dx, dz);
-      // Steckt man schon fest (Höhenwechsel auf der Treppe, Teleport, Türzug): Spielraum messen, nur Schritte erlauben, die ihn vergrößern – heraus ja, in Wände nie
-      let r = this.radius;
-      if (collides(x0, z0, r)) { let lo = 0, hi = r; for (let i = 0; i < 6; i++) { const m = (lo + hi) / 2; if (collides(x0, z0, m)) hi = m; else lo = m; } r = Math.min(r, lo + step * 0.5); }
-      const nx = this.pos.x + dx; if (!collides(nx, this.pos.z, r)) this.pos.x = nx;
-      const nz = this.pos.z + dz; if (!collides(this.pos.x, nz, r)) this.pos.z = nz;
-      // Ecken-Gleiten: hängt man nur knapp an einer Kante (bis 20 cm), schiebt es einen seitlich daran vorbei – höchstens eine Schrittlänge pro Bild, jede Stelle geprüft
-      if (step > 1e-5 && (this.pos.x - x0) * dx + (this.pos.z - z0) * dz < step * step * 0.3) {
-        const ux = dx / step, uz = dz / step;
-        slide: for (const off of [0.02, 0.05, 0.1, 0.15, 0.2]) for (const s of [1, -1]) {
-          const px = -uz * s, pz = ux * s; // quer zur Laufrichtung
-          if (collides(this.pos.x + px * off + dx, this.pos.z + pz * off + dz, r)) continue;
-          const m = Math.min(step, off), sx2 = this.pos.x + px * m, sz2 = this.pos.z + pz * m;
-          if (!collides(sx2, sz2, r)) { this.pos.x = sx2; this.pos.z = sz2; break slide; }
-        }
-      }
-      if (ground) { const gy = ground(this.pos.x, this.pos.z, this.pos.y); if (gy != null) this.pos.y = gy; }
-      const moved = Math.hypot(this.pos.x - x0, this.pos.z - z0); this.stepDist += moved; this.bob += moved * 5.2;
-      this.blocked = step > 1e-5 && moved < step * 0.3; // hängt fest (Türassistent zieht dann auch bei schrägem Anlauf)
-      if (this.stepDist > 0.75) { this.stepDist = 0; this.onStep?.(sprint > 1); }
-    } else { this.bob *= 0.9; this.blocked = false; }
+    if (!this.enabled || dt <= 0) return;
+    const H = (a) => held(a, this.keys), crouch = H('crouch');
+    const input = {
+      forward: H('fwd') - H('back') - this.touch.y, side: H('right') - H('left') + this.touch.x,
+      yaw: this.yaw, sprint: H('sprint'), crouch,
+    };
+    const x = this.pos.x, z = this.pos.z;
+    // Türhilfe und Standortwechsel können die Position zwischen zwei Schritten versetzen.
+    this.motion.x = x; this.motion.z = z;
+    const m = stepMove(this.motion, input, dt, { speedScale, load: this.load, radius: this.radius, collides });
+    this.motion = m; this.wish = m.wish; this.blocked = m.blocked;
+    this.pos.x = m.x; this.pos.z = m.z;
+    this.speed = m.moved / dt; this.moving = this.speed > 0.01;
+
+    const floor = m.moved || m.blocked ? ground?.(m.x, m.z, this.pos.y) : null;
+    if (floor != null) { this.groundOffset += this.pos.y - floor; this.pos.y = floor; }
+    [this.groundOffset, this.groundV] = spring(this.groundOffset, this.groundV, 0, 24, dt);
+    [this.eye, this.eyeV] = spring(this.eye, this.eyeV, crouch ? 1 : EYE, 32, dt);
+
+    const walkSpeed = WALK * speedScale;
+    const pace = this.speed / walkSpeed, strength = unit(pace / RUN);
+    const stride = crouch ? 0.45 : 0.7 + 0.3 * unit((pace - 1) / (RUN - 1));
+    const ease = 1 - Math.exp(-14 * dt);
+    const sideSpeed = ((m.x - x) * Math.cos(this.yaw) - (m.z - z) * Math.sin(this.yaw)) / dt;
+    const tilt = -Math.max(-1, Math.min(1, sideSpeed / walkSpeed)) * (1.2 * Math.PI / 180);
+    this.roll += (tilt - this.roll) * ease;
+    const fovTarget = m.running ? 6 * unit(this.speed / m.limit) : 0;
+    this.fovAdd += (fovTarget - this.fovAdd) * ease;
+    this.bobAmp += (0.04 * strength - this.bobAmp) * ease;
+    this.bob += m.moved * Math.PI / stride;
+    this.stepDist += m.moved;
+    while (m.moved && this.stepDist >= stride) {
+      this.stepDist -= stride;
+      this.onStep?.(m.running, strength);
+    }
     this.apply();
   }
   apply() {
-    const bobY = this.moving ? Math.sin(this.bob) * 0.035 : 0;
-    this.camera.position.set(this.pos.x, this.pos.y + this.eye + bobY, this.pos.z);
-    this.euler.set(this.pitch, this.yaw, Math.sin(this.bob * 0.5) * (this.moving ? 0.004 : 0));
+    const bobY = Math.sin(this.bob) * this.bobAmp;
+    this.camera.position.set(this.pos.x, this.pos.y + this.groundOffset + this.eye + bobY, this.pos.z);
+    this.euler.set(this.pitch, this.yaw, this.roll);
     this.camera.quaternion.setFromEuler(this.euler);
   }
 }

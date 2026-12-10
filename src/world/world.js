@@ -7,7 +7,12 @@ import { Player } from './player.js';
 import { codeOf, is as keyIs } from '../keys.js';
 import { get as getPrefs, set as setPrefs } from '../prefs.js';
 import { ViewModel } from './viewmodel.js';
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { RoomProbes } from './gfx/envprobe.js';
+import { setupSun, shadowQuality, updateShadows, deviceShadows, createLamps, assignLamps } from './gfx/shadows.js';
+import { GradeShader, LOOK, skyFragment, protectScreen, DirectGrade } from './gfx/post.js';
+import { setTextureQuality } from './gfx/pbr.js';
+import { farQuality } from './gfx/lod.js';
+import { SMAAPass } from 'three/examples/jsm/postprocessing/SMAAPass.js';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
@@ -16,16 +21,6 @@ import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
 import { OutlinePass } from 'three/examples/jsm/postprocessing/OutlinePass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 
-// Farbgebung: leichte Wärme, etwas Sättigung, weiche Vignette (läuft nach dem Tonemapping)
-const GradeShader = {
-  uniforms: { tDiffuse: { value: null }, vignette: { value: 0.2 }, sat: { value: 0.98 }, warm: { value: 0.0 } },
-  vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-  fragmentShader: 'uniform sampler2D tDiffuse; uniform float vignette; uniform float sat; uniform float warm; varying vec2 vUv;\n' +
-    'void main(){ vec4 c = texture2D(tDiffuse, vUv); float l = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722)); c.rgb = mix(vec3(l), c.rgb, sat);\n' +
-    ' c.rgb += vec3(-0.012, 0.0, 0.016) * (1.0 - smoothstep(0.0, 0.45, l)); c.rgb = mix(c.rgb, c.rgb * vec3(1.035, 1.0, 0.95), smoothstep(0.35, 1.0, l)); c.rgb = mix(c.rgb, c.rgb * c.rgb * (3.0 - 2.0 * c.rgb), 0.22);\n' +
-    ' vec2 d = (vUv - 0.5) * vec2(1.0, 0.82); float v = smoothstep(0.78, 0.22, length(d));\n' +
-    ' c.rgb *= mix(1.0 - vignette, 1.0, v); gl_FragColor = c; }',
-};
 import { buildRoom, buildOutside, buildDustyClutter } from './rooms.js';
 import { buildHouse, HOUSE_OFF, parcelModel, openParcelModel } from './house.js';
 // Raumlicht-Profile je Aufenthaltsort (Himmel, Sonne, Mond, Umgebung); fließend überblendet, unabhängig von der geladenen Szene
@@ -78,14 +73,13 @@ const DEV_EXIT = {
 export class World {
   constructor(canvas, game) {
     this.game = game; this.canvas = canvas;
-    const r = this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: false });
+    const r = this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, premultipliedAlpha: false, powerPreference: 'high-performance', preserveDrawingBuffer: false });
     r.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
     r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFSoftShadowMap;
-    r.toneMapping = THREE.NeutralToneMapping; r.toneMappingExposure = 0.98;
+    r.toneMapping = THREE.AgXToneMapping; r.toneMappingExposure = LOOK.kinder.exposure;
     r.outputColorSpace = THREE.SRGBColorSpace;
     this.scene = new THREE.Scene();
-    const pm = new THREE.PMREMGenerator(r);
-    this.scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture;
+    this.probes = new RoomProbes(r);
     this.scene.environmentIntensity = 0.45;
     this.camera = new THREE.PerspectiveCamera(60, 1, 0.05, 2500);
     // Orbit-Steuerung nur für Titelbild und Karte (Imperium)
@@ -132,13 +126,14 @@ export class World {
     this.moon = new THREE.DirectionalLight(0x9db4ff, 0); this.scene.add(this.moon); this.scene.add(this.moon.target);
     this.sun = new THREE.DirectionalLight(0xfff1dc, 2.5); this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(2048, 2048); this.sun.shadow.bias = -0.0004; this.sun.shadow.normalBias = 0.02;
-    this.scene.add(this.sun); this.scene.add(this.sun.target);
+    this.scene.add(this.sun, this.sun.target); this.suns = setupSun(this.scene, this.sun);
+    this.roomLights = createLamps(this.scene, ROOM_LIGHTS + 4);
     this.fill = new THREE.AmbientLight(0xffe6cc, 0.22); this.scene.add(this.fill);
     // Himmelskuppel mit Verlauf und Sonnenscheibe, dazu Sterne
-    this.skyU = { top: { value: new THREE.Color(0x6fa3dc) }, horizon: { value: new THREE.Color(0xdfe9f2) }, sunDir: { value: new THREE.Vector3(0, 1, 0) }, sunCol: { value: new THREE.Color(0xfff2d0) } };
+    this.skyU = { time: { value: 0 }, day: { value: 1 }, top: { value: new THREE.Color(0x6fa3dc) }, horizon: { value: new THREE.Color(0xdfe9f2) }, sunDir: { value: new THREE.Vector3(0, 1, 0) }, sunCol: { value: new THREE.Color(0xfff2d0) } };
     this.sky = new THREE.Mesh(new THREE.SphereGeometry(400, 32, 16), new THREE.ShaderMaterial({ uniforms: this.skyU, side: THREE.BackSide, depthWrite: false, fog: false,
       vertexShader: 'varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-      fragmentShader: 'uniform vec3 top; uniform vec3 horizon; uniform vec3 sunDir; uniform vec3 sunCol; varying vec3 vDir; void main(){ float h = clamp(vDir.y, 0.0, 1.0); vec3 c = mix(horizon, top, pow(h, 0.55)); float s = max(dot(normalize(vDir), normalize(sunDir)), 0.0); c += sunCol * (pow(s, 600.0) * 2.0 + pow(s, 12.0) * 0.18); gl_FragColor = vec4(c, 1.0); }' }));
+      fragmentShader: skyFragment }));
     this.sky.renderOrder = -10; this.scene.add(this.sky);
     { const n = 700, pos = new Float32Array(n * 3); for (let i = 0; i < n; i++) { const u = Math.random() * 2 - 1, t = Math.random() * Math.PI * 2, y = Math.abs(u) * 0.9 + 0.08, r = Math.sqrt(1 - y * y); pos.set([Math.cos(t) * r * 380, y * 380, Math.sin(t) * r * 380], i * 3); }
       const gs = new THREE.BufferGeometry(); gs.setAttribute('position', new THREE.BufferAttribute(pos, 3));
@@ -153,16 +148,15 @@ export class World {
       this.moonSp.position.copy(new THREE.Vector3(-0.5, 0.1, -1).normalize().multiplyScalar(360)); this.moonSp.renderOrder = -9; this.stars.add(this.moonSp); }
 
     // Postprocessing
-    // Multisampling im Composer: glatte Kanten trotz Nachbearbeitung (Bloom)
-    const rt = new THREE.WebGLRenderTarget(window.innerWidth || 1280, window.innerHeight || 720, { samples: 4, type: THREE.HalfFloatType });
+    // SMAA glättet das fertige Bild. Die linearen Zwischenpuffer brauchen kein MSAA.
+    const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthTexture: new THREE.DepthTexture(1,1,THREE.UnsignedIntType) });
     this.composer = new EffectComposer(r, rt);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
-    // Weiche Kontaktschatten (Umgebungsverdeckung) – nur in kleinen Räumen, in großen Hallen zu teuer
+    // Kontaktschatten auf halber Auflösung.
     this.gtao = new GTAOPass(this.scene, this.camera, 1280, 720);
     this.gtao.updateGtaoMaterial({ radius: 0.38, distanceExponent: 1.2, thickness: 1.0, scale: 1.0, samples: 12 });
     this.gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6 });
     this.gtao.blendIntensity = 0.75;
-    { const ov = this.gtao.overrideVisibility.bind(this.gtao); this.gtao.overrideVisibility = () => { ov(); this.scene.traverse((o) => { if (o.visible && (o.isSprite || (o.isMesh && o.material && o.material.transparent && !o.material.depthWrite))) { o.visible = false; (this.gtao._hiddenExtra ||= []).push(o); } }); }; const rv = this.gtao.restoreVisibility.bind(this.gtao); this.gtao.restoreVisibility = () => { rv(); (this.gtao._hiddenExtra || []).forEach((o) => (o.visible = true)); this.gtao._hiddenExtra = []; }; }
     this.composer.addPass(this.gtao);
     // Weiche Kontur um das anvisierte Objekt
     this.outline = new OutlinePass(new THREE.Vector2(1280, 720), this.scene, this.camera);
@@ -175,17 +169,20 @@ export class World {
     this.glow.visibleEdgeColor.set(0xffb547); this.glow.hiddenEdgeColor.set(0x5a3a10);
     this.composer.addPass(this.glow);
     this.fov = 60; this.vmCam = new THREE.PerspectiveCamera(60, 1, 0.05, 50); // Hände: festes Sichtfeld, auch wenn die Welt breiter wird (Einstellungen)
-    { const vp = new RenderPass(this.vm.scene, this.vmCam); vp.clear = false; vp.clearDepth = true; this.composer.addPass(vp); }
-    this.bloom = new UnrealBloomPass(new THREE.Vector2(512, 512), 0.28, 0.55, 1.1);
+    { const vp = this.handPass = new RenderPass(this.vm.scene, this.vmCam); vp.clear = false; vp.clearDepth = true; this.composer.addPass(vp); }
+    this.bloom = new UnrealBloomPass(new THREE.Vector2(512, 512), 0.35, 0.55, 1.0);
     this.composer.addPass(this.bloom);
-    this.composer.addPass(new OutputPass());
+    const output = new OutputPass(); this.composer.addPass(output);
     this.grade = new ShaderPass(GradeShader); this.composer.addPass(this.grade);
-    this.quality = 'high'; this.initGfx(); // Grafikstufe: automatisch bzw. gemerkt
+    this.smaa = new SMAAPass(1,1); this.composer.addPass(this.smaa);
+    protectScreen(this.gtao, [this.outline,this.glow], this.bloom, output, this.smaa);
+    this.directGrade = new DirectGrade(); this.trauma = 0;
+    this.quality = null; this.initGfx(); // Grafikstufe: automatisch bzw. gemerkt
 
     // Feste Lichter: Glimmen in laufenden Tower-PCs (Pool statt Licht pro Gerät) und das Licht der Nahansicht
     this.towerLights = []; for (let i = 0; i < TOWER_LIGHTS; i++) { const l = new THREE.PointLight(0xffa860, 0, 0.7, 2); this.scene.add(l); this.towerLights.push(l); }
     this.focusLight = new THREE.PointLight(0xfff2df, 0, 0.75, 1.6); this.scene.add(this.focusLight);
-    this.roomLights = []; this.lightSpecs = []; this.roomCache = new Map();
+    this.lightSpecs = []; this.roomCache = new Map();
     this.amb = { ...AMB.room }; this.lk = { room: 1, hall: 0 };
     this.objGroup = new THREE.Group(); this.scene.add(this.objGroup);
     this.entries = new Map(); // uid -> {group, key, sprite}
@@ -213,20 +210,21 @@ export class World {
     game.on('update', () => this.spawnIncome());
   }
 
-  // Grafikstufen: hoch (alle Effekte), mittel (ohne Umgebungsverdeckung und Bloom, kleinere Schatten, Pixel 1:1), niedrig (ohne Nachbearbeitung und Schatten)
+  // Hier wechseln Schatten, Texturdichte und Nachbearbeitung gemeinsam die Stufe.
   setQuality(q) {
-    this.quality = q;
+    this.quality = q; this.warmRoom = true;
     const r = this.renderer, hi = q === 'high', lo = q === 'low';
+    setTextureQuality(q); shadowQuality(this);
+    for (const e of this.entries?.values() || []) farQuality(e.group,lo);
+    for (const stash of Object.values(this.entryStash || {})) for (const e of stash.values()) farQuality(e.group,lo);
     r.shadowMap.enabled = !lo; r.shadowMap.type = hi ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
-    const ms = hi ? 2048 : 1024; if (this.sun.shadow.mapSize.x !== ms) { this.sun.shadow.mapSize.set(ms, ms); this.sun.shadow.map?.dispose(); this.sun.shadow.map = null; }
-    this.pixelBase = hi ? Math.min(window.devicePixelRatio, 1.5) : Math.min(window.devicePixelRatio, 1);
+    this.pixelBase = Math.min(window.devicePixelRatio, hi ? 1.5 : 1) * (lo ? 0.7 : 1);
     r.setPixelRatio(this.pixelBase * (this.rscale || 1));
-    this.composer.setPixelRatio(r.getPixelRatio());
-    for (const rt of [this.composer.renderTarget1, this.composer.renderTarget2]) { const n = hi ? 4 : 2; if (rt && rt.samples !== n) { rt.samples = n; rt.dispose(); } }
-    this.bloom.enabled = hi;
-    if (this.gtao) this.gtao.enabled = hi && (this.def?.tier ?? 0) <= 2;
+    this.composer.setPixelRatio(lo ? 1 : r.getPixelRatio());
+    this.bloom.enabled = !lo; this.gtao.enabled = hi && !this.empire;
+    if (this.room?.shafts) this.room.shafts.visible = !lo;
+    if (this.dustPts) this.dustPts.visible = !lo;
     document.body.classList.toggle('lowfx', lo);
-    this.scene.traverse((o) => { if (o.material) o.material.needsUpdate = true; });
     this.resize();
   }
   // Einstellung pro Gerät: 'auto' (Standard) oder eine feste Stufe. Automatisch: ohne Grafikkarte (Software-Rendering) gleich niedrig,
@@ -251,7 +249,12 @@ export class World {
     this.gfxSave();
   }
   // Einstellungen: Render-Auflösung (Anteil der Pixel), Sichtfeld, Bildraten-Grenze (0 = keine)
-  setRenderScale(v) { this.rscale = v; this.renderer.setPixelRatio((this.pixelBase || 1) * v); this.composer.setPixelRatio(this.renderer.getPixelRatio()); this.resize(); }
+  setRenderScale(v) { this.rscale = v; this.renderer.setPixelRatio((this.pixelBase || 1) * v); this.composer.setPixelRatio(this.quality === 'low' ? 1 : this.renderer.getPixelRatio()); this.resize(); }
+  get fovAdd() { return this._fovAdd ?? (this.mode === 'play' ? this.player.fovAdd : 0) ?? 0; }
+  set fovAdd(value) { this._fovAdd = value; }
+  shake(staerke) {
+    if (this.mode === 'play' && !this.fc?.seat) this.trauma = THREE.MathUtils.clamp(this.trauma + staerke, 0, 1);
+  }
   setFov(v) { this.fov = v; if (!this.empire) { this.camera.fov = v; this.camera.updateProjectionMatrix(); } }
   setFpsLimit(n) { this.fpsLimit = n || 0; this.capMs = n ? 1000 / n : 0; }
   // Render-Drossel: höchstens ein Bild je iv Millisekunden (mit etwas Spiel, damit 60 bei 60 Hz nicht auf 30 fällt)
@@ -276,7 +279,17 @@ export class World {
 
   resize() {
     const w = window.innerWidth, h = window.innerHeight;
-    this.renderer.setSize(w, h, false); this.composer.setSize(w, h);
+    this.renderer.setSize(w, h, false);
+    const lo = this.quality === 'low', size = this.renderer.getDrawingBufferSize(new THREE.Vector2());
+    this.composer.setSize(lo ? 1 : w, lo ? 1 : h);
+    if (lo) this.directGrade.resize(size.x, size.y);
+    else {
+      this.directGrade.release();
+      const scale = this.quality === 'medium' ? 0.5 : 1;
+      this.bloom.setSize(Math.max(1,size.x*scale), Math.max(1,size.y*scale));
+      this.gtao.setSize(Math.max(1,Math.floor(size.x/2)), Math.max(1,Math.floor(size.y/2)));
+    }
+    for (const pass of [this.grade,this.directGrade.pass]) pass.uniforms.pixel.value.set(1/size.x,1/size.y);
     this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
     if (this.vmCam) { this.vmCam.aspect = w / h; this.vmCam.updateProjectionMatrix(); }
   }
@@ -294,7 +307,7 @@ export class World {
     else { for (const e of this.entries.values()) { this.objGroup.remove(e.group); disposeTree(e.group); } this.entries = new Map(); if (!HOUSE_OFF[id]) this.dropStash(); }
     const def = this.def = FACILITY[id]; this.facId = id;
     if (this.entryStash[id]) { this.entries = this.entryStash[id]; delete this.entryStash[id]; for (const e of this.entries.values()) this.objGroup.add(e.group); }
-    if (this.gtao) this.gtao.enabled = this.quality === 'high' && def.tier <= 2; // in großen Hallen zu teuer; Grafikstufe beachten
+    if (this.gtao) this.gtao.enabled = this.quality === 'high';
     // Verstaubter Keller, solange er noch nicht ausgebaut ist: Gerümpel, Spinnweben, Staub, schwaches Flackerlicht
     const dusty = (this.dusty = id === 'keller' && !!this.game.s?.feat && !this.game.s.unlocked.includes('keller'));
     const off = (this.hoff = HOUSE_OFF[id] || null);
@@ -305,6 +318,7 @@ export class World {
     this.syncLoose();
     this.syncKeep(); syncLetters(this); this._layouts = {}; this.papaKey = null; this.papaAnim = null; syncPapa(this); // Raster neu (Umzug: Papas Ecke)
     this.scene.add(this.outside);
+    this.scene.environment = this.probes.rooms.get(id)?.target.texture || null;
     // Treppenhaus (bleibt in der Szene, wird nur verschoben)
     if (off) {
       const h = this.ensureHouse(); h.root.visible = true; h.root.position.set(-off[0], -off[1], -off[2]);
@@ -312,14 +326,15 @@ export class World {
       this.hwalk = [{ x0: 0, x1: def.w, z0: 0, z1: def.d, y: 0, room: true }, ...h.walk.map(sh)];
       this.hsolid = h.solid.map(sh);
     } else { if (this.house) this.house.root.visible = false; this.hwalk = this.hsolid = null; }
-    // Punktlichter: Raum (in Wohnung/Keller auf feste Zahl aufgefüllt) + Treppenhaus; vorhandene Lichtobjekte werden weiterbenutzt
+    // Festes Lichtbudget für Raum und Treppenhaus.
     const specs = this.room.lights.map((L) => ({ ...L, kind: L.kind || 'room' })); // kind 'window': Tageslicht durchs Fenster (updateDaylight)
-    if (off) { while (specs.length < ROOM_LIGHTS) specs.push({ pos: [def.w / 2, -20, def.d / 2], color: 0xffffff, intensity: 0, dist: 1, kind: 'room' }); for (const L of this.house.lights) specs.push({ ...L, pos: [L.pos[0] - off[0], L.pos[1] - off[1], L.pos[2] - off[2]], kind: 'hall' }); }
-    this.lightSpecs = specs;
-    while (this.roomLights.length > specs.length) { const l = this.roomLights.pop(); this.scene.remove(l); l.dispose(); }
-    while (this.roomLights.length < specs.length) { const l = new THREE.PointLight(0xffffff, 0, 1, 1.6); this.scene.add(l); this.roomLights.push(l); }
-    specs.forEach((L, i) => { const p = this.roomLights[i]; p.color.set(L.color); p.intensity = L.intensity; p.distance = L.dist; p.position.set(...L.pos); p.visible = true; });
-    for (const l of this.towerLights) { l.visible = def.tier <= 2; l.intensity = 0; }
+    if (off) for (const L of this.house.lights) specs.push({ ...L, pos: [L.pos[0] - off[0], L.pos[1] - off[1], L.pos[2] - off[2]], kind: 'hall' });
+    this.trackLamps = specs.length > this.roomLights.length || specs.filter(l => l.shadow).length > 2;
+    this.facilityLights = specs; this.warmRoom = this.room.warmQuality !== this.quality;
+    shadowQuality(this);
+    if (this.room.shafts) this.room.shafts.visible = this.quality !== 'low';
+    if (this.dustPts) this.dustPts.visible = this.quality !== 'low';
+    for (const l of this.towerLights) l.intensity = 0;
     if (this.gridHelper) { this.scene.remove(this.gridHelper); disposeTree(this.gridHelper); }
     const gpts = []; const step = def.w * def.d > 600 ? 1 : def.grid;
     for (let x = 0; x <= def.w + 1e-6; x += step) gpts.push(x, 0, 0, x, 0, def.d);
@@ -340,6 +355,7 @@ export class World {
     else if (opt.at === 'bed' && this.room.bedSpawn) { const b = this.room.bedSpawn; this.player.setPose(b.x, b.z, 0); this.player.lookAtPoint(b.look[0], b.look[1]); this.player.apply(); } // Aufwachen am Feldbett (Werkstatt nach dem Umzug)
     else if (opt.at === 'haustuer' && off) { const hs = this.house.points.haustuerSpawn; sp = { x: hs.x - off[0], z: hs.z - off[2], look: [hs.look[0] - off[0], hs.look[1] - off[2]] }; this.player.setPose(sp.x, sp.z, 0, -0.08, hs.y - off[1]); this.player.lookAtPoint(sp.look[0], sp.look[1]); this.player.apply(); }
     else { this.player.setPose(sp.x, sp.z, 0); this.player.lookAtPoint(sp.look[0], sp.look[1]); this.player.apply(); }
+    assignLamps(this);
     this.transition = null;
     this.controls.target.set(def.w / 2, 0, def.d / 2);
     this.camera.near = 0.05; this.camera.updateProjectionMatrix();
@@ -363,7 +379,10 @@ export class World {
     this.syncObjects(Math.max(25, 70 - (performance.now() - t0))); // Rest baut pumpBuild hinter der Überblendung nach
     this.syncParcels();
     this.lastLoadMs = performance.now() - t0; // Messung: Szenenwechsel auf der Treppe
-    if (off && !opt.pose) this.prewarmHouse(); // beim normalen Laden (unter der Überblendung) die andere Haushälfte vorbereiten
+    if (off && !opt.pose) {
+      this.updateDaylight(this.visFrac ?? this.game.s.frac); updateShadows(this); this.probes.update(this);
+      this.prewarmHouse();
+    } // beim normalen Laden (unter der Überblendung) die andere Haushälfte vorbereiten
   }
   // Raum eines Standorts bauen; Wohnung und Keller (je Zustand verstaubt/frei) bleiben im Zwischenspeicher
   buildFacRoom(id, dusty) {
@@ -381,9 +400,17 @@ export class World {
     return built;
   }
   // Modell + Status-Symbol für ein Gerät
+  statusMaterial(icon) {
+    const cache = this.statusMaterials ||= {};
+    if (!cache[icon]) {
+      const m = new THREE.SpriteMaterial({ map:this.icons[icon], depthTest:false, transparent:true });
+      m.userData.shared = true; cache[icon] = m;
+    }
+    return cache[icon];
+  }
   makeEntry(o, oldSp = null) {
-    const g = objectModel(o); g.traverse((m) => { m.userData.uid = o.uid; });
-    const sp = oldSp || new THREE.Sprite(new THREE.SpriteMaterial({ map: this.icons.warn, depthTest: false, transparent: true })); sp.visible = false; sp.renderOrder = 10;
+    const g = objectModel(o); farQuality(g,this.quality === 'low'); g.traverse((m) => { m.userData.uid = o.uid; });
+    const sp = oldSp || new THREE.Sprite(this.statusMaterial('warn')); sp.visible = false; sp.renderOrder = 10;
     g.add(sp); g.position.set(o.x, 0, o.z); g.rotation.y = -o.rot * Math.PI / 2;
     return { group: g, key: this.objKey(o), sprite: sp, obj: o };
   }
@@ -397,6 +424,7 @@ export class World {
     let st = this.entryStash[other];
     if (!st) { st = new Map(); for (const o of this.game.facObjects(other)) st.set(o.uid, this.makeEntry(o)); this.entryStash[other] = st; }
     if (built.room.looseSpots && s?.loose && Object.keys(s.loose).length) { const cur = this.room; this.room = built.room; this.syncLoose(); this.room = cur; this.syncLoose(); } // Teile im Keller schon modellieren (bleiben ausgeblendet)
+    if (built.room.shafts) built.room.shafts.visible = this.quality !== 'low';
     const tmp = new THREE.Group(); tmp.position.set(o2[0] - o1[0], o2[1] - o1[1], o2[2] - o1[2]);
     const parts = [built.room.root, built.outside, ...[...st.values()].map((e) => e.group)];
     for (const p of parts) tmp.add(p);
@@ -408,10 +436,12 @@ export class World {
       if (this.quality !== 'low') r.setRenderTarget(this.composer.readBuffer);
       r.compile(this.scene, this.camera); r.setRenderTarget(prevRT);
       this.glow.enabled = true; this.glow.selectedObjects = [built.room.root];
-      if (this.quality === 'low') r.render(this.scene, this.camera); else this.composer.render();
+      if (this.quality === 'low') { r.render(this.scene, this.camera); this.directGrade.render(r); } else this.composer.render();
     } catch (e) { /* nur Vorwärmen */ }
     r.setRenderTarget(prevRT); this.glow.enabled = glow.on; this.glow.selectedObjects = glow.sel;
     this.scene.remove(tmp); for (const p of parts) tmp.remove(p);
+    built.room.warmQuality = this.room.warmQuality = this.quality;
+    this.shadowReset = this.shadowDirty = true; this.warmRoom = false;
     this.prewarmMs = performance.now() - t0;
   }
 
@@ -872,7 +902,7 @@ export class World {
       let show = !!icon && this.mode !== 'title' && !(this.focus && this.focusUid === uid);
       if (show && cells) { const k = Math.floor(e.obj.x / 2.5) + ',' + Math.floor(e.obj.z / 2.5), c = cells.get(k); if (!c || PRI[icon] > c.p) { if (c) c.e.sprite.visible = false; cells.set(k, { e, p: PRI[icon] }); } else show = false; }
       e.sprite.visible = show;
-      if (icon) { e.sprite.material.map = this.icons[icon]; const bb = e.group.userData.bbox; e.sprite.position.set(0, (bb ? bb.max.y : 1) + (e.obj.type === 'tower' ? 0.1 : 0.22), 0); e.sprite.scale.set(sc, sc, sc); }
+      if (icon) { e.sprite.material = this.statusMaterial(icon); const bb = e.group.userData.bbox; e.sprite.position.set(0, (bb ? bb.max.y : 1) + (e.obj.type === 'tower' ? 0.1 : 0.22), 0); e.sprite.scale.set(sc, sc, sc); }
     }
     // Glimmen in laufenden Tower-PCs (fester Pool, keine neuen Lichter pro Gerät)
     { let i = 0; for (const e of this.entries.values()) { if (i >= this.towerLights.length) break; if (e.obj.type !== 'tower' || !e.running) continue; const l = this.towerLights[i++]; l.position.set(e.group.position.x, 0.34, e.group.position.z); l.intensity = 0.35; } for (; i < this.towerLights.length; i++) this.towerLights[i].intensity = 0; }
@@ -959,7 +989,7 @@ export class World {
     if (!this.dusty) return;
     // dunkler, staubiger Keller: weniger Umgebungslicht (updateZone: AMB.dusty), flackernde Birne
     const L = this.roomLights?.[0]; if (L) { const f = Math.sin(this.t * 23) * Math.sin(this.t * 7.3) > 0.82 ? 0.3 : 1; L.intensity *= f; if (this.dustBulb) this.dustBulb.material.emissiveIntensity = 2.5 * f; }
-    if (this.dustPts) { const a = this.dustPts.geometry.attributes.position, h = this.def.h; for (let i = 0; i < a.count; i++) { let y = a.getY(i) + Math.sin(this.t * 0.4 + i) * dt * 0.02 - dt * 0.006; if (y < 0.15) y = h - 0.3; a.setY(i, y); a.setX(i, a.getX(i) + Math.cos(this.t * 0.3 + i * 1.7) * dt * 0.01); } a.needsUpdate = true; }
+    if (this.dustPts?.visible) { const a = this.dustPts.geometry.attributes.position, h = this.def.h; for (let i = 0; i < a.count; i++) { let y = a.getY(i) + Math.sin(this.t * 0.4 + i) * dt * 0.02 - dt * 0.006; if (y < 0.15) y = h - 0.3; a.setY(i, y); a.setX(i, a.getX(i) + Math.cos(this.t * 0.3 + i * 1.7) * dt * 0.01); } a.needsUpdate = true; }
   }
   // Herumliegende Teile im Zimmer (leuchten, bis man sie aufhebt)
   syncLoose() {
@@ -1022,9 +1052,17 @@ export class World {
       hit.position.copy(c); g.add(hit);
       g.position.set(x, y, z); g.rotation.y = ry;
       g.traverse((m) => { m.userData.keep = k.id; if (m.isMesh && m !== hit) { m.castShadow = true; m.receiveShadow = true; } });
-      const halo = new THREE.Mesh(new THREE.PlaneGeometry(0.42, 0.42), new THREE.MeshBasicMaterial({ map: this.haloTex(), color: 0xffe0a8, transparent: true, opacity: 0.03, depthWrite: false, blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -4 }));
+      // Jedes Fundstück pulsiert für sich. Beim nächsten Besuch bleiben seine beiden Shader warm.
+      const cache = this.keepMaterials ||= {};
+      const mats = cache[k.id] ||= {
+        halo:new THREE.MeshBasicMaterial({ map:this.haloTex(), color:0xffe0a8, transparent:true, depthWrite:false, blending:THREE.AdditiveBlending, polygonOffset:true, polygonOffsetFactor:-4 }),
+        glint:new THREE.SpriteMaterial({ map:this.glintTex(), color:0xfff3d6, transparent:true, depthWrite:false, blending:THREE.AdditiveBlending }),
+      };
+      mats.halo.userData.shared = mats.glint.userData.shared = true;
+      mats.halo.opacity = 0.03; mats.glint.opacity = 0;
+      const halo = new THREE.Mesh(new THREE.PlaneGeometry(0.42, 0.42), mats.halo);
       halo.rotation.x = -Math.PI / 2; halo.position.set(x, y + 0.004, z); halo.raycast = () => {}; halo.renderOrder = 2;
-      const glint = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.glintTex(), color: 0xfff3d6, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
+      const glint = new THREE.Sprite(mats.glint);
       glint.position.set(x + Math.cos(ry) * sz.x * 0.25, y + sz.y + 0.02, z - Math.sin(ry) * sz.x * 0.25); glint.raycast = () => {}; glint.renderOrder = 3; glint.scale.set(0.05, 0.05, 1);
       Object.assign(g.userData, { fac: this.facId, halo, glint, phase: (x * 7.3 + z * 3.1) % 6.28, lit: 0 });
       this.keepGroup.add(g, halo, glint); this.keepItems[k.id] = g;
@@ -1507,11 +1545,16 @@ export class World {
       pos[i * 3] = x; pos[i * 3 + 1] = Math.random() * 30; pos[i * 3 + 2] = z;
     }
     const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    const c = document.createElement('canvas'); c.width = c.height = 32; const cx = c.getContext('2d'); const gr = cx.createRadialGradient(16, 16, 1, 16, 16, 15); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); cx.fillStyle = gr; cx.fillRect(0, 0, 32, 32);
-    this.snow = new THREE.Points(geo, new THREE.PointsMaterial({ size: def.style === 'fjord' ? 0.35 : 0.12, map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false, opacity: 0.9 }));
+    if (!this.snowMaterial) {
+      const c = document.createElement('canvas'); c.width = c.height = 32; const cx = c.getContext('2d'); const gr = cx.createRadialGradient(16, 16, 1, 16, 16, 15); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); cx.fillStyle = gr; cx.fillRect(0, 0, 32, 32);
+      this.snowMaterial = new THREE.PointsMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false, opacity: 0.9 });
+      this.snowMaterial.userData.shared = this.snowMaterial.map.userData.shared = true;
+    }
+    this.snowMaterial.size = def.style === 'fjord' ? 0.35 : 0.12;
+    this.snow = new THREE.Points(geo, this.snowMaterial);
     g.add(this.snow);
     if (def.style === 'fjord') {
-      const mat = new THREE.ShaderMaterial({
+      const mat = this.auroraMaterial ||= new THREE.ShaderMaterial({
         transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
         uniforms: { t: { value: 0 }, k: { value: 0 } },
         vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
@@ -1526,6 +1569,7 @@ export class World {
             gl_FragColor = vec4(col * a * k, a * k);
           }`,
       });
+      mat.userData.shared = true;
       const pl = new THREE.Mesh(new THREE.PlaneGeometry(1100, 220, 1, 1), mat); pl.position.set(def.w / 2, 150, -600); pl.rotation.x = 0.2; pl.frustumCulled = false;
       g.add(pl); this.aurora = mat;
     } else this.aurora = null;
@@ -1582,12 +1626,13 @@ export class World {
     this.cancelPlacement(); this.select(null); this.onHover?.(null);
     if (this.heatGroup) { this.scene.remove(this.heatGroup); this.heatGroup = null; }
     const vis = [this.room.root, this.outside, this.objGroup, this.people, this.solarMesh, this.hoff && this.house?.root].filter(Boolean);
-    vis.forEach((o) => (o.visible = false)); this.roomLights.forEach((l) => (l.visible = false)); this.towerLights.forEach((l) => (l.intensity = 0));
+    vis.forEach((o) => (o.visible = false)); this.roomLights.forEach((l) => (l.intensity = 0)); this.towerLights.forEach((l) => (l.intensity = 0));
     const g = (this.empire = new THREE.Group()); this.scene.add(g); this.empireHidden = vis;
     let x = 0; const ids = this.game.liveSites().sort((a, b) => FACILITY[a].tier - FACILITY[b].tier); // die gekündigte Wohnung nicht mehr
     let maxD = 0;
     for (const id of ids) {
       const def = FACILITY[id]; const room = buildRoom(def, this.roomOpt(id));
+      if (room.shafts) room.shafts.visible = false;
       for (const wl of room.walls) wl.group.visible = wl.name === 'back' || wl.name === 'left';
       if (room.ceil) room.ceil.visible = false; // von oben: Decke weg, sonst sieht man nichts vom Inneren
       room.root.position.set(x, 0, -def.d / 2); g.add(room.root);
@@ -1609,7 +1654,7 @@ export class World {
     const ground = new THREE.Mesh(new THREE.PlaneGeometry(total + 200, maxD + 200), mat('empireGround', { color: 0x4f7a3c, roughness: 1 }));
     ground.rotation.x = -Math.PI / 2; ground.position.set(total / 2, -0.12, 0); ground.receiveShadow = true; g.add(ground);
     this.empireDef = { w: total, d: maxD, h: 10, tier: 9, grid: 1 };
-    const sc2 = this.sun.shadow.camera; const sz = total * 0.6 + 10; sc2.left = -sz; sc2.right = sz; sc2.top = sz; sc2.bottom = -sz; sc2.far = sz * 6; sc2.updateProjectionMatrix();
+    const sc2 = this.sun.shadow.camera; const sz = this.empireShadowSpan = total * 0.6 + 10; sc2.left = -sz; sc2.right = sz; sc2.top = sz; sc2.bottom = -sz; sc2.far = sz * 6; sc2.updateProjectionMatrix();
     this.savedPose = { x: this.player.pos.x, y: this.player.pos.y, z: this.player.pos.z, yaw: this.player.yaw, pitch: this.player.pitch };
     this.setMode('map'); this.camera.fov = 45; this.camera.updateProjectionMatrix();
     this.room.ceil.visible = false; if (this.weather) this.weather.visible = false; this.doorGroup.visible = false;
@@ -1810,6 +1855,14 @@ export class World {
         if (this.outline && !this.outline.pulsePeriod) this.outline.edgeStrength = 1.15 - 0.7 * k;
       } else { this.fc = null; if (this.focusLight) this.focusLight.intensity = 0; if (this.outline) this.outline.edgeStrength = 1.15; }
     }
+    const monitor = this.focusK > 0 && !!(this.fc?.page || this.fc?.seat);
+    const fov = (this.empire ? 45 : this.fov) + (monitor ? 0 : this.fovAdd);
+    if (this.camera.fov !== fov) { this.camera.fov = fov; this.camera.updateProjectionMatrix(); }
+    this.trauma = Math.max(0, this.trauma - dt * 2.5);
+    if (this.trauma && this.mode === 'play' && !monitor && !this.cine) {
+      const k = this.trauma ** 2 * 0.025;
+      this.camera.rotateX(k * Math.sin(this.t*53)); this.camera.rotateZ(k * Math.sin(this.t*37));
+    }
     this.vm.update(dt, { moving: this.player.moving && this.mode === 'play', bob: this.player.bob, placing: !!this.placing, visible: (this.mode === 'play' || this.mode === 'ui') && !this.cine, uiOpen: this.mode === 'ui', focus: this.focusK > 0 });
     this.monOverlay?.update(); // Börsen-Seite auf dem Monitor folgt der Kamera
     this.updateHouseDoors(dt); this.updateZone(dt); this.updateParcels();
@@ -1830,7 +1883,6 @@ export class World {
     const fanSpeed = 28 * dt;
     for (const e of this.entries.values()) {
       const lv = e.group.isLOD ? e.group.getCurrentLevel() : 0; // LOD-Stufe aus dem letzten Bild (0 = nah)
-      if (e.devCable) e.devCable.visible = lv < 2; // 4-mm-Kabel ist aus der Ferne unsichtbar: kein Draw-Call
       if (!e.group.userData.fans.length) continue;
       const def = PLACEABLE[e.obj.type];
       const run = e.running && !this.game.s.paused; e.spinK = run ? Math.min(1, (e.spinK ?? 1) + dt / 1.4) : Math.max(0, (e.spinK ?? 0) - dt / 2.5);
@@ -1847,8 +1899,40 @@ export class World {
     const minMs = !document.hasFocus() ? 140 : menu && !drive ? 30 : 0; this.throttled = minMs > 0;
     this.frameMs = Math.max(minMs, this.capMs || 0); // dazu die Bildraten-Grenze aus den Einstellungen
     if (!this.frameGate(now, this.frameMs)) return;
+    this.renderFrame();
+  }
+
+  renderFrame() {
     this.vmCam.position.copy(this.camera.position); this.vmCam.quaternion.copy(this.camera.quaternion);
-    if (this.quality === 'low') { const r = this.renderer; r.render(this.scene, this.camera); if (this.vm.root.visible) { r.autoClear = false; r.clearDepth(); r.render(this.vm.scene, this.vmCam); r.autoClear = true; } } else this.composer.render();
+    deviceShadows(this); updateShadows(this);
+    this.probes.update(this);
+    if (this.warmRoom && this.scene.environment && !this.empire) {
+      const r = this.renderer, oldTarget = r.getRenderTarget();
+      try {
+        if (this.quality !== 'low') r.setRenderTarget(this.composer.readBuffer);
+        r.compile(this.room.root, this.camera, this.scene);
+      } finally { r.setRenderTarget(oldTarget); }
+      this.room.warmQuality = this.quality; this.warmRoom = false;
+    }
+    for (const e of this.entries.values()) if (e.devCable && e.group.isLOD) {
+      // Auch beim ersten Bild nach einem Standortwechsel die 4-mm-Kabel in der Ferne ausblenden.
+      const far = e.group.levels[2].distance * this.camera.zoom;
+      e.devCable.visible = this.camera.position.distanceToSquared(e.group.position) < far * far;
+    }
+    const r = this.renderer, low = this.quality === 'low', pass = low ? this.directGrade.pass : this.grade;
+    const monitor = this.focusK > 0 && !!(this.fc?.page || this.fc?.seat);
+    const look = LOOK[this.facId] || LOOK.kinder, u = pass.uniforms;
+    u.warm.value = look.warm; u.sat.value = look.saturation; u.time.value = this.t;
+    u.detail.value = low || monitor ? 0 : 1; u.vignette.value = monitor ? 0 : 0.14;
+    u.maskOut.value = low || monitor ? 0 : 1;
+    if (low) {
+      r.render(this.scene,this.camera);
+      if (this.vm.root.visible) { r.autoClear = false; r.clearDepth(); r.render(this.vm.scene,this.vmCam); r.autoClear = true; }
+      this.directGrade.render(r);
+    } else {
+      this.handPass.enabled = this.vm.root.visible; this.smaa.enabled = !monitor;
+      this.composer.render();
+    }
   }
 
   // Sicherung raus (Strom des Standorts gekappt): Licht flackert kurz und geht aus, nur das Notlicht über dem Ausgang bleibt; LEDs, Bildschirme und
@@ -1873,7 +1957,7 @@ export class World {
   updateDaylight(frac) {
     const hour = frac * 24;
     const elev = Math.sin(((hour - 6.5) / 13) * Math.PI); // >0 tagsüber
-    const day = Math.max(0, elev);
+    const day = this.sunUp = Math.max(0, elev);
     const def = this.def, span = Math.max(def.w, def.d);
     const az = ((hour - 6) / 12) * Math.PI;
     this.sun.position.set(def.w / 2 + Math.cos(az) * span * 1.5, Math.max(0.3, elev) * span * 2 + 2, def.d / 2 - Math.sin(az) * span * 0.8 - span);
@@ -1893,6 +1977,7 @@ export class World {
       const nightT = 1 - Math.min(1, day * 2.2);
       this.skyU.top.value.set(0x6fa3dc).lerp(new THREE.Color(0x51618f), warm * 0.6).lerp(new THREE.Color(0x070b18), nightT);
       this.skyU.horizon.value.set(def.style === 'fjord' ? 0xd6e6f2 : 0xdfe9f2).lerp(new THREE.Color(0xf2a66a), warm * 0.8).lerp(new THREE.Color(0x1b2340), nightT);
+      this.skyU.time.value = this.t; this.skyU.day.value = sunUp;
       this.skyU.sunDir.value.copy(this.sun.position).sub(this.sun.target.position).normalize();
       this.sky.position.set(def.w / 2, 0, def.d / 2); this.stars.position.copy(this.sky.position);
       this.stars.material.opacity = Math.max(0, nightT - 0.2) * 0.9; if (this.moonSp) this.moonSp.material.opacity = Math.min(1, Math.max(0, nightT - 0.15) * 1.4);
@@ -1910,10 +1995,15 @@ export class World {
     if (shut) { this.sun.intensity *= 1 - 0.85 * dark; this.moon.intensity *= 1 - 0.85 * dark; } // ohne Schatten (Stufe niedrig) schiene die Sonne sonst durchs Dach
     if (this.house) for (const m of this.house.glass) m.emissiveIntensity = 0.06 + day * 0.48;
     const lampK = 0.75 + (1 - day) * 0.6;
-    this.renderer.toneMappingExposure = 0.98 + (1 - day) * 0.08;
+    this.renderer.toneMappingExposure = (LOOK[this.facId] || LOOK.kinder).exposure * (1 + (1-day)*0.065);
     if (this.vm?.hemi) { this.vm.hemi.intensity = (0.45 + day * 0.95) * (1 - 0.6 * dark); this.vm.key.intensity = (0.35 + day * 1.25) * (1 - 0.6 * dark); this.vm.hemi.color.set(day > 0.2 ? 0xfff6ea : 0xffd8a8); }
     const winK = 0.04 + 0.86 * Math.min(1, day * 1.6); // Fensterlicht: tagsüber hell, nachts fast aus (die Lampen bleiben)
     const emerg = Math.max(0, 1 - pw * 2.5); // Notlicht über dem Ausgang: nur ohne Strom (Akku)
+    if (this.room?.shafts?.visible) {
+      const u = this.room.shafts.userData.lightUniforms; u.time.value = this.t; u.light.value.set(pw, day);
+    }
+    if (this.empire) return;
+    if (this.trackLamps && Math.abs(this.camera.position.x-this.lampX) + Math.abs(this.camera.position.z-this.lampZ) > 2) assignLamps(this);
     this.roomLights?.forEach((l, i) => { const L = this.lightSpecs[i]; if (L) l.intensity = L.kind === 'emerg' ? L.intensity * emerg : L.intensity * (L.kind === 'window' ? winK : lampK) * (L.kind === 'hall' ? this.lk.hall : this.lk.room) * (L.kind === 'room' ? pw : 1); });
   }
 

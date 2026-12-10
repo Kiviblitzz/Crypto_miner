@@ -10,6 +10,7 @@ export const ACTIONS = [
   { id: 'left', name: 'Links', group: 'move', def: ['KeyA', 'ArrowLeft'] },
   { id: 'right', name: 'Rechts', group: 'move', def: ['KeyD', 'ArrowRight'] },
   { id: 'sprint', name: 'Rennen (halten)', group: 'move', def: ['ShiftLeft', 'ShiftRight'] },
+  { id: 'crouch', name: 'Ducken (halten)', group: 'move', def: ['KeyV'] },
   { id: 'use', name: 'Benutzen', group: 'act', def: ['KeyE'] },
   { id: 'lamp', name: 'Taschenlampe', group: 'act', def: ['KeyF'] },
   { id: 'heat', name: 'Wärmebild', group: 'act', def: ['KeyI'] },

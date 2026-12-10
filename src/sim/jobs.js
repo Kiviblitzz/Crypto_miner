@@ -59,9 +59,11 @@ export const JOB_METHODS = {
   // Serien-Bedingung für heute (noTrip, cool, intact) – true: der Tag zählt
   jobDayOk(j) {
     const s = this.s, sites = this.jobSites(j); if (!sites.length) return false;
-    if (j.kind === 'noTrip') return sites.every((id) => !s.fac[id]?.tripped);
-    if (j.kind === 'cool') return sites.every((id) => { const sm = this.summary?.[id]; return !!sm && !sm.tripped && Object.values(sm.hashByAlgo || {}).some((h) => h > 0) && (s.fac[id]?.temp ?? 99) <= j.arg; }); // nur, während dort etwas schürft (alles aus zählt nicht)
-    if (j.kind === 'intact') return sites.every((id) => { const ob = (s.fac[id]?.objects || []).filter((o) => { const k = PLACEABLE[o.type]?.kind; return k === 'rig' || k === 'device' || k === 'holder'; }); return ob.length > 0 && !ob.some((o) => o.broken || (o.items && o.items.some((it) => it.b))); });
+    const day = s.day - (this.advancing ? 1 : 0);
+    const record = (id) => s.fac[id]?.opsDay?.day === day ? s.fac[id].opsDay : null;
+    if (j.kind === 'noTrip') return sites.every((id) => !record(id)?.trip && !this.summary?.[id]?.tripped && !s.fac[id]?.breakers?.some((b) => b.tripped));
+    if (j.kind === 'cool') return sites.every((id) => { const sm = this.summary?.[id]; return !!sm && !sm.tripped && Object.values(sm.hashByAlgo || {}).some((h) => h > 0) && Math.max(sm.tMax, record(id)?.tMax ?? -Infinity) <= j.arg; }); // nur, während dort etwas schürft (alles aus zählt nicht)
+    if (j.kind === 'intact') return sites.every((id) => { const ob = (s.fac[id]?.objects || []).filter((o) => { const k = PLACEABLE[o.type]?.kind; return k === 'rig' || k === 'device' || k === 'holder'; }); return !record(id)?.broken && s.fac[id].lastFailure !== day && ob.length > 0 && !ob.some((o) => o.hp <= 0 || o.broken || (o.items && o.items.some((it) => it.b))); });
     return false;
   },
   // Stand eines Auftrags: [jetzt, Ziel, Text]. a: aktiver Eintrag (Serien), sonst Stand ohne Serie

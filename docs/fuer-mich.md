@@ -55,11 +55,59 @@ Technik:
 | Was | Quelle | Stand |
 |---|---|---|
 | Blender 5.3.1 | winget `BlenderFoundation.Blender` | wartet auf deine Admin-Bestätigung |
-| `bpy` 5.3.1 (Blender als Python-Modul) | PyPI, Blender Foundation | Installation läuft, liegt in `tools/blender/.venv` (nicht im Git) |
+| `bpy` 5.3.1 (Blender als Python-Modul) | PyPI, Blender Foundation | installiert in `tools/blender/.venv` (nicht im Git), GLB-Export geprüft |
 | Python 3.13 | uv | für `bpy` |
-| Blender-MCP: `mcp-for-blender` 2.5.2 | PyPI (Repo ahujasid/blender-mcp) | wird nach Blender eingerichtet |
+| Blender-MCP: `mcp-for-blender` 2.5.2 | PyPI (Repo ahujasid/blender-mcp) | Server in `.mcp.json` eingetragen und Start geprüft; Add-on wartet auf Blender |
+
+**So schaltest du Blender und den MCP-Server ein (nur du kannst das):**
+
+1. Die Windows-Rückfrage der Blender-Installation mit „Ja“ bestätigen. Falls das Fenster weg ist, in PowerShell neu starten:
+
+```powershell
+winget install --id BlenderFoundation.Blender --exact
+```
+
+2. Das Add-on in den Blender-Ordner kopieren:
+
+```powershell
+uvx mcp-for-blender install-addon
+```
+
+3. Blender öffnen, `Edit > Preferences > Add-ons`, „MCP for Blender“ anhaken. Dann in der 3D-Ansicht `N` drücken, Reiter „MCP for Blender“, „Start MCP Server“ klicken.
+4. Claude Code in diesem Ordner neu starten und den Server `blender` aus `.mcp.json` zulassen. Die Datei liegt schon im Projekt (Start über `uvx mcp-for-blender`, Telemetrie aus).
+
+Die Modell-Skripte brauchen das alles nicht. Sie laufen ohne Fenster mit:
+
+```powershell
+tools\blender\.venv\Scripts\python.exe tools\blender\build.py --all
+```
 
 **Warum `mcp-for-blender`?** Es ist die meistgenutzte Variante (38.000 Sterne, 27 offene Issues), die letzte Version ist vom 8.12.2026, und sie kommt von PyPI. Die offizielle Blender-Lab-Variante konnte ich nicht prüfen, die Seite `projects.blender.org` hat Abrufe abgelehnt (403). Die Telemetrie von `mcp-for-blender` schalte ich in der Konfiguration ab (`DISABLE_TELEMETRY=true`).
+
+## Stand der Etappen (wird laufend ergänzt)
+
+**Tests vor dem Umbau.** Der alte Stand (Tag `vor-umbau`) hatte 187 von 188 Browser-Tests grün. Rot war `gefuehl-hud-aufleuchten`, schon vor meinen Änderungen.
+
+**Schnellere Tests.** Mit `PLAYTEST_GPU=1` laufen die Browser-Tests auf der echten Grafikkarte statt auf Software-Rendering. Der volle Lauf dauert damit rund 8 Minuten statt über einer Stunde. Ohne die Variable bleibt alles wie vorher.
+
+**Welle 1** (sechs Worker parallel, jeder an eigenen Dateien):
+
+| Brief | Worker | Stand |
+|---|---|---|
+| 01 Sim-Kern (Wärmefeld, Stromkreise, Zustand, Vorfälle) | Astra | läuft |
+| 02 Rendering (AgX, Schatten, PBR-Materialien, Nachbearbeitung) | Astra | läuft |
+| 03 Ego-Controller (Beschleunigung, Sprint, Ducken) | Astra | fertig, geprüft: 13 Node-Tests, 3 Browser-Tests grün |
+| 04 Blender-Pipeline und erste 3 Modelle | Sol | fertig, geprüft: Modelle selbst neu gebaut, Vorschauen angesehen |
+| 05 Ton (räumliche Geräte, Raumklang, Alarme) | Sol | fertig, geprüft: 5 Node-Tests, 2 Browser-Tests grün |
+| 06 HUD- und Menü-Stil | Sol | fertig, geprüft: 12 Browser-Tests grün |
+| 07 Technik-Modelle (23 Stück, zwei Worker) | Sol | fertig, geprüft: alle neu gebaut, Vorschauen angesehen |
+| 08 Möbel-Modelle (26 Stück, zwei Worker) | Sol | fertig, geprüft: alle neu gebaut, Vorschauen angesehen |
+| 09 Betriebs-Oberfläche (Alarmzeile, Sicherungskasten, Zustand) | Sol | fertig, geprüft: 8 Browser-Tests grün (eine zu strenge Textprüfung habe ich korrigiert) |
+| 10 Figur mit Skelett und vier Animationen | Sol | läuft |
+| 12 Einbau der Modelle ins Spiel | Sol | läuft |
+| 11 Betrieb in der Welt (Halten-E, Kasten im Raum, Wärmebild, Tragen) | Astra | Brief fertig, startet nach 01 und 02 |
+
+**Modelle.** 52 GLB-Dateien, zusammen 8,3 MB (Budget 25 MB), jede mit drei Detailstufen. Liste mit Dreiecken und Lizenz: `docs/assets.md`. Bilder: `docs/img/umbau/modelle/`.
 
 ## Offene Fragen
 

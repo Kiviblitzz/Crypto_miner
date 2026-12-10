@@ -3,7 +3,7 @@
 // Achsen wie überall: Breite x, Höhe y, Tiefe z; bei Drehung 0 zeigt −z zur Rückwand (dort sind die Fenster, src/world/rooms.js).
 import * as THREE from 'three';
 import { M, mat } from './materials.js';
-import { Q, X, box, cyl, tube, rod, fan } from './models.js';
+import { Q, X, box, cyl, tube, rod, fan, glbModel } from './models.js';
 
 const ringGeos = new Map();
 const ringGeo = (R, r) => { const k = `${R}|${r}|${Q.lo ? 1 : 0}`; let g = ringGeos.get(k); if (!g) { g = new THREE.TorusGeometry(R, r, 4, Q.lo ? 12 : 24); g.userData.shared = true; ringGeos.set(k, g); } return g; };
@@ -17,20 +17,25 @@ function ribs(root, pts, R, material, step = 0.07) {
 // Fensterabluft: Kastenventilator am Boden, saugt vorn (+z) die warme Luft an und drückt sie durch den Schlauch hinten hoch
 // zum Fenster. dz = Abstand der Gerätemitte zur Wand (Schlauchlänge), die Fensterplatte sitzt direkt an der Wand.
 export function buildWinvent(dz = 0.75) {
-  const root = new THREE.Group();
+  const asset = glbModel('cooling', 'winvent');
+  const root = asset ?? new THREE.Group();
   const body = mat('winventBody', { color: 0xe9e6df, roughness: 0.55 }), hm = mat('hoseGrey', { color: 0xbfc3c7, roughness: 0.7 });
-  // Füße und Gehäuse
-  for (const s of [-1, 1]) { box(root, 0.06, 0.05, 0.3, body, s * 0.17, 0, 0); box(root, 0.07, 0.02, 0.05, M.rubber(), s * 0.17, 0, 0.12); box(root, 0.07, 0.02, 0.05, M.rubber(), s * 0.17, 0, -0.12); }
-  box(root, 0.44, 0.03, 0.16, body, 0, 0.06, 0); box(root, 0.44, 0.03, 0.16, body, 0, 0.49, 0);
-  for (const s of [-1, 1]) box(root, 0.03, 0.4, 0.16, body, s * 0.205, 0.09, 0);
-  box(root, 0.12, 0.022, 0.06, M.offwhite(), 0, 0.52, 0.02); // Griff
-  box(root, 0.05, 0.012, 0.012, M.ledGreen(), 0.15, 0.495, 0.075, 0, 0.003); // Betriebslämpchen
-  const f = fan(root, 0.17, { n: 5, square: true, frame: body, blade: M.fanBladeWhite(), depth: 0.1, grill: true, wide: 1.4, hub: M.offwhite() });
-  f.position.set(0, 0.29, 0.01);
-  // Rückwand mit Stutzen, Schlauch hoch zum Fenster
-  box(root, 0.38, 0.38, 0.012, body, 0, 0.1, -0.075);
-  cyl(root, 0.08, 0.08, 0.05, hm, 0, 0.29, -0.1, 20, 'z');
-  const ez = -(dz - 0.035), cz = -0.17, pts = [[0, 0.29, -0.11], [0, 0.36, -0.17], [0, 0.95, cz], [0, 1.68, cz], [0, 1.9, (cz + ez) / 2], [0, 1.95, ez]];
+  if (!asset) {
+    // Füße und Gehäuse
+    for (const s of [-1, 1]) { box(root, 0.06, 0.05, 0.3, body, s * 0.17, 0, 0); box(root, 0.07, 0.02, 0.05, M.rubber(), s * 0.17, 0, 0.12); box(root, 0.07, 0.02, 0.05, M.rubber(), s * 0.17, 0, -0.12); }
+    box(root, 0.44, 0.03, 0.16, body, 0, 0.06, 0); box(root, 0.44, 0.03, 0.16, body, 0, 0.49, 0);
+    for (const s of [-1, 1]) box(root, 0.03, 0.4, 0.16, body, s * 0.205, 0.09, 0);
+    box(root, 0.12, 0.022, 0.06, M.offwhite(), 0, 0.52, 0.02); // Griff
+    box(root, 0.05, 0.012, 0.012, M.ledGreen(), 0.15, 0.495, 0.075, 0, 0.003); // Betriebslämpchen
+    const f = fan(root, 0.17, { n: 5, square: true, frame: body, blade: M.fanBladeWhite(), depth: 0.1, grill: true, wide: 1.4, hub: M.offwhite() });
+    f.position.set(0, 0.29, 0.01);
+    box(root, 0.38, 0.38, 0.012, body, 0, 0.1, -0.075);
+    cyl(root, 0.08, 0.08, 0.05, hm, 0, 0.29, -0.1, 20, 'z');
+  } else {
+    box(root, .02, .012, .008, M.ledGreen(), .15, .46, .22);
+  }
+  const ez = -(dz - 0.035), cz = asset ? -0.245 : -0.17;
+  const pts = [[0, 0.29, asset ? -0.21 : -0.11], [0, 0.36, cz], [0, 0.95, cz], [0, 1.68, cz], [0, 1.9, (cz + ez) / 2], [0, 1.95, ez]];
   tube(root, pts, 0.07, hm, 28, 14);
   ribs(root, pts, 0.071, hm);
   // Fensterplatte (Abdichtung im gekippten Fenster) mit Anschlussring
@@ -42,6 +47,8 @@ export function buildWinvent(dz = 0.75) {
 
 // Trockenkühler mit Verteiler: Lamellenkasten auf Füßen, zwei große Lüfter oben, rechts Pumpe und Verteiler (blau Vorlauf, rot Rücklauf)
 export function buildDrycool() {
+  const asset = glbModel('cooling', 'drycool');
+  if (asset) return asset;
   const root = new THREE.Group();
   const galv = mat('galvSteel', { color: 0xaab0b6, roughness: 0.45, metalness: 0.8 }), dark = M.darkMetal();
   const L = 1.45, x0 = -0.97 + L / 2; // Kühlerkasten links, Verteiler rechts

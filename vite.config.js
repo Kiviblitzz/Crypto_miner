@@ -12,6 +12,7 @@ export default defineConfig(({ mode }) => {
     base: './',
     define: { __HW_VERSION__: JSON.stringify(JSON.parse(readFileSync('package.json', 'utf8')).version) }, // Versionsnummer fürs Hauptmenü
     build: {
+      target: 'es2022', // main.js lädt die GLB-Modelle mit await auf oberster Ebene
       // Größter Teil im normalen Build: three ~630 kB, Spielcode ~800 kB. Im Ein-Datei-Build ist alles ein Modul (~1,8 MB), mit Absicht.
       chunkSizeWarningLimit: single ? 2500 : 900,
       assetsInlineLimit: single ? 1e8 : 4096,

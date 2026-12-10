@@ -2,12 +2,33 @@
 // Jedes Möbel ist lokal um (0,0,0) gebaut, Unterkante y=0.
 import * as THREE from 'three';
 import { M, mat } from './materials.js';
-import { box, boxC, soft, cyl, sph, lathe, tube, rod, plane, X, labelMat } from './models.js';
+import { box, boxC, soft, cyl, sph, lathe, tube, rod, plane, X, labelMat, glbModel } from './models.js';
+import { FURNITURE_PLACEMENT } from './modelmap.js';
 
 const C4 = [[1, 1], [1, -1], [-1, 1], [-1, -1]];
 
 export function furniture(type) {
   const g = new THREE.Group();
+  const asset = glbModel('furniture', type);
+  const keys = asset && type === 'desk' ? glbModel('furniture', 'keyboard_mouse') : null;
+  if (asset && (type !== 'desk' || keys)) {
+    const { yaw = 0, scale } = FURNITURE_PLACEMENT[type];
+    g.userData.asset = asset.userData.asset;
+    asset.rotation.y = yaw;
+    if (scale) asset.scale.set(...scale);
+    g.add(asset);
+    if (type === 'desk') {
+      // rooms.js blendet die Tischbeine beim Hinsetzen über dieses Material aus.
+      asset.traverse(node => { if (node.isMesh && node.material === M.steel()) node.material = M.darkMetal(); });
+      keys.position.set(.03, .74, .11); g.add(keys);
+    } else if (type === 'movingboxes') {
+      for (const [x, y, z, s, ry] of [[.02, .299, .01, .95, -.06], [-.01, .583, 0, .9, .1]]) {
+        const clone = asset.clone(true);
+        clone.position.set(x, y, z); clone.scale.setScalar(s); clone.rotation.y = ry; g.add(clone);
+      }
+    }
+    return g;
+  }
   if (type === 'bed') {
     // Kopfende bei -Z
     const wood = mat('bedWood', { color: 0xb48c63, roughness: 0.6 }), woodL = mat('bedWoodL', { color: 0xc49e74, roughness: 0.6 });

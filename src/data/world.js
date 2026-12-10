@@ -1,41 +1,42 @@
 // Standorte, Kapitel, Story-Nachrichten und Nachrichten-Ticker
+import { T } from '../i18n/index.js';
 import { toDay } from './history.js';
 import { keyLabel as K } from '../keys.js'; // Tasten in Nachrichten nach der Belegung (Einstellungen)
 import { PLACEABLE, FIRST_ASIC_DAY } from './hardware.js';
 
 export const FACILITIES = [
   {
-    id: 'kinder', tier: 0, name: 'Einzimmerwohnung', short: 'Wohnung', place: 'Lindental, Altbau-Hinterhaus, Hochparterre', w: 4, d: 3.5, h: 2.6, // ID bleibt 'kinder' (Spielstände)
+    id: 'kinder', tier: 0, circuits: [1, 1], dustFactor: 1, name: 'Einzimmerwohnung', short: 'Wohnung', place: 'Lindental, Altbau-Hinterhaus, Hochparterre', w: 4, d: 3.5, h: 2.6, // ID bleibt 'kinder' (Spielstände)
     power: [{ kw: 1.8, label: 'Altbau-Sicherung' }, { kw: 3.6, cost: 250, label: 'Eigener Stromkreis' }],
     elec: 'household', elecMult: 1.0, rent: 260, cost: 0, baseCool: 600, ambient: 0, grid: 0.5, slots: 6, move: 0, // move: Umzugskosten je Gerät (Game.moveFee); rent: Warmmiete (bis März 2011 mit Strompauschale), läuft immer – hier wohnst du
     style: 'bedroom', desc: 'Deine erste eigene Bude: ein Zimmer, Kochnische, feuchte Ecke, die Tapete löst sich. Bett, Schreibtisch, ein altes Poster – und ein PC.',
   },
   {
-    id: 'keller', tier: 1, name: 'Hobbykeller', short: 'Keller', place: 'Lindental, Altbau-Hinterhaus, Keller', w: 7, d: 5, h: 2.4,
+    id: 'keller', tier: 1, circuits: [2, 3, 6], dustFactor: 1.4, name: 'Hobbykeller', short: 'Keller', place: 'Lindental, Altbau-Hinterhaus, Keller', w: 7, d: 5, h: 2.4,
     power: [{ kw: 4.5, label: 'Hausanschluss' }, { kw: 11, cost: 1500, label: 'Starkstrom 16 A' }, { kw: 22, cost: 4000, label: 'Starkstrom 32 A' }],
     elec: 'household', elecMult: 0.6, rent: 50, cost: 0, baseCool: 1600, ambient: -3, grid: 0.5, slots: 16, move: 0, // eigener Zähler am alten Heizstrom-Tarif des Hauses; Wohnung ↔ Keller: selbst runtertragen; Miete: 50 $ an Herrn Krause (und zu Weihnachten ein Kasten Bier)
     style: 'basement', desc: 'Der alte Hobbyraum im Keller von Herrn Krauses Altbau: kühl, ein bisschen muffig, nebenan rumpelt die Waschküche. Perfekt für die ersten Open-Frame-Rigs.',
   },
   {
-    id: 'werkstatt', tier: 2, name: 'Werkstatt hinterm Laden', short: 'Werkstatt', place: 'Lindental, Hinterhof Elektro Brandt', w: 10, d: 8, h: 3.6,
+    id: 'werkstatt', tier: 2, circuits: [4, 6, 8], dustFactor: 1.2, name: 'Werkstatt hinterm Laden', short: 'Werkstatt', place: 'Lindental, Hinterhof Elektro Brandt', w: 10, d: 8, h: 3.6,
     power: [{ kw: 25, label: 'Gewerbeanschluss' }, { kw: 60, cost: 12000, label: 'Verstärkter Anschluss' }, { kw: 120, cost: 30000, label: 'Eigener Trafo-Abgang' }],
     elec: 'household', elecMult: 0.72, rent: 450, cost: 0, baseCool: 5000, ambient: 0, grid: 0.5, slots: 40, move: 10, // Papas Lieferwagen
     style: 'workshop', desc: 'Papas alte Lagerwerkstatt mit Rolltor. Viel Platz, ein Gewerbeanschluss und Kaffee aus dem Laden.',
   },
   {
-    id: 'halle', tier: 3, name: 'Lagerhalle', short: 'Halle', place: 'Gewerbegebiet Lindental-Nord', w: 24, d: 16, h: 7,
+    id: 'halle', tier: 3, circuits: [8, 10, 12], dustFactor: 0.8, name: 'Lagerhalle', short: 'Halle', place: 'Gewerbegebiet Lindental-Nord', w: 24, d: 16, h: 7,
     power: [{ kw: 400, label: 'Mittelspannung' }, { kw: 1000, cost: 180000, label: 'Trafostation 1 MVA' }, { kw: 2000, cost: 400000, label: 'Zweite Trafostation' }],
     elec: 'household', elecMult: 0.45, rent: 2000, cost: 20000, baseCool: 50000, ambient: 0, grid: 0.5, slots: 60, move: 25,
     style: 'warehouse', desc: 'Eine echte Halle. Stahlträger, Rolltore, Hallenstrahler. Zeit für Racks.',
   },
   {
-    id: 'rz', tier: 4, name: 'Rechenzentrum', short: 'RZ', place: 'Frankfurt-Ost', w: 36, d: 24, h: 5,
+    id: 'rz', tier: 4, circuits: [12, 12, 12], dustFactor: 0.25, name: 'Rechenzentrum', short: 'RZ', place: 'Frankfurt-Ost', w: 36, d: 24, h: 5,
     power: [{ kw: 2500, label: '2,5 MW' }, { kw: 6000, cost: 1500000, label: '6 MW Ausbau' }, { kw: 12000, cost: 3500000, label: '12 MW Umspannwerk' }],
     elec: 'household', elecMult: 0.27, rent: 30000, cost: 500000, baseCool: 220000, ambient: -1, grid: 0.5, slots: 200, move: 150, // Spedition nach Frankfurt
     style: 'datacenter', desc: 'Doppelboden, Kaltgang/Warmgang, Präzisionsklima. Hashwerk wird erwachsen.',
   },
   {
-    id: 'fjord', tier: 5, name: 'Fjordhalle', short: 'Fjord', place: 'Sogn, Norwegen (Wasserkraft)', w: 64, d: 40, h: 12,
+    id: 'fjord', tier: 5, circuits: [12, 12, 12], dustFactor: 0.15, name: 'Fjordhalle', short: 'Fjord', place: 'Sogn, Norwegen (Wasserkraft)', w: 64, d: 40, h: 12,
     power: [{ kw: 30000, label: '30 MW Wasserkraft' }, { kw: 60000, cost: 8000000, label: '60 MW' }, { kw: 120000, cost: 20000000, label: '120 MW' }],
     elec: 'fixed', elecFixed: 0.035, rent: 80000, cost: 3000000, baseCool: 3000000, ambient: -12, grid: 0.5, slots: 48, move: 400, // Schwertransport nach Norwegen
     area: 150, // Platz nach Grundfläche (Game.slotUnits): 48 Container-Plätze à 150 Felder von 0,5 × 0,5 m = 7.200 Plätze (1.800 m² von 2.560 m², Rest Gänge); ein ASIC belegt 1, ein Rack 6
@@ -101,7 +102,8 @@ export const CHAPTERS = [
     ],
     waitText: 'Papas Untermieter Zweirad Öztürk zieht erst im Sommer 2012 aus der Werkstatt aus.', // Jahreszeit statt Monat: Schwer zieht 30 Tage später um (Game.chMinDate), die Zeile davor nennt den echten Monat
     bonus: [
-      { id: 'b2fuse', streak: 60, text: '60 Tage ohne Sicherungsausfall', check: (s, h, g) => s.unlocked.includes('keller') && !s.fac.keller.tripped && (g.summary?.keller?.watt || 0) >= 3000, reward: { rel: { opa: 1 }, text: 'Opa: „Sauber verkabelt, Junge.“' } },
+      { id: 'b2schalter', streak: 7, text: T`Eine Woche ohne gefallenen Schalter`, check: (s, h, g) => s.unlocked.includes('keller') && g.jobDayOk({ kind: 'noTrip' }), reward: { xp: { hw: 30 }, text: T`Opa nickt. „Die Leitungen halten.“` } },
+      { id: 'b2fuse', streak: 60, text: '60 Tage ohne Sicherungsausfall', check: (s, h, g) => s.unlocked.includes('keller') && g.jobDayOk({ kind: 'noTrip', site: 'keller' }) && (g.summary?.keller?.watt || 0) >= 3000, reward: { rel: { opa: 1 }, text: 'Opa: „Sauber verkabelt, Junge.“' } },
       { id: 'b2ltc', text: '50.000 Litecoin geschürft', check: (s) => (s.stats.coins?.LTC || 0) >= 5e4, progress: (s) => [s.stats.coins?.LTC || 0, 5e4, 'coin'], reward: { rel: { deniz: 1 }, xp: { mining: 60 }, text: 'Deniz hatte den richtigen Riecher' } },
       { id: 'b2cold', text: '100 Bitcoin in der Cold-Wallet', check: (s) => s.wallet.BTC.cold >= 100, progress: (s) => [s.wallet.BTC.cold, 100, 'coin'], reward: { rel: { mama: 1 }, text: 'Mama: „Endlich legst du mal was zurück.“' } },
     ],
@@ -125,6 +127,7 @@ export const CHAPTERS = [
     ],
     waitText: 'Die alte Halle in Lindental-Nord wird erst im Sommer 2015 frei – der Vormieter zieht später aus.',
     bonus: [
+      { id: 'b3einlass', text: T`Kein Einlass über 32 °C bei mindestens 15 kW`, check: (s, h, g) => Object.values(g.summary || {}).some((sm) => !sm.tripped && sm.rev > 0 && sm.watt >= 15000 && sm.tMax <= 32), reward: { xp: { hw: 50 }, text: T`Deniz: „So bleibt die Werkstatt kühl.“` } },
       { id: 'b3cold', until: '2014-02-23', text: 'Hälfte der Coins in der Cold-Wallet', check: (s, h, g) => { const v = g.coinValue(); return v.all >= 1e4 && v.coldShare >= 0.5; }, reward: { rel: { papa: 1 }, text: 'Papa: „Wie früher bei der Sparkasse.“' } },
       { id: 'b3top', until: '2014-05-31', text: 'Über 1.000 $ verkauft', check: (s) => !!s.stats.sold1000, reward: { rel: { opa: 1 }, xp: { trade: 120 }, text: 'Opa: „Oben verkaufen. Kluger Junge.“' } },
       { id: 'b3eff', text: 'Flotte unter 2.500 J/TH', check: (s, h, g) => h.algoHash('sha256') >= 1e12 && g.fleetJTH() <= 2500, progress: (s, h, g) => [g.fleetJTH(), 2500, 'jth'], reward: { mod: [{ key: 'fail', mult: 0.95 }], xp: { hw: 80 }, text: 'Kühlere Miner: 5 % weniger Ausfälle' } },

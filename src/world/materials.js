@@ -1,99 +1,49 @@
-// Prozedurale Texturen (Canvas) und geteilte Materialien
+// Geteilte Oberflächen für Räume, Geräte und GLB-Modelle.
 import * as THREE from 'three';
+
+import { seeded, pbrTile } from './gfx/pbr.js';
 
 const texCache = new Map();
 function canvasTex(key, w, h, draw, { repeat = [1, 1], srgb = true } = {}) {
   const k = key + repeat.join('x');
   if (texCache.has(k)) return texCache.get(k);
   const c = document.createElement('canvas'); c.width = w; c.height = h;
-  const g = c.getContext('2d'); draw(g, w, h);
+  const g = c.getContext('2d'); draw(g, w, h, seeded(key));
   const t = new THREE.CanvasTexture(c);
   t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(...repeat);
   t.anisotropy = 8; if (srgb) t.colorSpace = THREE.SRGBColorSpace;
   t.userData.shared = true; texCache.set(k, t); return t; // shared: beim Aufräumen nicht freigeben
 }
-const R = (a, b) => a + Math.random() * (b - a);
-function speckle(g, w, h, n, colors, size = [1, 2]) { for (let i = 0; i < n; i++) { g.fillStyle = colors[(Math.random() * colors.length) | 0]; const s = R(...size); g.fillRect(Math.random() * w, Math.random() * h, s, s); } }
-
+const surface = (kind, rep, tint) => pbrTile(kind, rep, tint).color;
 export const TEX = {
-  wood: (rep) => canvasTex('wood', 512, 512, (g, w, h) => {
-    const rows = 8;
-    for (let r = 0; r < rows; r++) {
-      const y = (r * h) / rows, off = (r % 2) * 180 + R(0, 60);
-      for (let x = -off; x < w; x += 300) {
-        const l = 38 + R(-6, 6);
-        g.fillStyle = `hsl(28, 45%, ${l}%)`; g.fillRect(x, y, 300, h / rows);
-        for (let k = 0; k < 14; k++) { g.strokeStyle = `hsla(25, 50%, ${l - R(5, 12)}%, 0.35)`; g.lineWidth = R(0.5, 2); g.beginPath(); const yy = y + R(2, h / rows - 2); g.moveTo(x, yy); g.bezierCurveTo(x + 100, yy + R(-3, 3), x + 200, yy + R(-3, 3), x + 300, yy + R(-2, 2)); g.stroke(); }
-        g.fillStyle = 'rgba(20,10,5,0.55)'; g.fillRect(x, y, 2, h / rows);
-      }
-      g.fillStyle = 'rgba(20,10,5,0.6)'; g.fillRect(0, y, w, 2);
-    }
-  }, { repeat: rep }),
-  concrete: (rep, tint = 128) => canvasTex('concrete' + tint, 512, 512, (g, w, h) => {
-    g.fillStyle = `rgb(${tint},${tint},${tint - 4})`; g.fillRect(0, 0, w, h);
-    for (let i = 0; i < 40; i++) { const v = Math.random() < 0.5 ? 0 : 255; g.fillStyle = `rgba(${v},${v},${v},${R(0.008, 0.025)})`; g.beginPath(); g.arc(R(0, w), R(0, h), R(20, 90), 0, 7); g.fill(); }
-    speckle(g, w, h, 5000, ['rgba(0,0,0,0.12)', 'rgba(255,255,255,0.08)']);
-  }, { repeat: rep }),
-  epoxy: (rep) => canvasTex('epoxy', 512, 512, (g, w, h) => {
-    g.fillStyle = '#7b8088'; g.fillRect(0, 0, w, h); speckle(g, w, h, 3000, ['rgba(255,255,255,0.08)', 'rgba(0,0,0,0.08)']);
-    g.fillStyle = 'rgba(0,0,0,0.25)'; g.fillRect(0, 0, w, 2); g.fillRect(0, 0, 2, h);
-  }, { repeat: rep }),
-  tiles: (rep) => canvasTex('tiles', 256, 256, (g, w, h) => {
-    g.fillStyle = '#b3b9c2'; g.fillRect(0, 0, w, h);
-    g.fillStyle = '#878f9a'; g.fillRect(0, 0, w, 4); g.fillRect(0, 0, 4, h);
-    speckle(g, w, h, 800, ['rgba(0,0,0,0.05)', 'rgba(255,255,255,0.15)']);
-  }, { repeat: rep }),
-  perfTile: (rep) => canvasTex('perftile', 256, 256, (g, w, h) => {
-    g.fillStyle = '#c9ced6'; g.fillRect(0, 0, w, h);
-    g.fillStyle = '#5c636d'; for (let y = 24; y < h - 16; y += 14) for (let x = 24; x < w - 16; x += 14) { g.beginPath(); g.arc(x, y, 4, 0, 7); g.fill(); }
-    g.fillStyle = '#9aa1ab'; g.fillRect(0, 0, w, 4); g.fillRect(0, 0, 4, h);
-  }, { repeat: rep }),
-  brick: (rep) => canvasTex('brick', 512, 512, (g, w, h) => {
-    g.fillStyle = '#b9b1a5'; g.fillRect(0, 0, w, h);
-    const bh = 32, bw = 96;
-    for (let y = 0, r = 0; y < h; y += bh, r++) for (let x = -(r % 2) * bw / 2; x < w; x += bw) {
-      g.fillStyle = `hsl(${R(8, 18)}, ${R(35, 50)}%, ${R(34, 44)}%)`; g.fillRect(x + 3, y + 3, bw - 6, bh - 6);
-      speckle(g, w, h, 0, []);
-    }
-    speckle(g, w, h, 4000, ['rgba(0,0,0,0.1)', 'rgba(255,255,255,0.06)']);
-  }, { repeat: rep }),
-  plaster: (rep, color = '#e9e2d4') => canvasTex('plaster' + color, 256, 256, (g, w, h) => {
-    g.fillStyle = color; g.fillRect(0, 0, w, h); speckle(g, w, h, 1200, ['rgba(0,0,0,0.03)', 'rgba(255,255,255,0.05)'], [1, 2]);
-  }, { repeat: rep }),
-  corrugated: (rep, color = '#8d96a0') => canvasTex('corr' + color, 256, 256, (g, w, h) => {
-    g.fillStyle = color; g.fillRect(0, 0, w, h);
-    for (let x = 0; x < w; x += 16) { const gr = g.createLinearGradient(x, 0, x + 16, 0); gr.addColorStop(0, 'rgba(0,0,0,0.25)'); gr.addColorStop(0.5, 'rgba(255,255,255,0.18)'); gr.addColorStop(1, 'rgba(0,0,0,0.25)'); g.fillStyle = gr; g.fillRect(x, 0, 16, h); }
-    speckle(g, w, h, 800, ['rgba(0,0,0,0.08)']);
-  }, { repeat: rep }),
-  carpet: (rep, hue = 210) => canvasTex('carpet' + hue, 256, 256, (g, w, h) => {
-    g.fillStyle = `hsl(${hue},30%,32%)`; g.fillRect(0, 0, w, h); speckle(g, w, h, 9000, [`hsla(${hue},30%,20%,0.4)`, `hsla(${hue},40%,45%,0.4)`]);
-    g.strokeStyle = `hsl(${hue},35%,55%)`; g.lineWidth = 10; g.strokeRect(14, 14, w - 28, h - 28);
-  }, { repeat: rep }),
+  wood: (rep) => surface('wood', rep, 0x97683f),
+  laminate: (rep) => surface('laminate', rep, 0xc3a17c),
+  concrete: (rep, tint = 140) => surface('concrete', rep, tint * 0x010101),
+  epoxy: (rep) => surface('epoxy', rep, 0x969da4),
+  tiles: (rep) => surface('tiles', rep, 0xbfc6cf),
+  perfTile: (rep) => surface('perforated', rep, 0xbfc6cf),
+  brick: (rep) => surface('brick', rep, 0xaa7359),
+  plaster: (rep, color = '#e6dfd0') => surface('plaster', rep, color),
+  corrugated: (rep, color = '#8d96a0') => surface('corrugated', rep, color),
+  carpet: (rep, hue = 210) => surface('carpet', rep, 'hsl(' + hue + ',30%,38%)'),
   grill: () => canvasTex('grill', 128, 128, (g, w, h) => {
     g.fillStyle = '#111'; g.fillRect(0, 0, w, h);
     g.strokeStyle = '#8a8f96'; g.lineWidth = 3;
     for (let r = 10; r < 64; r += 10) { g.beginPath(); g.arc(64, 64, r, 0, 7); g.stroke(); }
     g.beginPath(); g.moveTo(0, 64); g.lineTo(128, 64); g.moveTo(64, 0); g.lineTo(64, 128); g.stroke();
   }),
-  perforated: (rep) => canvasTex('perf', 128, 128, (g, w, h) => {
-    g.fillStyle = '#2a2e35'; g.fillRect(0, 0, w, h); g.fillStyle = '#07080a';
-    for (let y = 4; y < h; y += 8) for (let x = 4 + ((y / 8) % 2) * 4; x < w; x += 8) { g.beginPath(); g.arc(x, y, 2.4, 0, 7); g.fill(); }
-  }, { repeat: rep }),
+  perforated: (rep) => surface('perforated', rep, 0x33373d),
   // Lochwand aus Hartfaser (Werkstatt): heller brauner Grund, dunkle Löcher im 8er-Raster
-  pegboard: (rep) => canvasTex('pegboard', 128, 128, (g, w, h) => {
-    g.fillStyle = '#c8a878'; g.fillRect(0, 0, w, h); speckle(g, w, h, 900, ['rgba(90,60,30,0.08)', 'rgba(255,240,210,0.08)'], [1, 3]);
+  pegboard: (rep) => canvasTex('pegboard', 128, 128, (g, w, h, random) => {
+    g.fillStyle = '#c8a878'; g.fillRect(0, 0, w, h); g.fillStyle = 'rgba(90,60,30,0.08)';
+    for (let i = 0; i < 900; i++) g.fillRect(random()*w, random()*h, 2, 1);
     for (let y = 8; y < h; y += 16) for (let x = 8; x < w; x += 16) { g.fillStyle = 'rgba(255,240,210,0.25)'; g.beginPath(); g.arc(x + 0.8, y + 0.8, 3.4, 0, 7); g.fill(); g.fillStyle = '#5a4630'; g.beginPath(); g.arc(x, y, 3, 0, 7); g.fill(); }
   }, { repeat: rep }),
   fins: (rep) => canvasTex('fins', 128, 128, (g, w, h) => {
     g.fillStyle = '#9aa0a8'; g.fillRect(0, 0, w, h);
     for (let x = 0; x < w; x += 6) { g.fillStyle = 'rgba(0,0,0,0.35)'; g.fillRect(x, 0, 2, h); g.fillStyle = 'rgba(255,255,255,0.25)'; g.fillRect(x + 2, 0, 1, h); }
   }, { repeat: rep }),
-  pcb: (color = '#1d4f33') => canvasTex('pcb' + color, 256, 128, (g, w, h) => {
-    g.fillStyle = color; g.fillRect(0, 0, w, h);
-    g.strokeStyle = 'rgba(210,180,90,0.35)'; g.lineWidth = 1;
-    for (let i = 0; i < 70; i++) { g.beginPath(); let x = R(0, w), y = R(0, h); g.moveTo(x, y); for (let k = 0; k < 3; k++) { if (Math.random() < 0.5) x += R(-60, 60); else y += R(-40, 40); g.lineTo(x, y); } g.stroke(); }
-    speckle(g, w, h, 200, ['#222', '#ccc', '#a07030'], [2, 5]);
-  }),
+  pcb: (color = '#1d4f33') => surface('pcb', [1, 1], color),
   stripes: () => canvasTex('stripes', 128, 32, (g, w, h) => {
     g.fillStyle = '#e8c100'; g.fillRect(0, 0, w, h); g.fillStyle = '#111';
     for (let x = -h; x < w; x += 32) { g.beginPath(); g.moveTo(x, h); g.lineTo(x + 16, h); g.lineTo(x + 16 + h, 0); g.lineTo(x + h, 0); g.fill(); }
@@ -119,10 +69,73 @@ export function textTexture(lines, { w = 512, h = 512, bg = '#111', fg = '#fff',
 }
 
 const matCache = new Map();
+function surfaceKind(key, p) {
+  if (p.map?.userData.surface) return p.map.userData.surface;
+  if (/^(glass|window|fjordGlass)$/.test(key)) return 'gloss';
+  if (p.emissive || p.emissiveMap || p.transparent && !/fanBlade/.test(key)) return null;
+  if (/carton|cardboard|karton/i.test(key)) return 'cardboard';
+  if (/fabric|cloth|pillow|duvet|sheet|curtain|sofa|stoff/i.test(key)) return 'fabric';
+  if (/wood|holz|veneer|parquet|timber/i.test(key)) return 'wood';
+  if (/concrete|beton|asphalt/i.test(key)) return 'concrete';
+  if (/wall_apt|ceilBed|ceiling/i.test(key)) return 'plaster';
+  if (/rubber|cable|hose|tire/i.test(key)) return 'rubber';
+  if (/caseBlack|shroudDark|blech|painted|rackBlack|crimson|verdant/i.test(key)) return 'painted';
+  if (/alu|copper|gold|chrome|silver|fins|grillWire/i.test(key)) return 'alu';
+  if (p.metalness >= 0.5 || /stahl|steel/i.test(key)) return 'steel';
+  return /gloss/i.test(key) || p.roughness < 0.4 ? 'gloss' : 'plastic';
+}
+function detailColor(shader) {
+  // Farbdetail im freien Rotkanal. map=null erlaubt bake weiterhin die mittlere Fernstufe zu bündeln.
+  shader.fragmentShader = shader.fragmentShader.replace('#include <roughnessmap_fragment>',
+    `#include <roughnessmap_fragment>
+     #ifdef USE_ROUGHNESSMAP
+       #ifdef HW_DETAIL_COLOR
+         diffuseColor.rgb *= texelRoughness.r;
+       #endif
+       #ifdef HW_THIN_ROD
+         float metresPerPixel = vViewPosition.z * fwidth(vViewPosition.y / vViewPosition.z);
+         diffuseColor.a *= smoothstep(.10,.95,.012 / max(.00001,metresPerPixel));
+       #endif
+       #ifdef HW_BARE_EDGE
+         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.34,.36,.38), texelRoughness.b*.85);
+       #endif
+       #ifdef HW_MORTAR
+         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.37,.32,.27), texelRoughness.b*.83);
+       #endif
+       #ifdef HW_TRACK
+         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.50,.32,.12), texelRoughness.b*.59);
+       #endif
+     #endif`);
+}
+// Kleine Höhen an harten Oberflächen. Maßstab und Profil der Fugen bleiben im Normalbild erhalten.
+const reliefScale = { plaster:0.14, concrete:0.19, epoxy:0.17, tiles:0.23, brick:0.34, corrugated:0.56,
+  wood:0.25, laminate:0.18, alu:0.23, gloss:0.08, plastic:0.15, steel:0.20, painted:0.31 };
+const roughRange = { plastic: [0.55,0.7], gloss: [0.48,0.54], painted: [0.40,0.50], alu: [0.31,0.4], concrete: [0.93,0.95] };
 export function mat(key, params) {
   if (matCache.has(key)) return matCache.get(key);
-  const m = params.physical ? new THREE.MeshPhysicalMaterial(params) : new THREE.MeshStandardMaterial(params);
-  delete m.physical; m.name = key; m.userData.shared = true; matCache.set(key, m); return m;
+  const { physical, ...p } = params, kind = surfaceKind(key, p);
+  if (kind) {
+    const rep = p.map?.repeat.toArray(), tint = p.map?.userData.tint;
+    const tile = pbrTile(kind, rep, tint);
+    p.normalMap = tile.normal; p.roughnessMap = tile.roughness;
+    if (tint != null) p.color = new THREE.Color(p.color ?? 0xffffff).multiply(new THREE.Color(tint));
+    const [min, max] = p.transparent ? [0.05, 0.96] : roughRange[kind] || [0.14, 0.96];
+    p.roughness = THREE.MathUtils.clamp(p.roughness ?? 0.7, min, max);
+    p.metalness = kind === 'alu' || kind === 'corrugated' ? 1 : 0;
+    if (kind === 'painted') { p.metalness = 1; p.metalnessMap = tile.roughness; }
+    if (kind === 'steel' && /steel|stahl|grill/i.test(key)) p.metalness = 1;
+  }
+  const m = physical ? new THREE.MeshPhysicalMaterial(p) : new THREE.MeshStandardMaterial(p);
+  if (kind) {
+    m.normalScale.setScalar(reliefScale[kind] ?? 0.32);
+    if (!p.map) m.defines.HW_DETAIL_COLOR = '';
+    if (kind === 'painted') m.defines.HW_BARE_EDGE = '';
+    if (key === 'steelRod') m.defines.HW_THIN_ROD = '';
+    if (kind === 'brick') m.defines.HW_MORTAR = '';
+    if (kind === 'pcb') m.defines.HW_TRACK = '';
+    m.onBeforeCompile = detailColor;
+  }
+  m.name = key; m.userData.shared = true; matCache.set(key, m); return m;
 }
 
 export const M = {
@@ -132,6 +145,7 @@ export const M = {
   alu: () => mat('alu', { color: 0x9da3ab, roughness: 0.42, metalness: 0.8 }),
   aluDark: () => mat('aluDark', { color: 0x7d838c, roughness: 0.4, metalness: 0.8 }),
   steel: () => mat('steel', { color: 0x5a6068, roughness: 0.5, metalness: 0.75 }),
+  steelRod: () => mat('steelRod', { map:surface('steel'), color:0x5a6068, roughness:0.5, transparent:true, depthWrite:false }),
   white: () => mat('white', { color: 0xeeeeea, roughness: 0.5, metalness: 0.05 }),
   offwhite: () => mat('offwhite', { color: 0xd9d6cf, roughness: 0.6 }),
   copper: () => mat('copper', { color: 0xc87a4a, roughness: 0.3, metalness: 0.9 }),
@@ -142,7 +156,7 @@ export const M = {
   pcbGreen: () => mat('pcbGreen', { map: TEX.pcb('#1d4f33'), roughness: 0.6, metalness: 0.1 }),
   pcbBlack: () => mat('pcbBlack', { map: TEX.pcb('#16191d'), roughness: 0.6, metalness: 0.1 }),
   pcbBlue: () => mat('pcbBlue', { map: TEX.pcb('#183a6b'), roughness: 0.6, metalness: 0.1 }),
-  glass: () => mat('glass', { color: 0x9fb8c8, roughness: 0.05, metalness: 0.1, transparent: true, opacity: 0.09, depthWrite: false }),
+  glass: () => mat('glass', { physical: true, color: 0x9fb8c8, roughness: 0.05, metalness: 0.1, transparent: true, opacity: 0.09, depthWrite: false }),
   window: () => mat('window', { color: 0xbfe2ff, roughness: 0.05, metalness: 0.0, transparent: true, opacity: 0.35, depthWrite: false }),
   fins: () => mat('fins', { map: TEX.fins([4, 1]), roughness: 0.35, metalness: 0.85 }),
   grill: () => mat('grill', { map: TEX.grill(), roughness: 0.5, metalness: 0.6 }),
@@ -159,14 +173,64 @@ export const M = {
   hoseRed: () => mat('hoseRed', { color: 0xc23a2a, roughness: 0.4 }),
   stripes: () => mat('stripes', { map: TEX.stripes(), roughness: 0.6 }),
   // LEDs (werden in main.js animiert)
-  ledGreen: () => mat('ledGreen', { color: 0x0a2a0a, emissive: 0x33ff66, emissiveIntensity: 3 }),
-  ledGreen2: () => mat('ledGreen2', { color: 0x0a2a0a, emissive: 0x33ff66, emissiveIntensity: 3 }),
+  ledGreen: () => mat('ledGreen', { color: 0x0a2a0a, emissive: 0x3ddc84, emissiveIntensity: 3 }),
+  ledGreen2: () => mat('ledGreen2', { color: 0x0a2a0a, emissive: 0x3ddc84, emissiveIntensity: 3 }),
   ledBlue: () => mat('ledBlue', { color: 0x0a0a2a, emissive: 0x3388ff, emissiveIntensity: 3 }),
-  ledRed: () => mat('ledRed', { color: 0x2a0a0a, emissive: 0xff2222, emissiveIntensity: 4 }),
-  ledAmber: () => mat('ledAmber', { color: 0x2a1a0a, emissive: 0xffaa22, emissiveIntensity: 3 }),
+  ledRed: () => mat('ledRed', { color: 0x2a0a0a, emissive: 0xff4d4f, emissiveIntensity: 4 }),
+  ledAmber: () => mat('ledAmber', { color: 0x2a1a0a, emissive: 0xffc53d, emissiveIntensity: 3 }),
   ledWhite: () => mat('ledWhite', { color: 0x333333, emissive: 0xfff4e0, emissiveIntensity: 2.5 }),
   rgb: () => mat('rgb', { color: 0x111111, emissive: 0xff00aa, emissiveIntensity: 2.2 }),
-  screen: () => mat('screen', { color: 0x050810, emissive: 0x2a6fd6, emissiveIntensity: 1.2, roughness: 0.2 }),
+  screen: () => mat('screen', { color: 0x050810, emissive: 0x2a6fd6, emissiveIntensity: 1, roughness: 0.2 }),
   lampShade: () => mat('lampShade', { color: 0xfff6e0, emissive: 0xffd2a0, emissiveIntensity: 0.95, side: THREE.DoubleSide }),
-  tube: () => mat('tube', { color: 0xffffff, emissive: 0xf2f7ff, emissiveIntensity: 2.5 }),
+  tube: () => mat('tube', { color: 0xffffff, emissive: 0xf2f7ff, emissiveIntensity: 3 }),
 };
+
+// Die unverdeckte Bildschirmfläche schreibt eine Null ins Alpha der Szene.
+export function screenSurface(map) {
+  const m = new THREE.MeshBasicMaterial({ map, toneMapped:false, fog:false });
+  m.onBeforeCompile = shader => {
+    shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', '#include <opaque_fragment>\n gl_FragColor.a = 0.0;');
+  };
+  return m;
+}
+
+let glbScreen;
+function displayMaterial() {
+  if (!glbScreen) {
+    glbScreen = screenSurface(null); glbScreen.name = 'bildschirm'; glbScreen.userData.shared = true;
+  }
+  return glbScreen;
+}
+
+// Getter halten den Start klein. Namen im GLB stimmen mit den Schlüsseln überein.
+const named = {
+  blech_schwarz: () => mat('blech_schwarz', { color: 0x35383c, roughness: 0.46 }),
+  blech_weiss: () => mat('blech_weiss', { color: 0xe7e4dc, roughness: 0.44 }),
+  alu: M.alu, stahl: M.steel, kunststoff_schwarz: M.black,
+  kunststoff_grau: () => mat('plasticGrey', { color: 0x8a8f96, roughness: 0.55 }),
+  kunststoff_weiss: M.white, gummi: M.rubber, glas: M.glass, pcb_gruen: M.pcbGreen, pcb_schwarz: M.pcbBlack,
+  kupfer: M.copper, gold: () => mat('gold', { color: 0xd8a640, roughness: 0.32, metalness: 1 }),
+  holz: () => mat('holz', { map: TEX.wood([1,1]), roughness: 0.66 }),
+  stoff: () => mat('stoff', { color: 0x90877d, roughness: 0.91 }),
+  karton: () => mat('karton', { color: 0xb69670, roughness: 0.89 }),
+  led_gruen: M.ledGreen, led_rot: M.ledRed, led_gelb: M.ledAmber, led_blau: M.ledBlue, bildschirm: displayMaterial,
+};
+export const LIB = Object.freeze(Object.defineProperties(Object.create(null),
+  Object.fromEntries(Object.entries(named).map(([name, get]) => [name, { enumerable: true, get }]))));
+export function libMaterial(name) { return LIB[name]; }
+
+const dustCache = new WeakMap(), dustColor = new THREE.Color(0xb8b0a2);
+export function dusty(material, wert) {
+  const level = Math.round(THREE.MathUtils.clamp(wert || 0, 0, 1) * 3);
+  if (!level) return material;
+  let variants = dustCache.get(material);
+  if (!variants) dustCache.set(material, variants = []);
+  if (!variants[level]) {
+    const m = material.clone(), k = level / 3;
+    m.color.lerp(dustColor, k * 0.58);
+    if (m.roughness != null) m.roughness += Math.max(0, 0.98 - m.roughness) * k;
+    m.onBeforeCompile = material.onBeforeCompile; m.customProgramCacheKey = material.customProgramCacheKey;
+    m.name = material.name + '-staub' + level; m.userData.shared = true; variants[level] = m;
+  }
+  return variants[level];
+}

@@ -59,7 +59,7 @@ function usedMethods() {
 async function smokeTest(repo) {
   const R = (p) => pathToFileURL(path.join(repo, p)).href, miss = [];
   globalThis.localStorage ||= { _d: {}, getItem(k) { return this._d[k] ?? null; }, setItem(k, v) { this._d[k] = String(v); }, removeItem(k) { delete this._d[k]; } };
-  const need = { 'src/sim/game.js': ['Game'], 'src/data/world.js': ['CHAPTERS', 'FACILITY', 'FACILITIES', 'DIFFICULTY'], 'src/data/events.js': ['EVENTS', 'EVENT'],
+  const need = { 'src/sim/game.js': ['Game'], 'src/sim/thermik.js': ['inletCell'], 'src/data/world.js': ['CHAPTERS', 'FACILITY', 'FACILITIES', 'DIFFICULTY'], 'src/data/events.js': ['EVENTS', 'EVENT'],
     'src/data/hardware.js': ['PLACEABLE', 'PART'], 'src/data/history.js': ['toDay'], 'src/data/coins.js': ['COINS'] };
   const mods = {};
   for (const [f, names] of Object.entries(need)) {
@@ -153,6 +153,7 @@ globalThis.localStorage = { _d: {}, getItem(k) { return this._d[k] ?? null; }, s
 
 const R = (p) => pathToFileURL(path.join(job.repo, p)).href;
 const { Game } = await import(R('src/sim/game.js'));
+const { inletCell } = await import(R('src/sim/thermik.js'));
 const { CHAPTERS, FACILITY, FACILITIES, DIFFICULTY } = await import(R('src/data/world.js'));
 const { EVENTS, EVENT } = await import(R('src/data/events.js'));
 const { PLACEABLE, PART } = await import(R('src/data/hardware.js'));
@@ -260,6 +261,26 @@ let buys = 0; const buyLog = [];
 function siteFor(def) { for (const id of sitesByTier()) if (g.placeableAllowed(def, id) && g.slotOk(id, def) && g.freeSpot(id, def)) return id; return null; }
 function placeAt(id, def) { return g.freeSpot(id, def); }
 
+// Am überlasteten Kreis den Stecker umlegen, der die Lastspitze am stärksten senkt.
+function distributeLoad(id) {
+  const objects = g.facObjects(id);
+  for (let moves = 0; moves < objects.length; moves++) {
+    const sm = g.summary[id];
+    let best, gain = 0;
+    for (const o of objects) {
+      const a = sm.per.get(o.uid), from = sm.circuits[a.ck];
+      if (from.r <= 1.13 || !a.watt) continue;
+      const zone = g.circuitOf({ x: o.x }, id);
+      for (const to of sm.circuits) {
+        if (to.i === from.i || Math.abs(to.i - zone) > 1) continue;
+        const relief = from.watt - Math.max(from.watt - a.watt, to.watt + a.watt);
+        if (relief > gain + 1) { best = { uid: o.uid, ck: to.i }; gain = relief; }
+      }
+    }
+    if (!best || !g.plugInto(best.uid, best.ck)) break;
+  }
+}
+
 // Täglich, alle aktiven Spieler: Pakete holen, Bestand aufstellen, Bausätze einbauen, Karten aus dem Lager einsetzen, System, Reparaturen, Fähigkeiten
 function housekeeping(opt = {}) {
   ctx = 'pflege';
@@ -289,8 +310,15 @@ function housekeeping(opt = {}) {
     if (g.knows('image')) g.osImageAll(id);
     for (const o of S().fac[id].objects) if (g.osNeed(o)) { if (g.knows('linux')) g.osInstall(o.uid, 'linux'); else if (!opt.noBuy && g.canAfford(g.osPrice('win'))) g.osInstall(o.uid, 'win'); }
   }
-  // Reparaturen (Mini-Spiel gelingt: { ok: true })
+  // Heiße Geräte an einen kühleren Platz tragen, schleifende Lüfter tauschen und Defekte reparieren.
   if (!opt.noRepair) for (const id of liveSites()) for (const o of [...S().fac[id].objects]) {
+    if (o.hotOff && !g.isFirstPc(o)) {
+      const field = g.thermalField(id), pos = g.freeSpot(id, PLACEABLE[o.type]);
+      if (pos && field.dT[inletCell(field, { type: o.type, ...pos })] < field.dT[inletCell(field, o)] - 0.1) {
+        Object.assign(o, pos); delete o.ck; g.dayUpdate(true);
+      }
+    }
+    if (o.hp > 0 && o.hp < 40 && !o.broken) g.replaceFan(o.uid, { ok: true });
     const broken = o.broken || o.items?.some((it) => it.b); if (!broken) continue;
     if (g.repairSelfOk(o)) { if (g.canAfford(g.repairSelfCost(o, true))) g.repairSelf(o.uid, { ok: true, routine: g.repairRoutineOk(o) }); }
     else if (g.canAfford(g.repairCost(o) + (opt.reserve || 0))) g.repair(o.uid);
@@ -373,7 +401,8 @@ function renew(maxN = 3, only = null) {
 // Kühlung, wenn ein Standort heiß läuft
 function cool(budget) {
   for (const id of liveSites()) {
-    const sm = g.summary[id]; if (!sm || sm.temp < 36) continue;
+    const sm = g.summary[id]; if (!sm) continue;
+    if (sm.temp < 36 && !g.facObjects(id).some((o) => o.hotOff || sm.per.get(o.uid)?.limit === 'heat')) continue;
     const list = g.shopList('cool', id).filter((d) => g.itemPrice(d) <= budget && g.placeableAllowed(d, id) && !g.skillLock(d) && d.cool > 0 && (!d.winOnly || g.freeSpot(id, d))).sort((a, b) => b.cool / g.itemPrice(b) - a.cool / g.itemPrice(a)); // Fensterabluft, Trockenkühler (Fähigkeiten): nur gelernt, mit Raumkühlung und freiem Fensterplatz
     const d = list[0]; if (!d) continue; ctx = 'kühlung';
     if (g.parcelMode()) { if (g.orderPlace(d.id)) return g.itemPrice(d); }
@@ -397,10 +426,13 @@ function chapterCare(reserve, opt = {}) {
   // Geld für ein Ziel: Bargeld über der Reserve, sonst (wenn erlaubt) Coins verkaufen
   const fund = (usd) => { if (g.canAfford(usd + reserve)) return true; if (opt.coins && s.cash + g.coinFunds() >= usd + reserve + 50) { sellEx(usd + reserve + 50 - s.cash); return g.canAfford(usd + reserve); } return false; };
   const open = (id) => !!ch && ch.goals.some((go) => go.id === id && !s.goals[go.id]);
+  // Für ein vorgezogenes Ziel gilt wie beim Hardwarekauf die halbe Coin-Reserve.
+  const nextGoal = ch?.goals.find((go) => !s.goals[go.id]);
   if (ch) for (const go of ch.goals) {
     if (s.goals[go.id] || !go.action) continue;
     const left = g.payLeft(go);
-    if (opt.cashOnly ? g.canAfford(left + reserve) : g.canPayGoal(go) && s.cash + g.coinFunds() - left >= reserve) g.goalAction(go);
+    const funds = s.cash + g.coinFunds() * (opt.coins && go !== nextGoal ? 0.5 : 1);
+    if (opt.cashOnly ? g.canAfford(left + reserve) : g.canPayGoal(go) && funds - left >= reserve) g.goalAction(go);
   }
   for (const f of FACILITIES) if (g.canUnlock(f.id) && fund(f.cost)) { if (g.unlockFacility(f.id)) { s.current = f.id; if (opt.move) g.moveAll(f.id); } }
   if (s.unlocked.includes('keller') && !s.fac.keller.up?.nightmeter && g.canAfford(400 + reserve) && g.facInUse('keller')) g.buyUpgrade('keller', 'nightmeter');
@@ -584,6 +616,14 @@ while (S().day < BIS) {
   const day0 = Date.now();
   try {
     ctx = 'tag'; g.advanceDay();
+    const s = S(), putztag = new Date(s.day * 864e5).getUTCDate() === 1;
+    let geputzt = false;
+    for (const id of s.unlocked) {
+      for (const c of g.summary[id]?.circuits || []) if (c.tripped) g.resetBreaker(id, c.i);
+      if (g.summary[id]?.circuits.some((c) => c.r > 1.13)) distributeLoad(id);
+      if (putztag) for (const o of g.facObjects(id)) if (g.cleanDevice(o.uid, true)) geputzt = true;
+    }
+    if (geputzt) g.dayUpdate(true);
   } catch (e) { crashed = String(e.stack || e); find('P0', 'Ausnahme', `advanceDay: ${String(e.message || e).slice(0, 160)}`, { stack: crashed.split('\n').slice(0, 6).join(' | ') }); break; }
   try { strat.day(); } catch (e) { find('P0', 'Ausnahme', `Strategie/Spiel-Aufruf: ${String(e.message || e).slice(0, 160)}`, { stack: String(e.stack).split('\n').slice(0, 6).join(' | ') }); }
   const ms = Date.now() - day0; msMax = Math.max(msMax, ms); const y = iso(S().day).slice(0, 4); (perfYear[y] ||= { ms: 0, n: 0 }); perfYear[y].ms += ms; perfYear[y].n++;
@@ -672,10 +712,9 @@ function goalGaps() {
 // Kassenbuch zusammenfassen
 const led = Object.entries(ledger).map(([k, v]) => ({ k, plus: r0(v.plus), minus: r0(v.minus), n: v.n })).sort((a, b) => Math.abs(b.plus) + Math.abs(b.minus) - Math.abs(a.plus) - Math.abs(a.minus));
 const csv = [header, ...rows].join('\n');
-const base = path.join(job.out, `${job.strat}-${safeName(job.diff)}-s${job.seed}`);
-fs.writeFileSync(base + '.csv', csv);
 const res = {
   job: { strat: job.strat, diff: job.diff, seed: job.seed, bis: job.bis },
+  failures: s.stats.failures || 0, incidents: s.stats.incidents || {},
   chapters: Object.fromEntries(Object.entries(chapters).filter(([k]) => k !== 'max')), goals: goalDays, chWait,
   end: { day: iso(s.day), chapter: s.chapter, cash: r0(s.cash), btc: btcAll().toFixed(2), nw: r0(g.netWorthFast()), owed: r0(g.owed()), stage: s.bills.open?.stage ?? null, papa: { ...s.papaLoan }, loan: r0(s.loan || 0), sites: s.unlocked, devices: g.deviceCount(), msgs: s.messages.length, saveKB: Math.round(saveSize / 1024) },
   cutDays, maxCutRun, deadDays, deadRescue, cutCoinDays, overDays, maxBankRun, snap, firsts, zeroDev: { days: zeroDev.days, max: zeroDev.max, from: zeroDev.maxFrom }, stalls: stalls.map(({ since, ...x }) => x), stallMax, idle, buys, buyLog: buyLog.slice(0, 120),
@@ -688,5 +727,9 @@ const res = {
   papaQuest: s.papa?.st || '', home: s.home || null, flags: { gmbh: !!s.flags.gmbh, won: !!s.flags.won, insolvent: s.flags.insolvent || 0, opaBank: !!s.flags.opaBank },
   bonus: s.bonus, stats: { sold: r0(s.stats.sold), minedUSD: r0(s.stats.minedUSD), elec: r0(s.stats.elec), spentHW: r0(s.stats.spentHW), billFees: r0(s.stats.billFees || 0), cuts: s.stats.cuts || 0, billsOpen: s.stats.billsOpen || 0 },
 };
-fs.writeFileSync(base + '.json', JSON.stringify(res, null, 1));
-parentPort.postMessage({ type: 'done', res });
+if (job.out) {
+  const base = path.join(job.out, `${job.strat}-${safeName(job.diff)}-s${job.seed}`);
+  fs.writeFileSync(base + '.csv', csv);
+  fs.writeFileSync(base + '.json', JSON.stringify(res, null, 1));
+}
+parentPort.postMessage({ type: 'done', res, csv: job.out ? undefined : csv });

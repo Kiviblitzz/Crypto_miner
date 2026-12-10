@@ -184,8 +184,9 @@ export const SCENARIOS_STROM = [
       const dev = asic(s.day), o = g.addObject('werkstatt', dev.id, 2.25, 3.25, 0, null, true); g.dayUpdate(true);
       t.check(g.sensHit(o, s.day, true) === true && o.fa == null, 'ohne Fähigkeit: Ausfall sofort wie bisher, keine Vorwarnung');
       learn(s, 'sensoren');
-      const R = Math.random; Math.random = () => 0; g.wear(o, 30, s.day, 'werkstatt'); Math.random = R;
-      t.check(!o.broken && o.fa - s.day >= 3 && o.fa - s.day <= 7, `wear(): Ausfall vorab gewürfelt, in ${o.fa - s.day} Tagen`);
+      const R = Math.random; o.runHours = 23; s.chapter = 2;
+      try { Math.random = () => 0; g.conditionHour(o, g.summary.werkstatt.per.get(o.uid), 'werkstatt', 30); } finally { Math.random = R; }
+      t.check(!o.broken && o.fa - s.day >= 3 && o.fa - s.day <= 7, `Betriebsstunde: Elektronikdefekt angekündigt, in ${o.fa - s.day} Tagen`);
       const L = g.sensList(); t.check(L.length === 1 && L[0].o === o && L[0].days === o.fa - s.day, `„Fällt bald aus“: ${L.map((e) => `${e.def.name} in ${e.days} Tagen`).join(', ')}`);
       let br = null; for (let d = s.day + 1; d <= s.day + 9; d++) if (g.sensHit(o, d, false)) { br = d - s.day; break; }
       t.check(br != null && br >= 3 && br <= 7, `ungewartet fällt er am angekündigten Tag aus (nach ${br} Tagen)`);
@@ -203,7 +204,7 @@ export const SCENARIOS_STROM = [
 
       await ready(t);
       const pend = await t.hw((d) => { const { game: g, ui } = window.__hw, s = g.s; s.day = d; s.cash = 50000; s.sk.known.wartung = d; s.sk.known.sensoren = d; const pc = g.facObjects('kinder').find((o) => o.type === 'tower'); g.sensHit(pc, s.day, true); g.dayUpdate(true); ui.company(); return { uid: pc.uid, fa: pc.fa - s.day }; }, toDay('2024-02-01'));
-      t.note('Abkürzung: Ausfall des PCs direkt vorab gewürfelt (sensHit), statt auf den Zufall in wear() zu warten');
+      t.note('Abkürzung: Ausfall des PCs direkt vorab gewürfelt (sensHit), statt auf einen Elektronikdefekt zu warten');
       await t.advance(100);
       const sec = await t.hw(() => { const e = document.querySelector('#modal .strom-sens'); return e ? { text: e.textContent.replace(/\s+/g, ' '), btn: [...e.querySelectorAll('button')].map((b) => b.textContent.trim()) } : null; });
       t.check(!!sec && /Fällt bald aus/.test(sec.text) && sec.btn.some((b) => /Vorher warten/.test(b)), `Firmenfenster: „Fällt bald aus“ mit Knopf (${sec?.text.slice(0, 140)})`);

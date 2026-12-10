@@ -5,12 +5,26 @@
 
 const site = (t, id) => t.hw((fid) => { const { game, ui } = window.__hw; if (!game.s.unlocked.includes(fid)) game.s.unlocked.push(fid); ui.switchSite(fid); return game.s.current === fid; }, id);
 const geoCount = (t) => t.hw(() => { const r = window.__hw.world.renderer; return { geo: r.info.memory.geometries, tex: r.info.memory.textures }; });
-// Ein Bild zählen wie im Spiel (Szene + Hände); shadow: Schattenpass mitzählen (Grafikstufe mittel/hoch)
+// Echtbild samt Schatten, Händen und allen aktiven Schluss-Pässen. Einmalige Raumaufnahme vorher abschließen.
 const drawCalls = (t) => t.hw(() => {
-  const w = window.__hw.world, r = w.renderer; r.info.autoReset = false; r.info.reset();
-  r.render(w.scene, w.camera); if (w.vm.root.visible) { r.autoClear = false; r.clearDepth(); r.render(w.vm.scene, w.vmCam); r.autoClear = true; }
-  const v = { calls: r.info.render.calls, tris: r.info.render.triangles }; r.info.autoReset = true; return v;
+  const w = window.__hw.world, info = w.renderer.info, auto = info.autoReset;
+  if (w.buildQueue?.length || w.cablesLeft) w.syncObjects();
+  w.renderFrame();
+  try {
+    info.autoReset = false; w.shadowDirty = true;
+    let calls = 0, tris = 0;
+    // Je eine fällige Schattenkarte pro Bild. Auch das teuerste Bild des Umlaufs zählt.
+    for (let i=0; i<(w.quality === 'low' ? 1 : w.shadowOrder.length); i++) {
+      info.reset(); w.renderFrame();
+      calls = Math.max(calls,info.render.calls); tris = Math.max(tris,info.render.triangles);
+    }
+    return { calls, tris, programs: info.programs.map(p => p.id) };
+  } finally { info.autoReset = auto; }
 });
+const budget = (t, id, frame, calls, tris) => {
+  t.check(frame.calls <= calls, id + ' · ' + frame.calls + ' Draw-Calls (Budget ' + calls + ')');
+  t.warn(frame.tris <= tris, id + ' · ' + frame.tris + ' Dreiecke (Budget ' + tris + ')');
+};
 // LOD-Stufen der Geräte aus Sicht der Kamera (hi/mid/lo) und Meshes je Stufe
 const lodStats = (t) => t.hw(() => {
   const w = window.__hw.world, n = [0, 0, 0], meshes = [0, 0, 0]; w.camera.updateMatrixWorld();
@@ -78,9 +92,7 @@ export const SCENARIOS_TECHNIK = [
       const full = await drawCalls(t), lod = await lodStats(t);
       t.note(`RZ leer ${empty.calls} Calls, voll (${n1} einzeln + ${n2} Racks) ${full.calls} Calls, ${full.tris} Dreiecke`);
       t.note(`LOD-Stufen hi/mid/lo: ${lod.n.join('/')} Geräte, ${lod.meshes.join('/')} Meshes`);
-      // v0.54.0: 58 → 3.610 Calls (low), 6.852 (high mit Schatten)
-      t.check(full.calls < 1500, `Draw-Calls volles RZ unter 1.500 (gemessen ${full.calls})`);
-      t.warn(full.calls < 1000, `Draw-Calls volles RZ unter 1.000 (gemessen ${full.calls})`);
+      budget(t, 'RZ voll, niedrig', full, 600, 400000);
       // Blick quer durch die Halle (die meisten Geräte in der Fern-Stufe)
       await t.hw(() => { const w = window.__hw.world; w.player.setPose(w.def.w / 2, w.def.d - 1.2, 0, -0.12); w.player.apply(); });
       const across = await drawCalls(t); t.note(`Blick quer durchs volle RZ: ${across.calls} Calls`);
@@ -92,10 +104,10 @@ export const SCENARIOS_TECHNIK = [
     },
   },
   {
-    name: 'tech-drawcalls-high', title: 'Grafikstufe hoch: Schattenpass zeichnet keine fernen Geräte', quality: 'high',
+    name: 'tech-drawcalls-high', title: 'Sechs Standorte auf hoch, vollständige Bilder und warme Shader', quality: 'high',
     async run(t) {
       await t.newGame('normal');
-      t.note('Abkürzung: Halle mit 60 S19 hinten in der Halle (außer Sicht), RZ voll; gezählt wird Szene + Schattenpass');
+      t.note('Abkürzung: Halle mit 60 S19 hinten in der Halle (außer Sicht), RZ voll; gezählt wird die gesamte Renderkette');
       await site(t, 'halle'); await t.advance(300);
       const empty = await drawCalls(t);
       await fill(t, 'halle', 's19', 60, [0.5, 0.5]); await t.advance(300);
@@ -105,7 +117,30 @@ export const SCENARIOS_TECHNIK = [
       await site(t, 'rz'); await t.advance(300); await fullRz(t); await t.advance(300);
       const rz = await drawCalls(t);
       t.note(`RZ voll (hoch): ${rz.calls} Calls, ${rz.tris} Dreiecke`);
-      t.warn(rz.calls < 3000, `Volles RZ bei hoch unter 3.000 Calls (gemessen ${rz.calls}; v0.54.0: 6.852)`);
+      budget(t, 'RZ voll, hoch', rz, 1000, 1500000);
+      const ids = ['kinder','keller','werkstatt','halle','rz','fjord'];
+      for (const id of ids) {
+        await site(t,id); await t.advance(80);
+        const frame = await drawCalls(t); budget(t,id,frame,1000,1500000);
+        await t.shot(id);
+        if (id === 'kinder') {
+          const time = await t.hw(() => window.__hw.game.s.frac);
+          for (const [frac, label] of [[0.52,'tag'],[0.02,'nacht']]) {
+            await t.hw(f => { window.__hw.game.s.frac = window.__hw.world.visFrac = f; },frac);
+            await t.shot('wohnung-'+label);
+          }
+          await t.hw(f => { window.__hw.game.s.frac = window.__hw.world.visFrac = f; },time);
+        }
+      }
+      await thumbsDone(t);
+      const warmed = new Set(await t.hw(() => window.__hw.world.renderer.info.programs.map(p => p.id)));
+      // Gleiche IDs: Auch ein zwischenzeitlich verworfenes und neu gelinktes Programm würde auffallen.
+      for (const id of ids) {
+        await site(t,id); await t.advance(80);
+        const frame = await drawCalls(t), extra = frame.programs.filter(id => !warmed.has(id));
+        t.check(extra.length === 0, id + ' · ' + extra.length + ' neu kompilierte Programme nach dem Vorwärmen');
+        t.check(frame.programs.length === warmed.size, id + ' · Programme im warmen Rundgang ' + warmed.size + ' → ' + frame.programs.length);
+      }
     },
   },
   {

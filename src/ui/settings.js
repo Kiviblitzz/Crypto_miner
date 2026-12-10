@@ -6,6 +6,7 @@
 import { platform } from '../platform.js';
 import * as P from '../prefs.js';
 import * as KEYS from '../keys.js';
+import { T } from '../i18n/index.js';
 import './settings.css';
 
 const h = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; };
@@ -175,6 +176,12 @@ export function initSettings({ world, ui, audio }) {
     body.append(row('Tagesbilanz nach dem Schlafen', 'Am Morgen eine kleine Karte: nachts geschürft, Kurs, Pakete, Rechnung', toggle(s.morning !== false, (on) => { P.set({ morning: on }); ui.psSync?.(); render(); })));
     body.append(row('Jahresrückblick', 'Am 1. Januar ein Blick aufs alte Jahr', toggle(s.year !== false, (on) => { P.set({ year: on }); ui.psSync?.(); render(); })));
     if (ui.tipps) body.append(row('Tipps', 'Kleine Karte unten links, wenn etwas zum ersten Mal passiert. Nachlesen: Pause → Hilfe', toggle(ui.tipps.on(), (on) => { ui.tipps.setOn(on); render(); })));
+    if (S.from === 'pause') {
+      const flags = ui.g.s.flags, label = T`Zeitraffer bei Alarm bremsen`;
+      const ctl = toggle(!flags.noBrake, (on) => { flags.noBrake = !on; render(); }, [T`An`, T`Aus`]);
+      ctl.setAttribute('aria-label', label);
+      body.append(row(esc(label), '', ctl));
+    }
   }
   function paneLang(body) {
     const s = P.get(), list = h('<div class="set-langs" role="radiogroup" aria-label="Sprache"></div>');

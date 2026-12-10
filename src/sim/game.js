@@ -11,6 +11,11 @@ import { BILL_EVENTS, BILL_GRACE, LANDLORD, SUPPLIER, PAPA_LOAN_MSG, PAPA_THANKS
 import { CONTACT, CONTACTS, READY_BY, FEE_TIERS } from '../data/contacts.js';
 import { FUTURE, futureModel, ENDLESS_GOALS, EGOAL, ENDLESS_NEWS } from '../data/endless.js';
 import { BTC_HASH, POWER_HOUSEHOLD, GPU_BOOM, MONOLITH_SHARE, DAG_AET, DAG_AEC, seasonOffset, noise, toDay, BTC_PRICE, curve, HALVINGS, BTC_REWARD } from '../data/history.js';
+import { ZUSTAND_METHODS, conditionStage } from './zustand.js';
+import { BETRIEB_METHODS } from './betrieb.js';
+import { STROMKREIS_METHODS } from './stromkreis.js';
+import { HYDRO } from '../data/strom.js';
+import { THERMIK_METHODS, inletCell, intakeMap, placementScore, heatThrottle } from './thermik.js';
 import { SKILL_METHODS, migrateSkills, skEmpty } from './skills.js'; // Fähigkeiten 2.0: Handgriffe statt Prozent-Boni
 import { XP_POT, BIOSMOD } from '../data/skills.js';
 import { HOME_EVENTS } from '../data/papa.js';
@@ -52,12 +57,12 @@ export class Game {
 
   newGame(diff = 'normal') {
     const s = {
-      version: 1, day: START_DAY, frac: 0.83, cash: 300, nextUid: 1,
+      version: 1, opsVersion: 1, inc: [], opsHours: 0.83 * 24, day: START_DAY, frac: 0.83, cash: 300, nextUid: 1,
       wallet: Object.fromEntries(COINS.map((c) => [c.id, { ex: 0, cold: 0 }])),
       autoSell: Object.fromEntries(COINS.map((c) => [c.id, DEFAULT_AUTOSELL])),
       payoutCold: false,
       unlocked: ['kinder'], current: 'kinder',
-      fac: Object.fromEntries(FACILITIES.map((f) => [f.id, { power: 0, tripped: false, temp: 21, objects: [] }])),
+      fac: Object.fromEntries(FACILITIES.map((f) => [f.id, { power: 0, lastw: false, breakers: [], tripped: false, temp: 21, objects: [] }])),
       staff: { tech: 0 },
       chapter: 0, goals: {}, flags: { tempo6: true }, messages: [], newsIdx: 0, ticker: [],
       stats: { minedUSD: 0, sold: 0, soldAuto: 0, spentHW: 0, elec: 0, history: [] },
@@ -73,7 +78,7 @@ export class Game {
     for (const c of COINS) s.autoSell[c.id] = 0;
     this.initProgress(s);
     this.s = s;
-    this.cache = {};
+    this.cache = {}; this.broke = null;
     this.initEcon(diff);
     // Startgeld = Papas Umzugsdarlehen: ohne Frist und Zinsen, zurückzahlen über Papas Kontakt im Handy (repayPapa). Miete und Strom kommen monatlich (s.bills)
     s.papaLoan = { total: s.cash, left: s.cash, paid: 0, since: START_DAY, last: 0 }; s.bills = { acc: null, open: null, hist: [] };
@@ -160,7 +165,8 @@ export class Game {
       s.since ||= {}; const oldContacts = !s.contacts || typeof s.contacts !== 'object'; if (oldContacts) s.contacts = {};
       for (const id of Object.keys(s.contacts)) { const c = s.contacts[id]; if (!CONTACT[id] || !c || typeof c !== 'object') delete s.contacts[id]; else { c.met = +c.met || 0; c.on = +c.on || 0; c.n = Math.max(0, +c.n || 0); } }
       if (oldContacts) this.migrateContacts(s); // alte Stände: Kontakte, die man nach dem Spielstand schon hätte, still freischalten
-      this.s = s; this.cache = {};
+      this.migrateOps(s);
+      this.s = s; this.cache = {}; this.broke = null;
       this.robiMigrate(); // keine Techniker mehr: alte Stände bekommen einen Robi samt Station (src/sim/skills.js)
       if (oldFull) { this.summary = {}; for (const id of s.unlocked) this.summary[id] = this.facSummary(id); this.checkFull(true); } // alte Stände: schon volle Standorte ohne Story-Moment merken
       this.achQuiet = true; try { this.dayUpdate(true); } finally { this.achQuiet = false; } // alter Stand: schon Erreichtes still eintragen, danach kommen Erfolge sofort
@@ -331,7 +337,7 @@ export class Game {
   // (vor dem ersten Mining steht die Zeit: dann wartet die Lektion). Bots, Tests und alte Spielstände (ohne tutor): alles sofort wie bisher.
   startTutor() {
     const s = this.s; s.flags.tutor = 1; s.flags.sk2 = 1; s.feat = {}; /* sk2: Betriebssystem, Bitstream und Shop-Sperren der Fähigkeiten */ s.learn = { cur: null, q: [], day: s.day, done: {} };
-    s.frac = 0.3; // Aufwachen am Morgen
+    s.frac = 0.3; s.opsHours = s.frac * 24; // Aufwachen am Morgen
     s.messages = s.messages.filter((m) => m.id !== 'm0' && m.id !== 'm0b' && m.id !== 'm0p'); s.flags.idea = 0; delete s.goals.settle; // kein Handy am Anfang: Papas Geld und Deniz' Plan liegen als Briefe auf dem Tisch
     s.letters = { deniz: 0, papa: 0 }; // 0 = liegt noch da, sonst der Tag, an dem man ihn gelesen hat
     s.envelope = s.cash; s.cash = 0; // Papas Startgeld (je nach Schwierigkeit) liegt im Umschlag – aufs Konto erst mit „Einstecken“ (takeEnvelope). Alte Stände: kein Feld, Geld schon da
@@ -460,7 +466,7 @@ export class Game {
     const sp = spot || this.freeSpot(to, PLACEABLE[o.type]); if (!sp) return null;
     const fee = this.moveFee(o, to, from); this.s.cash -= fee;
     this.s.fac[from].objects = this.s.fac[from].objects.filter((x) => x !== o);
-    o.x = sp.x; o.z = sp.z; o.rot = sp.rot || 0; this.s.fac[to].objects.push(o);
+    o.x = sp.x; o.z = sp.z; o.rot = sp.rot || 0; delete o.ck; this.s.fac[to].objects.push(o);
     this.dayUpdate(true); this.capWarn(to); this.emit('objects', from); this.emit('objects', to);
     return { o, fee, from, to };
   }
@@ -476,22 +482,27 @@ export class Game {
   }
   moveAll(to, list = this.moveCandidates(to)) { let n = 0, fee = 0; for (const c of list) { const r = this.moveObject(c.o.uid, to); if (r) { n++; fee += r.fee; } } return { n, fee }; }
   // Freier Fleck auf dem Raster (Raum-Hindernisse über layoutOf, das die Welt setzt; ohne Welt nur Wände und Geräte)
-  freeSpot(facId, def, near = null) { // near [x, z]: der freie Fleck, der dem Punkt am nächsten liegt (sonst der erste im Raster)
+  freeSpot(facId, def, near = null) { // near [x, z]: der freie Fleck, der dem Punkt am nächsten liegt (sonst mit freier, kühler Ansaugseite)
     const F = FACILITY[facId], L = this.layoutOf?.(facId), g = F.grid || 0.5, e = 0.001, objs = this.s.fac[facId]?.objects || [];
     const hit = (a, r) => a.x0 < r.x1 - e && a.x1 > r.x0 + e && a.z0 < r.z1 - e && a.z1 > r.z0 + e;
     const rects = objs.map((o) => { const d = PLACEABLE[o.type], [w, h] = o.rot % 2 ? [d.size[1], d.size[0]] : d.size; return { x0: o.x - w / 2, x1: o.x + w / 2, z0: o.z - h / 2, z1: o.z + h / 2 }; });
     const keep = L ? [...(L.doors || []).map((dd) => ({ x0: dd.c[0] - dd.s[0] / 2 - 0.6, x1: dd.c[0] + dd.s[0] / 2 + 0.6, z0: dd.c[2] - dd.s[2] / 2 - 0.6, z1: dd.c[2] + dd.s[2] / 2 + 0.6 })), ...(L.spawn ? [{ x0: L.spawn.x - 0.6, x1: L.spawn.x + 0.6, z0: L.spawn.z - 0.6, z1: L.spawn.z + 0.6 }] : [])] : [];
     keep.push(...this.homeRects(facId), ...this.crateRects(facId)); // Papas Ecke (Feldbett, Schreibtisch) und Umzugskisten in der Werkstatt
+    const field = !near && ['device', 'rig', 'holder'].includes(def.kind) && this.summary?.[facId]?.field;
+    const intakes = field && intakeMap(field, objs);
     let best = null;
-    for (const rot of [0, 1]) {
-      const [w, d] = rot ? [def.size[1], def.size[0]] : def.size; if (rot && w === d) continue;
+    for (const rot of field ? [0, 2, 1, 3] : [0, 1]) {
+      const [w, d] = rot % 2 ? [def.size[1], def.size[0]] : def.size; if (!field && rot && w === d) continue;
       for (let z = d / 2; z <= F.d - d / 2 + 1e-9; z += g) for (let x = w / 2; x <= F.w - w / 2 + 1e-9; x += g) {
         const r = { x0: x - w / 2, x1: x + w / 2, z0: z - d / 2, z1: z + d / 2 };
         if (L && L.blocked.some((b) => hit(b, r))) continue;
         if (this.spotWhy(def, facId, r, rot)) continue; // Fensterabluft nur am Fenster, Hydro-Miner nur mit Kühlwasser
         if (keep.some((b) => hit(b, r)) || rects.some((b) => hit(b, r))) continue;
-        if (!near) return { x, z, rot };
-        const dd = Math.hypot(x - near[0], z - near[1]); if (!best || dd < best.dd) best = { x, z, rot, dd };
+        if (!near && !field) return { x, z, rot };
+        const dd = near ? Math.hypot(x - near[0], z - near[1]) : placementScore(field, { type: def.id, x, z, rot }, intakes) +
+          // Eine freie Ansaugseite lassen, auch wenn am leeren Standort alles gleich kühl ist.
+          ((rot === 0 && z + d / 2 >= F.d || rot === 2 && z - d / 2 <= 0 ||
+            rot === 1 && x - w / 2 <= 0 || rot === 3 && x + w / 2 >= F.w) ? 3 : 0); if (!best || dd < best.dd) best = { x, z, rot, dd };
       }
     }
     return best ? { x: best.x, z: best.z, rot: best.rot } : null;
@@ -533,11 +544,11 @@ export class Game {
     return (this.rateCache = { sum: this.summary, day: s.day, s, r, e, so, m, lr }); // so: Solo-Anteil von r · m: Miete in $ am Tag · lr: Anteil der Heizungs-Miner
   }
   // Leistung hat sich mitten am Tag geändert (Karte eingebaut, Gerät an/aus, gekauft …): Ertrag und Strom bis jetzt mit der alten Rate merken – sonst zählt der ganze Tag mit der neuen
-  mineMark(old) {
-    const s = this.s; if (!s.flags?.miningStarted || this.advancing) return;
+  mineMark(old, frac) {
+    const s = this.s; if ((!s.flags?.miningStarted && frac == null) || this.advancing) return;
     const nw = this.dayRates(), diff = (x, y) => { for (const k of new Set([...Object.keys(x), ...Object.keys(y)])) { const a = x[k] || 0, b = y[k] || 0; if (Math.abs(a - b) > 1e-9 * Math.max(a, b)) return true; } return false; };
     if (!diff(old.r, nw.r) && !diff({ ...old.so, $m: old.m || 0 }, { ...nw.so, $m: nw.m || 0 }) && !diff(Object.fromEntries(Object.entries(old.e).map(([k, v]) => [k, v[0] * v[1]])), Object.fromEntries(Object.entries(nw.e).map(([k, v]) => [k, v[0] * v[1]])))) return;
-    const f = Math.min(1, Math.max(0, s.frac || 0)), acc = s.mineAcc?.day === s.day ? s.mineAcc : (s.mineAcc = { day: s.day, f: 0, n: {}, e: {} });
+    const f = Math.min(1, Math.max(0, frac ?? s.frac ?? 0)), acc = s.mineAcc?.day === s.day ? s.mineAcc : (s.mineAcc = { day: s.day, f: 0, n: {}, e: {} });
     const from = Math.max(s.mineDay0 === s.day ? s.mineFrac0 || 0 : 0, acc.f), k = f - from; acc.e ||= {};
     if (k > 0) {
       for (const [c, v] of Object.entries(old.r)) if (v > 0) acc.n[c] = (acc.n[c] || 0) + v * k;
@@ -984,7 +995,8 @@ export class Game {
   repair(uid) {
     const o = this.findObj(uid); if (!o) return false;
     const c = this.repairCost(o); if (!this.canAfford(c)) return false;
-    this.s.cash -= c; o.broken = false; delete o.defect; delete o.wreck; delete o.fa; delete o.far; if (o.items) o.items.forEach((it) => { it.b = 0; delete it.fa; delete it.far; }); // „Reparieren lassen“: Händler-Service zum vollen Preis
+    if (!(o.broken || o.items?.some((it) => it.b))) return false;
+    this.s.cash -= c; o.hp = 85; this.restored(o); o.broken = false; delete o.defect; delete o.wreck; delete o.fa; delete o.far; if (o.items) o.items.forEach((it) => { it.b = 0; delete it.fa; delete it.far; }); // „Reparieren lassen“: Händler-Service zum vollen Preis
     this.dayUpdate(true); this.emit('objects', this.facOf(uid)); return true;
   }
 
@@ -1158,7 +1170,7 @@ export class Game {
   placeStock(key, facId, x, z, rot) {
     const s = this.s, e = this.stockFind(key), def = e && PLACEABLE[e.type]; if (!def || e.fkit || !s.fac[facId] || !this.placeableAllowed(def, facId) || !this.slotOk(facId, def)) return null;
     let o;
-    if (e.moved) o = { ...JSON.parse(JSON.stringify(e.moved)), uid: s.nextUid++, type: e.type, x, z, rot }; // Umzugskiste: das Gerät, wie es in der Wohnung stand (Teile, System, Profile, Schäden)
+    if (e.moved) { o = { ...JSON.parse(JSON.stringify(e.moved)), uid: s.nextUid++, type: e.type, x, z, rot }; delete o.ck; } // Umzugskiste: das Gerät, wie es in der Wohnung stand (Teile, System, Profile, Schäden)
     else {
       o = { uid: s.nextUid++, type: e.type, x, z, rot, coin: e.coin || 'auto', broken: false, bought: s.day };
       if (def.kind === 'rig') o.parts = e.parts ? JSON.parse(JSON.stringify(e.parts)) : Game.emptyParts();
@@ -1271,17 +1283,18 @@ export class Game {
       r.watt = def.watt * ap; r.heat = r.watt; if (hy > 0) this.hyWater(r); // am Trockenkühler: Wärme übers Wasser nach draußen, Pumpen +6 %
       r.units.push({ hash: { [def.algo]: def.hash * ah }, vram: def.vram || 99, w: r.watt });
     } else if (def.kind === 'holder') {
+      if (o.broken) { r.status = 'broken'; return r; }
       let broken = 0;
       const groups = {};
       for (const it of o.items) { if (it.b) { broken++; continue; } (groups[it.id] ||= 0); groups[it.id]++; }
       const tu = this.devTune(o, facId);
       for (const [id, n] of Object.entries(groups)) {
         const d = PLACEABLE[id], fp = d.look === 'fpga' ? { P: 1, H: 1 } : tu; const ap = this.fx('asicPower') * fp.P, ah = this.fx('asicHash') * fp.H;
-        r.watt += d.watt * n * ap;
-        r.units.push({ hash: { [d.algo]: d.hash * n * ah }, vram: d.vram || 99, w: d.watt * n * ap, n });
+        const w = d.watt * n * ap, water = def.selfCooled || d.hydro;
+        const draw = w * (water ? HYDRO.pump : 1), heat = w * (water ? HYDRO.heat : 1);
+        r.watt += draw; r.heat += heat;
+        r.units.push({ hash: { [d.algo]: d.hash * n * ah }, vram: d.vram || 99, w, draw, heat, n });
       }
-      r.heat = def.selfCooled ? r.watt * 0.03 : r.watt;
-      if (def.selfCooled) r.watt *= 1.06; // Pumpen/Lüfter
       if (broken) { r.status = broken === o.items.length ? 'broken' : 'partial'; r.note = `${broken} ${broken === 1 ? 'Gerät' : 'Geräte'} defekt`; }
       if (!o.items.length) { r.status = 'empty'; r.note = 'Leer – Geräte einsetzen'; }
     } else if (def.kind === 'cooling') {
@@ -1297,15 +1310,18 @@ export class Game {
       if (coin && !this.dagOk(u.vram, coin, day)) u.note = 'Zu wenig VRAM für DAG';
     }
     if (o.solo || o.rent || o.dual) this.geraeteUnits(o, r, day, facId); // Solo, Vermieten, Dual-Mining (src/sim/skills_geraete.js)
+    for (const u of r.units) {
+      u.draw ??= u.w; u.heat ??= r.watt > 0 ? u.draw * r.heat / r.watt : 0;
+    }
     // Auto-Betrieb: unrentable Einheiten pausieren
     if (elec != null && (o.mode || 'auto') === 'auto' && r.units.length) {
-      let idle = 0; const w0 = r.watt, h0 = r.heat;
+      let idle = 0;
       for (const u of r.units) {
-        const cost = (u.w / 1000) * 24 * elec * (def.selfCooled ? 1.06 : 1);
-        if (u.rev < cost) { u.idle = true; r.watt -= u.w * (def.selfCooled ? 1.06 : 1); u.potential = u.rev; u.rev = 0; u.h = 0; idle++; }
+        const cost = (u.draw / 1000) * 24 * elec;
+        if (u.rev < cost) { u.idle = true; r.watt -= u.draw; r.heat -= u.heat; u.potential = u.rev; u.rev = 0; u.h = 0; idle++; }
       }
       if (idle) {
-        r.watt = Math.max(0, r.watt); r.heat = def.selfCooled ? r.watt * 0.03 : w0 > 0 ? (h0 * r.watt) / w0 : 0; // anteilig: Wasserkühlung und Trockenkühler bleiben wirksam
+        r.watt = Math.max(0, r.watt); r.heat = Math.max(0, r.heat);
         if (idle === r.units.length && (r.status === 'ok' || r.status === 'partial')) { r.status = 'idle'; r.note = 'Pausiert: Strom teurer als Ertrag'; }
       }
     }
@@ -1313,52 +1329,85 @@ export class Game {
   }
 
   // Facility-Zusammenfassung
-  facSummary(facId, day = this.s.day) {
+  facSummary(facId, day = this.s.day, shed = null) {
     const f = this.s.fac[facId], fd = FACILITY[facId];
-    let watt = 0, heat = 0, cool = fd.baseCool * this.fx('cool', facId), rev = 0; const per = new Map(); const hashByAlgo = {};
+    const roomCool = fd.baseCool * this.fx('cool', facId);
+    let watt = 0, heat = 0, rev = 0; const per = new Map(); const hashByAlgo = {};
     const elecP = this.elecPrice(facId, day);
-    let coolCap = 0, coolW = 0; const coolers = [];
+    let coolCap = 0, coolW = 0, fanLoss = 0; const coolers = [];
     const diy = this.diyOff(facId); this.hyPrep(facId); // Umbau mit Opa: alles aus · Kühlwasser der Trockenkühler verteilen (src/sim/skills_strom.js)
-    for (const o of f.objects) per.set(o.uid, f.mothball || f.cut || diy ? { watt: 0, cool: 0, heat: 0, units: [], status: 'off', note: f.cut ? 'Strom abgestellt – Rechnung offen' : diy ? this.diyNote() : 'Eingemottet' } : this.analyze(o, day, elecP, facId));
-    this.autoLimit(facId, per, elecP, day);
+    const circuits = this.circuitList(facId);
+    for (const o of f.objects) {
+      if (['rig', 'device', 'holder'].includes(PLACEABLE[o.type].kind)) { o.hp ??= 100; o.dust ??= 0; }
+      const ck = this.circuitOf(o, facId), reason = this.circuitSupply(o, circuits[ck], shed);
+      const note = f.cut ? 'Strom abgestellt – Rechnung offen' : diy ? this.diyNote() : f.mothball ? 'Eingemottet' : reason;
+      const a = note ? { watt: 0, cool: 0, heat: 0, units: [], status: 'off', note } : this.analyze(o, day, elecP, facId);
+      a.ck = ck; per.set(o.uid, a);
+    }
+    this.autoLimit(facId, per, elecP, day, f.lastw ? circuits : null);
     this.dualPause(per); // Dual-Mining: Zweit-Coin nur, solange die Karten laufen (src/sim/skills_geraete.js)
     for (const o of f.objects) {
       const a = per.get(o.uid);
-      if (PLACEABLE[o.type].kind === 'cooling') { coolCap += a.cool; coolW += a.watt; coolers.push(a); continue; }
+      if (PLACEABLE[o.type].kind === 'cooling') { coolCap += a.cool; if (o.type === 'fan') fanLoss += a.cool * 0.7; coolW += a.watt; coolers.push(a); continue; }
       watt += a.watt; heat += a.heat;
-      for (const u of a.units) { rev += u.rev; if (u.algo) hashByAlgo[u.algo] = (hashByAlgo[u.algo] || 0) + u.h; }
     }
     // Thermostat: Kühlgeräte laufen nur so stark wie nötig
     const util = coolCap ? Math.min(1, Math.max(0.05, (heat - fd.baseCool * 0.6) / coolCap)) : 0;
     for (const a of coolers) { a.watt *= util; a.heat = a.watt; a.util = util; }
-    watt += coolW * util; heat += coolW * util; cool += coolCap;
-    cool = cool * this.upFx(facId, 'coolMul') + this.upFx(facId, 'coolAdd', true); // Ausbauten
+    watt += coolW * util; heat += coolW * util;
+    const mul = this.upFx(facId, 'coolMul'), add = this.upFx(facId, 'coolAdd', true);
+    const cool = (roomCool + coolCap - fanLoss) * mul + add;
     const capKw = fd.power[f.power].kw * this.fx('cap', facId);
     const ambient = 21 + fd.ambient + seasonOffset(day) * (fd.style === 'basement' ? 0.4 : 1);
-    const tripped = watt / 1000 > capKw;
-    if (tripped) { rev = 0; for (const k of Object.keys(hashByAlgo)) hashByAlgo[k] = 0; for (const a of per.values()) for (const u of a.units || []) { if (u.rev) u.potential = u.rev; u.rev = 0; u.h = 0; } } // Sicherung raus: kein Strom, kein Ertrag – für alle, die die Zusammenfassung lesen (Inspektor, Coin- und Teilewahl, Rig-Bau)
-    const temp = tripped ? ambient : ambient + 12 * (heat / Math.max(1, cool)); // Sicherung raus: nichts läuft, keine Abwärme
-    const throttle = (temp > 38 ? Math.max(0.35, 1 - (temp - 38) * 0.05) : 1) * this.fx('hash', facId);
-    const elec = this.elecPrice(facId, day);
-    return { watt, heat, cool, rev, per, capKw, tripped, temp, throttle, elec, hashByAlgo };
+    for (const a of per.values()) circuits[a.ck].watt += a.watt;
+    for (const c of circuits) c.r = c.watt / c.cap;
+    if (f.lastw) {
+      const more = this.shedLoads(per, circuits);
+      if (more.size) return this.facSummary(facId, day, new Set([...(shed || []), ...more]));
+    }
+    const mainTrip = watt / 1000 > capKw && !(day < this.s.flags.opsGrace);
+    const tripped = mainTrip || circuits.every((c) => c.tripped);
+    if (tripped) for (const a of per.values()) a.heat = 0;
+    const field = this.fieldFor(facId, per, roomCool * mul + add, mul);
+    let sumT = 0, powerT = 0, tMax = ambient;
+    for (const o of f.objects) {
+      const a = per.get(o.uid);
+      a.tIn = ambient + field.dT[inletCell(field, o)];
+      a.dust = o.dust ?? 0; a.hp = o.hp ?? 100;
+      a.tDev = a.tIn + 6 * a.dust ** 2 + (a.hp < 40 ? 3 : 0);
+      a.st = conditionStage(a.hp, o.broken || a.status === 'broken'); a.thr = heatThrottle(a.tDev);
+      if (a.units.length && a.watt > 0 && !tripped) {
+        powerT += a.watt; sumT += a.tDev * a.watt; tMax = Math.max(tMax, a.tIn);
+      }
+      for (const u of a.units) {
+        const k = tripped ? 0 : a.thr * (a.hp < 20 ? 0.85 : 1);
+        if (u.rent) u.thr = k;
+        if (tripped && u.rev) u.potential = u.rev;
+        u.h *= k; u.rev *= k; rev += u.rev;
+        if (u.algo) hashByAlgo[u.algo] = (hashByAlgo[u.algo] || 0) + u.h;
+      }
+    }
+    const temp = powerT ? sumT / powerT : ambient, throttle = this.fx('hash', facId);
+    return { watt, heat: tripped ? 0 : heat, cool, rev, per, capKw, tripped, mainTrip, temp, tMax, ambient, field, circuits, lastw: !!f.lastw, throttle, elec: elecP, hashByAlgo };
   }
   // Auto-Betrieb: nur so viele Geräte hochfahren, wie Anschluss und Kühlung hergeben – rentabelste zuerst,
   // Drosselung durch Hitze zählt mit. Der Rest pausiert ('full' = Anschluss voll, sonst zu heiß).
-  autoLimit(facId, per, elec, day) {
+  autoLimit(facId, per, elec, day, circuits = null) {
     const f = this.s.fac[facId], fd = FACILITY[facId];
     const capW = fd.power[f.power].kw * this.fx('cap', facId) * 1000, cool0 = fd.baseCool * this.fx('cool', facId), fxh = this.fx('hash', facId);
     const ambient = 21 + fd.ambient + seasonOffset(day) * (fd.style === 'basement' ? 0.4 : 1);
     let W = 0, H = 0, R = 0, coolCap = 0, coolW = 0; const cand = [];
+    const loads = circuits?.map(() => ({ watt: 0, coolW: 0 }));
     for (const o of f.objects) {
       const a = per.get(o.uid), def = PLACEABLE[o.type];
-      if (def.kind === 'cooling') { coolCap += a.cool; coolW += a.watt; continue; }
-      const auto = (o.mode || 'auto') === 'auto', sc = !!def.selfCooled; let aw = a.watt, ah = a.heat;
+      if (def.kind === 'cooling') { coolCap += a.cool; coolW += a.watt; if (loads) loads[a.ck].coolW += a.watt; continue; }
+      const auto = (o.mode || 'auto') === 'auto'; let aw = a.watt, ah = a.heat;
       for (const u of a.units) {
         if (!auto || u.idle) { R += u.rev; continue; }
-        const we = u.w * (sc ? 1.06 : 1), he = sc || a.sc ? u.w * 0.03 : u.w;
+        const we = u.draw, he = u.heat;
         cand.push({ a, u, we, he, n: u.n || 1, rev: u.rev, cost: (we / 1000) * 24 * elec }); aw -= we; ah -= he;
       }
-      W += Math.max(0, aw); H += Math.max(0, ah);
+      W += Math.max(0, aw); H += Math.max(0, ah); if (loads) loads[a.ck].watt += Math.max(0, aw);
     }
     if (!cand.length) return;
     const util = (h) => (coolCap ? Math.min(1, Math.max(0.05, (h - fd.baseCool * 0.6) / coolCap)) : 0);
@@ -1367,13 +1416,16 @@ export class Game {
     let t0 = thr(H);
     for (const c of cand) {
       // Wie viele Geräte der Einheit dürfen laufen? (Regal/Container: auch nur ein Teil)
-      const room = capW - W - coolW * util(H + c.he), jmax = c.we <= room ? c.n : c.n > 1 ? Math.floor((c.n * Math.max(0, room)) / c.we) : 0;
+      const duty = util(H + c.he), ck = c.a.ck;
+      let room = capW - W - coolW * duty;
+      if (loads) room = Math.min(room, 1.13 * circuits[ck].cap - loads[ck].watt - loads[ck].coolW * duty);
+      const jmax = c.we <= room ? c.n : c.n > 1 ? Math.floor((c.n * Math.max(0, room)) / c.we) : 0;
       const gain = (j) => { const kk = j / c.n; return (R + c.rev * kk) * thr(H + c.he * kk) * fxh - c.cost * kk - R * t0 * fxh; };
       let j = jmax;
       if (j > 0 && gain(j) < 0) { let best = 0; j = 0; for (let i = 1; i < jmax; i++) { const gi = gain(i); if (gi > best) { best = gi; j = i; } } }
       // Grund: Anschluss voll, echte Hitze – oder lohnt es sich gerade gar nicht (Ereignis drosselt die Hashrate: 'event', sonst 'loss')
       const k = j / c.n, why = j < jmax ? (c.rev * fxh <= c.cost ? (fxh < 1 ? 'event' : 'loss') : 'heat') : jmax < c.n ? 'full' : '';
-      if (k > 0) { W += c.we * k; H += c.he * k; R += c.rev * k; t0 = thr(H); }
+      if (k > 0) { if (loads) loads[ck].watt += c.we * k; W += c.we * k; H += c.he * k; R += c.rev * k; t0 = thr(H); }
       if (k >= 1) continue;
       const a = c.a, u = c.u; a.watt = Math.max(0, a.watt - c.we * (1 - k)); a.heat = Math.max(0, a.heat - c.he * (1 - k));
       if (k > 0) { u.rev *= k; u.h *= k; u.part = k; } else { u.idle = true; u.potential = u.rev; u.rev = 0; u.h = 0; }
@@ -1390,7 +1442,7 @@ export class Game {
   capWarn(facId) {
     const f = this.s.fac[facId], fd = FACILITY[facId], sm = this.summary?.[facId]; if (!f || !sm) return;
     let w = 0;
-    for (const o of f.objects) { const a = sm.per.get(o.uid), def = PLACEABLE[o.type]; if (!a) continue; if (def.kind === 'cooling') { w += a.status === 'off' ? 0 : def.watt; continue; } w += a.watt; for (const u of a.units) if (u.idle || u.part) w += u.w * (u.idle ? 1 : 1 - u.part) * (def.selfCooled ? 1.06 : 1); }
+    for (const o of f.objects) { const a = sm.per.get(o.uid), def = PLACEABLE[o.type]; if (!a) continue; if (def.kind === 'cooling') { w += a.status === 'off' ? 0 : def.watt; continue; } w += a.watt; for (const u of a.units) if (u.idle || u.part) w += u.draw * (u.idle ? 1 : 1 - u.part); }
     const cap = fd.power[f.power].kw * this.fx('cap', facId) * 1000; this.capWarned ||= {};
     if (w <= cap) { delete this.capWarned[facId]; return; }
     if (this.capWarned[facId] && w < this.capWarned[facId] * 1.5) return; // erst bei deutlich mehr Last erneut warnen
@@ -1430,7 +1482,8 @@ export class Game {
     if (this.s.bills?.open && !this.billBusy) { this.billBusy = true; try { this.billAutoPay(); } finally { this.billBusy = false; } } // offene Rechnung: zahlen, sobald das Konto reicht (nach Verkäufen, Krediten …)
     const old = this.sumS === this.s && this.sumDay === this.s.day ? this.dayRates() : null; // Leistung vor der Änderung (gleicher Tag, gleiches Spiel)
     this.summary = {};
-    for (const id of this.s.unlocked) this.summary[id] = this.facSummary(id);
+    for (const id of this.s.unlocked) this.updateSiteSummary(id);
+    this.syncIncidents();
     this.sumS = this.s; this.sumDay = this.s.day;
     if (old) this.mineMark(old);
     if (this.s.feat) { this.checkFull(); this.checkFeatures(); this.checkGoals(); this.checkAchievements(!!this.achQuiet); } // Erfolge gleich nach Verkauf, Einbau, Einschalten, Kauf – und jeden Tag
@@ -1440,7 +1493,8 @@ export class Game {
 
   // ---------- Zeit ----------
   advanceDay() {
-    const s = this.s; this.advancing = true; // Tageswechsel: keine Abschnitte merken (mineMark), frac gehört hier noch zum alten Tag
+    const s = this.s; this.opsStep(24 - s.opsHours); s.opsHours = 0;
+    this.advancing = true; // Tageswechsel: keine Abschnitte merken (mineMark), frac gehört hier noch zum alten Tag
     s.day++;
     if (s.day > LAST_DATA_DAY) this.endlessStep();
     this.checkFeatures();
@@ -1455,10 +1509,10 @@ export class Game {
     const soloE = {}; let rentUSD = 0; // Solo-Coins (werden gewürfelt) und Miete in $ (src/sim/skills_geraete.js)
     for (const id of s.unlocked) {
       const f = s.fac[id], sm = this.facSummary(id, day);
-      const wasTripped = f.tripped;
-      f.tripped = sm.tripped; f.temp = sm.temp;
-      if (sm.tripped && !wasTripped) { this.toast(`Sicherung raus! ${(sm.watt / 1000).toFixed(1)} von ${sm.capKw} kW`, 'bad', 9000); s.flags.everTripped = true; }
-      if (!sm.tripped && wasTripped) this.toast(`Strom in „${FACILITY[id].name}“ wieder da`, 'good');
+      const wasTripped = f.mainTrip;
+      f.tripped = sm.tripped; f.mainTrip = sm.mainTrip; f.temp = sm.temp;
+      if (sm.mainTrip && !wasTripped) { this.toast(`Sicherung raus! ${(sm.watt / 1000).toFixed(1)} von ${sm.capKw} kW`, 'bad', 9000); s.flags.everTripped = true; }
+      if (!sm.mainTrip && wasTripped) this.toast(`Strom in „${FACILITY[id].name}“ wieder da`, 'good');
       if (sm.tripped) continue;
       const kwh = Math.max(0, (sm.watt / 1000) * 24 - this.solarKwh(id, day)) * segK, ec = kwh * sm.elec; elecCost += ec; elecBy[id] = [ec, kwh, sm.elec]; // segK: ab der letzten Änderung (mineMark)
       for (const o of f.objects) {
@@ -1472,8 +1526,6 @@ export class Game {
           netOwn[c] = (netOwn[c] || 0) + u.h * sm.throttle;
           if (c === 'LTC' && day >= COIN.DOGE.mergedFrom) { const w = (u.h * sm.throttle) / (this.netHash('DOGE', day) + (s.lastNet.DOGE || 0)) * COIN.DOGE.emission(day) * segK; minedByCoin.DOGE = (minedByCoin.DOGE || 0) + w; netOwn.DOGE = (netOwn.DOGE || 0) + u.h * sm.throttle; }
         }
-        // Defekte (nur laufende Geräte verschleißen)
-        if (a.watt > 0) this.wear(o, sm.temp, day, id);
       }
     }
     if (acc) for (const [c, n] of Object.entries(acc.n)) if (n > 0) minedByCoin[c] = (minedByCoin[c] || 0) + n; // vor der Änderung mit der alten Leistung
@@ -1582,21 +1634,7 @@ export class Game {
   algoHashFrom(netOwn) { return netOwn.BTC || 0; }
   netWorthFast() { return this.s.cash + (this.s.envelope || 0) + this.walletValue() + this.hardwareValue() - (this.s.loan || 0) - this.privateDebt(); }
 
-  wear(o, temp, day, facId = null) {
-    if (this.s.chapter === 0 && this.s.feat) return; // in der ersten Wohnung geht nichts kaputt
-    const def = PLACEABLE[o.type], wm = this.wearMul(o, facId, day); // Profil, Wartung, Staubfilter/Immersion am Standort (Fähigkeiten)
-    const heatMul = (temp < 30 ? 1 : temp < 38 ? 1 + (temp - 30) / 8 : 2 + (temp - 38) * 0.5) * this.fx('fail') * wm;
-    const life = (def.life || 6) * 365;
-    if (def.kind === 'holder') {
-      const base = def.selfCooled ? 0.0004 * this.fx('fail') * wm : 0.0007 * heatMul;
-      for (const it of o.items) { if (it.b) continue; if (this.sensHit(it, day, Math.random() < base, o)) it.b = 1; } // Sensoren: Ausfall vorab gewürfelt (src/sim/skills_strom.js)
-    } else if (def.kind === 'rig' || def.kind === 'device') {
-      if (o.broken) return;
-      const age = day - (o.bought || day);
-      const p = 0.0009 * heatMul * (age > life ? 2.2 : 1) * (def.kind === 'rig' ? 1 + (o.parts.gpus.length * 0.15) : 1);
-      if (this.sensHit(o, day, Math.random() < p)) { o.broken = true; if (def.kind === 'rig') o.defect = o.parts?.gpus?.length && Math.random() < 0.5 ? 'steck' : 'loet'; (this.broke ||= []).push(o); } // Meldung gesammelt am Tagesende (advanceDay); defect: welches Mini-Spiel
-    }
-  }
+
   exchangeCrash(loss, text) {
     loss = Math.min(1, loss * this.diff('exLoss')); // Schwierigkeit
     let lostUSD = 0, coldUSD = 0;
@@ -1768,7 +1806,7 @@ export class Game {
       countPlaced: (fn) => { let n = 0; for (const id of this.s.unlocked) n += this.s.fac[id].objects.filter(fn).length; return n; },
       algoHash: (a) => this.algoHash(a), netWorth: () => this.netWorth(), monolithHash: () => this.monolithHash(), dailyRev: () => this.dailyProfit().rev,
       maxTemp: () => Math.max(...this.s.unlocked.map((id) => this.s.fac[id].temp || 21)),
-      facilityTripped: () => this.s.unlocked.some((id) => this.s.fac[id].tripped),
+      facilityTripped: () => this.s.unlocked.some((id) => this.summary?.[id]?.tripped || this.s.fac[id].breakers?.some((b) => b.tripped)),
       firmValue: () => this.firmValue(), // Bargeld + Hardware − Kredit, ohne Coins
       rigsAt: (id) => this.rigsAt(id), rigsAll: () => this.s.unlocked.reduce((n, id) => n + this.rigsAt(id), 0), // betriebsbereite Rigs/PCs mit GPU
       miners: () => { let n = 0; for (const id of this.s.unlocked) for (const o of this.s.fac[id].objects) { const k = PLACEABLE[o.type].kind; if (k === 'device') n++; else if (k === 'holder') n += o.items.length; } return n; },
@@ -2107,6 +2145,7 @@ export class Game {
       if (ok) { const n = net(to); ok = n != null && (stay == null || n >= stay - 0.01); } // muss bei voller Last ohne Sicherung-raus laufen und darf (mit Miete) nicht schlechter sein als da, wo sie stehen
       if (ok) F.mothball = 0;
       if (ok) {
+        for (const o of objs) delete o.ck;
         F.noRent = 0; this.emit('objects', from); this.emit('objects', to);
         this.pushMsg({ from: 'Papa', text: `Hab ${objs.length === 1 ? 'deine beste Kiste' : `deine ${objs.length === 2 ? 'zwei' : 'drei'} besten Kisten`} mit dem Lieferwagen ${FAC_TO[to] || `nach ${FACILITY[to].short}`} gefahren. Da ist die Miete am kleinsten.` });
         return to;
@@ -2459,8 +2498,9 @@ export class Game {
     // Sicherungen, Höchsttemperatur, Leerlauf (für Erfolge und Tipps)
     st.tp ||= {}; let idle = 0, rigs = 0, rigIdle = 0;
     for (const id of s.unlocked) {
-      const f = s.fac[id]; if (f.tripped && !st.tp[id]) { st.trips++; Y.trips = (Y.trips || 0) + 1; } st.tp[id] = !!f.tripped;
-      if (Number.isFinite(f.temp)) st.tmax = Math.max(st.tmax || 0, f.temp);
+      const f = s.fac[id], trips = (f.opsDay?.trips || 0) + Number(!!f.mainTrip && !st.tp[id]);
+      st.trips += trips; Y.trips = (Y.trips || 0) + trips; st.tp[id] = !!f.mainTrip;
+      if (Number.isFinite(f.opsDay?.tMax)) st.tmax = Math.max(st.tmax || 0, f.opsDay.tMax);
       const sm = this.summary?.[id]; if (sm && !sm.tripped) for (const a of sm.per.values()) if (a.status === 'idle') idle++;
       if (sm && !sm.tripped && !f.mothball) for (const o of f.objects) if (o.parts && !o.broken && o.mode !== 'off' && PLACEABLE[o.type].kind === 'rig' && this.pcReady(o)) { rigs++; const a = sm.per.get(o.uid); if (a?.status === 'idle' && a.limit !== 'heat' && a.limit !== 'event') rigIdle++; }
     }
@@ -2516,6 +2556,7 @@ export class Game {
   sellAll() { let u = 0; for (const c of COINS) u += this.sell(c.id, 1); return u; }
 }
 
+Object.assign(Game.prototype, THERMIK_METHODS, STROMKREIS_METHODS, BETRIEB_METHODS, ZUSTAND_METHODS);
 Object.assign(Game.prototype, SKILL_METHODS); // Fähigkeiten 2.0 (src/sim/skills.js)
 Object.assign(Game.prototype, PAPA_METHODS); // Papas Miner und Umzug (src/sim/papa.js)
 Object.assign(Game.prototype, JOB_METHODS); // Aufträge (src/sim/jobs.js)

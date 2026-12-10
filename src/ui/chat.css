@@ -50,6 +50,31 @@
 .phone .chat-list { padding: 4px 0 6px; }
 .phone .chat-thread { height: min(62vh, 560px); margin: 0 -6px; }
 
+/* Handy: dieselben Abstände wie am PC, eigene Glasflächen und Zustände. */
+#modal .phone .chat {
+  --ch-them: var(--surface-2);
+  --ch-me: var(--acc-soft);
+  --ch-line: var(--line);
+  --ch-dim: var(--dim);
+  --ch-text: var(--text);
+  --ch-gold: var(--accent);
+}
+#modal .phone .ch-row, #modal .phone .ch-bill { border-radius: var(--r-md); }
+#modal .phone .ch-row:hover { background: var(--surface-2) !important; }
+#modal .phone .ch-row.ev .ch-prev { color: var(--accent-hover); }
+#modal .phone .ch-n { background: var(--good); color: var(--ink); }
+#modal .phone .ch-n.ch-warn { background: var(--warn); }
+#modal .phone .ch-bill { background: var(--bad-soft) !important; box-shadow: var(--hl); }
+#modal .phone .ch-bill b { color: var(--bad-text); }
+#modal .phone .ch-b { border-radius: var(--r-md); }
+#modal .phone .ch-b.them { border-bottom-left-radius: var(--r-sm); }
+#modal .phone .ch-b.me { border-bottom-right-radius: var(--r-sm); color: var(--ch-text); }
+#modal .phone .ch-b.new, #modal .phone .ch-dec { box-shadow: inset 0 0 0 1px var(--acc-line); }
+#modal .phone .ch-dec { background: var(--acc-soft); }
+#modal .phone .ch-log { scrollbar-color: var(--line-strong) transparent; }
+#modal .phone .ch-go:hover { background: var(--accent-hover) !important; filter: none; }
+#modal .phone .ch-go:active { background: var(--accent-active) !important; }
+
 /* Brief auf dem Schreibtisch (UI.letterCard): liniertes Papier mit Kuli-Schrift bzw. Papas Umschlag */
 .story.letter .lt-paper { position: relative; margin: 2px 0 14px; padding: 22px 26px 20px; border-radius: 6px; color: #23305f; transform: rotate(-.6deg);
   background: repeating-linear-gradient(180deg, transparent 0 29px, rgba(110, 140, 200, .32) 29px 30px), #f6f2e6; box-shadow: 0 14px 34px rgba(0, 0, 0, .45); font: italic 600 19px/30px 'Nunito', var(--font); }

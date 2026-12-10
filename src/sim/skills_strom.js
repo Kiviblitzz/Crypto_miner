@@ -105,7 +105,7 @@ export const STROM_METHODS = {
   diyWait(facId) { return this.s.fac[facId]?.diy?.until || 0; }, // powerWaitUntil: währenddessen kein zweiter Ausbau
 
   // ---------- Sensoren und Frühwarnung (Nr. 38) ----------
-  // Haken in wear(): hit = heute gewürfelter Ausfall. Mit der Fähigkeit kommt er erst SENS.min–max Tage später (fa) und steht so lange in „Fällt bald aus“.
+  // Restzufall nach einem Betriebstag: hit = seltener Elektronikdefekt. Mit der Fähigkeit kommt er erst SENS.min–max Tage später (fa) und steht so lange in „Fällt bald aus“.
   // Gewartet nach der Warnung (serv ≥ far) oder das Gerät lief am Ausfalltag nicht (aus, kaputt): Warnung verfällt. Ohne die Fähigkeit genau wie vorher.
   sensHit(x, day, hit, holder = x) {
     if (x.fa != null) {
@@ -136,7 +136,7 @@ export const STROM_METHODS = {
   // „Vorher warten“: die normale Wartung (Material wie im Inspektor), auch wenn sie gerade erst war – die Vorwarnung ist damit weg
   sensServe(uid, quiet = false) {
     const o = this.findObj(uid); if (!o || this.sensWhy(o)) return false;
-    this.s.cash -= this.serviceCost(o); o.serv = this.s.day || 1;
+    this.s.cash -= this.serviceCost(o); o.serv = this.s.day || 1; o.hp = Math.min(100, (o.hp ?? 100) + 40); this.restored(o);
     delete o.fa; delete o.far; for (const it of o.items || []) { delete it.fa; delete it.far; }
     this.addEp('w', 5, true);
     if (!quiet) { this.dayUpdate(true); this.emit('objects', this.facOf(uid)); }
@@ -167,7 +167,12 @@ export const STROM_METHODS = {
   // Kühlwasser am Standort: Plätze aller Trockenkühler, versorgt werden die ersten frei stehenden Hydro-Miner (Reihenfolge der Aufstellung)
   hyPrep(facId) {
     const objs = this.s.fac[facId]?.objects || []; let cap = 0; const all = [];
-    for (const o of objs) { const d = PLACEABLE[o.type]; if (d?.hydroSlots) cap += d.hydroSlots; else if (isHydro(d)) all.push(o.uid); }
+    for (const o of objs) {
+      const d = PLACEABLE[o.type];
+      if (d?.hydroSlots) {
+        if (o.mode !== 'off' && !this.s.fac[facId].breakers?.[this.circuitOf(o, facId)]?.tripped) cap += d.hydroSlots;
+      } else if (isHydro(d)) all.push(o.uid);
+    }
     const c = { objs, n: objs.length, s: this.s, cap, used: all.length, ok: new Set(all.slice(0, cap)), all: new Set(all) };
     (this.hyC ||= {})[facId] = c; return c;
   },

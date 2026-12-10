@@ -1,0 +1,32 @@
+#alarm { padding: 0; }
+#alarm :is(button, .alarm-info) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 6px 12px;
+}
+#alarm button { border: 0; background: none; color: inherit; font: inherit; border-radius: inherit; }
+#alarm button:focus-visible { outline-offset: -2px; }
+#alarm .alarm-place { flex-shrink: 0; max-width: 42%; }
+#sites .n .chip { margin-inline-start: 4px; }
+#sites .n button.chip { border: 0; }
+@media (min-width: 721px) {
+  body[data-mode="play"] #sites .site.betrieb-vorfall { display: block; }
+  body[data-mode="play"] #sites .site.betrieb-vorfall:not(.on) :is(.m, .caps) { display: none; }
+}
+
+#modal .breaker-card { width: min(680px, 94vw); }
+.breakerbox h2 { margin: 0; padding-inline-end: 30px; }
+.breaker-main, .breaker-list, .breaker-data { display: grid; gap: 5px; }
+.breaker-data { flex: 1; min-width: 0; }
+.betrieb-line, .betrieb-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; }
+.betrieb-line { justify-content: space-between; }
+.betrieb-actions:empty { display: none; }
+@media (min-width: 630px) {
+  .breaker-list.many { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+.betrieb-inspect { display: grid; gap: 8px; margin: 10px 0; }
+.betrieb-inspect > button { justify-self: start; }
+.betrieb-meters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }

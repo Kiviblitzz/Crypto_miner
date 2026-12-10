@@ -1,6 +1,7 @@
 // HASHWERK – Einstiegspunkt: Spielschleife, Zeit, Tastatur (Ego-Perspektive), Titelbild
 import { Game } from './sim/game.js';
 import { SaveStore } from './sim/saves.js';
+import { preloadAssets } from './world/assets.js';
 import { World } from './world/world.js';
 import { UI } from './ui/ui.js';
 import { CHAPTERS, DIFFICULTY } from './data/world.js';
@@ -41,6 +42,8 @@ gfx.install();
 const store = new SaveStore(); store.migrateLegacy();
 loadSettings(); // Einstellungen und Tastenbelegung vor der Welt (alte Schalter werden einmalig übernommen)
 const game = new Game(); game.store = store;
+window.__hwLoading = 1; // Startschutz (boot-guard.js) wartet auf die Modelle
+await preloadAssets().catch(() => {}); // GLB-Modelle vor dem Aufbau der Welt; ohne sie bleiben die alten Formen
 const world = new World(document.getElementById('c'), game);
 world.loadFacility('kinder');
 const ui = new UI(game, world);
@@ -213,6 +216,10 @@ window.addEventListener('keydown', (e) => { if (!keyIs('phone', e) || ui.mg || t
 document.addEventListener('change', (e) => { const t = e.target; if (t?.matches?.('select, input[type=range], input[type=checkbox], input[type=radio]') && !t.closest('#settings')) t.blur(); }, true);
 
 // Spielschleife
+game.on('incident', (e) => {
+  const s = game.s;
+  if (s.speed > 3 && !s.flags.noBrake && e.fac === s.current && game.incidentNeedsHand(e)) ui.setSpeed(3);
+});
 let last = performance.now();
 let screenTimer = 0;
 let manual = false; // Tests (src/testhooks.js): advanceTime treibt das Spiel in festen Schritten, die Echtzeit-Schleife wartet
@@ -231,10 +238,17 @@ function frame(now, dtFix) {
     world.controls.target.set(2.35 + Math.sin(t) * 0.4, 1.0 + Math.sin(t * 0.7) * 0.1, 0.4 + Math.cos(t) * 0.25);
     s.frac = 0.83;
   } else if (s.speed && document.getElementById('modal').classList.contains('hidden') && !ui.paused && !ui.mg && !ui.sleeping && !ui.mk?.where && (s.flags.miningStarted || !s.feat)) { // Zeit steht, bis der erste PC läuft – und wie bei jedem Fenster, solange Shop/Börse offen sind (Fenster oder Monitor), und beim Schlafen
-    const slow = ui.showRun && performance.now() < (ui.slowUntil || 0); s.frac += dt / (slow ? Math.max(60, SEC_PER_DAY[s.speed]) : SEC_PER_DAY[s.speed]); // Einschalt-Moment kurz in Zeitlupe
-    let n = 0;
-    while (s.frac >= 1 && n < 4) { s.frac -= 1; game.advanceDay(); n++; }
-    if (s.frac >= 1) s.frac = 0.99;
+    const slow = ui.showRun && performance.now() < (ui.slowUntil || 0);
+    let remaining = dt;
+    while (remaining > 1e-9 && s.speed) {
+      const seconds = slow ? Math.max(60, SEC_PER_DAY[s.speed]) : SEC_PER_DAY[s.speed];
+      // Nach jedem Stundenwechsel kann ein Alarm das Tempo für den Rest des Bilds ändern.
+      const next = Math.min(1, (Math.floor(s.frac * 24 + 1e-9) + 1) / 24);
+      const step = Math.min(remaining, Math.max(0, next - s.frac) * seconds);
+      s.frac += step / seconds; remaining -= step;
+      game.opsStep(s.frac * 24 - s.opsHours);
+      if (s.frac >= 1 - 1e-10) { s.frac = 0; game.advanceDay(); }
+    }
   }
   screenTimer -= dt; if (world.screensDirty) { world.screensDirty = false; screenTimer = 0; } if (screenTimer <= 0) { screenTimer = s.speed >= 3 ? 0.4 : 1.0; world.updateStatus(); world.drawScreens(); if (!splashOrbit) ui.tutorial(); const sm = game.summary[s.current]; if (sm) audio.setLoad(sm.watt, !sm.tripped && !splashOrbit); if (world.aim) ui.prompt(world.aim); }
   if (world.mode === 'play' && !splashOrbit && !ui.paused && !world.cine && ui.anyPanelOpen()) ui.openUI(); // Regel: Fenster offen ⇒ Maus frei (Fenster-Modus). Sonst schluckt der Browser das Esc, gibt nur die Maus frei, und das Spiel pausiert hinter dem offenen Fenster

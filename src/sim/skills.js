@@ -198,7 +198,7 @@ export const SKILL_METHODS = {
   // ---------- Wartung (Nr. 9) ----------
   serviceCost(o) { const d = PLACEABLE[o?.type]; if (!d) return 0; if (d.kind === 'rig') return SERVICE.rig; if (d.kind === 'device') return SERVICE.dev; if (d.kind === 'holder') return SERVICE.dev * (o.items?.length || 0); return 0; },
   serviceWhy(o) { if (!this.knows('wartung')) return `Erst „Wartung“ lernen (${K('skills')})`; const c = this.serviceCost(o); if (!c) return 'Nichts zu warten'; if (o.serv && this.s.day - o.serv < 30) return 'Gerade erst gewartet'; if (!this.canAfford(c)) return `Material kostet ${c} $`; return ''; },
-  service(uid, quiet = false) { const o = this.findObj(uid); if (!o || this.serviceWhy(o)) return false; this.s.cash -= this.serviceCost(o); o.serv = this.s.day || 1; const d = this.s.sk.day; if ((d.serv || 0) < 50 || d.d !== this.s.day) { this.addEp('w', 5, true); d.serv = (d.d === this.s.day ? d.serv || 0 : 0) + 5; } if (!quiet) { this.dayUpdate(true); this.emit('objects', this.facOf(uid)); } return true; },
+  service(uid, quiet = false) { const o = this.findObj(uid); if (!o || this.serviceWhy(o)) return false; this.s.cash -= this.serviceCost(o); o.serv = this.s.day || 1; o.hp = Math.min(100, (o.hp ?? 100) + 40); this.restored(o); const d = this.s.sk.day; if ((d.serv || 0) < 50 || d.d !== this.s.day) { this.addEp('w', 5, true); d.serv = (d.d === this.s.day ? d.serv || 0 : 0) + 5; } if (!quiet) { this.dayUpdate(true); this.emit('objects', this.facOf(uid)); } return true; },
   serviceAll(facId) { let n = 0; for (const o of this.s.fac[facId]?.objects || []) if (this.service(o.uid, true)) n++; if (n) { this.dayUpdate(true); this.emit('objects', facId); } return n; },
 
   // ---------- Wasserkühlung (Nr. 15) und FPGA-Bitstream (Nr. 21) ----------
@@ -229,9 +229,10 @@ export const SKILL_METHODS = {
   },
   repairBrokenN(o) { return o.items ? o.items.filter((it) => it.b && chipOk(it.id)).length : o.broken ? 1 : 0; },
   repairRoutineOk(o) { const k = this.repairSelfOk(o); return !!k && this.knows(REPAIR[k].sk) && (this.s.sk?.reps?.[k] || 0) >= REPAIR.routine; },
-  repairFix(o, all = false) { if (o.items) { for (const it of o.items) if (it.b && chipOk(it.id)) { it.b = 0; delete it.fa; delete it.far; if (!all) break; } } else { o.broken = false; delete o.defect; delete o.wreck; delete o.fa; delete o.far; } }, // wreck: C-Ware vom Gebrauchtmarkt, fa/far: alte Sensor-Vorwarnung
+  repairFix(o, all = false) { o.hp = 85; o.broken = false; this.restored(o); if (o.items) { for (const it of o.items) if (it.b && chipOk(it.id)) { it.b = 0; delete it.fa; delete it.far; if (!all) break; } } else { o.broken = false; delete o.defect; delete o.wreck; delete o.fa; delete o.far; } }, // wreck: C-Ware vom Gebrauchtmarkt, fa/far: alte Sensor-Vorwarnung
   // res = Ergebnis des Mini-Spiels { ok, clean } oder { ok: true, routine: true } (Routine: im Regal gleich alle Plätze)
   repairSelf(uid, res = {}) {
+    if (res.kind === 'luefter') return this.replaceFan(uid, res);
     const o = this.findObj(uid), k = this.repairSelfOk(o); if (!o || !k || !res.ok) return false;
     const all = !!res.routine && !!o.items, c = this.repairSelfCost(o, all); if (!this.canAfford(c)) return false;
     this.s.cash -= c; this.repairFix(o, all); const sk = this.s.sk; sk.reps ||= {};
@@ -286,7 +287,8 @@ export const SKILL_METHODS = {
   robotDay() {
     const s = this.s;
     for (const fid of s.unlocked) {
-      const f = s.fac[fid]; if (f.mothball) continue; const bots = this.robiIn(fid); if (!bots.length) continue;
+      const f = s.fac[fid]; if (f.mothball || f.cut || this.diyOff(fid)) continue;
+      const bots = this.robiIn(fid).filter((o) => o.mode !== 'off' && !f.breakers?.[this.circuitOf(o, fid)]?.tripped); if (!bots.length) continue;
       const B = bots.map((b) => ({ b, n: this.roboJobs(b), steck: !!b.mods?.steck, loet: !!b.mods?.loet }));
       const free = (need) => B.some((q) => q.n > 0 && (!need || q[need])), take = (need) => { const q = B.find((x) => x.n > 0 && (!need || x[need])); if (q) q.n--; return q; };
       const go = (q, o, kind) => this.emit('robo', fid, q.b.uid, o.uid, kind);
@@ -299,6 +301,10 @@ export const SKILL_METHODS = {
       }
       if (this.knows('psumod')) for (const o of f.objects) { if (!free('loet')) break; const ov = isRig(o) && !o.psuMod && !o.broken && this.rigOverload(o); if (!ov || ov.w > ov.cap * PSUMOD.cap || !this.canAfford(PSUMOD.cost)) continue; s.cash -= PSUMOD.cost; o.psuMod = 1; go(take('loet'), o, 'loet'); }
       for (const o of this.kitsOpen(fid)) { if (!free('steck')) break; if (this.assembleKit(o.uid)) go(take('steck'), o, 'steck'); }
+      if (FACILITY[fid].tier >= 2) for (const o of f.objects) {
+        if (!free('')) break;
+        if (o.dust >= 0.2 && this.cleanDevice(o.uid, true)) go(take(''), o, 'clean');
+      }
     }
   },
   // Alte Spielstände mit Technikern: die gehen, dafür gibt es einen Robi samt Station (mit Greifarm, ab 2017 auch Lötkopf)
