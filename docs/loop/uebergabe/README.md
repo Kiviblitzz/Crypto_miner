@@ -4,7 +4,7 @@ Hier steht, wo die Arbeit steht und wie es lokal weitergeht. Zuerst lesen: `docs
 
 ## Stand
 - Branch `claude/dazzling-mccarthy-f6bbb8`, Draft-PR [kiviblitzz/crypto_miner#6](https://github.com/kiviblitzz/crypto_miner/pull/6). `main` hat diese Runden noch nicht, der Merge auf `main` kommt erst mit 1.0 (Runde 9).
-- **Fertig:** Runde 6b (v0.59.0): Die 14 Fähigkeiten, die als „Bald“ im Baum standen, sind gebaut, geprüft und im Protokoll beschrieben. Der volle Playtest ist grün, 188 Szenarien. Wie der Langlauf ausging, steht im Protokoll (Runde 6b, Zeile „Tests“).
+- **Fertig:** Runde 6b (v0.59.0): Die 14 Fähigkeiten, die als „Bald“ im Baum standen, sind gebaut, geprüft und im Protokoll beschrieben. Der volle Playtest ist grün, 188 Szenarien. Langlauf auf „Normal“: nur der bekannte P1 „Kapitel 6“. Zocker und Hodler sind sehr langsam (siehe Protokoll, Runde 6b, Zeile „Tests“). Der volle Langlauf über alle Schwierigkeiten steht noch aus.
 - **Angefangen:** Runde 7, „Texte zentral“: Alle sichtbaren Texte sollen durch `T`/`t`/`tn` aus `src/i18n/index.js` laufen.
   - Im Code ist noch nichts umgestellt. Die Helfer in der Cloud sind am Nutzungslimit stehen geblieben.
   - Ihr kleiner Rest liegt in `runde7-teil.patch`. Er enthält:
@@ -39,6 +39,7 @@ npm run dev
 - **Langlauf (Balance):** `node scripts/sim/langlauf.mjs --strat=vorsicht,halter,zocker,hodler --diff=easy,normal,hard --bis=2026-07-31 --par=4 --quick`
   - Nicht gleichzeitig mit dem Playtest laufen lassen, sonst wackeln die Zeittests.
   - Exit 0 heißt: keine P0/P1-Funde.
+  - Dauer: Vorsicht und Halter brauchen 1–2 Minuten. Zocker und Hodler brauchen mit 800+ Geräten etwa eine Minute je Spieljahr, also deutlich über 10 Minuten je Lauf. Der volle Lauf mit 12 Läufen dauert über eine Stunde. Zum schnellen Prüfen eine Strategie und eine Schwierigkeit wählen (`--strat=halter --diff=normal`).
 - **Texte:** `node scripts/i18n/extract.mjs` (Schlüssel und Übersetzungsstand), `--raw [pfad]` zeigt, was noch nicht umgestellt ist, `--missing xx` zeigt, was in Sprache xx fehlt.
 - **Esc:** Esc schließt zuerst das Fenster, beim nächsten Druck kommt die Pause. Ein Druck, eine Handlung, in jedem Menü. Playwright-Tasten laufen an Chromes Esc-Behandlung vorbei. Wer Esc ändert, prüft deshalb im echten Chrome mit echter Tastatur (siehe Runde 6.1 im Protokoll).
 
