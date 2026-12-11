@@ -145,7 +145,7 @@ export const SCENARIOS_NACHT = [
       await quickStart(t, '2017-07-01', 100000, ['build']);
       await t.press('KeyB');
       const offer = page.locator('.shop-offer'), shop = page.locator('#mkwin');
-      const dialog = page.locator('#modal .story.event');
+      const dialog = page.locator('#modal .ch-thread[data-ev="lq_offer"]');
       expect(await shop.isVisible() && await offer.count() === 0, 'Shop ohne Angebot enthält keine Kachel', await offer.count());
       const event = await page.evaluate(() => {
         const { game: g, ui } = window.__hw, s = g.s;
@@ -190,15 +190,16 @@ export const SCENARIOS_NACHT = [
         overlap: await windows.evaluate(w => w.overlapped()),
         shop: await shop.isVisible(),
         dialog: await dialog.isVisible(),
-        sender: await dialog.locator('.ev-from span').nth(1).textContent(),
-        title: await dialog.locator('.ch').textContent(),
+        sender: await dialog.locator('.ch-head .ch-name').textContent(),
+        question: await dialog.locator('.ch-log').innerText(),
       };
       await windows.dispose();
       expect(!shown.overlap && !shown.shop && shown.dialog && shown.sender === 'Herr Lindqvist' &&
-        tile.startsWith(`Herr Lindqvist: ${shown.title.replace(/^Sammelangebot: /, '')} ·`) &&
-        shown.title.startsWith('Sammelangebot: '), '„Ansehen“ wechselt direkt zu Lindqvists Angebot', shown);
+        shown.question.includes(tile.split(': ')[1].split(' · ')[0]) && shown.question.includes('Spedition'), '„Ansehen“ wechselt direkt zu Lindqvists Angebot', shown);
       await t.shot('angebot');
       await button(dialog, 'Diesmal nicht').click();
+      expect(await page.locator('#modal .ch-b.me').last().innerText() === 'Diesmal nicht', 'Ablehnung steht im Gespräch');
+      await t.press('Escape');
       await t.press('KeyB');
       const after = { shop: await shop.isVisible(), dialog: await dialog.isVisible(), offers: await offer.count() };
       expect(after.shop && !after.dialog && after.offers === 0, 'Nach Ablehnung öffnet der Shop ohne Kachel', after);
@@ -366,13 +367,13 @@ export const SCENARIOS_NACHT = [
       });
       t.note('Start-PC aufgebaut und eingestaubt; Angebot und Frist des Staubtests per window.__hw.');
       const { id, expire } = JOB_EVENTS.find(e => e.job === 'opa_staub');
-      const dialog = page.locator('#modal .story.event');
+      const dialog = page.locator(`#modal .ch-thread[data-ev="${id}"]`);
       const offer = () => page.evaluate(e => {
-        const { game: g, ui } = window.__hw;
+        const { game: g } = window.__hw;
         g.openEvent(e, `${e.id}:${g.s.day}`);
-        if (ui.modalKind !== 'event') ui.eventCard();
       }, { id, expire });
       await offer();
+      await t.press('KeyG');
       const accept = button(dialog, /^Machen\b/);
       const hint = await accept.locator('small').textContent();
       expect(hint === 'Belohnung: 1 Punkt · Opa +1 · Geplatzt: 2 Monate Funkstille', 'Unter „Machen“ stehen Belohnung und Funkstille', hint);
@@ -389,10 +390,14 @@ export const SCENARIOS_NACHT = [
       expect(result && !result.active && result.days === 60 && result.cash === baseline.cash && result.rel === baseline.rel,
         'Fristablauf führt zu 60 Tagen Funkstille bei unverändertem Bargeld und Verhältnis', { result, cash: baseline.cash, rel: baseline.rel });
       expect(await toast(page, /^Auftrag geplatzt:/).isVisible(), 'Fristablauf meldet „Auftrag geplatzt:“ per Toast', await page.locator('#toasts').innerText());
+      const silence = page.locator('#modal .ch-b.them').filter({ hasText: 'Ich meld mich in zwei Monaten wieder.' });
+      expect(await silence.count() === 1 && await silence.isVisible(), 'Opa kündigt die Funkstille selbst an');
       await t.shot('geplatzt');
+      await t.press('Escape');
 
       await page.evaluate(jobs => { window.__hw.game.s.jobs = jobs; }, baseline.jobs);
       await offer();
+      await t.press('KeyG');
       await button(dialog, /^Keine Zeit\b/).click();
       const declined = await page.evaluate(() => {
         const { game: g } = window.__hw;

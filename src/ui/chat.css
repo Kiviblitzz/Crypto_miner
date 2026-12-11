@@ -1,92 +1,107 @@
-/* Chats (src/ui/chat.js): Messenger wie um 2010 – Liste mit Gesichtern, Verlauf mit Sprechblasen. Maße in em (am Monitor wächst die Schrift mit). */
-.chat { --ch-them: var(--bubble-them); --ch-me: var(--bubble-me); --ch-line: rgba(255, 255, 255, .07); --ch-dim: var(--dim); --ch-text: var(--text); --ch-gold: var(--accent);
-  color: var(--ch-text); font-family: var(--font); line-height: 1.35; text-align: left; box-sizing: border-box; }
-.chat button { font: inherit; color: inherit; border: 0; background: none; cursor: pointer; margin: 0; text-align: left; -webkit-tap-highlight-color: transparent; }
-.chat-list { display: flex; flex-direction: column; gap: .2em; padding: .9em 1em 1.2em; }
-.ch-row { display: flex; align-items: center; gap: .85em; width: 100%; padding: .7em .8em; border-radius: .9em; transition: background-color .12s; }
-.ch-row:hover { background: rgba(255, 255, 255, .05) !important; }
-.ch-row + .ch-row { box-shadow: 0 -1px 0 var(--ch-line); }
-.ch-av { flex: none; width: 2.9em; height: 2.9em; border-radius: 50%; overflow: hidden; display: grid; place-items: center; position: relative; }
-.ch-av svg { width: 100%; height: 100%; display: block; }
-.ch-ini { background: var(--c); color: #fff; font: 700 1.25em var(--font-fun, var(--font)); width: 2.32em; height: 2.32em; }
-.ch-mid { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: .15em; }
-.ch-name { font: 700 1.05em var(--font-fun, var(--font)); }
-.ch-prev { color: var(--ch-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: .92em; }
-.ch-row.unread .ch-prev { color: var(--ch-text); font-weight: 600; }
-.ch-row.ev .ch-prev { color: #ffd27a; }
-.ch-side { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: .3em; }
-.ch-date { color: var(--ch-dim); font-size: .8em; white-space: nowrap; }
-.ch-n { min-width: 1.5em; height: 1.5em; padding: 0 .4em; box-sizing: border-box; border-radius: 999px; display: grid; place-items: center; background: #4cc47a; color: #08210f; font: 800 .78em var(--font); }
-.ch-n.ch-warn { background: var(--ch-gold); color: #2a1a00; }
-.ch-empty { color: var(--ch-dim); padding: 2em 1em; text-align: center; }
-.ch-bill { display: flex; flex-direction: column; gap: .15em; width: 100%; padding: .7em 1em; margin-bottom: .4em; border-radius: .9em; background: rgba(255, 138, 128, .1) !important; box-shadow: inset 0 0 0 1px rgba(255, 138, 128, .35); }
-.ch-bill b { color: #ffb0a8; } .ch-bill span { color: var(--ch-dim); font-size: .9em; }
-
-/* Verlauf: Kopf mit Zurück, Blasen (andere links, eigene rechts), unten Entscheidung bzw. Anrufen */
-.chat-thread { display: flex; flex-direction: column; height: 100%; min-height: 0; }
-.ch-head { flex: none; display: flex; align-items: center; gap: .7em; padding: .65em 1em; background: linear-gradient(180deg, rgba(255, 255, 255, .06), rgba(255, 255, 255, .02)); box-shadow: 0 1px 0 var(--ch-line); }
-.ch-head .ch-av { width: 2.3em; height: 2.3em; }
-.ch-head .ch-ini { width: 1.85em; height: 1.85em; }
-.ch-head b { font: 700 1.1em var(--font-fun, var(--font)); }
-.ch-back { display: grid; place-items: center; width: 2.2em; height: 2.2em; border-radius: 50%; color: var(--ch-dim) !important; background: rgba(255, 255, 255, .05) !important; }
-.ch-back:hover { color: var(--ch-text) !important; background: rgba(255, 255, 255, .1) !important; }
-.ch-log { flex: 1 1 auto; min-height: 0; overflow-y: auto; scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, .18) transparent; display: flex; flex-direction: column; gap: .32em; padding: .9em 1.1em 1.1em; }
-.ch-day { align-self: center; margin: .7em 0 .35em; }
-.ch-day span { font-size: .78em; color: var(--ch-dim); background: rgba(255, 255, 255, .05); padding: .2em .8em; border-radius: 999px; }
-.ch-b { max-width: 78%; padding: .5em .85em .55em; border-radius: 1.1em; font-size: .98em; overflow-wrap: anywhere; }
-.ch-b.them { align-self: flex-start; background: var(--ch-them); border-bottom-left-radius: .35em; }
-.ch-b.me { align-self: flex-end; background: var(--ch-me); border-bottom-right-radius: .35em; color: #eafff0; }
-.ch-b.new { box-shadow: inset 0 0 0 1px rgba(76, 196, 122, .45); }
-.ch-tip { font-style: normal; font: 800 .7em var(--font); letter-spacing: .05em; text-transform: uppercase; color: #2a1a00; background: var(--ch-gold); border-radius: .4em; padding: .05em .45em; margin-right: .5em; vertical-align: .1em; }
-.ch-foot { flex: none; display: flex; flex-wrap: wrap; gap: .6em; align-items: center; padding: .7em 1em .9em; box-shadow: 0 -1px 0 var(--ch-line); }
-.ch-dec { flex: 1 1 auto; display: flex; align-items: center; gap: .8em; padding: .6em .8em; border-radius: .9em; background: rgba(240, 181, 74, .08); box-shadow: inset 0 0 0 1px rgba(240, 181, 74, .4); }
-.ch-dec > div { flex: 1 1 auto; display: flex; flex-direction: column; gap: .1em; min-width: 0; }
-.ch-dec span { color: var(--ch-dim); font-size: .85em; }
-.chat .ch-go { flex: none; padding: .55em 1.2em; border-radius: 999px; background: var(--ch-gold) !important; color: #1d1405 !important; font: 700 .95em var(--font-fun, var(--font)); text-align: center; }
-.chat .ch-go:hover { filter: brightness(1.08); }
-
-/* im Handy (Modal): feste Höhe, damit der Verlauf scrollt und nicht das ganze Fenster */
-.phone .chat { font-size: 14px; }
-.phone .chat-list { padding: 4px 0 6px; }
-.phone .chat-thread { height: min(62vh, 560px); margin: 0 -6px; }
-
-/* Handy: dieselben Abstände wie am PC, eigene Glasflächen und Zustände. */
-#modal .phone .chat {
-  --ch-them: var(--surface-2);
-  --ch-me: var(--acc-soft);
-  --ch-line: var(--line);
-  --ch-dim: var(--dim);
-  --ch-text: var(--text);
-  --ch-gold: var(--accent);
+.ch.chat {
+  container-type: inline-size;
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  width: 100%; height: 100%; min-width: 0; min-height: 0;
+  color: var(--text); background: var(--well);
+  font: 500 var(--fs-md)/1.35 var(--font-ui);
 }
-#modal .phone .ch-row, #modal .phone .ch-bill { border-radius: var(--r-md); }
-#modal .phone .ch-row:hover { background: var(--surface-2) !important; }
-#modal .phone .ch-row.ev .ch-prev { color: var(--accent-hover); }
-#modal .phone .ch-n { background: var(--good); color: var(--ink); }
-#modal .phone .ch-n.ch-warn { background: var(--warn); }
-#modal .phone .ch-bill { background: var(--bad-soft) !important; box-shadow: var(--hl); }
-#modal .phone .ch-bill b { color: var(--bad-text); }
-#modal .phone .ch-b { border-radius: var(--r-md); }
-#modal .phone .ch-b.them { border-bottom-left-radius: var(--r-sm); }
-#modal .phone .ch-b.me { border-bottom-right-radius: var(--r-sm); color: var(--ch-text); }
-#modal .phone .ch-b.new, #modal .phone .ch-dec { box-shadow: inset 0 0 0 1px var(--acc-line); }
-#modal .phone .ch-dec { background: var(--acc-soft); }
-#modal .phone .ch-log { scrollbar-color: var(--line-strong) transparent; }
-#modal .phone .ch-go:hover { background: var(--accent-hover) !important; filter: none; }
-#modal .phone .ch-go:active { background: var(--accent-active) !important; }
+.mkb .mkb-msgs > .ch.chat { max-width: none; margin: 0; padding: 0; overflow: hidden; }
+.ch.chat.ch-wide { grid-template-columns: min(320px, 40%) minmax(0, 1fr); }
+.ch-list, .ch-log, .ch-foot { min-height: 0; min-width: 0; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.ch-list { background: var(--glass-raised); box-shadow: inset -1px 0 var(--line); }
+.ch button { cursor: pointer; }
+.ch .ch-row {
+  display: grid; position: relative; grid-template-columns: 40px minmax(0, 1fr) auto; align-items: center;
+  gap: var(--sp-3); padding: 0 var(--sp-4); width: 100%; min-height: 64px;
+  margin: 0; border: 0; border-radius: 0; background: transparent; color: var(--text2); text-align: left;
+  box-shadow: inset 0 -1px var(--line);
+}
+.ch .ch-row:hover { background: var(--surface-1); }
+.ch .ch-row.sel { background: var(--surface-2); }
+.ch-selected { position: absolute; inset: 0 auto 0 0; width: 3px; background: var(--accent); }
+.ch button:focus-visible { box-shadow: var(--focus); outline: 0; z-index: 1; }
+.ch .ch-row:focus-visible { outline: 2px solid var(--text); outline-offset: -3px; }
+.ch-av { --av-size: 40px; width: var(--av-size); height: var(--av-size); flex: none; overflow: hidden; display: inline-grid; place-items: center; border-radius: var(--r-pill); }
+.ch-av > svg { display: block; width: 100%; height: 100%; }
+.ch-ini { --c: var(--dim); color: var(--ink); background: var(--c); font: 600 var(--fs-lg)/1 var(--font-num); }
+.ch-office { background: var(--surface-3); color: var(--text); border-radius: var(--sp-2); }
+.ch-office > svg { width: 65%; height: 65%; }
+.ch-mid, .ch-side { min-width: 0; display: grid; gap: var(--sp-1); }
+.ch-name { font: 600 var(--fs-lg)/1.1 var(--font-num); }
+.ch-prev { font: 500 var(--fs-sm)/1.35 var(--font-ui); }
+.ch-prev, .ch-mid > b, .ch-head small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ch-row.unread :is(.ch-name, .ch-prev) { color: var(--text); font-weight: 700; }
+.ch-row.ev .ch-prev { color: var(--text); }
+.ch-side { justify-items: end; }
+.ch-date, .ch-day, .ch-expired { color: var(--dim); font-size: var(--fs-xs); }
+.ch-n, .ph-n, .ch-deadline {
+  display: inline-flex; gap: var(--sp-1); align-items: center; justify-content: center;
+  padding-inline: var(--sp-1); min-width: 20px; min-height: 20px; border-radius: var(--r-pill);
+  color: var(--ink); background: var(--accent); font: 700 var(--fs-xs)/1.1 var(--font-num);
+  font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.ch-deadline { background: var(--surface-2); color: var(--text); box-shadow: var(--hl); padding-inline: var(--sp-2); }
+.ch-deadline.warn, .ph-n.ph-warn { background: var(--status-warn); color: var(--ink); }
+.ch-empty { display: grid; justify-items: center; align-content: center; gap: var(--sp-3); height: 100%; color: var(--text2); }
+.ch-empty svg, .ch-head small { color: var(--dim); }
+.ch .ch-bill { display: grid; width: 100%; padding: var(--sp-3) var(--sp-4); border: 0; text-align: left; background: var(--warn-soft); color: var(--text); }
 
-/* Brief auf dem Schreibtisch (UI.letterCard): liniertes Papier mit Kuli-Schrift bzw. Papas Umschlag */
-.story.letter .lt-paper { position: relative; margin: 2px 0 14px; padding: 22px 26px 20px; border-radius: 6px; color: #23305f; transform: rotate(-.6deg);
-  background: repeating-linear-gradient(180deg, transparent 0 29px, rgba(110, 140, 200, .32) 29px 30px), #f6f2e6; box-shadow: 0 14px 34px rgba(0, 0, 0, .45); font: italic 600 19px/30px 'Nunito', var(--font); }
+.ch-thread { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.ch-head { display: flex; align-items: center; gap: var(--sp-2); min-height: 56px; padding: var(--sp-2) var(--sp-3); background: var(--glass-strong); box-shadow: inset 0 -1px var(--line); }
+.ch-head .ch-mid { flex: 1; }
+.ch-head small, .ch-job, .ch-note { font-size: var(--fs-sm); }
+.ch-job, .ch-note { background: var(--surface-1); box-shadow: inset 3px 0 var(--accent); }
+.ch-job { display: flex; flex: none; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); min-height: 36px; }
+.ch-job > svg, .ch-note svg { flex: none; color: var(--accent); }
+.ch-meter { margin-left: auto; flex: none; font: 600 var(--fs-xs) var(--font-num); }
+.ch-meter .bar { background: var(--well); height: var(--sp-2); border-radius: var(--sp-1); overflow: hidden; }
+.ch-meter i { display: block; height: 100%; background: var(--text2); }
+.ch-log { flex: 1 1 0; padding: var(--sp-4); background: var(--well); }
+.ch-day { display: flex; align-items: center; justify-content: center; gap: var(--sp-2); padding: var(--sp-2) 0; }
+.ch-day i { height: 1px; background: var(--line); flex: 1; }
+.ch-expired { text-align: center; padding: var(--sp-3); }
+.ch-line { display: flex; align-items: end; gap: var(--sp-2); margin-top: var(--sp-1); }
+.ch-line.swap { margin-top: var(--sp-3); }
+.ch-line.own { justify-content: flex-end; }
+.ch-line.incoming:not(:has(.ch-av, .ch-letter)) { padding-left: calc(28px + var(--sp-2)); }
+.ch-b { width: fit-content; max-width: 84%; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-lg); overflow-wrap: anywhere; }
+.ch-b.them { color: var(--text); background: var(--bubble-them); border-bottom-left-radius: var(--sp-1); }
+.ch-b.me { color: var(--bubble-me-text); background: var(--bubble-me); border-bottom-right-radius: var(--sp-1); }
+@container (min-width: 760px) { .ch-b { max-width: 72%; } }
+.ch-b.ch-letter, .ch-note { display: grid; justify-items: start; gap: var(--sp-2); border-radius: var(--r-md); padding: var(--sp-3) var(--sp-4); background: var(--surface-1); }
+.ch-b.ch-letter { width: 100%; max-width: none; box-shadow: var(--hl); }
+.ch-note { width: fit-content; margin: var(--sp-2) 0 var(--sp-2) calc(28px + var(--sp-2)); }
+.ch-note > span { display: flex; align-items: center; gap: var(--sp-2); }
+.ch-tip { color: var(--accent-hover); font: 800 var(--fs-xs) var(--font-ui); margin-right: var(--sp-1); }
+.ch-pop { animation: ch-pop 160ms var(--ease-back); }
+@keyframes ch-pop { from { transform: scale(.9); } to { transform: scale(1); } }
+.ch-typing { display: flex; align-items: center; gap: var(--sp-1); margin: var(--sp-1) 0 0 calc(28px + var(--sp-2)); }
+.ch-typing i { width: 6px; height: 6px; border-radius: var(--r-pill); background: var(--dim); animation: ch-dot 660ms var(--ease) infinite alternate; }
+.ch-typing i:nth-child(2) { animation-delay: 120ms; }
+.ch-typing i:nth-child(3) { animation-delay: 240ms; }
+@keyframes ch-dot { from { opacity: .35; } to { opacity: 1; } }
+.ch-log [hidden], .ph-tabs [hidden] { display: none; }
+.ch-foot { flex: none; max-height: 53%; display: grid; gap: var(--sp-2); padding: var(--sp-3); background: var(--glass-raised); box-shadow: inset 0 1px var(--line); }
+.ch-foot:empty { padding: 0; height: 0; }
+.ch-answer-head { display: flex; justify-content: space-between; align-items: center; gap: var(--sp-2); }
+.ch .ch-foot .btn.ev-c {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center;
+  justify-content: stretch; gap: var(--sp-1) var(--sp-2); width: 100%; min-height: 52px; height: auto;
+  padding: var(--sp-2) var(--sp-3); text-align: left; white-space: normal; font: 600 var(--fs-lg)/1.15 var(--font-num);
+}
+.ev-c kbd { grid-column: 1; grid-row: 1; }
+.ev-c .ev-l { grid-column: 2; }
+.ev-c:not(:has(kbd)) .ev-l { grid-column: 1 / 3; }
+.ev-c .ev-cost { grid-column: 3; color: var(--money-minus); background: var(--well); border-radius: var(--r-sm); padding: var(--sp-1); }
+.ev-c small { grid-column: 1 / -1; color: var(--text2); font: 600 var(--fs-sm)/1.35 var(--font-ui); }
+.ev-c.primary small { color: var(--ink); }
+@media (prefers-reduced-motion: reduce) { .ch-pop, .ch-typing i { animation: none; } }
+body.lowfx :is(.ch-pop, .ch-typing i) { animation: none; }
+
+.story.letter .lt-paper { padding: var(--sp-5); margin-bottom: var(--sp-4); border-radius: var(--r-sm); font: italic 600 var(--fs-lg)/1.5 var(--font-ui); }
 .story.letter .lt-paper p { margin: 0; }
-.story.letter .lt-h { font: 700 12px/30px var(--font); font-style: normal; letter-spacing: .12em; text-transform: uppercase; color: rgba(35, 48, 95, .55); }
-.story.letter.lt-papa .lt-paper { background: linear-gradient(160deg, #e4cfa6, #d6bd8f); color: #3a2a1a; transform: rotate(.5deg); }
-.story.letter.lt-papa .lt-h { color: rgba(58, 42, 26, .55); }
-.story.letter .btn kbd { margin-left: 6px; }
-
-/* Lektionskarte ganz kurz: Titel und Taste (UI.lessonCard) */
-.featcard.mini { width: auto !important; min-width: 0; max-width: 320px; padding: 12px 16px !important; }
-.featcard.mini .fc-h { display: flex; align-items: center; gap: 10px; margin: 0 !important; font-size: 21px !important; }
-.featcard.mini .fc-t { margin-bottom: 4px; }
-.featcard.mini .fc-k { display: inline-grid; place-items: center; min-width: 34px; height: 34px; padding: 0 8px; margin: 0 0 0 auto; border-radius: 9px; font: 800 16px var(--font); background: var(--acc); color: #3a2300; box-shadow: 0 3px 0 #b07800; }
-.featcard.mini .fc-h svg { color: var(--acc); flex: none; }
+.story.letter .lt-h { font: 700 var(--fs-xs)/1.4 var(--font-ui); }
+.story.letter .btn kbd { margin-left: var(--sp-2); }
+.featcard.mini .fc-h { display: flex; align-items: center; gap: var(--sp-2); }
+.featcard.mini .fc-k { margin-left: auto; }

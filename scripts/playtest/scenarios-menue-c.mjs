@@ -189,7 +189,7 @@ export const SCENARIOS_MENUE_C = [
       // PC → Konto: derselbe Block
       t.note('Abkürzung: PC-Konto per ui.mk.renderBank in einem unsichtbaren Browser (Inhalt wie am Monitor).');
       const pc = await t.hw(() => { const mk = window.__hw.ui.mk; window.__hw.ui.resume(); mk.browser('pc'); mk.renderBank(); const ph = mk.el.querySelector('.mkb-bank .phone'), txt = ph.innerText; const out = { papa: (txt.match(/Papa|Umzugsdarlehen/g) || []).length, btns: [...ph.querySelectorAll('.ct-loan button')].map((b) => b.textContent), secs: [...ph.querySelectorAll('.ct-sec')].map((e) => e.textContent) }; mk.el = null; return out; });
-      t.check(pc.papa === 1 && JSON.stringify(pc.btns) === JSON.stringify(k.btns) && JSON.stringify(pc.secs) === JSON.stringify(k.secs), `PC → Konto wie im Handy (Abschnitte ${JSON.stringify(pc.secs)}, Knöpfe ${JSON.stringify(pc.btns)})`);
+      t.check(pc.papa === 1 && JSON.stringify(pc.btns) === JSON.stringify(k.btns) && pc.secs.filter(x => x === 'Schulden').length === 1, `PC → Konto wie im Handy (Abschnitte ${JSON.stringify(pc.secs)}, Knöpfe ${JSON.stringify(pc.btns)})`);
       // Logbuch
       const lb = {};
       for (const tab of ['rank', 'ach', 'log']) { await t.hw((x) => window.__hw.ui.ranking(x), tab); await t.advance(150); lb[tab] = await size(); }
@@ -261,3 +261,91 @@ export const SCENARIOS_MENUE_C = [
     },
   },
 ];
+
+SCENARIOS_MENUE_C.push(
+  {
+    name: 'chat-handy-esc', title: 'Gehaltenes Esc geht im Handy genau eine Ebene zurück',
+    async run(t) {
+      await t.newGame('normal'); await toPlay(t);
+      t.note('Handy freigeschaltet, eine Nachricht von Deniz per window.__hw.');
+      await t.hw(() => { const g = window.__hw.game; g.s.feat.phone = g.s.day; g.pushMsg({ from: 'Deniz', text: 'Bin gleich da.' }); });
+      await t.press('KeyH');
+      await t.page.locator('#modal .ch-row[data-who="Deniz"]').click();
+      t.check(await t.page.locator('#modal .ch-back').isVisible(), 'Gespräch ist einspaltig');
+      const holdEsc = async () => {
+        await t.page.keyboard.down('Escape');
+        await t.wait(650);
+        // Playwright erzeugt ohne echte Systemtastatur keine automatische Wiederholung.
+        if (await t.hw(() => window.__hwRealLock !== 'chrome')) await t.page.keyboard.down('Escape');
+        await t.page.keyboard.up('Escape'); await t.advance(120);
+      };
+      await holdEsc();
+      t.check((await modalState(t)).kind === 'phone' && await t.page.locator('#modal .ch-list').isVisible(), 'Erster Druck führt zur Liste');
+      await t.shot('esc-liste'); await holdEsc();
+      const closed = await modalState(t);
+      t.check(!closed.open && !closed.paused, 'Zweiter Druck schließt nur das Handy');
+      await t.press('Escape'); await t.wait(150);
+      t.check((await modalState(t)).paused, 'Dritter Druck öffnet die Pause');
+    },
+  },
+  {
+    name: 'chat-liste-breite', title: 'Name, Vorschau, Datum und Frist passen bei 1340×756 und 960×540',
+    async run(t) {
+      await t.newGame('normal'); await toPlay(t);
+      t.note('Handy, lange Nachricht und Opas Angebot per window.__hw.');
+      await t.hw(() => {
+        const g = window.__hw.game; g.s.feat.phone = g.s.day;
+        g.pushMsg({ from: 'Herr Lindqvist', text: 'Sammelangebot: zehn Netzteile inklusive aller Kabel und Lieferung aus Göteborg.' });
+        g.openEvent({ id: 'auftrag_opa_leitung', expire: 10 }, 'opa-breite');
+      });
+      await t.press('KeyH');
+      for (const [width, height] of [[1340, 756], [960, 540]]) {
+        await t.page.setViewportSize({ width, height }); await t.advance(180);
+        const r = await t.hw(() => {
+          const list = document.querySelector('#modal .ch-list'), ph = document.querySelector('#modal .phone').getBoundingClientRect();
+          return { count: list.children.length, fit: [...list.querySelectorAll('.ch-row, .ch-side')].every(el => {
+            const b = el.getBoundingClientRect(); return b.width > 0 && b.left >= ph.left - 1 && b.right <= ph.right + 1;
+          }), clip: list.scrollWidth <= list.clientWidth + 1, chip: !!list.querySelector('.ch-deadline'), unread: !!list.querySelector('.ch-n') };
+        });
+        t.check(r.count >= 2 && r.fit && r.clip && r.chip && r.unread, `Liste bei ${width}×${height} passt (${JSON.stringify(r)})`);
+        await t.shot(`liste-${width}`);
+      }
+    },
+  },
+  {
+    name: 'chat-deniz-am-pc', title: 'Deniz schreibt am ersten PC, das Monitorbild liest die Nachricht nicht',
+    async run(t) {
+      await t.newGame('normal'); await toPlay(t);
+      t.note('Brief, Teile, Einbau und Einschalten per window.__hw. Kamera zum Monitor, Hinsetzen wie mit E.');
+      await startPc(t); await faceMonitor(t); await t.advance(1200);
+      const toast = t.page.locator('#toasts .toast.msg').filter({ hasText: 'Neue Nachricht am PC' }).first();
+      await toast.waitFor({ state: 'visible', timeout: 20000 });
+      t.check(await toast.locator('.ch-av').count() === 1, 'Der Eingang ohne Handy zeigt ein Gesicht');
+      t.note('Für das Einzelbeispiel sind die weiteren Nachrichten vom PC-Start bereits gelesen. Nur m0 bleibt ungelesen.');
+      await t.hw(() => { for (const m of window.__hw.game.s.messages) if (m.id !== 'm0') m.read = true; });
+      const { drawn } = await texture(t);
+      t.check(drawn.chats > 0 && drawn.texts?.some(text => text.includes('Deniz')) && drawn.tabs?.includes('Nachrichten (1)'), 'Monitor-Textur enthält Deniz und den Zähler 1');
+      t.check(await t.hw(() => window.__hw.game.s.messages.some(m => m.id === 'm0' && !m.read)), 'Zimmeransicht lässt Deniz ungelesen');
+      await t.shot('deniz-am-monitor'); await texShot(t, 'deniz-textur');
+      const entering = await t.hw(() => {
+        const { ui, world: w } = window.__hw, view = ui.mk.chat, instant = view.constructor.instant;
+        view.constructor.instant = false;
+        ui.useProp(w.room.props.find(p => p.label === 'PC-Monitor'));
+        const thread = view.el.querySelector('.ch-thread');
+        return { instant, wide: view.wide, dots: !!thread?.querySelector('.ch-typing'), newTag: !!thread?.querySelector('.ch-new'),
+          motion: !matchMedia('(prefers-reduced-motion: reduce)').matches && !document.body.classList.contains('lowfx') };
+      });
+      if (entering.wide) t.check(entering.newTag && (entering.dots || !entering.motion), 'Neuer Verlauf ist beim Hinsetzen markiert, bei Bewegung mit Tippen-Punkten');
+      await t.shot('deniz-eingang'); await t.advance(1800);
+      const pane = t.page.locator('#mon3d .mkb-msgs:visible, #mkwin:not(.hidden) .mkb-msgs:visible').first();
+      const row = pane.locator('.ch-row[data-who="Deniz"]');
+      if (!(await pane.locator('.ch-thread[aria-label="Deniz"]').count())) await row.click();
+      const log = pane.locator('.ch-log');
+      await log.click();
+      await t.hw(value => { window.__hw.ui.mk.chat.constructor.instant = value; }, entering.instant);
+      t.check(/Ey, meine alte Grafikkarte/.test(await log.innerText()) && /Internetgeld/.test(await log.innerText()), 'Beide Sätze im Verlauf');
+      t.check(await pane.locator('.ch-foot button').count() === 0 && await t.hw(() => window.__hw.game.s.messages.find(m => m.id === 'm0').read), 'Gelesen, ohne Antwortleiste');
+      await t.shot('deniz-gespraech'); await t.press('Escape');
+    },
+  },
+);

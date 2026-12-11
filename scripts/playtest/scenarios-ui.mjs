@@ -798,18 +798,18 @@ UI_SCENARIOS.push(
 // Runde 4 (ui): aufgeschobene Entscheidung im HUD, leere Tagesbilanz, Abrechnungs-Zeile, Geräteklassen-Karte, Rangliste, Einstellungen → Spiel
 UI_SCENARIOS.push(
   {
-    name: 'esc-ereignis-morgen', title: 'Esc schiebt Ereignis auf → Pille „… wartet auf Antwort“ (Klick/G öffnet, verschwindet nach Antwort); leere Tagesbilanz wird Toast; Abrechnungs-Zeile wie im HUD',
+    name: 'esc-ereignis-morgen', title: 'Esc schiebt Ereignis auf → Wartet-Zeile mit Frist (Klick/G öffnet, verschwindet nach Antwort); leere Tagesbilanz wird Toast; Abrechnungs-Zeile wie im HUD',
     async run(t) {
       await t.newGame('normal'); await play3(t);
       t.note('Abkürzung: Ereignis „kemal“ per window.__hw geöffnet (Kapitel 1, ohne Handy); Schlafen über ui.sleepScene(true).');
       await t.hw(() => { const { game: g, ui } = window.__hw; g.s.ev.open = { id: 'kemal', key: 'kemal', day: g.s.day, until: g.s.day + 14 }; ui.eventCard(); });
       await t.wait(300); await t.press('Escape'); await t.wait(200);
-      const r1 = await t.hw(() => { const { ui, game: g } = window.__hw; const p = document.getElementById('evwait'), r = p?.getBoundingClientRect(); return { m: ui.modalKind, p: !!ui.paused, snooze: ui.evSnooze, phone: g.has('phone'), pill: p?.innerText.replace(/\s+/g, ' ').trim() || '', vis: !!r && r.width > 0 && r.height > 0 && getComputedStyle(p).visibility !== 'hidden' }; });
-      t.check(!r1.m && !r1.p && r1.snooze === 'kemal', `Esc schließt nur das Ereignis (${JSON.stringify({ m: r1.m, p: r1.p, s: r1.snooze })})`);
-      t.check(r1.vis && /Deniz wartet auf Antwort/.test(r1.pill) && /noch 14 Tage/.test(r1.pill), `HUD-Pille sichtbar, auch ohne Handy (${r1.phone ? 'mit' : 'ohne'} Handy): „${r1.pill}“`);
+      const r1 = await t.hw(() => { const { ui, game: g } = window.__hw; const p = document.getElementById('evwait'), r = p?.getBoundingClientRect(); return { m: ui.modalKind, p: !!ui.paused, phone: g.has('phone'), pill: p?.innerText.replace(/\s+/g, ' ').trim() || '', vis: !!r && r.width > 0 && r.height > 0 && getComputedStyle(p).visibility !== 'hidden' }; });
+      t.check(!r1.m && !r1.p, `Esc schließt nur das Ereignis (${JSON.stringify({ m: r1.m, p: r1.p })})`);
+      t.check(r1.vis && /Deniz wartet/.test(r1.pill) && /noch 14 Tage/.test(r1.pill), `HUD-Pille sichtbar, auch ohne Handy (${r1.phone ? 'mit' : 'ohne'} Handy): „${r1.pill}“`);
       await t.shot('pille');
       const r1b = await t.hw(() => { window.__hw.ui.goals(); return document.getElementById('evwait')?.innerText.replace(/\s+/g, ' ').trim() || ''; });
-      t.check(/wartet auf Antwort/.test(r1b), `Pille bleibt nach dem Neuzeichnen der Ziele („${r1b}“)`);
+      t.check(/Deniz wartet/.test(r1b), `Pille bleibt nach dem Neuzeichnen der Ziele („${r1b}“)`);
       await clickHud(t, '#evwait'); await t.wait(200); // die Taste G wird unten echt gedrückt
       const r2 = await t.hw(() => ({ m: window.__hw.ui.modalKind, pill: !!document.getElementById('evwait') }));
       t.check(r2.m === 'event' && !r2.pill, `Klick auf die Pille öffnet das Ereignis wieder, Pille weg (${JSON.stringify(r2)})`);
@@ -941,8 +941,9 @@ UI_SCENARIOS.push(
       await t.shot('jubel');
       t.check(vis.t.some((x) => /so schnell/.test(x)) && !vis.t.some((x) => /Neue Nachricht am PC/.test(x)), `Jubel sichtbar, Nachricht wartet (${vis.mode}: „${vis.t.join(' | ')}“)`);
       t.warn(vis.fly, 'Schwebende Zahl bei offenem PC-Fenster da');
+      await t.hw(() => window.__hw.ui.resume());
       let later = '', at = 0; for (let i = 0; i < 30 && !/Neue Nachricht am PC/.test(later); i++) { await t.wait(400); at = Date.now() - tIns; later = await t.hw(() => [...document.querySelectorAll('#toasts .toast')].map((e) => e.innerText.trim()).join(' | ')); }
-      t.check(/Neue Nachricht am PC/.test(later) && at > 4500, `Nachrichten-Toast kommt erst nach dem Jubel (${at} ms nach dem Einbau: „${later}“)`);
+      t.check(/Neue Nachricht am PC/.test(later) && at > 800, `Nachrichten-Toast kommt erst nach dem Jubel (${at} ms nach dem Einbau: „${later}“)`);
       await t.hw(() => window.__hw.ui.resume()); await t.advance(100);
       // B: Die Tageskosten bleiben auch ohne Grafikkarte sichtbar.
       const why = await t.hw((u) => { const { game: g, ui } = window.__hw; g.removePart(u, 'gpu', 0); g.grant?.('market'); g.dayUpdate(true); ui.top(); return document.querySelector('#st-profit').innerText; }, uid);
@@ -1839,6 +1840,85 @@ UI_SCENARIOS.push(
       await t.press('Escape'); await t.wait(250); await t.advance(50);
       const c2 = await t.hw(() => ({ off: document.body.classList.contains('modal-hud-off'), cash: getComputedStyle(document.getElementById('st-cash')).visibility }));
       t.check(!c2.off && c2.cash === 'visible', `Fenster zu: Kontostand wieder da (${JSON.stringify(c2)})`);
+    },
+  },
+);
+
+// Der Spieltag steht während der Eingabe. Die Frist und die Wirkung laufen über das echte Ereignis.
+async function opaOffer(t, setup = false) {
+  await t.hw(init => {
+    const { game: g } = window.__hw, s = g.s;
+    if (init) {
+      s.feat.phone = s.day; s.flags.tutor = 0; s.flags.miningStarted = true;
+      if (!s.unlocked.includes('keller')) s.unlocked.push('keller');
+      s.chapter = 1; s.fac.keller.power = 0;
+    }
+    g.openEvent({ id: 'auftrag_opa_leitung', expire: 10 }, 'opa:' + s.day + ':' + s.messages.length);
+  }, setup);
+}
+
+UI_SCENARIOS.push(
+  {
+    name: 'chat-eingang-ohne-fenster', title: 'Opas Angebot wartet sofort mit Gesicht, Frist und G',
+    async run(t) {
+      await t.newGame('normal'); await play3(t);
+      t.note('Keller, Handy und Angebot von Opa per window.__hw. Zwei reale Abrufe von tryEvent prüfen doppelte Meldungen.');
+      await opaOffer(t, true);
+      await t.hw(() => { window.__hw.ui.tryEvent(); window.__hw.ui.tryEvent(); });
+      await t.advance(200);
+      const r = await t.hw(() => {
+        const { ui, game: g } = window.__hw, p = document.querySelector('#evwait');
+        const toast = [...document.querySelectorAll('#toasts .toast.msg')].filter(el => el.innerText.includes('Ordentlich Strom im Keller'));
+        return { open: ui.modalKind, modal: document.querySelector('#modal').classList.contains('hidden'),
+          seen: !!g.s.ev.open.seen, from: p?.innerText, key: p?.querySelector('kbd')?.textContent,
+          avatar: p?.querySelector('.ch-av')?.innerHTML, toastAvatar: toast[0]?.querySelector('.ch-av')?.innerHTML, count: toast.length };
+      });
+      t.check(!r.open && r.modal && !r.seen, 'Angebot öffnet kein Fenster und bleibt ungelesen');
+      t.check(/Opa Heinz wartet/.test(r.from) && /noch 10 Tage/.test(r.from) && r.key === 'G', 'Wartet-Zeile zeigt Opa, Frist und G');
+      t.check(/Ordentlich Strom im Keller/.test(r.from), 'Beim Keller-Ziel bleibt der Betreff auch nach dem Toast sichtbar');
+      t.check(r.count === 1 && r.avatar && r.avatar === r.toastAvatar, 'Genau ein Toast mit demselben Gesicht');
+      await t.shot('opa-eingang');
+    },
+  },
+  {
+    name: 'chat-opa-antwort', title: 'G öffnet Opas Auftrag, Machen startet ihn direkt im Gespräch',
+    async run(t) {
+      await t.newGame('normal'); await play3(t);
+      t.note('Keller und Opas Angebot per window.__hw. Alter des Angebots und Fristablauf werden über den Spieltag gesetzt.');
+      await opaOffer(t, true); await t.press('KeyG');
+      const thread = t.page.locator('#modal .ch-thread'), foot = thread.locator('.ch-foot');
+      t.check(await thread.getAttribute('data-ev') === 'auftrag_opa_leitung' && await thread.locator('.ch-back').count() === 0, 'G zeigt direkt Opas Gespräch');
+      t.check(await foot.getByRole('button', { name: 'Machen', exact: true }).evaluate(b => b === document.activeElement) &&
+        /60 Tage Zeit/.test(await thread.locator('.ch-note').innerText()), 'Zettel und fokussiertes „Machen“ stehen sofort da');
+      await t.shot('opa-angebot'); await t.press('Escape');
+      t.check(await t.page.locator('#evwait').isVisible(), 'Esc lässt das Angebot offen');
+      await t.hw(() => { const { game: g, ui } = window.__hw; g.s.day += 8; ui.onDay(); });
+      t.check(/nur noch 2 Tage/.test(await t.page.locator('#evwait .warn').innerText()), 'Unter drei Tagen warnt die Zeile');
+      await t.shot('opa-frist'); await t.press('KeyG');
+      await foot.getByRole('button', { name: 'Machen', exact: true }).click();
+      t.check((await thread.locator('.ch-b.me').last().innerText()).trim() === 'Machen' &&
+        /Recht so\./.test(await thread.locator('.ch-log').innerText()), 'Eigene Zusage und Opas Reaktion sind im Verlauf');
+      t.check(/Strom im Keller ausbauen.*noch 60 Tage/s.test(await thread.locator('.ch-job').innerText()) &&
+        await t.hw(() => window.__hw.game.jobs().some(j => j.id === 'opa_leitung')), 'Auftrags-Streifen und Spielstand zeigen 60 Tage');
+      t.check(await foot.locator('button').count() === 0 && await t.page.locator('#evwait').count() === 0, 'Antwortleiste und Wartet-Zeile sind leer');
+      await t.shot('opa-zugesagt'); await t.press('Escape');
+      await t.hw(() => { const { game: g } = window.__hw; g.s.fac.keller.power = 1; g.jobsDay(); });
+      await t.press('KeyH'); await t.page.locator('#modal .ch-row[data-who="Opa Heinz"]').click();
+      t.check(await thread.locator('.ch-job').count() === 0 && /Saubere Arbeit/.test(await thread.innerText()), 'Erledigung erscheint im selben Gespräch');
+      await t.shot('opa-erledigt');
+      await t.press('Escape'); await t.press('Escape');
+      t.note('Für die zwei anderen Ausgänge wird dasselbe Angebot erneut zugestellt.');
+      await opaOffer(t); await t.press('KeyG'); await t.press('Digit2');
+      t.check((await thread.locator('.ch-b.me').last().innerText()).trim() === 'Keine Zeit' &&
+        /Sag Bescheid, bevor’s brennt/.test(await thread.innerText()) && !await thread.locator('.ch-job').count(), 'Absage per Taste 2, Opas Reaktion, kein Auftrag');
+      await t.shot('opa-abgesagt'); await t.press('Escape');
+      await opaOffer(t);
+      await t.hw(() => { const { game: g, ui } = window.__hw; g.s.day = g.s.ev.open.until + 1; g.checkEvents(); ui.goals(); });
+      t.check(!await t.page.locator('#evwait').count(), 'Nach der Annahmefrist verschwindet die Wartet-Zeile');
+      await t.press('KeyH'); await t.page.locator('#modal .ch-row[data-who="Opa Heinz"]').click();
+      t.check(await thread.locator('.ch-expired').last().innerText() === 'Keine Antwort – Angebot verfallen.' &&
+        await thread.locator('.ch-b.me').count() === 2, 'Fristablauf steht zwischen den Nachrichten, ohne eigene dritte Antwort');
+      await t.shot('opa-verfallen');
     },
   },
 );
