@@ -25,6 +25,12 @@ function inspectorChoice(id, label, options, value, choose) {
   if (id) box.id = id;
   const summary = h(`<summary class="btn small"><span></span>${icon('weiter', 16)}</summary>`);
   const list = h('<div class="insp-options"></div>');
+  summary.onclick = () => {
+    if (box.open) return;
+    requestAnimationFrame(() => {
+      if (box.open && box.isConnected) box.scrollIntoView({ block: 'nearest' });
+    });
+  };
   const show = (name) => {
     summary.firstElementChild.textContent = name;
     summary.setAttribute('aria-label', label + ' · ' + name);
@@ -74,6 +80,10 @@ function inspectorListEscape(event) {
 function inspectorPrimary(el, next) {
   for (const button of el.querySelectorAll('.btn.primary')) button.classList.remove('primary');
   next?.classList.add('primary');
+}
+
+function inspectorAction(symbol, label) {
+  return h(`<button type="button" class="btn small insp-icon-action" title="${esc(label)}" aria-label="${esc(label)}">${icon(symbol, 16)}<span>${esc(label)}</span></button>`);
 }
 
 const PAUSE_LABEL = { heat: 'Pausiert (zu heiß)', event: 'Gedrosselt (Ereignis)', loss: 'Pausiert (kaum rentabel)' }; // Grund der Auto-Pause (Game.autoLimit)
@@ -158,7 +168,7 @@ export const INSPEKTOR_METHODS = {
     if (def.kind === 'rig') c.append(this.rigBuild(o));
     c.append(system, geraeteSecs(this, o));
     if (def.kind === 'holder') c.append(this.holderUI(o));
-    const row = h('<div class="row"></div>'), rrow = h('<div class="row sec repair-sec"></div>');
+    const actions = h('<div class="row insp-actions"></div>'), rrow = h('<div class="row sec repair-sec"></div>');
     const foot = el.querySelector('.insp-foot');
     if (device && g.s.flags.miningStarted) {
       const modes = h(`<div class="insp-modes seg" role="group" aria-label="${esc(T`Betrieb`)}"></div>`);
@@ -177,7 +187,6 @@ export const INSPEKTOR_METHODS = {
     const topFix = () => { if (rrow.childElementCount) c.prepend(rrow); }; // defekt: Defekt-Zeile und Knöpfe ganz nach oben, sonst rutschen sie bei kleinen Fenstern unten raus
     const skillAction = c.querySelector('.btn.primary:not(:disabled)');
     if (!g.has('build')) { topFix(); finish(rrow.querySelector('button:not(:disabled)') || skillAction); return; }
-    const orders = h('<div class="row insp-orders"></div>');
     const ks = def.kind === 'rig' && o.parts ? this.kitSec(o) : null;
     if (g.slotKind(def) && (def.kind !== 'rig' || g.has('rigs')) && !g.cloneBlocked(o.kit && !g.pcReady(o) ? { ...o, parts: o.kit } : o)) { // weitere PCs erst ab „Mehr PCs“ (nach der ersten Grafikkarte)
       const src = o.kit && !g.pcReady(o) ? { ...o, parts: o.kit } : o; // offener Bausatz: „noch so einen“ = derselbe Bausatz, nicht das leere Gehäuse
@@ -190,25 +199,24 @@ export const INSPEKTOR_METHODS = {
       if (ow) as.append(h(`<div class="again-why">${esc(ow)}.</div>`));
       else if (rig && !full && lock && cid && !g.readyOk(o.type)) { const lt = this.lockLine(cid); if (lt) { const ll = h(lt); this.lockWire(ll); as.append(ll); } } // Sperrkasten erst nach Kemals Vorstellung
       else if (rig && !full && !lock) { const kb = h(`<button class="btn small again-kit" ${ck > g.s.cash ? 'disabled' : ''} title="Gleiches Gehäuse, alle Teile ins Lager – selbst einbauen (günstiger, Schrauben-EP)">Als Bausatz${pm ? ' bestellen' : ''} <span class="nw">· ${this.money(ck)}</span></button>`); kb.onclick = () => { if (pm) { this.orderAgain(o, true); return; } this.resume(); this.w.startPlacement(o.type, null, kitT()); }; as.append(kb); }
-      orders.append(as);
+      foot.append(as);
     }
     if (ks) c.querySelector('.pcb.rb')?.prepend(ks);
     const first = g.isFirstPc(o); // der erste PC bleibt, wo er ist: kein Verschieben, Drehen oder Umziehen
-    if (!first) { const mv = h(`<button class="btn small">${icon('zeigwo', 16)} ${T`Verschieben`}</button>`); mv.onclick = () => { this.resume(); this.w.startPlacement(o.type, uid); }; row.append(mv); }
-    const mvb = first ? null : this.moveButton(o); if (mvb) row.append(mvb);
-    const rt = first ? null : h(`<button class="btn small">${icon('gebraucht', 16)} ${T`Drehen`}</button>`); if (rt) rt.onclick = () => { const r0 = o.rot; o.rot = (o.rot + 1) % 4; if (!this.w.canPlace(def, o.x, o.z, o.rot, uid)) { o.rot = r0; this.toast('Kein Platz zum Drehen.', 'bad'); } this.w.syncObjects(); }; if (rt) row.append(rt);
-    if (def.kind !== 'decor' && !g.slotKind(def)) { const blk = g.cloneBlocked(o), pm = g.parcelMode(); const dp = h(`<button class="btn small" title="${blk ? esc(blk) + ' gibt es nicht mehr zu kaufen' : pm ? 'Gleiches Gerät noch mal bestellen – Lieferung morgen' : 'Gleiches Objekt inkl. Teilen noch mal kaufen'}" ${blk ? 'disabled' : ''}>${icon('tausch', 16)} ${pm ? 'Nachbestellen' : 'Duplizieren'} ${blk ? '· Teile nicht mehr im Handel' : `(${fmtUSD(this.g.cloneCost ? this.g.cloneCost(o) : 0)})`}</button>`); dp.onclick = () => { if (pm) { this.orderAgain(o, false); return; } this.resume(); this.w.startPlacement(o.type, null, o); }; row.append(dp); }
+    if (!first) { const mv = inspectorAction('zeigwo', T`Verschieben`); mv.onclick = () => { this.resume(); this.w.startPlacement(o.type, uid); }; actions.append(mv); }
+    const mvb = first ? null : this.moveButton(o); if (mvb) actions.append(mvb);
+    const rt = first ? null : inspectorAction('gebraucht', T`Drehen`); if (rt) rt.onclick = () => { const r0 = o.rot; o.rot = (o.rot + 1) % 4; if (!this.w.canPlace(def, o.x, o.z, o.rot, uid)) { o.rot = r0; this.toast('Kein Platz zum Drehen.', 'bad'); } this.w.syncObjects(); }; if (rt) actions.append(rt);
+    if (def.kind !== 'decor' && !g.slotKind(def)) { const blk = g.cloneBlocked(o), pm = g.parcelMode(); const dp = h(`<button class="btn small" title="${blk ? esc(blk) + ' gibt es nicht mehr zu kaufen' : pm ? 'Gleiches Gerät noch mal bestellen – Lieferung morgen' : 'Gleiches Objekt inkl. Teilen noch mal kaufen'}" ${blk ? 'disabled' : ''}>${icon('tausch', 16)} <span>${pm ? 'Nachbestellen' : 'Duplizieren'} ${blk ? '· Teile nicht mehr im Handel' : `(${fmtUSD(this.g.cloneCost ? this.g.cloneCost(o) : 0)})`}</span></button>`); dp.onclick = () => { if (pm) { this.orderAgain(o, false); return; } this.resume(); this.w.startPlacement(o.type, null, o); }; actions.append(dp); }
     if (g.canSell(o)) {
-      const sell = h(`<button class="btn small danger">${T`Verkaufen (+${fmtUSD(g.objectValue(o))})`}</button>`);
+      const sell = h(`<button class="btn small danger">${T`Verkaufen (+${fmtUSD(g.objectValue(o)).replace(/ /g, "\u00a0")})`}</button>`);
       this.armSell(sell, () => {
         if (!g.canSell(o)) return;
         const value = g.objectValue(o);
         g.removeObject(uid); this.resume(); this.audio?.cash?.(); this.toast(T`Verkauft für ${this.money(value)}`, 'good', 2500);
       }, 'object:' + uid);
-      orders.append(sell);
+      actions.prepend(sell);
     }
-    if (orders.childElementCount) foot.append(orders);
-    if (row.childElementCount) foot.append(row);
+    if (actions.childElementCount) foot.append(actions);
     topFix();
     finish(rrow.querySelector('button:not(:disabled)') || ks?.querySelector('[data-insp-next="kit"]') ||
       c.querySelector('.rb-pick [data-insp-next]:not(:disabled)') || c.querySelector('.pcb-step [data-insp-next]') ||

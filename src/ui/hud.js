@@ -478,9 +478,9 @@ export const HUD_METHODS = {
   },
   // Grund schon da? Ziele erscheinen erst nach ihrer Nachricht bzw. Freischaltung; „Fülle …“ erst ab etwa 70 %
   goalVisible(go) {
-    const g = this.g, s = g.s, tut = !!s.flags?.tutor, unread = (id) => s.messages.some((m) => m.id === id && !m.read);
+    const g = this.g, s = g.s, tut = !!s.flags?.tutor, unread = (id) => s.messages.some((m) => m?.from && m.id === id && !m.read);
     if (go.skip) { if (!go.progress) return true; const [cur, tgt] = go.progress(s, g.helpers(), g); return tgt > 0 && cur / tgt >= 0.7; }
-    if (go.id === 'papa1') return !!s.flags.papa1 || s.messages.some((m) => m.id === 'mKrause'); // Herr Krause meldet sich wegen der Nachzahlung
+    if (go.id === 'papa1') return !!s.flags.papa1 || s.messages.some((m) => m?.from && m.id === 'mKrause'); // Herr Krause meldet sich wegen der Nachzahlung
     if (go.id === 'asic' && !s.flags.boughtAsic && !this.asicOk()) return false; // erste ASICs erst ab Februar 2013 (Warte-Zeile: goalWait)
     if (go.id === 'sell' && g.has('market') && !this.sellWorth()) return false; // erst, wenn sich ein Verkauf lohnt – die Börse sagt bis dahin „komm in ein paar Tagen wieder“
     if (!tut) return true;

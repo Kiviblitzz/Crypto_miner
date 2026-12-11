@@ -740,7 +740,7 @@ UI_SCENARIOS.push(
       t.check(a.tab === 'market' && a.min > 0 && a.max - a.min <= 12, `Börse: Oberkante in den ersten 600 ms (${a.min}–${a.max} px)`);
       const range = (name) => t.page.locator('#mkwin .mkp-rng').getByRole('button', { name, exact: true });
       const top = () => t.hw(() => document.querySelector('#mkwin .mkw-card').getBoundingClientRect().top);
-      await range('Alles').click();
+      await t.page.locator('#mkwin .mkp-rng [data-range="all"]').click();
       await t.hw(() => window.__hw.ui.toast('Prüfmeldung für die Börse', 'good', 5000));
       await t.wait(300);
       const all = await top();
@@ -748,7 +748,7 @@ UI_SCENARIOS.push(
       await t.wait(200);
       const month = await top();
       const speed = await t.hw(() => getComputedStyle(document.getElementById('speed')).display);
-      t.check(a.top === all && all === month && speed === 'none', `Oberkante bei „Alles“ und „30 Tage“ gleich (${a.top} → ${all} → ${month}), Tempo-Knöpfe im Fenster weg (${speed})`);
+      t.check(a.top === all && all === month && speed === 'none', `Oberkante bei „Gesamt“ und „30 Tage“ gleich (${a.top} → ${all} → ${month}), Tempo-Knöpfe im Fenster weg (${speed})`);
       const tr = await t.hw(() => {
         const toast = [...document.querySelectorAll('#toasts .toast')].find(e => e.innerText.includes('Prüfmeldung für die Börse'));
         const r = toast?.getBoundingClientRect(), bar = document.querySelector('#mkwin .mkb-bar')?.getBoundingClientRect();
@@ -1776,7 +1776,8 @@ UI_SCENARIOS.push(
         `Keine Auswahl schneidet ab (${JSON.stringify(r.cut.filter(row => row.outside))})`);
       await t.page.locator('.cfgr [aria-describedby="cf-system"]').hover();
       const system = await t.page.locator('.cfgr #cf-system:visible').innerText();
-      t.check(/System: Windows 7 · [\d.,]+ \$ (kommt beim Installieren dazu|beim Bausatz extra · fertig schon drauf)/.test(system),
+      const license = await t.hw(() => window.__hw.ui.money(window.__hw.game.osPrice('win')));
+      t.check(system === `System: Windows 7 · ${license} · beim Bausatz extra · fertig schon drauf`,
         `System-Tooltip erklärt die Lizenzkosten („${system}“)`);
       t.check(r.psuTxt.length > 0 && r.psuTxt.every(x => !/(\d+ W)(?: ·)? \1/.test(x)),
         `Netzteile ohne doppelte Wattangabe („${r.psuTxt.join(' | ')}“)`);
@@ -1928,11 +1929,13 @@ UI_SCENARIOS.push(
       t.check(b.kind === 'company' && !b.hits.length && b.bottom <= 720, `1280×720: keine HUD-Zeile im Fenster (${JSON.stringify(b)})`);
       await t.shot('meine-bude-1280');
       await t.press('Escape'); await t.wait(250);
-      // Sehr niedriges Fenster (1100×560): kein Platz unter der Anzeige – dann tritt die Anzeige zurück, statt ins Fenster zu ragen
+      // Auch bei 1100×560 bleibt die obere HUD-Zone für Geld und Kurs frei.
       await t.page.setViewportSize({ width: 1100, height: 560 }); await t.advance(200);
       await t.press('KeyC'); await t.wait(500); await t.advance(100);
       const c = await over();
-      t.check(c.kind === 'company' && !c.hits.length && c.off, `1100×560: Anzeige ausgeblendet, nichts im Fenster (${JSON.stringify(c)})`);
+      t.check(c.kind === 'company' && !c.hits.length && c.bottom <= 560 &&
+        ['st-cash', 'st-wallet', 'st-profit', 'st-btc'].every(id => c.shown.includes(id)),
+        `1100×560: Geld und Kurs sichtbar, keine HUD-Zeile im Fenster (${JSON.stringify(c)})`);
       await t.press('Escape'); await t.wait(250); await t.advance(50);
       const c2 = await t.hw(() => ({ off: document.body.classList.contains('modal-hud-off'), cash: getComputedStyle(document.getElementById('st-cash')).visibility }));
       t.check(!c2.off && c2.cash === 'visible', `Fenster zu: Kontostand wieder da (${JSON.stringify(c2)})`);

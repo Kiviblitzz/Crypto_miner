@@ -131,22 +131,42 @@ export const SCENARIOS_BETRIEB = [
       const { uid } = await keller(t);
       await t.hw(uid => window.__hw.ui.openInspector(uid), uid);
       const panel = t.page.locator('#inspector');
-      await panel.getByRole('button', { name: 'Umstecken', exact: true }).waitFor();
+      const plug = panel.getByRole('button', { name: 'Umstecken', exact: true });
+      const coins = panel.locator('#insp-coin');
+      const summary = coins.locator('summary');
+      await plug.waitFor();
       await t.wait(300);
-      const clipped = () => panel.evaluate(el => {
+      const clipped = (selector) => panel.evaluate((el, selector) => {
         const inside = el.getBoundingClientRect();
-        return [...el.querySelectorAll('button, select')].filter(b => b.getClientRects().length).filter(b => {
+        return [...el.querySelectorAll(selector)].filter(b => {
+          if (b.closest('details:not([open])') && !b.matches('summary')) return false;
+          if (!b.checkVisibility({ visibilityProperty: true })) return false;
           const r = b.getBoundingClientRect();
+          const x = r.left + r.width / 2, y = r.top + r.height / 2;
           return r.top < inside.top || r.bottom > inside.bottom || r.left < inside.left || r.right > inside.right ||
-            ![r.top + 2, r.bottom - 2].every(y => b.contains(document.elementFromPoint(r.left + r.width / 2, y)));
+            ![[x, r.top + 2], [x, r.bottom - 2], [r.left + 2, y], [r.right - 2, y]]
+              .every(([px, py]) => b.contains(document.elementFromPoint(px, py)));
         }).map(b => b.textContent.trim());
-      });
-      t.check((await panel.locator('select').count()) >= 1, 'Coin-Auswahl vorhanden');
-      const before = await clipped();
-      t.check(!before.length, `Vor Umstecken verdeckt: ${before.join(', ') || 'nichts'}`);
-      await panel.getByRole('button', { name: 'Umstecken', exact: true }).click();
-      const after = await clipped();
-      t.check(!after.length, `Nach Umstecken verdeckt: ${after.join(', ') || 'nichts'}`);
+      }, selector);
+      t.check(await summary.isVisible(), 'Coin-Auswahl vorhanden');
+      for (const [phase, expanded] of [['Vor Umstecken', false], ['Nach Umstecken', true]]) {
+        if (expanded) {
+          await plug.click();
+          t.check(await panel.getByRole('button', { name: /^Kreis B/ }).isVisible(), 'Umstecken zeigt Kreis B');
+        }
+        const closed = await clipped('button, summary, select');
+        t.check(!closed.length, `${phase} verdeckt: ${closed.join(', ') || 'nichts'}`);
+        await summary.click();
+        await t.hw(() => new Promise(resolve => requestAnimationFrame(() => resolve())));
+        const options = coins.locator('.insp-options button');
+        const labels = await options.allTextContents();
+        const covered = await clipped('#insp-coin summary, #insp-coin .insp-options button, .insp-foot button');
+        t.check(await coins.getAttribute('open') !== null && labels.some(label => /Auto \(profitabelster Coin\)/.test(label)) &&
+          labels.some(label => /Bitcoin \(BTC\)/.test(label)) && labels.length === await options.filter({ visible: true }).count() &&
+          !covered.length, `${phase}, Coin-Liste offen – verdeckt: ${covered.join(', ') || 'nichts'}`);
+        await t.shot(expanded ? 'coin-nach-umstecken' : 'coin-vor-umstecken');
+        await t.page.keyboard.press('Escape');
+      }
     },
   },
   {
@@ -205,11 +225,15 @@ export const SCENARIOS_BETRIEB = [
           const rows = [...list.querySelectorAll('.breaker')];
           const bounds = rows.map((row) => row.getBoundingClientRect());
           const inside = (r) => r.top >= b.top && r.bottom <= b.bottom && r.left >= b.left && r.right <= b.right;
-          const head = modal.querySelector('.modal-head').getBoundingClientRect(), close = modal.querySelector('.modal-x').getBoundingClientRect();
+          const head = modal.querySelector('.breakerbox > .modal-head').getBoundingClientRect();
+          const button = modal.querySelector(':scope > .modal-x'), close = button.getBoundingClientRect();
+          const cap = button.querySelector('kbd');
           return {
             count: rows.length,
-            header: Math.abs(head.top - b.top) < 1 && Math.abs(head.left - b.left) < 1 &&
-              close.top >= head.top && close.bottom <= head.bottom && close.right <= head.right,
+            header: Math.abs(head.top - b.top) < 1 && Math.abs(head.left - b.left) < 1 && Math.abs(head.right - b.right) < 1 &&
+              close.left >= head.left && close.right <= head.right && close.top >= head.top - 1 && close.bottom <= head.bottom + 1 &&
+              Math.abs(close.top + close.height / 2 - head.top - head.height / 2) < 1 &&
+              cap?.textContent === 'Esc' && button.contains(document.elementFromPoint(close.x + close.width / 2, close.y + close.height / 2)),
             load: rows.every((row, i) => {
               const load = row.querySelector('.load');
               return Math.abs(+load.style.getPropertyValue('--r') - circuits[i]?.r) < 1e-8 &&
@@ -482,10 +506,23 @@ export const SCENARIOS_BETRIEB = [
       t.check(cooling.text === `${cooling.now} °C ↓ ${cooling.target}` && !cooling.hot, 'Beim Abkühlen zeigt der neutrale Pfeil nach unten');
       t.check(!await t.page.locator('#sites .on .circuit-load').count(), 'Ohne Last steht kein Kreis im HUD');
       t.check(await t.hw(() => {
-        const cash = document.querySelector('#st-cash'), value = cash.querySelector('.cv');
-        return getComputedStyle(cash).backgroundColor === 'rgba(0, 0, 0, 0)' &&
-          getComputedStyle(value).backgroundColor !== 'rgba(0, 0, 0, 0)';
-      }), 'Nur die Kontozahl trägt den dunklen Hintergrund');
+        const cash = document.querySelector('#st-cash'), board = cash.closest('.stats');
+        const values = ['#st-cash .cv', '#st-profit .cost-value', '#st-wallet .wv'].map(sel => board.querySelector(sel));
+        const channels = color => color.match(/[\d.]+/g).map(Number);
+        const luminance = ([r, g, b]) => [r, g, b].map(c => c / 255)
+          .map(c => c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4)
+          .reduce((sum, c, i) => sum + c * [.2126, .7152, .0722][i], 0);
+        const [r, g, b, alpha = 1] = channels(getComputedStyle(board).backgroundColor);
+        // Eine weiße Wand ist der ungünstigste Untergrund für die hellen Zahlen.
+        const background = luminance([r, g, b].map(c => c * alpha + 255 * (1 - alpha)));
+        const bounds = board.getBoundingClientRect();
+        return values.every(value => {
+          if (!value?.textContent.trim() || !value.checkVisibility({ visibilityProperty: true })) return false;
+          const rect = value.getBoundingClientRect();
+          return rect.left >= bounds.left && rect.right <= bounds.right && rect.top >= bounds.top && rect.bottom <= bounds.bottom &&
+            (luminance(channels(getComputedStyle(value).color)) + .05) / (background + .05) >= 4.5;
+        });
+      }), 'Kontostand, Tageswert und Coin-Bestand sind auf der dunklen Tafel lesbar');
     },
   },
   {

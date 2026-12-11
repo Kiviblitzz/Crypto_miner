@@ -169,12 +169,20 @@ export const SCENARIOS_STROM = [
       await t.advance(100);
       const r1 = await row(t, '[data-strom="diy"][data-fac="keller"]');
       t.check(!!r1 && /Selbst machen/.test(r1.btn) && !r1.dis && /statt/.test(r1.text), `Knopf „${r1?.btn}“ – ${r1?.text}`);
+      const site = t.page.locator('#modal [data-bude-site="keller"]');
+      const power = site.locator(':scope > .fx-row').filter({ has: t.page.getByText('Starkstrom 16 A', { exact: true }) })
+        .locator('button');
+      t.check(await power.isVisible(), 'Normaler Stromausbau ist vor dem Umbau verfügbar');
       await t.page.click('[data-strom="diy"][data-fac="keller"] button'); await t.wait(200); await t.advance(100);
       const r2 = await row(t, '[data-strom="diy"][data-fac="keller"]');
-      const st = await t.hw(() => { const { game: g } = window.__hw; return { diy: !!g.s.fac.keller.diy, sites: document.getElementById('sites')?.textContent || '', btn: document.querySelector('#modal [data-bude-site="keller"] > .fx-row button[data-bude-next]')?.textContent || '', wait: [...document.querySelectorAll('#modal .card div')].map((d) => d.textContent).find((x) => /^Opa baut gerade um – fertig am /.test(x)) || '' }; });
+      const st = await t.hw(() => ({ diy: !!window.__hw.game.s.fac.keller.diy, sites: document.getElementById('sites')?.textContent || '' }));
       t.check(st.diy && r2?.on && /Geräte aus/.test(r2.text), `Klick wirkt: Umbau läuft („${r2?.text}“)`);
       t.check(/Umbau mit Opa/.test(st.sites), `Standortleiste zeigt den Umbau („${st.sites.replace(/\s+/g, ' ').slice(0, 120)}“)`);
-      t.check(!st.btn && !!st.wait, `normaler Ausbau: kein Knopf, nur der Grund („${st.wait || st.btn}“)`); // ausblenden statt ausgrauen
+      const reason = site.locator(':scope > .bude-note').filter({ hasText: 'Opa baut gerade um – fertig am' });
+      const wait = (await reason.allTextContents()).join(' ').trim();
+      t.check(!await power.count() && await reason.isVisible() && wait === 'Opa baut gerade um – fertig am 04.01.2012.',
+        `Normaler Ausbau: kein Knopf, nur der Grund („${wait}“)`);
+      if (await reason.isVisible()) await reason.scrollIntoViewIfNeeded();
       await t.shot('umbau');
       await escRule(t, 'Firmenfenster (Elektrik)');
     },

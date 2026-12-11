@@ -98,7 +98,9 @@ export const SCENARIOS_MENUE_C = [
       t.check(!a.btns.some((x) => /\(aus\)/.test(x)), 'Kein ausgegrauter Knopf im Bankkredit');
       await tab('Überblick').click();
       const perDay = (await section('Bilanz pro Tag').innerText()).replace(/\s+/g, ' ');
-      t.check(/Mining-Ertrag/.test(perDay) && !/Gesamt|bisher|investiert/i.test(perDay) && /Geschürft/.test(sofar) && /investiert/.test(sofar),
+      t.check(/Mining-Ertrag/i.test(perDay) && /Strom und Miete/i.test(perDay) &&
+        !/Gesamt|bisher|geschürft|Stromkosten|investiert/i.test(perDay) &&
+        /Geschürft/i.test(sofar) && /Stromkosten/i.test(sofar) && /In Hardware investiert/i.test(sofar),
         `„Bilanz pro Tag“ nur pro Tag („${perDay}“), Summen unter „Bisher“ („${sofar}“)`);
       await tab('Kosten').click();
       await t.hw(() => { const { game: g, ui } = window.__hw; g.s.wallet.BTC.cold = 200000; g.dayUpdate(true); ui.reCompany(); });
@@ -169,17 +171,25 @@ export const SCENARIOS_MENUE_C = [
       t.note('Abkürzung: PC läuft, Handy freigeschaltet, Tage bis zur ersten Abrechnung per game.advanceDay (window.__hw).');
       await startPc(t); await toPlay(t);
       const r = await t.hw(() => {
-        const { game: g, ui } = window.__hw, s = g.s; s.feat.phone ||= s.day || 1; s.flags.tutor = 0; s.envelope = 0; s.cash = Math.max(s.cash, 2000);
-        document.getElementById('toasts').innerHTML = ''; const seen = []; const orig = ui.toast.bind(ui); ui.toast = (txt, ...a) => { seen.push(String(txt).replace(/<[^>]+>/g, '')); return orig(txt, ...a); };
+        const { game: g } = window.__hw, s = g.s; s.feat.phone ||= s.day || 1; s.flags.tutor = 0; s.envelope = 0; s.cash = Math.max(s.cash, 2000);
+        const toasts = document.getElementById('toasts');
+        toasts.replaceChildren();
+        const added = new MutationObserver(() => {});
+        added.observe(toasts, { childList: true });
         let n = 0; while (!(s.stats.bills > 0) && n++ < 70) g.advanceDay();
-        ui.toast = orig;
+        const seen = added.takeRecords().flatMap(record => [...record.addedNodes]).map(el => el.textContent);
+        added.disconnect();
         const bank = s.messages.filter((m) => m.from === 'Lindentaler Bank');
-        return { bills: s.stats.bills || 0, text: bank[0]?.text || '', nBank: bank.length, unread: bank.filter((m) => !m.read).length, seen: seen.filter((x) => /Abrechnung|Lindentaler/.test(x)) };
+        return { bills: s.stats.bills || 0, text: bank[0]?.text || '', nBank: bank.length, unread: bank.filter((m) => !m.read).length, seen };
       });
       await t.advance(300); await t.shot('erste-abrechnung');
+      const billing = /abgebucht|Abrechnung|Lindentaler Bank/i;
+      const seen = r.seen.filter(text => billing.test(text));
+      const visible = await t.page.locator('#toasts .toast:visible').filter({ hasText: billing }).allInnerTexts();
       t.check(r.bills === 1 && r.nBank === 1, `Erste Abrechnung gebucht, eine Bank-Nachricht (${r.bills}, ${r.nBank})`);
       t.check(/Details unter „Konto“\./.test(r.text) && !/PC → Bank|Handy → Konto/.test(r.text), `Text nennt den Reiter „Konto“: „${r.text}“`);
-      t.check(r.seen.length === 1, `Nur eine Meldung zur Abrechnung (${JSON.stringify(r.seen)})`);
+      t.check(seen.length === 1 && visible.length === 1 && /[\d.,]+ \$ abgebucht/.test(visible[0]),
+        `Genau eine Meldung zur Abrechnung, mit Betrag sichtbar (${JSON.stringify({ seen, visible })})`);
       t.check(r.unread === 1, 'Die Bank-Nachricht steht trotzdem ungelesen im Handy');
     },
   },

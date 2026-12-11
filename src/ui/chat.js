@@ -9,12 +9,14 @@ import { dayToDate } from '../data/history.js';
 import { fmtDate, fmtUSD } from '../sim/game.js';
 import { T, LOC } from '../i18n/index.js';
 import { icon } from './icons.js';
+import { daysText, jobList } from './jobs.js';
 import { is as keyIs } from '../keys.js';
 import './chat.css';
 
 const h = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; };
 const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const SYSTEM = new Set(['Paketdienst']);
+const inChat = m => typeof m?.from === 'string' && m.from.trim() !== '' && !m.old && !SYSTEM.has(m.from);
 const TIP_IDS = new Set(MESSAGES.filter(m => m.tip).map(m => m.id));
 const MISSED_JOBS = new Map(Object.values(JOB).map(j => [j.miss, j]));
 const COLORS = ['--cat-sof', '--cat-kst', '--cat-sch', '--cat-rep', '--cat-tun', '--cat-betrieb', '--cat-ges', '--dim'];
@@ -105,7 +107,7 @@ export function chatEvent(s) {
 export function waitingChat(s) {
   const o = s.ev?.open, bill = s.bills?.open, e = chatEvent(s);
   const notice = bill && billKey(bill);
-  if (bill && (!e || e === reminder || !s.messages?.findLast(m => m.id === notice)?.read)) {
+  if (bill && (!e || e === reminder || !s.messages?.findLast(m => m?.from && m.id === notice)?.read)) {
     return { e: reminder, o: e === reminder ? o : bill, who: LANDLORD, until: bill.due };
   }
   return e ? { e, o, who: e.from, until: o.until } : null;
@@ -130,7 +132,7 @@ export function chatThreads(s) {
     if (m.day >= t.day) { t.day = m.day; t.i = i; }
   }
   (s.messages || []).forEach((m, i) => {
-    if (!m.from || m.old || SYSTEM.has(m.from)) return;
+    if (!inChat(m)) return;
     const who = senderOf(m), replyTo = billContact(m.replyTo);
     add(who, m, i);
     if (replyTo && replyTo !== who) add(replyTo, m, i);
@@ -152,7 +154,7 @@ export function chatThreads(s) {
   return [...map.values()].sort((a, b) => Number(!!(b.pending || b.bill)) - Number(!!(a.pending || a.bill)) || b.day - a.day || b.i - a.i);
 }
 
-export const unreadChats = s => (s.messages || []).filter(m => !m.read && !m.me && !m.old && !SYSTEM.has(m.from)).length
+export const unreadChats = s => (s.messages || []).filter(m => inChat(m) && !m.read && !m.me).length
   + Number(!!EVENT[s.ev?.open?.id]?.from && !s.ev.open.seen && !(s.ev.open.id === 'mahnung' && s.bills?.open))
   + Number(!!s.bills?.open && s.bills.open.chatNotice !== billKey(s.bills.open));
 
@@ -183,11 +185,11 @@ export function logEventChat(g, e, intro, label, reply, day = g.s.day, start = g
   const text = plain(speaker ? reply.slice(speaker[0].length) : reply);
   // meetContact legt die Begrüßung bereits während chooseEvent an.
   const messages = g.s.messages;
-  const existing = text && messages.findIndex((m, i) => i >= start && m.from === who && !m.me && m.text === text);
+  const existing = text && messages.findIndex((m, i) => i >= start && m?.from === who && !m.me && m.text === text);
   const reaction = Number.isInteger(existing) && existing >= 0 ? messages.splice(existing, 1)[0] : null;
   if (e !== reminder) logLine(g, e.from, plain(JOB[e.job]?.ask || intro), { day, ...(e.job && { job: e.job }) });
   if (label == null) {
-    logLine(g, e.from, e === reminder ? T`Die Frist ist um.` : T`Das Angebot hat sich erledigt.`, { expired: true });
+    logLine(g, e.from, e === reminder ? T`Die Frist ist um.` : T`Keine Antwort – Angebot verfallen.`, { expired: true });
     return;
   }
   logLine(g, e.from, plain(label), { me: true });
@@ -332,9 +334,10 @@ export class ChatView {
       const b = h(`<button class="btn small">${T`Anrufen`}</button>`);
       b.onclick = () => { this.opt.onCall(ct.id); this.render(); }; section.firstElementChild.append(b);
     }
-    for (const job of (g.jobs?.() || []).filter(j => j.from === t.who)) {
+    for (const job of jobList(g).filter(j => j.from === t.who)) {
       const meter = job.progressText && !['fit', 'clean'].includes(JOB[job.id]?.kind);
-      section.append(h(`<div class="ch-job">${icon('ziel', 18)}<span>${esc(T`Auftrag läuft: ${job.goal}`)} · ${esc(job.daysLeft === 1 ? T`noch 1 Tag` : T`noch ${job.daysLeft} Tage`)}</span>
+      const days = daysText(job.daysLeft);
+      section.append(h(`<div class="ch-job">${icon('ziel', 18)}<span>${esc(T`Auftrag läuft: ${job.goal || job.title}`)}${days ? ' · ' + esc(days) : ''}</span>
         ${meter ? `<div class="ch-meter"><small>${esc(job.progressText)}</small><div class="bar"><i style="width:${Math.round(job.progress * 100)}%"></i></div></div>` : ''}</div>`));
     }
     this.history(t, newLines, section);
@@ -400,17 +403,15 @@ export class ChatView {
       }
     }
     if (!this.mirror && !ChatView.instant && !globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches && !document.body.classList.contains('lowfx')) this.type(log, typed.slice(-3));
-    if (this.wide && !this.mirror && firstNew) {
+    if (this.wide && !this.mirror && firstNew && this.finish) {
       const clearNew = () => {
         if (anchor === firstNew) {
           firstNew.querySelector('.tag').remove();
           firstNew.classList.remove('ch-new');
         } else firstNew.remove();
       };
-      if (this.finish) {
-        const finish = this.finish;
-        this.finish = () => { finish(); clearNew(); };
-      } else clearNew();
+      const finish = this.finish;
+      this.finish = () => { finish(); clearNew(); };
     }
     const scroll = () => {
       if (anchor) log.scrollTop += (anchor.getBoundingClientRect().top - log.getBoundingClientRect().top) / (log.getBoundingClientRect().height / log.offsetHeight || 1);

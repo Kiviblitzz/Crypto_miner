@@ -34,6 +34,14 @@ test('Zum Handel führt erst die Mengenwahl mit genau einem Hauptknopf', () => {
   for (const label of ['25 %', '50 %', 'Alles']) assert.ok(act.includes(label));
 });
 
+test('PC-Fenster und Monitor beginnen mit Fokus auf dem Rahmen', () => {
+  for (const [name, next] of [['openWindow', 'atPc'], ['atPc', 'firstTab']]) {
+    const open = method(name, next);
+    assert.match(open, /this\.el\.tabIndex = -1;\s*this\.el\.focus\(\{ preventScroll: true \}\)/);
+    assert.doesNotMatch(open, /\.mkb-tab\.on.*focus/);
+  }
+});
+
 test('Aufträge und Handel stehen hinter Verlauf und der Chart nutzt die Tokens', () => {
   const more = method('renderMore', 'limitOk');
   assert.match(more, /<details class="mkp-log"/);

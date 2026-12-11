@@ -1,7 +1,8 @@
-import { toDay } from '../../src/data/history.js';
+import { BTC_PRICE, toDay } from '../../src/data/history.js';
 import { PART } from '../../src/data/hardware.js';
 import { SKILL } from '../../src/data/skills.js';
 import { JOB_EVENTS } from '../../src/sim/jobs.js';
+import { fmtCoin, fmtUSD } from '../../src/sim/game.js';
 
 function expect(ok, what, actual) {
   if (!ok) throw new Error(`${what} (ist: ${JSON.stringify(actual)})`);
@@ -248,7 +249,7 @@ export const SCENARIOS_NACHT = [
       const hintText = 'Handeln geht einmal. Bei Mängeln klappt’s immer.';
       const details = await cards.evaluateAll(els => els.map(el => ({
         oid: +el.dataset.oid,
-        facts: [...el.querySelectorAll('.ek-facts > span')].map(e => e.innerText.trim()),
+        facts: [...el.querySelectorAll('.ek-facts > span')].map(e => e.title),
         seller: el.querySelector('.ek-seller').innerText.trim(),
       })));
       expect(details.length > 0 && details.length === offers.length, 'Alle Gebrauchtangebote haben eine Karte', details);
@@ -271,8 +272,8 @@ export const SCENARIOS_NACHT = [
       const device = offers.find(x => x.cond === 'B' && x.dust >= 0.4);
       expect(device, 'Testwoche enthält ein B-Gerät mit viel Staub', offers);
       const card = cards.and(page.locator(`[data-oid="${device.oid}"]`));
-      const detail = await card.locator('.ek-facts').innerText();
-      expect(detail.includes('Staub: viel'), 'Das ausgewählte B-Gerät zeigt „Staub: viel“', detail);
+      const detail = await card.locator('.ek-facts > span:nth-child(2)').getAttribute('title');
+      expect(detail === 'Staub: viel', 'Das ausgewählte B-Gerät zeigt „Staub: viel“', detail);
       const priceBefore = await card.locator('.p').innerText();
       const haggle = button(card, 'Handeln');
       await haggle.click();
@@ -342,12 +343,18 @@ export const SCENARIOS_NACHT = [
       expect(await order.count() === 0, 'Ausgeführter Auftrag verschwindet', await order.count());
       const balance = await cash();
       expect(balance === 497.49, 'Ausführung bucht 502,51 $ ab', balance);
-      const history = market.locator('.mkp-history');
+      const log = market.locator('.mkp-log');
+      const history = log.locator('.mkp-history');
       const trades = history.locator('.mkp-trade');
-      const historyText = await history.innerText();
-      expect(historyText.includes('Letzte Trades') && await trades.count() === 1 &&
-        /Limit-Kauf\s+[\d,]+ BTC zu 1\.024 \$/.test(historyText), 'Ausführung steht zum Tageskurs unter „Letzte Trades“', historyText);
-      await history.scrollIntoViewIfNeeded();
+      if (!await log.evaluate(el => el.open)) await log.locator('summary').click();
+      const day = toDay('2013-12-05'), rate = BTC_PRICE(day);
+      const trade = await t.hw(() => window.__hw.game.s.trades.at(-1));
+      const fields = await trades.locator(':scope > time, :scope > strong, :scope > span:nth-child(3), :scope > b').allTextContents();
+      expect(rate === 1024 && trade?.d === day && trade.p === rate && trade.usd === 1000 - balance &&
+        await history.locator('h3').textContent() === 'Letzte Trades' && await trades.count() === 1 && await trades.first().isVisible() &&
+        fields[0] === '05.12.2013' && fields[1] === 'Limit-Kauf' && fields[2] === `${fmtCoin(500 / rate)} BTC zu ${fmtUSD(rate)}` &&
+        fields[3] === `−${fmtUSD(1000 - balance)}`, 'Ausführung steht zum Tageskurs unter „Letzte Trades“', { fields, trade });
+      await trades.first().scrollIntoViewIfNeeded();
       await t.shot('ausgefuehrt');
 
       await page.evaluate(day => {

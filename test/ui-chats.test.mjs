@@ -145,7 +145,7 @@ test('Die Simulationsfrist protokolliert den Ablauf im Gespräch ohne erfundene 
   assert.equal(s.jobs.done.opa_leitung, 'no');
   assert.equal(thread.msgs.at(-2).day, start);
   assert.equal(thread.msgs.at(-1).expired, true);
-  assert.match(thread.msgs.at(-1).text, /hat sich erledigt/);
+  assert.equal(thread.msgs.at(-1).text, 'Keine Antwort – Angebot verfallen.');
   assert.equal(thread.msgs.at(-1).day, s.day);
   assert.equal(thread.msgs.filter(m => m.expired).length, 1);
   assert.ok(thread.msgs.every(m => !m.me));
@@ -312,12 +312,59 @@ test('Das breite PC-Gespräch öffnet auch ohne Antwortknopf und Zurück-Taste',
   ChatView.prototype.thread.call(view, { who: 'Herr Krause', msgs: [] }, []);
 });
 
+test('Der Chat zeigt nur Aufträge des Gesprächspartners, auch bei lückenhafter Auftragsliste', t => {
+  const html = [];
+  const section = { append() {}, closest: () => null, querySelector: () => null };
+  useDocument(t, { createElement: () => ({
+    content: { firstElementChild: section }, set innerHTML(value) { html.push(value); },
+  }) });
+  const g = new Game();
+  g.jobs = () => [null, {}, { title: 'Ohne Absender' }, { from: 'Mama', goal: 'Fremder Auftrag' },
+    { from: 'Deniz', goal: 'Karte einbauen', daysLeft: 1 }];
+  const view = { g, wide: true, opt: {}, avatar: () => '', el: section, history() {} };
+  ChatView.prototype.thread.call(view, { who: 'Deniz', msgs: [] }, []);
+  const jobs = html.filter(line => line.includes('class="ch-job"'));
+  assert.equal(jobs.length, 1);
+  assert.match(jobs[0], /Karte einbauen · noch 1 Tag/);
+});
+
+test('Nachrichten ohne Absender erscheinen weder im Gespräch noch im Ungelesen-Zähler', () => {
+  const deniz = { from: 'Deniz', day: 1, text: 'Moin!' };
+  const state = { messages: [null, {}, { from: '', text: 'Leer' }, deniz] };
+  const threads = chatThreads(state);
+  assert.deepEqual(threads.map(t => [t.who, t.msgs]), [['Deniz', [deniz]]]);
+  assert.equal(unreadChats(state), 1);
+});
+
+test('Am breiten PC bleibt der Neu-Trenner auch ohne Tippanimation beim ersten Lesen sichtbar', t => {
+  const nodes = [];
+  useDocument(t, {
+    body: { classList: { contains: cls => cls === 'lowfx' } },
+    createElement: () => ({ content: {}, set innerHTML(html) {
+      const node = {
+        html, append(child) { this.lastElementChild = child; }, remove() { this.removed = true; },
+        getBoundingClientRect: () => ({ top: 0, height: 100 }),
+      };
+      this.content.firstElementChild = node;
+      nodes.push(node);
+    } }),
+  });
+  const previous = globalThis.requestAnimationFrame;
+  globalThis.requestAnimationFrame = callback => callback();
+  t.after(() => {
+    if (previous === undefined) delete globalThis.requestAnimationFrame;
+    else globalThis.requestAnimationFrame = previous;
+  });
+  const view = { g: { s: { day: 1 } }, wide: true, avatar: () => '', type: () => assert.fail('Tippanimation im Sparmodus') };
+  ChatView.prototype.history.call(view, { msgs: [{ from: 'Deniz', text: 'Moin!', day: 1 }] }, [], { append() {} });
+  assert.ok(nodes.some(node => node.html.includes('ch-new') && !node.removed));
+});
+
 test('Scrollziel enthält den Tag, lange Verläufe und breite Monitore behalten die Antwortleiste', () => {
   const js = read('chat.js'), css = read('chat.css');
   assert.match(js, /anchor = startsDay \? log\.lastElementChild : firstNew/);
   assert.match(js, /startsDay \? '' : .*dayText\(day, s\.day, false\)/);
   assert.match(js, /anchor\.getBoundingClientRect/);
-  assert.match(js, /if \(this\.wide && !this\.mirror && firstNew\)/);
   assert.match(css, /--ch-measure: 640px/);
   assert.match(css, /\.ch-wide \.ch-log[^}]+max-width: var\(--ch-measure\)/);
   assert.match(css, /\.ch-wide \.ch-b \{ font-size: var\(--fs-lg\)/);

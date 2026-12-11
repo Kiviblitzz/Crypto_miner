@@ -37,34 +37,41 @@ export const SCENARIOS_BOERSE = [
       await openMarket(t, 'BTC', 99999);
       await t.wait(250);
       const before = await t.hw(() => {
-        const { game: g, ui: { mk } } = window.__hw;
-        return { bill: !!mk.pg.querySelector('.mkp-bill'), history: !!mk.pg.querySelector('.mkp-history'), cash: g.s.cash };
+        const { mk } = window.__hw.ui;
+        return { bill: !!mk.pg.querySelector('.mkp-bill'), history: !!mk.pg.querySelector('.mkp-history') };
       });
       t.check(!before.bill && !before.history, 'Vor der ersten Rechnung und dem ersten Trade sind beide Bereiche ausgeblendet');
-      const buttonsBefore = await t.hw(() => {
+      const beforeSale = await t.hw(() => {
         const { game: g, ui: { mk } } = window.__hw;
         g.s.stats.bills = 1; g.billAcc().other.staff = 1500; mk.render();
         const top = mk.pg.querySelector('.mkp-act').getBoundingClientRect().top;
         mk.pg.querySelector('.mkp-big.sell').click();
         mk.pg.querySelector('[data-g="k"] [data-v="0.5"]').click();
+        const cash = g.s.cash;
         mk.pg.querySelector('.mkp-ok').click();
-        return top;
+        return { top, cash };
       });
       const r = await t.hw(() => {
         const { game: g, ui: { mk } } = window.__hw;
-        const sale = g.s.trades.at(-1), mark = mk.layout.marks.find(m => m.side === 'sell' && m.d === sale.d);
-        const rows = [...mk.pg.querySelectorAll('.mkp-trade')];
-        return { amount: g.s.cash, row: rows[0]?.innerText, count: rows.length, mark, halvings: mk.layout.halvings,
+        const sale = g.s.trades.at(-1), mark = mk.layout.marks.find(m => m.side === 'sell' && m.d === sale?.d);
+        return { cash: g.s.cash, usd: sale?.usd, mark, halvings: mk.layout.halvings,
           buttons: mk.pg.querySelector('.mkp-act').getBoundingClientRect().top };
       });
-      t.check(r.count === 1 && r.row.includes('Verkauft') && r.row.includes('+' + fmtUSD(r.amount - before.cash)), 'Verkaufszeile stimmt mit der Gutschrift überein');
-      t.check(Math.abs(r.buttons - buttonsBefore) < 1, 'Die Handelsknöpfe stehen nach dem ersten Trade auf gleicher Höhe');
+      t.check(Math.abs(r.buttons - beforeSale.top) < 1, 'Die Handelsknöpfe stehen nach dem ersten Trade auf gleicher Höhe');
       t.check(Number.isFinite(r.mark?.x) && Number.isFinite(r.mark?.y), 'Dreieck am Verkaufstag im sichtbaren Chart');
-      t.check(r.halvings.some(h => h.d === toDay('2012-11-28')), '„Alles“ zeigt das BTC-Halving vom 28.11.2012');
+      const total = t.page.locator('#mkwin .mkp-rng [data-range="all"]');
+      t.check(await total.getAttribute('aria-pressed') === 'true' && r.halvings.some(h => h.d === toDay('2012-11-28')),
+        '„Gesamt“ zeigt das BTC-Halving vom 28.11.2012');
       const log = t.page.locator('#mkwin .mkp-log');
       t.check(!await log.locator('.mkp-history').isVisible(), 'Der Verlauf ist nach dem Verkauf eingeklappt');
       await log.locator('summary').click();
-      t.check(await log.locator('.mkp-trade').isVisible(), '„Verlauf“ klappt die Verkaufszeile auf');
+      const rows = log.locator('.mkp-trade');
+      t.check(await rows.first().isVisible(), '„Verlauf“ klappt die Verkaufszeile auf');
+      const credit = r.cash - beforeSale.cash;
+      const amounts = await rows.locator(':scope > b').allTextContents();
+      const labels = await rows.locator(':scope > strong').allTextContents();
+      t.check(await rows.count() === 1 && labels[0] === 'Verkauft' && credit > 0 && Math.abs(credit - r.usd) < 1e-8 &&
+        amounts[0] === `+${fmtUSD(credit)}`, `Verkaufszeile stimmt mit der Gutschrift überein (${amounts[0]} / ${fmtUSD(credit)})`);
       const next = await t.hw(() => {
         const { game: g, ui: { mk } } = window.__hw;
         g.s.day++; g.dayUpdate(true); mk.render();
@@ -124,16 +131,33 @@ export const SCENARIOS_BOERSE = [
       await t.wait(250);
       const r = await t.hw(() => {
         const root = getComputedStyle(document.documentElement), scale = parseFloat(root.getPropertyValue('--ui-skala'));
-        const frame = document.querySelector('#mkwin .mkw-card'), rect = frame.getBoundingClientRect();
+        const frame = document.querySelector('#mkwin .mkw-card'), rect = frame.getBoundingClientRect(), body = getComputedStyle(document.body);
         const { mk } = window.__hw.ui, sell = mk.pg.querySelector('.mkp-big.sell'), buy = mk.pg.querySelector('.mkp-big.buy');
         const topGap = rect.top / scale - parseFloat(root.getPropertyValue('--top-h'));
         const bottomGap = (innerHeight - rect.bottom) / scale;
-        return { topGap, bottomGap, height: sell.offsetHeight, same: Math.abs(sell.offsetWidth - buy.offsetWidth) <= 1 &&
+        const edge = parseFloat(root.getPropertyValue('--edge-gap'));
+        const toasts = Math.min(3, document.querySelectorAll('#toasts .toast').length);
+        const reserve = toasts * (40 + parseFloat(body.getPropertyValue('--sp-2')));
+        const centered = Math.abs(rect.left - (innerWidth - rect.right)) < 1;
+        return { topGap, bottomGap, edge, reserve, centered, height: sell.offsetHeight, same: Math.abs(sell.offsetWidth - buy.offsetWidth) <= 1 &&
           getComputedStyle(sell).backgroundColor === getComputedStyle(buy).backgroundColor,
           primary: mk.pg.querySelectorAll('.btn.primary').length, close: frame.querySelector('.mkb-x kbd')?.textContent };
       });
-      t.check(r.topGap >= 0 && r.topGap <= 24 && Math.abs(r.topGap - r.bottomGap) < 1, `PC-Rahmen mittig unter der HUD-Zone (${JSON.stringify(r)})`);
+      t.check(r.centered && Math.abs(r.topGap - r.edge) < 1 && Math.abs(r.bottomGap - r.edge - r.reserve) < 1,
+        `PC-Rahmen waagerecht mittig, zwischen HUD und Meldungszone (${JSON.stringify(r)})`);
       t.check(r.same && r.height === 56 && r.primary === 0 && r.close === 'Esc', 'Kaufen und Verkaufen sind gleich große Zweitknöpfe, der Kopf zeigt Esc');
+      const frame = t.page.locator('#mkwin .mkb');
+      const tabFocused = program => frame.locator(`.mkb-tab[data-program="${program}"]`).evaluate(el =>
+        document.activeElement === el && el.matches(':focus-visible'));
+      t.check(await frame.evaluate(el => document.activeElement === el), 'Der PC-Rahmen hat beim Öffnen den Fokus');
+      await t.press('ArrowRight');
+      t.check(await tabFocused('market'), 'Pfeiltaste führt vom Rahmen zum aktiven Börsenreiter');
+      await t.press('ArrowLeft');
+      t.check(await tabFocused('shop') && await frame.getAttribute('data-tab') === 'shop', 'Pfeiltaste wechselt zum Shop und zeigt den Fokus');
+      await t.press('ArrowRight');
+      await t.press('Tab');
+      t.check(await frame.locator('.mkb-x').evaluate(el => document.activeElement === el && el.matches(':focus-visible')),
+        'Tab führt von den Reitern zum Schließen-Knopf');
       const market = t.page.locator('#mkwin .mkp-win');
       await market.locator('.mkp-big.sell').click();
       await t.press('Digit2');
@@ -198,7 +222,7 @@ export const SCENARIOS_BOERSE = [
     },
   },
   {
-    name: 'boerse-chart-spitzen', title: 'Chart „Alles“ zeigt echte Hochs (Dez. 2013, Dez. 2017, Nov. 2021), Tooltip nennt den echten Tageswert',
+    name: 'boerse-chart-spitzen', title: 'Chart „Gesamt“ zeigt echte Hochs (Dez. 2013, Dez. 2017, Nov. 2021), Tooltip nennt den echten Tageswert',
     async run(t) {
       await quickStart(t);
       for (const [day, peak, txt] of [[toDay('2014-01-05'), 1132, '1.132 $'], [toDay('2017-12-31'), 19190, '19.190 $'], [toDay('2021-12-20'), 67560, '67.560 $']]) {
@@ -211,11 +235,11 @@ export const SCENARIOS_BOERSE = [
     },
   },
   {
-    name: 'boerse-chart-achsen', title: 'Chart: Jahresstriche bei „Alles“, Monate bei „1 Jahr“, log. Achse ohne Überlappung, Limit-Linie mit Etikett',
+    name: 'boerse-chart-achsen', title: 'Chart: Jahresstriche bei „Gesamt“, Monate bei „1 Jahr“, log. Achse ohne Überlappung, Limit-Linie mit Etikett',
     async run(t) {
       await quickStart(t); await unlockTrading(t, toDay('2017-12-31')); await openMarket(t, 'BTC', 99999); await t.wait(300);
       const all = await chartTexts(t), years = all.texts.filter((q) => /^20\d\d$/.test(q.t)).map((q) => q.t);
-      t.check(years.length >= 3, `„Alles“: Jahreszahlen an der Achse (${years.join(' · ')})`);
+      t.check(years.length >= 3, `„Gesamt“: Jahreszahlen an der Achse (${years.join(' · ')})`);
       await openMarket(t, 'BTC', 365); await t.wait(200);
       const yr = await chartTexts(t), mons = yr.texts.filter((q) => /^(Jan\.|Feb\.|März|Apr\.|Mai|Juni|Juli|Aug\.|Sep\.|Okt\.|Nov\.|Dez\.|20\d\d)$/.test(q.t)).map((q) => q.t);
       t.check(mons.length >= 4, `„1 Jahr“: Monate an der Achse (${mons.join(' · ')})`);

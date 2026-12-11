@@ -141,7 +141,10 @@ export class Game {
       s.unlocked = (s.unlocked || ['kinder']).filter((id) => FACILITY[id]); if (!s.unlocked.length) s.unlocked = ['kinder'];
       if (!s.unlocked.includes(s.current)) s.current = s.unlocked[0];
       if (s.endless) for (const c of COINS) s.endless[c.id] ||= { p: 1, h: 1 };
-      s.staff ||= { tech: 0 }; s.goals ||= {}; s.messages ||= []; s.ticker ||= [];
+      s.staff ||= { tech: 0 }; s.goals ||= {}; s.ticker ||= [];
+      s.messages = Array.isArray(s.messages)
+        ? s.messages.filter((m) => m && typeof m === 'object' && typeof m.from === 'string' && m.from.trim() !== '')
+        : [];
       if (!Number.isFinite(s.cash)) s.cash = 0;
       for (const c of COINS) { s.wallet[c.id] ||= { ex: 0, cold: 0 }; if (s.autoSell[c.id] == null) s.autoSell[c.id] = DEFAULT_AUTOSELL; }
       s.ev ||= { done: {}, open: null, log: [], later: [], last: 0 }; s.ev.done ||= {}; s.ev.log ||= []; s.ev.later ||= [];
@@ -1821,7 +1824,13 @@ export class Game {
   // Chat-Verlauf ohne Meldung (UI.eventChat: Ereignis, eigene Antwort, Reaktion) – schon gelesen; doppelte Zeile (wie die letzte der Person) entfällt
   chatLog(from, items) {
     const s = this.s; if (!from) return;
-    for (const it of items || []) { const text = String(it?.text || '').trim(); if (!text) continue; let last = null; for (let i = s.messages.length - 1; i >= 0; i--) if (s.messages[i].from === from) { last = s.messages[i]; break; } if (last && last.text === text && !!last.me === !!it.me) continue; s.messages.push({ id: 'cl' + s.day + Math.random().toString(36).slice(2, 6), day: s.day, from, text, me: !!it.me, read: true }); }
+    for (const it of items || []) {
+      const text = String(it?.text || '').trim();
+      if (!text) continue;
+      const last = s.messages.findLast((m) => m?.from === from);
+      if (last && last.text === text && !!last.me === !!it.me) continue;
+      s.messages.push({ id: 'cl' + s.day + Math.random().toString(36).slice(2, 6), day: s.day, from, text, me: !!it.me, read: true });
+    }
   }
   // Handy (Anlernen ohne Handy): nach Deniz' Tipp im Shop, kommt als Paket – mit dem Aufheben gilt H
   // Handy da: H gilt sofort und ist gleich die Lektion „Handy [H]“ (bleibt, bis man es aufmacht)

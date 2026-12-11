@@ -181,13 +181,14 @@ export const SHOP_METHODS = {
   },
   // Shop oben: was unterwegs ist, was vor der Tür liegt, und der Bestand „Ausgepackt – zum Aufstellen“
   shopTop(list, fac) {
-    const g = this.g, s = g.s, groups = g.stockGroups(), parcels = s.parcels || [], orders = s.orders || [];
-    if (g.parcelMode() || parcels.length || orders.length) {
+    const g = this.g, s = g.s, groups = g.stockGroups(), parcels = s.parcels || [], orders = s.orders || [], pm = g.parcelMode();
+    if (pm || parcels.length || orders.length) {
       const items = orders.flatMap(o => o.items), n = items.reduce((a, it) => a + (it.k === 'place' ? 1 : it.n || 1), 0);
       const noun = items.some(it => it.k !== 'part') ? 'Sachen' : 'Teilen', bits = [];
       if (orders.length) bits.push(`${orders.length === 1 ? 'Ein Paket' : `${orders.length} Pakete`}${n > orders.length ? ` mit ${n} ${noun}` : ''} unterwegs – kommt morgen früh`);
+      else if (pm) bits.push(T`Keine Lieferung unterwegs.`);
       if (parcels.length) bits.push(`<b>${parcels.length === 1 ? 'Ein Paket' : `${parcels.length} Pakete`} vor der Wohnungstür</b>${parcels.length === 1 ? ` · ${esc(this.parcelLabel(parcels[0]))}` : ''}`);
-      const bar = h(`<div class="shipbar"${bits.length ? '' : ' hidden'}>${icon('paket', 18, 'pkg-ic')}<span>${bits.map(bit => `<span>${bit}</span>`).join('')}</span></div>`);
+      const bar = h(`<div class="shipbar">${icon('paket', 18, 'pkg-ic')}<span>${bits.map(bit => `<span>${bit}</span>`).join('')}</span></div>`);
       if (parcels.length && !this.w.syncParcels) { const b = h('<button class="btn small">Reinholen</button>'); b.onclick = (e) => { e.stopPropagation(); for (const p of [...parcels]) this.pickParcel(p.id); }; bar.append(b); } // Welt ohne Paket-Kartons: hier hereinholen
       list.append(bar);
     }
@@ -515,7 +516,8 @@ export const SHOP_METHODS = {
       ekCfgSave(this, goEl, cfg);
       if (!full && !problem) {
         const buy = (label, st, ready, tip) => {
-          const b = h(`<button class="btn cf-buy" ${st.price > g.s.cash ? 'disabled' : ''} title="${esc(tip)}">${label} · <span class="nw">${this.money(st.price)}</span></button>`);
+          const price = this.money(st.price).replace(/ /g, '\u00a0');
+          const b = h(`<button class="btn cf-buy" ${st.price > g.s.cash ? 'disabled' : ''} title="${esc(tip)}">${label} · ${price}</button>`);
           b.onclick = () => this.startBuild(cfg, ready);
           goEl.append(b);
           return b;

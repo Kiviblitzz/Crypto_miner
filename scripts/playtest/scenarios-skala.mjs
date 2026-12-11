@@ -20,7 +20,21 @@ async function skalaWaehlen(t, wert) {
   await t.page.click(`#settings .set-select:has(.set-skala) .set-option[data-value="${wert}"]`);
 }
 
-async function skalaListe(t) {
+async function escHalten(t, pruefung, text) {
+  const { keyboard } = t.page;
+  await keyboard.down('Escape');
+  try {
+    await keyboard.down('Escape');
+    await t.wait(750);
+    t.check(await pruefung(), text);
+  } finally {
+    await keyboard.up('Escape');
+  }
+  await t.advance(50);
+  t.check(await pruefung(), `${text} – auch nach dem Loslassen`);
+}
+
+async function skalaListe(t, halten = false) {
   const regler = t.page.locator('#settings .set-skala');
   await regler.click();
   const geo = await t.hw(() => {
@@ -37,8 +51,12 @@ async function skalaListe(t) {
     return { frei, scrollt: list.scrollTop > 0 && trifft(letzte.left + letzte.width / 2, letzte.bottom - 8) };
   });
   t.check(geo.frei && geo.scrollt, 'Auswahlliste liegt neben dem Knopf im Fenster und scrollt bis 200 %');
-  await t.page.keyboard.press('Escape');
-  t.check(await regler.evaluate((b) => document.activeElement === b && !b.parentElement.open), 'Erstes Esc schließt die Liste und fokussiert den Knopf');
+  const geschlossen = () => regler.evaluate(b => b.checkVisibility() && document.activeElement === b && !b.parentElement.open);
+  if (halten) await escHalten(t, geschlossen, 'Gehaltenes Esc schließt nur die Auswahlliste und fokussiert den Knopf');
+  else {
+    await t.press('Escape');
+    t.check(await geschlossen(), 'Erstes Esc schließt die Liste und fokussiert den Knopf');
+  }
 }
 
 async function innenScrollt(t, name, inhalt, fuss) {
@@ -55,6 +73,13 @@ async function innenScrollt(t, name, inhalt, fuss) {
 
 const fokus = (t, selector) => t.hw((s) => document.activeElement.matches(s)
   && document.activeElement.matches(':focus-visible, .menue-fokus'), selector);
+
+async function pauseOeffnen(t) {
+  await t.hw(() => window.__hw.ui.escSoft()); // Tipp oder Morgenkarte gehört vor die Pause.
+  await t.press('Escape');
+  await t.page.locator('#pause-resume').waitFor();
+  t.check(await t.hw(() => window.__hw.ui.paused && !document.pointerLockElement), 'Esc öffnet die Pause und gibt die Maus frei');
+}
 
 async function hauptknopf(t, selector) {
   const anzahl = await t.page.locator(`${selector} .btn.primary:visible`).count();
@@ -141,8 +166,8 @@ function hd(width, height, soll, minSchrift) {
       });
       t.check(glass >= .9, 'Gerätefenster ist schon beim Öffnen zu mindestens 90 % deckend');
       await t.shot('geraet');
-      await t.hw(() => { const { ui } = window.__hw; ui.closeInspector(); ui.pause(true); });
-      await t.page.locator('#pause-resume').waitFor();
+      await t.hw(() => window.__hw.ui.resume());
+      await pauseOeffnen(t);
       await imBild(t, 'Pause', ['.pause-card', '.pause-card button']);
       await t.shot('pause');
       await t.page.click('#pause-settings');
@@ -219,7 +244,8 @@ export const SCENARIOS_SKALA = [
       t.check(await fokus(t, '#btn-new'), 'Schwierigkeitswahl gibt den Fokus an „Neues Spiel“ zurück');
 
       await t.newGame('normal');
-      await t.hw(() => { const { ui } = window.__hw; ui.pref.year = false; ui.pref.morning = false; ui.pause(true); });
+      await t.hw(() => { const { ui } = window.__hw; ui.pref.year = false; ui.pref.morning = false; });
+      await pauseOeffnen(t);
       await t.page.waitForFunction(() => document.activeElement.id === 'pause-resume');
       t.check(await fokus(t, '#pause-resume'), 'Pause startet auf „Weiterspielen“');
       await hauptknopf(t, '#pause');
@@ -238,18 +264,18 @@ export const SCENARIOS_SKALA = [
       await hauptknopf(t, '#svwin');
       await imBild(t, 'Speicherstände bei 200 %', ['#svwin .sv-card', '#svwin .sv-h', '#svwin .sv-body']);
       await t.shot('spielstaende');
-      await keyboard.press('Escape');
-      t.check(await fokus(t, '#pause-save'), 'Esc schließt die Liste und kehrt zum Speicherknopf zurück');
+      const pauseFokus = async (id) => await t.hw(() => window.__hw.ui.paused && !window.__hw.saves.open && !window.__hw.ui.settings.isOpen())
+        && await fokus(t, id);
+      await escHalten(t, () => pauseFokus('#pause-save'), 'Gehaltenes Esc schließt die Speicherliste und kehrt zum Speicherknopf zurück');
 
       await keyboard.press('ArrowDown');
       await keyboard.press('ArrowDown');
       await keyboard.press('Enter');
       t.check(await fokus(t, '#settings .set-tab.on'), 'Einstellungen aus der Pause per Tastatur erreicht');
-      await keyboard.down('Escape');
-      await keyboard.down('Escape');
-      t.check(await fokus(t, '#pause-settings'), 'Gehaltenes Esc schließt nur Einstellungen');
-      await keyboard.up('Escape');
-      await keyboard.press('Escape');
+      await t.page.locator('#settings .set-tab[data-t="gfx"]').click();
+      await skalaListe(t, true);
+      await escHalten(t, () => pauseFokus('#pause-settings'), 'Gehaltenes Esc schließt nur Einstellungen');
+      await t.press('Escape');
       t.check(await t.hw(() => !window.__hw.ui.paused), 'Neuer Esc-Druck schließt die Pause');
     },
   },
@@ -261,14 +287,15 @@ export const SCENARIOS_SKALA = [
       await t.newGame('normal');
       await faktor(t, 1);
       t.check(await t.hw(() => document.getElementById('top').currentCSSZoom === 1), 'HUD bleibt bei Originalgröße');
-      await t.hw(() => window.__hw.ui.pause(true));
-      await t.page.locator('#pause-resume').waitFor();
+      await pauseOeffnen(t);
       await imBild(t, 'Pause', ['.pause-card', '.pause-card button']);
       await t.shot('pause');
       await t.page.click('#pause-settings');
       await imBild(t, 'Einstellungen', ['.set-card', '.set-tabs', '.set-foot', '.set-skala']);
       await t.shot('einstellungen');
       await t.press('Escape');
+      t.check(await t.hw(() => window.__hw.ui.paused && !window.__hw.ui.settings.isOpen()),
+        'Esc schließt Einstellungen und lässt die Pause offen');
       await t.page.click('#pause-save');
       await imBild(t, 'Speichern', ['#svwin .sv-card', '#svwin .sv-h', '#svwin .sv-body', '#svwin .sv-card > .sv-foot']);
       await t.shot('spielstaende');

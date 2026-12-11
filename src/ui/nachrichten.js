@@ -24,9 +24,10 @@ export { faceSvg } from './chat.js';
 export const NACHRICHTEN_METHODS = {
   chatAvatar,
   showMsg(m) {
+    if (!m?.from) return;
     const s = this.g.s;
     if (m.open && (s.ev?.open !== m.open || m.open.seen)) return;
-    const message = !m.open && m.id ? s.messages.find(x => x.id === m.id && !x.read) : m;
+    const message = !m.open && m.id ? s.messages.find(x => x?.from === m.from && x.id === m.id && !x.read) : m;
     if (!message) return;
     if (this.anyPanelOpen() || this.w.focus || this.w.empire || this.mk?.where || this.paused || this.sleeping || this.mg || this.morningOff ||
         this.lvBusy || $('#lvup, #featcards .featcard:not(.lesson)') || (m.pc && $('#toasts .good'))) {
@@ -54,6 +55,7 @@ export const NACHRICHTEN_METHODS = {
     q.forEach((m, i) => setTimeout(() => { if (this.g.s === state) this.showMsg(m); }, base + i * 2500));
   },
   onMessage(m) {
+    if (!m?.from) return;
     this.mk?.onMessage?.();
     if (this.modalKind === 'phone' && this.phoneTab === 'msgs') this.phoneChat?.render();
     if (this.modalKind === 'phone') this.phoneBadge();
@@ -128,7 +130,7 @@ export const NACHRICHTEN_METHODS = {
       const st = g.contactState(c.id), met = !!st?.met, on = !!st?.on, tier = g.contactTier(c.id), T = FEE_TIERS[tier], nx = FEE_TIERS[tier + 1], n = st?.n || 0;
       const badge = on ? '<span class="ct-b on">Freigeschaltet</span>' : met ? '<span class="ct-b off">Nicht gespeichert</span>' : '<span class="ct-b lock">Noch nicht kennengelernt</span>';
       const tierLine = on && !c.wholesale ? `<div class="ct-tier"><b>${esc(T.label)}</b> · ${Math.round(T.fee * 100)}&nbsp;% Montage · ${n} ${n === 1 ? 'Auftrag' : 'Aufträge'}${nx ? `<br/><span>Noch ${nx.n - n} ${nx.n - n === 1 ? 'Auftrag' : 'Aufträge'} bis „${esc(nx.label)}“ (${Math.round(nx.fee * 100)}&nbsp;%)</span>` : ''}</div>` : '';
-      const last = on ? [...s.messages].reverse().find((m) => m.from === c.name && !m.me) : null;
+      const last = on ? [...s.messages].reverse().find((m) => m?.from === c.name && !m.me) : null;
       const card = h(`<div class="ct-card ${on ? 'on' : met ? 'met' : 'unknown'}"><div class="ct-av">${met ? chatAvatar(c.name, 40) : `<span class="ct-q">?</span>`}</div><div class="ct-main"><div class="ct-name"><b>${esc(met ? c.name : c.unknown)}</b>${met ? `<span class="ct-biz">${esc(c.biz)}</span>` : ''}${badge}</div>${met ? `<div class="ct-role">${esc(c.role)}</div>` : ''}<div class="ct-offer">${on ? 'Liefert' : 'Bietet'}: ${esc(c.offer)}</div>${tierLine}${last ? `<div class="ct-last">„${esc(last.text)}“</div>` : ''}${!met ? `<div class="ct-how">${LOCK_SVG}<span>${esc(c.meet(s, g, fmtDate))}</span></div>` : ''}<div class="ct-act"></div></div></div>`);
       const act = card.querySelector('.ct-act');
       if (met && !on) { const b = h(`<button class="btn small">${esc(c.name)} anrufen</button>`); b.onclick = () => { this.callContact(c.id); this.phone('contacts'); }; act.append(b); act.append(h(`<span class="ct-hint">${esc(c.callHint || 'Danach gibt’s fertig bestückte Geräte im Katalog.')}</span>`)); }
@@ -212,7 +214,7 @@ export const NACHRICHTEN_METHODS = {
     this.evPill();
     if (!e || this.notifiedEvent === o) return;
     this.notifiedEvent = o;
-    if (o.id === 'mahnung' && s.messages.some(m => m.id === s.bills?.open?.chatNotice && m.read)) o.seen = true;
+    if (o.id === 'mahnung' && s.messages.some(m => m?.from && m.id === s.bills?.open?.chatNotice && m.read)) o.seen = true;
     if (!o.seen) this.showMsg({ open: o, from: e.from, text: this.g.evText(e, 'title') });
     this.dock(); this.w.screensDirty = true;
   },
@@ -306,14 +308,14 @@ export const NACHRICHTEN_METHODS = {
     const g = this.g; if (!g.ideaPending?.() || !g.has('phone')) { if (!g.ideaPending?.()) this.idea0 = null; return; }
     if (this.w.cine || !$('#splash').classList.contains('hidden')) return;
     const now = performance.now(); this.idea0 ??= now;
-    if (!this.ideaRead && g.s.messages.find((m) => m.id === 'm0p')?.read) { this.ideaRead = now; this.ideaSteps0 = this.steps || 0; }
+    if (!this.ideaRead && g.s.messages.find((m) => m?.from && m.id === 'm0p')?.read) { this.ideaRead = now; this.ideaSteps0 = this.steps || 0; }
     const t = (now - this.idea0) / 1000, tr = this.ideaRead ? (now - this.ideaRead) / 1000 : 0, st = (this.steps || 0) - (this.ideaSteps0 || 0);
     if (!((this.ideaRead && tr >= 8 && (st >= 8 || tr >= 40)) || t >= 90)) return;
     if (this.modalKind === 'phone' || this.paused) return; // erst, wenn das Handy wieder zu ist
     g.denizIdea();
   },
   ringCard(from) {
-    const m = this.g.s.messages.findLast(m => m.from === from && !m.read);
+    const m = this.g.s.messages.findLast(m => m?.from === from && !m.read);
     if (m && this.lastMessage !== m.id) { this.lastMessage = m.id; this.showMsg(m); }
   },
 };

@@ -221,3 +221,8 @@ body.mk-win:has(#alarm:not(.hidden)) #mkwin .mkw-card {
 .heat-track > .heat-max { justify-self: end; }
 .heat-scale[hidden], body:not([data-mode="play"]) .heat-scale,
 body:is(.show-build, .mk-win) .heat-scale { display: none; }
+@media (min-width: 761px) {
+  body[data-mode="play"]:not(.show-build, .mk-win):has(.heat-scale:not([hidden])) #tut {
+    bottom: calc(var(--edge-gap) + 108px);
+  }
+}

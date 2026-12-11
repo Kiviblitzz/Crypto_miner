@@ -244,6 +244,10 @@ export const SCENARIOS_WELTBETRIEB = [
       const scale = t.page.locator('.heat-scale');
       const extrema = await scale.locator('.heat-extreme').allTextContents();
       t.check(await scale.isVisible() && extrema.length === 2 && extrema.every(s => /\d.*°C/.test(s)), 'Skala zeigt die beiden Ecktemperaturen');
+      t.check(await t.hw(() => {
+        const hint = document.getElementById('tut'), scale = document.querySelector('.heat-scale');
+        return hint.checkVisibility() && hint.getBoundingClientRect().bottom <= scale.getBoundingClientRect().top;
+      }), 'Der Spielhinweis lässt die Wärmelegende frei');
       await t.shot('warmer-keller');
       const heat = await t.hw(() => {
         const { game: g, ui } = window.__hw, room = g.summary.keller, saved = room.temp;
@@ -252,13 +256,30 @@ export const SCENARIOS_WELTBETRIEB = [
           room.temp = temp; ui.top(); return Number(el.style.opacity);
         });
         room.temp = saved; ui.top();
-        const css = getComputedStyle(el);
-        return { levels, property: css.transitionProperty, duration: css.transitionDuration };
+        return levels;
       });
-      const [off, trace, half, full, max, cool] = heat.levels;
+      const [off, trace, half, full, max, cool] = heat;
       t.check(off === 0 && trace > 0 && trace < .1 && half === .5 && full === 1 && max === 1 && cool === 0,
         'Hitzerand steigt von 38 bis 50 °C an und blendet beim Abkühlen aus');
-      t.check(heat.property === 'opacity' && heat.duration === '1.5s', 'Hitzerand blendet über 1,5 s');
+      await t.page.emulateMedia({ reducedMotion: 'no-preference' });
+      try {
+        const motion = await t.hw(() => {
+          const low = document.body.classList.contains('lowfx');
+          const css = getComputedStyle(document.getElementById('heat'));
+          try {
+            document.body.classList.remove('lowfx');
+            const normal = css.transitionProperty === 'opacity' && css.transitionDuration === '1.5s';
+            document.body.classList.add('lowfx');
+            return { normal, low: css.transitionDuration === '0s' };
+          } finally {
+            document.body.classList.toggle('lowfx', low);
+          }
+        });
+        t.check(motion.normal, 'Hitzerand blendet bei normaler Bewegung über 1,5 s');
+        t.check(motion.low, 'Bei niedriger Grafikstufe schaltet der Hitzerand sofort um');
+      } finally {
+        await t.page.emulateMedia({ reducedMotion: null });
+      }
     } },
   { name: 'aufstellen-kreis', title: 'Aufstellgeist zeigt Zone B, projizierte Last und das zuvor benutzte Wärmebild',
     async run(t) {

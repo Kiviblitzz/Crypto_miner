@@ -90,6 +90,16 @@ test('Konfigurator überlagert Teilelisten und zeigt Vorschau und Wärme am Kenn
   assert.match(css, /\.cfgr \.modal-actions \{ flex: none;/);
 });
 
+test('Konfigurator hält Kauftext und Preis in einem unteilbaren Knopf', () => {
+  assert.match(config, /const price = this\.money\(st\.price\)\.replace\(\/ \/g, '\\u00a0'\)/);
+  assert.match(config, /\$\{label\} · \$\{price\}<\/button>/);
+  assert.match(css, /\.cfgr \.cf-buy \{[^}]*flex: none;[^}]*white-space: nowrap;/);
+});
+
+test('Paket-Shop zeigt Lieferstatus schon vor der ersten Bestellung', () => {
+  assert.match(shop, /else if \(pm\) bits\.push\(T`Keine Lieferung unterwegs\.`\);/);
+});
+
 test('Shop-Markup und Paket-CSS bleiben auf dem Monitor malbar', () => {
   assert.doesNotMatch(shop + einkauf, /\p{Extended_Pictographic}|\uFE0F|<use\b|\.icon\}/u);
   assert.doesNotMatch(css, /::(?:before|after)|backdrop-filter|!important|\b(?:radial-gradient|mask(?:-image)?)\b/);

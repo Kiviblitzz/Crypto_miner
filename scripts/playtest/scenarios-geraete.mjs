@@ -175,12 +175,16 @@ export const SCENARIOS_GERAETE = [
       await setup(t, { day: toDay('2018-02-01'), sites: ['keller', 'werkstatt'], cur: 'werkstatt', known: ['linux', 'takt', 'dual'], ci: 2 });
       const uid = await t.hw(() => { const { game: g } = window.__hw; const o = g.addObject('werkstatt', 'frame6', 3, 3, 0, { mobo: 'b250_8', cpu: 'zen1800', psu: 'psu2400', gpus: ['rs480', 'rs480'] }, true); o.os = 'linux'; o.mode = 'on'; o.coin = 'ETH'; g.dayUpdate(true); return o.uid; });
       await t.hw((u) => window.__hw.ui.inspect(u), uid); await t.advance(200);
-      const c = await t.hw(inspTxt); t.check(/Dual-Mining/.test(c.ctrl) && /Monero/.test(c.ctrl), 'Abschnitt „Dual-Mining“ mit Monero');
-      await t.page.click('#inspector [data-dual="XMR"]'); await t.advance(200);
+      const dual = t.page.locator('#inspector .geraete-dual');
+      const monero = dual.locator('[data-dual="XMR"]');
+      await dual.scrollIntoViewIfNeeded();
+      t.check((await dual.locator('h4').textContent()).trim() === 'Dual-Mining' &&
+        await monero.isVisible() && (await monero.innerText()).trim() === '+ Monero', 'Abschnitt „Dual-Mining“ mit Monero');
+      await t.shot('dual');
+      await monero.click(); await t.advance(200);
       const u = await t.hw((x) => ({ dual: window.__hw.game.findObj(x).dual, ...(() => ({ stats: document.getElementById('insp-stats')?.innerText || '' }))() }), uid);
       t.check(u.dual === 'XMR', 'Klick auf „+ Monero“ wirkt');
       t.check(/Ethereum/.test(u.stats) && /Monero/.test(u.stats) && /ETH \+ .*XMR/.test(u.stats.replace(/\s+/g, ' ')), `Kennzahlen: zwei Coins (${u.stats.replace(/\s+/g, ' ').slice(0, 160)})`);
-      await t.shot('dual');
       await esc1(t, 'Inspektor (Dual)');
     },
   },
@@ -228,10 +232,14 @@ export const SCENARIOS_GERAETE = [
       await t.page.mouse.click(683, 400); await t.wait(150); await t.advance(50);
       await t.page.keyboard.press('KeyC'); await t.wait(300); await t.advance(200);
       await t.page.getByRole('tab', { name: 'Ausbauten', exact: true }).click();
-      const f = await t.hw(() => ({ kind: window.__hw.ui.modalKind, txt: document.querySelector('#modal .geraete-lent')?.innerText || '' }));
-      t.check(f.kind === 'company' && /Bei Nachbarn/.test(f.txt) && /Frau Kowalczyk/.test(f.txt), `Firmenfenster: „Bei Nachbarn“ mit Frau Kowalczyk (${f.txt.replace(/\s+/g, ' ').slice(0, 140)})`);
+      const neighbors = t.page.locator('#modal .geraete-lent');
+      const lent = neighbors.locator(`[data-lent="${uid}"]`);
+      await neighbors.locator('h4').scrollIntoViewIfNeeded();
+      const who = await lent.locator('b').innerText();
+      t.check((await t.state()).window === 'company' && (await neighbors.locator('h4').textContent()).trim() === 'Bei Nachbarn' &&
+        await lent.isVisible() && /Frau Kowalczyk/.test(who), `Firmenfenster: „Bei Nachbarn“ mit Frau Kowalczyk (${who})`);
       await t.shot('nachbarn');
-      await t.page.click('#modal .geraete-lent [data-lent] button'); await t.advance(300);
+      await lent.getByRole('button', { name: 'Zurückholen', exact: true }).click(); await t.advance(300);
       const b = await t.hw(() => { const s = window.__hw.game.s; return { lent: (s.lent || []).length, stock: (s.unpacked || []).filter((x) => x.from === 'nachbarn').length, kind: window.__hw.ui.modalKind }; });
       t.check(b.lent === 0 && b.stock === 1 && b.kind === 'company', `„Zurückholen“: im Bestand, Firmenfenster bleibt offen (${JSON.stringify(b)})`);
       await esc1(t, 'Firmenfenster (Bei Nachbarn)');

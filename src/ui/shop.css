@@ -257,7 +257,6 @@ body.show-build #build:not(.mkb-shop > #build) {
   font: 600 var(--fs-sm)/1.35 var(--font-ui);
   color: var(--text2);
 }
-#build .shipbar[hidden] { display: none; }
 #build :is(.shipbar, .shop-offer, .ekbar) > span, #build .kb-t { flex: 1; min-width: 0; }
 #build .shipbar > span > span { display: block; }
 #build :is(.shipbar .pkg-ic, .shop-offer > .ic, .kitbar svg) { color: var(--dim); }
@@ -409,8 +408,7 @@ body.show-build #build:not(.mkb-shop > #build) {
 .cfgr .cf-buttons, .cfgr .cf-go { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--sp-2); min-width: 0; }
 .cfgr .cf-buttons { margin-inline-start: auto; }
 .cfgr .cf-buttons .btn { white-space: nowrap; }
-.cfgr .cf-buy { column-gap: var(--sp-1); }
-.cfgr .cf-buy .nw { white-space: nowrap; }
+.cfgr .cf-buy { flex: none; white-space: nowrap; }
 
 @media (max-width: 1366px) {
   #build .shop-grid { --shop-card-min: 248px; }

@@ -103,7 +103,8 @@ export class Market {
     const win = this.winEl(); win.querySelector('.mkw-card').replaceChildren(this.el); win.classList.remove('hidden');
     document.body.classList.add('mk-win'); this.place();
     ui.openUI(); this.loop(); this.setTab(this.tabs().includes(tab) ? tab : this.tabs()[0]);
-    this.el.querySelector('.mkb-tab.on')?.focus({ preventScroll: true });
+    this.el.tabIndex = -1;
+    this.el.focus({ preventScroll: true });
   }
   // E am Monitor (UI.useProp, mon: 'both' | 'shop' | 'market'): am PC in der Wohnung fährt die Kamera an den Bildschirm, sonst das Fenster
   atPc(prop, mon) {
@@ -120,7 +121,8 @@ export class Market {
     document.body.classList.add('at-monitor'); this.ui.prompt?.(null);
     this.loop();
     this.setTab(first);
-    this.el.querySelector('.mkb-tab.on')?.focus({ preventScroll: true });
+    this.el.tabIndex = -1;
+    this.el.focus({ preventScroll: true });
   }
   // Beim Hinsetzen haben Ungelesenes und Anlernen Vorrang.
   firstTab(mon) { const s = this.g.s, les = this.g.lesson?.(); return mon === 'msgs' || unreadChats(s) ? 'msgs' : les === 'market' ? 'market' : les === 'build' || (s.flags.cpuStart && !s.flags.gpuOrdered && !s.flags.boughtGpu) ? 'shop' : this.pcTab || 'market'; }

@@ -45,10 +45,21 @@ test('Paket 7 behält die Aufrufe des Fensterrahmens bei', () => {
   assert.match(read('strom.js'), /export function stromInsp\(g, o, def, facId\)/);
 });
 
-test('Kauf und Verkauf bleiben im Fuß einzeilig und dürfen als ganze Knöpfe umbrechen', () => {
+test('Der Fuß trennt Nachkauf von Verkauf, Verschieben, Tragen und Drehen', () => {
   const css = read('inspektor.css');
-  assert.match(css, /\.again-sec\s*\{[^}]*flex:\s*1 1 max-content/);
-  assert.match(css, /\.insp-orders \.btn\s*\{[^}]*white-space:\s*nowrap/);
+  assert.match(inspector, /class="row insp-actions"/);
+  assert.match(inspector, /actions\.prepend\(sell\)/);
+  for (const button of ['mv', 'mvb', 'rt']) assert.match(inspector, new RegExp(`actions\\.append\\(${button}\\)`));
+  assert.match(inspector, /foot\.append\(as\)[\s\S]*foot\.append\(actions\)/);
+  assert.match(css, /\.insp-actions\s*\{[^}]*display:\s*flex[^}]*flex-wrap:\s*wrap/);
+  assert.match(css, /\.again-sec:has\(> :is\(\.again-kit, \.rc-lock\)\)\s*\{[^}]*grid-template-columns:\s*repeat\(2,/);
+});
+
+test('Die Symbolknöpfe für Verschieben und Drehen behalten Tooltip und zugänglichen Namen', () => {
+  assert.match(inspector, /<button[^>]*\binsp-icon-action\b[^>]*title="\$\{esc\(label\)\}"[^>]*aria-label="\$\{esc\(label\)\}"/);
+  assert.match(inspector, /inspectorAction\('zeigwo', T`Verschieben`\)/);
+  assert.match(inspector, /inspectorAction\('gebraucht', T`Drehen`\)/);
+  assert.match(read('inspektor.css'), /\.insp-icon-action > span\s*\{\s*display:\s*none/);
 });
 
 test('Die Coin-Auswahl hat einen eigenen Pfeil und eine zentrierte Zusammenfassung', () => {

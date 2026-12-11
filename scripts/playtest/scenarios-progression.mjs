@@ -27,19 +27,33 @@ export const SCENARIOS_PROGRESSION = [
         g.s.flags.parcels = true;
         g.dayUpdate(true); ui.openShop();
       });
-      await t.page.locator('#build .cats').getByRole('button', { name: /Miner/ }).click();
-      const buy = t.page.locator('#build [data-id="s9"]').getByRole('button', { name: /Bestellen/ });
+      const cats = t.page.locator('#mkwin #build .cats');
+      const miners = cats.locator('[data-cat="asic"]');
+      await miners.click();
+      const buy = t.page.locator('#mkwin #build .items[data-cat="asic"] [data-id="s9"] .place');
       await buy.waitFor();
-      await t.wait(300);
+      await buy.evaluate(el => el.scrollIntoView({ block: 'center' }));
+      await buy.click({ trial: true });
+      t.check(/^Bestellen · /.test(await buy.innerText()), 'Der Swarm S9 ist im Paket-Shop bestellbar');
       const first = await buy.boundingBox();
       const count = () => t.hw(() => window.__hw.game.s.orders.flatMap(o => o.items).filter(i => i.type === 's9').length);
       const before = await count();
+      const x = first.x + first.width / 2, y = first.y + first.height / 2;
       for (let i = 1; i <= 2; i++) {
-        await t.page.mouse.click(first.x + first.width / 2, first.y + first.height / 2);
+        t.check(await buy.evaluate((el, [x, y]) => el.contains(document.elementFromPoint(x, y)), [x, y]),
+          `Der feste Mauspunkt trifft den Bestellknopf vor Klick ${i}`);
+        await t.page.mouse.click(x, y);
         const next = await buy.boundingBox();
         t.check(next && Math.abs(first.x - next.x) <= 2 && Math.abs(first.y - next.y) <= 2, `Position nach Bestellung ${i} weicht höchstens 2 px ab`);
         t.check(await count() === before + i, `Klick ${i} bestellt denselben Miner`);
       }
+      const tabBefore = await miners.boundingBox();
+      await cats.locator('button:not([data-cat="asic"])').first().click();
+      const tabAfter = await miners.boundingBox();
+      t.check(Math.abs(tabBefore.x - tabAfter.x) <= 2 && Math.abs(tabBefore.y - tabAfter.y) <= 2,
+        'Beim Wechsel der Rubrik bleibt der Miner-Reiter an derselben Stelle');
+      await miners.click();
+      t.check(await buy.isVisible(), 'Zurück bei den Minern ist der Swarm S9 noch bestellbar');
     },
   },
   {

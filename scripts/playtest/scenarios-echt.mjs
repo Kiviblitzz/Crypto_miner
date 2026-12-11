@@ -167,24 +167,32 @@ export const SCENARIOS_ECHT = [
         return out;
       });
       // Gewinn/Tag (HUD, Bude) und „+x BTC/Tag“ × Kurs: dieselbe Quelle
-      const e = await t.hw(() => { const { game: g, ui } = window.__hw, pc = g.facObjects('kinder').find((o) => o.type === 'tower'); pc.parts.gpus = ['rhd5870']; g.dayUpdate(true); const cr = Object.entries(g.coinRates()).reduce((x, [k, n]) => x + n * (g.price(k) || 0), 0), rev = g.dailyProfit().rev;
-        // Ungelesen: Dock ↔ Handy/PC (unreadChats) – auch mit offener Entscheidung
-        const s = g.s;
-        if (s.feat) s.feat.phone = s.day || 1;
-        s.messages.forEach(m => { m.read = false; });
-        const old = s.ev.open;
-        s.ev.open = { id: 'kemal', key: 'kemal', day: s.day, until: s.day + 14 };
-        ui.dock();
-        const phone = document.querySelector('#dock [data-name="Handy"]');
-        const dock = Number(phone?.querySelector('.bdg')?.textContent || 0);
-        const unread = window.__hw.world.pcUnread();
-        s.ev.open = old;
-        ui.dock();
-        return { cr, rev, dock, unread, dockFound: !!phone?.checkVisibility({ visibilityProperty: true }) };
+      const e = await t.hw(() => { const { game: g } = window.__hw, pc = g.facObjects('kinder').find((o) => o.type === 'tower'); pc.parts.gpus = ['rhd5870']; g.dayUpdate(true); const cr = Object.entries(g.coinRates()).reduce((x, [k, n]) => x + n * (g.price(k) || 0), 0), rev = g.dailyProfit().rev;
+        return { cr, rev };
       });
       t.check(Math.abs(e.cr - e.rev) <= 0.001 * Math.max(1, e.cr), `Gewinn-Zeile nimmt denselben Ertrag wie „BTC/Tag“ × Kurs (${e.rev.toFixed(4)} = ${e.cr.toFixed(4)} $)`);
-      t.check(e.dockFound && e.unread > 0 && e.dock === e.unread,
-        `Ungelesen: Dock „Handy ${e.dock}“ = Handy/PC ${e.unread} (auch mit offener Entscheidung)`);
+      // Auf der Börsenseite bleiben Nachricht und Entscheidung am PC ungelesen.
+      await t.hw(() => {
+        const { game: g, ui, world } = window.__hw;
+        ui.useProp(world.room.props.find(p => p.label === 'PC-Monitor'));
+        ui.mk.setTab('market');
+        g.s.messages.forEach(m => { m.read = true; });
+        g.pushMsg({ from: 'Mama', text: 'Wann bist du zu Hause?' });
+        g.openEvent({ id: 'kemal', expire: 14 }, 'kemal');
+      });
+      await t.advance(1600);
+      const badge = async selector => {
+        const el = t.page.locator(selector);
+        return await el.isVisible() ? Number(await el.innerText()) : null;
+      };
+      const pcBadge = await badge('#mon3d [data-program="msgs"] .tab-count, #mkwin:not(.hidden) [data-program="msgs"] .tab-count');
+      const unread = await t.hw(() => window.__hw.world.pcUnread());
+      await t.hw(() => { const { ui } = window.__hw; ui.resume(); ui.phone('msgs'); });
+      const dock = await badge('#dock [data-name="Handy"] .bdg');
+      const phone = await badge('#modal [data-t="msgs"] .ph-n');
+      t.check([dock, phone, pcBadge, unread].every(n => n === 2),
+        `Eine Nachricht und eine offene Entscheidung: Dock ${dock}, Handy ${phone}, PC-Reiter ${pcBadge}, Monitor ${unread}`);
+      await t.shot('handy-und-dock'); await t.press('Escape');
       for (const x of r) {
         if (x.miss) { t.note(`${x.id} gibt es heute nicht im Shop – übersprungen`); continue; }
         const rel = Math.abs(x.shop - x.insp) / Math.max(1e-9, x.insp);
