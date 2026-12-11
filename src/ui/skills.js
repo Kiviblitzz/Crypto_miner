@@ -1,19 +1,13 @@
-// Fähigkeiten-Seite (Taste T, J geht auch): EIN Stern-Baum, aufgebaut wie die Upgrade-Bäume von Moon Sweepers und Find the Needle.
-// Start in der Mitte, sechs Äste wachsen sternförmig nach außen (je eine Farbe und Richtung) – kein Zeitstrahl, keine Jahreszahlen.
-// Nebel: sichtbar sind gelernte Knoten und ihre direkten Nachbarn (dunkler Umriss mit Symbol) – wer lernt, deckt auf. Was erst mit neuer Hardware,
-// einem größeren Standort oder später Sinn ergibt (z. B. ASIC-Firmware), bleibt im Nebel, bis der Vorgänger gelernt ist UND es so weit ist.
-// Gelernt wird nur mit Punkten (Paket 18): ein Topf, oben „N Punkte frei“; jeder Knoten hat genau einen Knopf „Freischalten · N Punkte“.
-// Knoten: runde Symbole ohne Textkasten; Hover, Fokus oder erstes Tippen zeigt Name, Können, Ort und Knopf.
-// Robi (USB-Stick → Greifarm → Lötkopf) ist ein Knoten mit Stufen 1/3–3/3. Im Baum stehen nur gebaute Fähigkeiten (TREE, needsOf).
-// Dazu die Handgriffe im Inspektor (Betriebssystem-Installer, BIOS-Profile, Leistungsziel, Firmware, BIOS-Mod, Netzteil-Mod, Wartung, Wasserkühlung, Bitstream, Robi)
-// und die Reparatur-Knöpfe je Defekt (selbst = Mini-Spiel Löten / Fehlersuche / Chip-Kette, Routine, reparieren lassen). Esc: erst Tooltip/Installer zu, dann der Baum, dann Pause.
+// Sternbaum, Detailkarten und die freigeschalteten Handgriffe im Inspektor.
 import { TREE, needsOf, SKILL, SKILL_CAT, PROFILES, OS, REPAIR, PLIMIT, PSUMOD } from '../data/skills.js';
 import { PLACEABLE } from '../data/hardware.js';
 import { FACILITY } from '../data/world.js';
 import { fmtUSD, fmtHash, fmtWatt, fmtDate } from '../sim/game.js';
 import { playMinigame } from './minigame.js';
-import { keyLabel as K, kbd } from '../keys.js';
+import { kbd } from '../keys.js';
 import { T } from '../i18n/index.js';
+import { BAUM_ICONS } from './icons-baum.js';
+import { icon, ICONS } from './icons.js';
 import { uiSkala } from './skala.js';
 
 const h = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; };
@@ -21,28 +15,20 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 const money = (v) => `${Math.round(v).toLocaleString('de-DE')} $`;
 const NS = 'http://www.w3.org/2000/svg';
 const sv = (tag, a = {}) => { const e = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(a)) e.setAttribute(k, v); return e; };
-// Äste: Richtung in Grad (0 = rechts, im Uhrzeigersinn) und Farbe. Software und Reparatur liegen nebeneinander, dazwischen Robi.
-const BRANCH = { sof: { a: -90, c: '#38c8ff' }, tun: { a: -39, c: '#ff8a3d' }, kst: { a: 13, c: '#4fd6c8' }, sch: { a: 64, c: '#8fd16b' }, ges: { a: 116, c: '#c58cff' }, betrieb: { a: 167, c: '#ed99ad' }, rep: { a: 219, c: '#ffb000' } };
+const BRANCH = { sof: -90, tun: -39, kst: 13, sch: 64, ges: 116, betrieb: 167, rep: 219 };
 const sector = 180 / Object.keys(BRANCH).length;
-const CAT_COLOR = Object.fromEntries(Object.entries(BRANCH).map(([k, v]) => [k, v.c]));
+const branchColor = cat => cat ? `var(--cat-${cat})` : 'var(--accent)';
 // Knoten mit Stufen: ein Symbol, unten „1/3“; liegt zwischen zwei Ästen (Winkel a)
 const GROUPS = { robo: { ids: ['robo_usb', 'robo_steck', 'robo_loet'], name: 'Robi', cat: 'rep', a: -120 } };
 const GROUP_OF = Object.fromEntries(Object.entries(GROUPS).flatMap(([g, G]) => G.ids.map((id) => [id, g])));
-const SYM = { start: '⭐', bauen: '🔧', riser: '🔌', cpustart: '🖥️', gpuminer: '🎮', windows: '🪟', linux: '🐧', image: '💾', fpga: '🧩', asic: '⛏️', firmware: '📟', fernwartung: '📡', skript: '📜', takt: '⏱️', biosmod: '🧬', autotuning: '🎛️', luefter: '🌀', asictakt: '⚙️', wasser: '💧', immersion: '🛢️', lastman: '⚡', abwaerme: '♨️', wartung: '🧹', loeten: '🔥', stecken: '🔍', hashboard: '💠', psumod: '🔋', boerse: '💱', limit: '📈', cold: '🧊', robo: '🤖' };
-Object.assign(SYM, { pool: '🎲', vermieten: '☁️', dual: '🔀', heizung: '🏠' }); // Fähigkeiten „Geräte“ (src/ui/geraete.js)
-Object.assign(SYM, { abluft: '🌬️', elektrik: '🛠️', tarif: '🧾', sensoren: '🌡️', hydro: '🚰' });
-Object.assign(SYM, { druckluft: '💨', lueftertausch: '🪛', lastwaechter: '🛡️', kaltgang: '🚪', robo_putzt: '🧽', robo_schalter: '🎚️' });
-Object.assign(SYM, { lager: '📦', vorbestellen: '📅', gebraucht: '♻️', serie: '📋', fpgakit: '🧰' }); // Fähigkeiten „Einkauf“ (src/ui/einkauf.js)
-Object.assign(SYM, { feilschen: '🤝', limitkauf: '📉' });
-Object.assign(SYM, { robo_usb: '💽', robo_steck: '🦾', robo_loet: '🔩' }); // auf der Karte je Stufe
-export const skSymbol = (id) => SYM[id] || '•';
+export function skSymbol(id, size = 30) {
+  const drawing = Object.hasOwn(BAUM_ICONS, id) ? BAUM_ICONS[id] : ICONS.hilfe;
+  const side = Number.isFinite(size) && size > 0 ? size : 30;
+  return `<svg xmlns="${NS}" class="ic" viewBox="0 0 24 24" width="${side}" height="${side}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${drawing}</svg>`;
+}
 const ORDER = { robo_usb: '2015-09-01', robo_steck: '2016-06-01', robo_loet: '2017-03-01', windows: '2010-11-01', wartung: '2010-10-20', loeten: '2010-11-15', stecken: '2011-03-01', gpuminer: '2010-10-25', boerse: '2010-11-01' }; // nur die Reihenfolge am Ast (nicht sichtbar)
-const ICON = {
-  check: '<path d="M5 12.5l4.2 4.2L19 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>',
-  lock: '<rect x="6" y="11" width="12" height="9" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8.5 11V8.5a3.5 3.5 0 0 1 7 0V11" fill="none" stroke="currentColor" stroke-width="2"/>',
-};
 const order = (iso) => { const d = new Date(iso); return d.getUTCFullYear() + d.getUTCMonth() / 12 + (d.getUTCDate() - 1) / 365; };
-const R0 = 100, STEP = 74, NR = 24, RAD = Math.PI / 180;
+const R0 = 100, STEP = 74, NR = 30, RAD = Math.PI / 180;
 
 // ---------- Graph und Layout: Knoten (gebaute Fähigkeiten, Stufen-Gruppen, Start), Eltern = Voraussetzungen; ohne Voraussetzung hängt ein Knoten am Vorgänger seines Astes ----------
 // Abstand vom Start = Tiefe im Ast (kein Zeitstrahl); Winkel nahe den Eltern im eigenen Ast, ohne Überlappung
@@ -59,7 +45,7 @@ function layout() {
   const placed = [N.start], done = new Set(['start']), todo = Object.values(N).filter((n) => n.id !== 'start').sort((a, b) => a.t - b.t);
   while (todo.length) {
     const i = todo.findIndex((n) => n.par.every((p) => done.has(p))); const n = todo.splice(i < 0 ? 0 : i, 1)[0];
-    const B = n.group ? { a: GROUPS[n.id].a, w: 12 } : { a: BRANCH[n.cat].a, w: sector - 4 }, ps = n.par.map((p) => N[p]).filter((p) => p.id !== 'start'), own = ps.filter((p) => p.cat === n.cat || n.group), rel = (a) => ((a - B.a + 540) % 360) - 180;
+    const B = n.group ? { a: GROUPS[n.id].a, w: 12 } : { a: BRANCH[n.cat], w: sector - 4 }, ps = n.par.map((p) => N[p]).filter((p) => p.id !== 'start'), own = ps.filter((p) => p.cat === n.cat || n.group), rel = (a) => ((a - B.a + 540) % 360) - 180;
     let pref = B.a + (own.length ? own : ps).reduce((s, p) => s + rel(p.a), 0) / Math.max(1, (own.length ? own : ps).length); pref = ps.length ? Math.max(B.a - B.w, Math.min(B.a + B.w, pref)) : B.a; // Eltern in anderen Ästen: an den Rand zu ihnen hin
     let r = Math.max(R0, ...n.par.map((p) => (N[p].r || 0) + STEP)), ok = false;
     for (let tries = 0; tries < 30 && !ok; tries++, r += 24) {
@@ -93,31 +79,43 @@ function fog(g, L, v) {
   return { S, known, vis };
 }
 
+const nodeRadius = n => n.id === 'start' ? 36 : NR;
+
+export function skFit(nodes, width, height, frameHeight = height) {
+  const left = Math.min(...nodes.map(n => n.x - nodeRadius(n)));
+  const right = Math.max(...nodes.map(n => n.x + nodeRadius(n)));
+  const top = Math.min(...nodes.map(n => n.y - nodeRadius(n)));
+  const bottom = Math.max(...nodes.map(n => n.y + nodeRadius(n)));
+  // Platz für Ast-Schilder und Stufenzahlen außerhalb der Kreise.
+  const marginY = Math.max(0, Math.min(48, (height - .74 * frameHeight) / 2));
+  const k = Math.min((width - 2 * Math.min(140, width * .12)) / (right - left),
+    (height - 2 * marginY) / (bottom - top));
+  return { k, tx: (width - (left + right) * k) / 2, ty: (height - (top + bottom) * k) / 2 };
+}
+
 export function skillsMenu(ui, sel = undefined) {
   const g = ui.g; g.learned?.('skills');
   const L = (LAYOUT ||= layout());
   const v = (ui.skView ||= { k: 1, tx: null, ty: 0, tip: null, pin: false });
-  v.tip = null; v.pin = false; v.userPin = false; v.just = null; v.reveal = sel ? GROUP_OF[sel] || sel : null; v.seen = null;
-  const body = h(`<div class="skt" style="position:relative"><div class="skt-head"></div><div class="skt-view" tabindex="0"></div><div class="skt-tip hidden" role="dialog" style="flex:none;max-height:45%;overflow:auto"></div><div class="skt-foot">Ziehen zum Verschieben · ${ui.w?.touchMode ? 'Zwei Finger zum Zoomen · Tippen für Details' : 'Mausrad zum Zoomen · Klick für Details'}</div></div>`);
+  v.tip = null; v.pin = false; v.userPin = false; v.navigated = false; v.just = null; v.reveal = sel ? GROUP_OF[sel] || sel : null; v.seen = null;
+  const footText = ui.w?.touchMode ? T`Ziehen zum Verschieben · Zwei Finger zum Zoomen · Tippen für Details` : T`Ziehen zum Verschieben · Mausrad zum Zoomen · Klick für Details`;
+  const body = h(`<div class="skt"><div class="skt-head"><h2>${icon('baum')}${esc(T`Fähigkeiten`)}</h2><div class="skh-pts"></div><button class="modal-x skh-x" title="${esc(T`Schließen (Esc)`)}" aria-label="${esc(T`Schließen (Esc)`)}">${icon('x')}<kbd>Esc</kbd></button></div><div class="skt-view" tabindex="0"></div><div class="skt-tip hidden" role="dialog"></div><div class="skt-foot">${esc(footText)}</div></div>`);
+  body.querySelector('.skh-x').onclick = () => ui.resume();
   ui.openModal(body, 'skt-card', 'skills');
   const view = body.querySelector('.skt-view'), tip = body.querySelector('.skt-tip'), foot = body.querySelector('.skt-foot');
   const svg = sv('svg', { class: 'skt-svg', width: '100%', height: '100%' }), root = sv('g'); svg.append(root); view.prepend(svg);
   const vw = () => view.clientWidth || 900, vh = () => view.clientHeight || 500;
   const clamp = () => { const k = v.k; v.tx = Math.min(vw() / 2 - L.minX * k, Math.max(vw() / 2 - L.maxX * k, v.tx)); v.ty = Math.min(vh() / 2 - L.minY * k, Math.max(vh() / 2 - L.maxY * k, v.ty)); };
-  const apply = (mitKarte = true) => { clamp(); root.setAttribute('transform', `translate(${v.tx.toFixed(1)},${v.ty.toFixed(1)}) scale(${v.k.toFixed(3)})`); if (mitKarte) placeTip(ui); };
-  const zoomAt = (px, py, f) => { const k1 = Math.max(0.35, Math.min(2.2, v.k * f)); v.tx = px - ((px - v.tx) * k1) / v.k; v.ty = py - ((py - v.ty) * k1) / v.k; v.k = k1; apply(); };
+  const apply = (mitKarte = true) => { clamp(); root.setAttribute('transform', `translate(${v.tx.toFixed(1)},${v.ty.toFixed(1)}) scale(${v.k.toFixed(3)})`); skPlaceLanes(ui); if (mitKarte) placeTip(ui); };
+  const zoomAt = (px, py, f) => { v.navigated = true; const k1 = Math.max(Math.min(.35, v.fitK), Math.min(Math.max(2.2, v.fitK), v.k * f)); v.tx = px - ((px - v.tx) * k1) / v.k; v.ty = py - ((py - v.ty) * k1) / v.k; v.k = k1; apply(); };
   ui.skTree = { body, root, view, tip, foot, apply, L };
   renderHead(ui); drawTree(ui);
-  // Beim Öffnen: auf den gezeigten, sonst einen lernbaren, sonst den zuletzt gelernten Knoten zentrieren
-  const F = v.fog, known = g.s.sk?.known || {};
-  const last = Object.keys(known).filter((id) => L.N[GROUP_OF[id] || id]).sort((a, b) => known[b] - known[a])[0], lastN = last ? GROUP_OF[last] || last : 'start';
-  const open = Object.values(L.N).filter((n) => F.S[n.id].st === 'open' && F.vis.has(n.id)).sort((a, b) => Math.hypot(a.x - L.N[lastN].x, a.y - L.N[lastN].y) - Math.hypot(b.x - L.N[lastN].x, b.y - L.N[lastN].y))[0];
-  const tgt = L.N[v.reveal] || (last && g.s.day - known[last] <= 3 ? L.N[lastN] : open || L.N[lastN]);
-  const ext = Math.max(...[...F.vis].map((id) => L.N[id].r)) + 90; v.k = Math.max(vw() < 600 ? 0.62 : 0.74, Math.min(1.05, Math.min(vw(), vh()) / (2 * ext))); // aufgedeckten Teil zeigen, Symbole lesbar
-  v.k *= 1 + 0.2 * Math.max(0, Math.min(1, (window.innerHeight - 768) / (1440 - 768)));
-  let cx = tgt.x, cy = tgt.y; // passt der aufgedeckte Teil (Knoten, Äste, Namen) ganz hinein, kommt er in die Mitte – sonst der Zielknoten
-  try { const bb = root.getBBox(); if (bb.width * v.k <= vw() - 32) cx = bb.x + bb.width / 2; if (bb.height * v.k <= vh() - 48) cy = bb.y + bb.height / 2; } catch (e) { /* ohne Maße: Zielknoten */ }
-  v.tx = vw() / 2 - cx * v.k; v.ty = vh() / 2 - cy * v.k; apply();
+  const fit = () => {
+    Object.assign(v, skFit([...v.fog.vis].map(id => L.N[id]), vw(), vh(), body.clientHeight));
+    v.fitK = v.k;
+    apply();
+  };
+  fit();
   if (L.N[v.reveal]) showTip(ui, v.reveal, true);
   // Ziehen, Pinch, Rad, Tippen (Maus, Touch, Stift); Hover zeigt den Tooltip nur mit der Maus
   const pts = new Map(); let moved = 0, pinch = null;
@@ -128,96 +126,195 @@ export function skillsMenu(ui, sel = undefined) {
   view.addEventListener('pointerdown', (e) => { view.setPointerCapture?.(e.pointerId); pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); moved = 0; if (pts.size === 2) { const [a, b] = [...pts.values()]; pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), k: v.k }; } });
   view.addEventListener('pointermove', (e) => {
     const p = pts.get(e.pointerId); if (!p) return; const dx = e.clientX - p.x, dy = e.clientY - p.y; p.x = e.clientX; p.y = e.clientY; moved += Math.abs(dx) + Math.abs(dy);
-    if (pts.size === 1) { v.tx += dx / uiSkala(); v.ty += dy / uiSkala(); apply(); }
+    if (pts.size === 1) { v.navigated = true; v.tx += dx / uiSkala(); v.ty += dy / uiSkala(); apply(); }
     else if (pts.size === 2 && pinch) { const [a, b] = [...pts.values()], d = Math.hypot(a.x - b.x, a.y - b.y); zoomAmZeiger((a.x + b.x) / 2, (a.y + b.y) / 2, (pinch.k * (d / pinch.d)) / v.k); }
   });
   const up = (e) => {
     if (!pts.has(e.pointerId)) return; const wasTap = pts.size === 1 && moved < 8; pts.delete(e.pointerId); if (pts.size < 2) pinch = null; if (!wasTap) return;
-    const el = document.elementFromPoint(e.clientX, e.clientY)?.closest?.('[data-sk]'); if (el) { v.just = null; showTip(ui, el.dataset.sk, true); v.userPin = true; ui.audio?.click?.(); } else hideTip(ui, true); // erneut antippen: Stufen-Knoten zeigt die nächste Stufe
+    const el = document.elementFromPoint(e.clientX, e.clientY)?.closest?.('[data-sk]'); if (el) { v.just = null; showTip(ui, el.dataset.sk, true); v.userPin = true; ui.audio?.click?.(); } else hideTip(ui); // erneut antippen: Stufen-Knoten zeigt die nächste Stufe
   };
   view.addEventListener('pointerup', up); view.addEventListener('pointercancel', (e) => { pts.delete(e.pointerId); pinch = null; });
   view.addEventListener('wheel', (e) => { e.preventDefault(); zoomAmZeiger(e.clientX, e.clientY, e.deltaY < 0 ? 1.12 : 1 / 1.12); }, { passive: false });
-  view.addEventListener('keydown', (e) => { const st = { ArrowLeft: [60, 0], ArrowRight: [-60, 0], ArrowUp: [0, 60], ArrowDown: [0, -60] }[e.key]; if (st) { v.tx += st[0]; v.ty += st[1]; apply(); e.preventDefault(); } if (e.key === '+' || e.key === '-') zoomAt(vw() / 2, vh() / 2, e.key === '+' ? 1.15 : 1 / 1.15); const n = e.target.closest?.('[data-sk]'); if (n && (e.key === 'Enter' || e.key === ' ')) { v.just = null; v.userPin = true; showTip(ui, n.dataset.sk, true); e.preventDefault(); } });
-  tip.addEventListener('pointerenter', () => clearTimeout(v.hideT)); tip.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') hideTip(ui); });
-  const resize = new ResizeObserver(() => { if (!body.isConnected) resize.disconnect(); else apply(); });
+  view.addEventListener('keydown', (e) => { const st = { ArrowLeft: [60, 0], ArrowRight: [-60, 0], ArrowUp: [0, 60], ArrowDown: [0, -60] }[e.key]; if (st) { v.navigated = true; v.tx += st[0]; v.ty += st[1]; apply(); e.preventDefault(); } if (e.key === '+' || e.key === '-') zoomAt(vw() / 2, vh() / 2, e.key === '+' ? 1.15 : 1 / 1.15); const n = e.target.closest?.('[data-sk]'); if (n && (e.key === 'Enter' || e.key === ' ')) { v.just = null; v.userPin = true; showTip(ui, n.dataset.sk, true); (tip.querySelector('.tp-act button:not(:disabled)') || tip.querySelector('.tp-x'))?.focus({ preventScroll: true }); e.preventDefault(); } });
+  body.addEventListener('pointerdown', e => {
+    if (!view.contains(e.target) && !tip.contains(e.target)) hideTip(ui);
+  });
+  const resize = new ResizeObserver(() => {
+    if (!body.isConnected || ui.modalKind !== 'skills' || ui.skTree?.body !== body) resize.disconnect();
+    else if (!v.tip && v.k === v.fitK && !v.navigated) fit();
+    else apply();
+  });
   resize.observe(body);
 }
 // Tooltip: Esc schließt zuerst ihn (main.js über ui.escLocal)
 // Esc schließt zuerst nur eine selbst angeklickte Detailkarte. Hover-Tooltip (die Maus liegt zufällig auf einem Knoten) und die beim Öffnen
 // gezeigte Karte sind keine eigene Ebene: dann schließt Esc den Baum (im echten Chrome gefunden, 07.12.: Baum blieb nach Esc offen).
-export function skCloseDetail(ui) { if (ui.modalKind !== 'skills' || !ui.skTree) return false; if (ui.skView?.tip && ui.skView.userPin) { hideTip(ui, true); return true; } return false; }
-export function skRefresh(ui) { if (ui.modalKind !== 'skills' || !ui.skTree) return; renderHead(ui); drawTree(ui); if (ui.skView.tip) showTip(ui, ui.skView.tip, ui.skView.pin); }
+export function skCloseDetail(ui) { if (ui.modalKind !== 'skills' || !ui.skTree) return false; if (ui.skView?.tip && ui.skView.userPin) { hideTip(ui); return true; } return false; }
+export function skRefresh(ui) {
+  if (ui.modalKind !== 'skills' || !ui.skTree) return;
+  const { tip } = ui.skTree, focus = tip.contains(document.activeElement);
+  renderHead(ui);
+  drawTree(ui);
+  if (ui.skView.tip) {
+    showTip(ui, ui.skView.tip, ui.skView.pin);
+    if (focus) (tip.querySelector('.tp-act button:not(:disabled)') || tip.querySelector('.tp-x'))?.focus({ preventScroll: true });
+  }
+}
 
-// Leiste oben (schmal): freie Punkte mit Balken bis zum nächsten, Geld
 function renderHead(ui) {
-  const g = ui.g, s = g.s, el = ui.skTree.body.querySelector('.skt-head'), e = g.epProgress(), free = g.fpFree();
-  el.innerHTML = `<h2>Fähigkeiten</h2><div class="skh-pts ${free ? 'has' : ''}" title="${esc(`${e.cur.toLocaleString('de-DE')} / ${e.need.toLocaleString('de-DE')} Erfahrung bis zum nächsten Punkt – Erfahrung gibt es fürs Selbermachen: bauen, einrichten, reparieren, verkaufen`)}"><b>★ ${free} ${free === 1 ? 'Punkt' : 'Punkte'} frei</b><span class="skh-bar"><i style="width:${e.pc}%"></i></span><em>nächster Punkt</em></div><div class="skh-cash">${fmtUSD(s.cash)}</div><button class="modal-x skh-x" title="Schließen (${esc(K('skills'))} oder Esc)">✕</button>`;
-  el.querySelector('.skh-x').onclick = () => ui.resume();
+  const g = ui.g, e = g.epProgress(), free = g.fpFree(), pts = ui.skTree.body.querySelector('.skh-pts');
+  pts.classList.toggle('has', free > 0);
+  pts.title = T`${e.cur.toLocaleString('de-DE')} / ${e.need.toLocaleString('de-DE')} Erfahrung bis zum nächsten Punkt – Erfahrung gibt es fürs Selbermachen: bauen, einrichten, reparieren, verkaufen`;
+  pts.innerHTML = `${icon('punkt', 16)}<b>${esc(free === 1 ? T`1 Punkt frei` : T`${free} Punkte frei`)}</b><span class="skh-bar"><i style="width:${e.pc}%"></i></span><em>${esc(T`nächster Punkt`)}</em>`;
+}
+
+export function skPlaceLanes(ui) {
+  const { view, lanes } = ui.skTree, { k, tx, ty } = ui.skView;
+  const width = view.clientWidth, height = view.clientHeight;
+  for (const { el, x, y, dx, dy, w, h } of lanes) {
+    const left = Math.max(0, Math.min(width - w, tx + x * k + (dx - 1) * w / 2));
+    const top = Math.max(0, Math.min(height - h, ty + y * k + (dy - 1) * h / 2));
+    el.style.left = `${left}px`;
+    el.style.top = `${top}px`;
+  }
 }
 
 function drawTree(ui) {
   const g = ui.g, { root, L } = ui.skTree, v = ui.skView, { N } = L, F = fog(g, L, v);
-  const seen = v.seen || { known: new Set(F.known), vis: new Set(F.vis) }, newK = [...F.known].filter((id) => !seen.known.has(id)), newV = [...F.vis].filter((id) => !seen.vis.has(id));
-  v.seen = { known: new Set(F.known), vis: new Set(F.vis) }; v.fog = F;
-  root.innerHTML = '';
-  const defs = sv('defs'); defs.innerHTML = '<filter id="skglow" filterUnits="userSpaceOnUse" x="-3000" y="-3000" width="6000" height="6000"><feGaussianBlur stdDeviation="3.2" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter><radialGradient id="skstart"><stop offset="0" stop-color="#ffe9a8"/><stop offset="1" stop-color="#b87a12"/></radialGradient>'; root.append(defs);
-  // Äste als schwache Sektoren, so weit wie aufgedeckt, mit Namen an der Spitze
-  const vr = {}; for (const cat of Object.keys(BRANCH)) vr[cat] = Math.max(R0 - 10, ...Object.values(N).filter((n) => n.cat === cat && !n.group && F.vis.has(n.id)).map((n) => n.r)) + 46;
-  for (const [cat, B] of Object.entries(BRANCH)) { const r = vr[cat] + 40, a0 = (B.a - sector) * RAD, a1 = (B.a + sector) * RAD; root.append(sv('path', { d: `M0,0 L${Math.cos(a0) * r},${Math.sin(a0) * r} A${r},${r} 0 0 1 ${Math.cos(a1) * r},${Math.sin(a1) * r} Z`, fill: B.c, 'fill-opacity': 0.035, class: 'skt-sec' })); }
-  for (const [cat, B] of Object.entries(BRANCH)) { const r = vr[cat] + 18, cx = Math.cos(B.a * RAD), t = sv('text', { x: cx * r, y: Math.sin(B.a * RAD) * r + 4, class: 'skt-lane', fill: B.c, 'text-anchor': cx > 0.3 ? 'start' : cx < -0.3 ? 'end' : 'middle' }); t.textContent = SKILL_CAT[cat].name; root.append(t); }
-  // Linien: leuchten in der Astfarbe, wenn der Weg frei ist (gelernt → gelernt/lernbar), sonst gedimmt und gestrichelt
-  const eg = sv('g', { class: 'skt-edges' }); root.append(eg);
-  for (const n of Object.values(N)) for (const p of n.par) {
-    if (!F.vis.has(n.id) || !F.vis.has(p)) continue; const a = N[p], st = F.S[n.id].st, free = F.known.has(p) && (F.known.has(n.id) || st === 'open'), col = CAT_COLOR[n.cat] || '#ffd25c';
-    const e = sv('line', { x1: a.x, y1: a.y, x2: n.x, y2: n.y, class: `skt-e ${free ? (F.known.has(n.id) ? 'on' : 'free') : 'lock'}`, stroke: free ? col : '#3a414e' });
-    if (newK.includes(n.id) || (newV.includes(n.id) && F.known.has(p))) { e.classList.add('draw'); e.setAttribute('pathLength', 1); } // Linie zeichnet sich zum neuen Nachbarn
-    eg.append(e);
+  const prev = v.seen;
+  const nodes = [...F.vis].map(id => N[id]);
+  const learned = nodes.filter(n => prev && F.S[n.id].n > prev.S[n.id].n).map(n => n.id);
+  const added = nodes.filter(n => prev && !prev.vis.has(n.id)).map(n => n.id);
+  v.fog = F;
+  if (prev && !learned.length && !added.length && F.vis.size === prev.vis.size &&
+      nodes.every(n => F.S[n.id].st === prev.S[n.id].st)) return;
+  v.seen = F;
+  const { view } = ui.skTree;
+  const focused = document.activeElement?.closest?.('[data-sk]')?.dataset.sk;
+  root.replaceChildren();
+  view.querySelectorAll('.skt-lane').forEach(el => el.remove());
+  ui.skTree.lanes = [];
+  for (const [cat, angle] of Object.entries(BRANCH)) {
+    const radius = Math.max(R0, ...nodes.filter(n => n.cat === cat && !n.group).map(n => n.r)) + NR + 24;
+    const a = angle * RAD, a0 = (angle - sector) * RAD, a1 = (angle + sector) * RAD;
+    const color = branchColor(cat);
+    root.append(sv('path', { class: 'skt-sec', style: `fill:${color}`,
+      d: `M0 0 L${Math.cos(a0) * radius} ${Math.sin(a0) * radius} A${radius} ${radius} 0 0 1 ${Math.cos(a1) * radius} ${Math.sin(a1) * radius} Z` }));
+    const el = h(`<span class="skt-lane eyebrow" style="--c:${color}">${esc(SKILL_CAT[cat].name)}</span>`);
+    view.append(el);
+    const dx = Math.cos(a), dy = Math.sin(a);
+    ui.skTree.lanes.push({ el, x: dx * radius, y: dy * radius, dx, dy });
   }
-  // Knoten: großes Symbol, Farbe/Rahmen nach Zustand; Stufen unten „1/3“
-  for (const n of Object.values(N)) {
-    if (!F.vis.has(n.id)) continue;
-    const S = F.S[n.id], st = n.id === 'start' ? 'start' : S.st, col = CAT_COLOR[n.cat] || '#ffd25c', R = n.id === 'start' ? 30 : NR;
-    const grp = sv('g', { class: `skn st-${st}${S.part ? ' part' : ''}${v.tip === n.id ? ' sel' : ''}`, 'data-sk': n.id, transform: `translate(${n.x.toFixed(1)},${n.y.toFixed(1)})`, tabindex: 0, role: 'button', 'aria-label': n.id === 'start' ? 'Start' : n.group ? `${GROUPS[n.id].name} ${S.n}/${S.of}` : SKILL[n.id]?.name || n.id });
-    const inner = sv('g', { class: 'skn-in' }); grp.append(inner);
-    if (st === 'open') inner.append(sv('circle', { r: R + 6, fill: 'none', stroke: col, 'stroke-width': 2, class: 'skn-pulse' }));
-    inner.append(sv('circle', { r: R, class: 'skn-c', fill: n.id === 'start' ? 'url(#skstart)' : st === 'known' ? col : '#121722', 'fill-opacity': st === 'known' ? 0.3 : 1, stroke: st === 'known' || st === 'open' ? col : '#353c49', 'stroke-width': st === 'open' ? 2.6 : 2 }));
-    const t = sv('text', { class: 'skn-sym', 'text-anchor': 'middle', 'dominant-baseline': 'central', y: 1, 'font-size': n.id === 'start' ? 26 : 22 }); t.textContent = skSymbol(n.id); inner.append(t);
-    if (n.group) { const tt = sv('text', { class: 'skn-stage', 'text-anchor': 'middle', y: R + 15 }); tt.textContent = `${S.n}/${S.of}`; inner.append(tt); }
-    if (n.id === 'start') { const tt = sv('text', { class: 'skn-stage', 'text-anchor': 'middle', y: R + 16 }); tt.textContent = 'Start'; inner.append(tt); }
-    if (newK.includes(n.id)) { grp.classList.add('pop'); grp.append(sv('circle', { r: R, fill: 'none', stroke: col, 'stroke-width': 3, class: 'skn-burst' })); }
-    else if (newV.includes(n.id)) grp.classList.add('reveal');
-    grp.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse' && !v.pin) { clearTimeout(v.hideT); v.showT = setTimeout(() => showTip(ui, n.id, false), 110); } });
-    grp.addEventListener('pointerleave', (e) => { clearTimeout(v.showT); if (e.pointerType === 'mouse') hideTip(ui); });
-    grp.addEventListener('focus', () => { if (!v.pin) showTip(ui, n.id, false); });
+  const measureLanes = () => {
+    for (const lane of ui.skTree.lanes) {
+      lane.w = lane.el.offsetWidth;
+      lane.h = lane.el.offsetHeight;
+    }
+  };
+  measureLanes();
+  document.fonts.ready.then(() => {
+    if (ui.modalKind === 'skills' && view.isConnected && ui.skTree?.view === view) { measureLanes(); skPlaceLanes(ui); }
+  });
+  const edges = sv('g', { class: 'skt-edges' });
+  root.append(edges);
+  for (const n of nodes) for (const p of n.par) {
+    if (!F.vis.has(p)) continue;
+    const state = F.known.has(n.id) ? 'on' : F.S[n.id].st === 'open' ? 'free' : 'lock';
+    const line = sv('line', { class: `skt-e ${state}`, x1: N[p].x, y1: N[p].y, x2: n.x, y2: n.y, style: `--c:${branchColor(n.cat)}` });
+    if (learned.includes(n.id)) {
+      const track = line.cloneNode(false);
+      track.setAttribute('class', 'skt-e');
+      edges.append(track);
+      line.classList.add('draw');
+      line.setAttribute('pathLength', 1);
+    }
+    edges.append(line);
+  }
+  for (const n of nodes) {
+    const S = F.S[n.id], st = n.id === 'start' ? 'start' : S.st, r = nodeRadius(n);
+    const label = n.id === 'start' ? T`Start` : n.group ? `${GROUPS[n.id].name} ${S.n}/${S.of}` : SKILL[n.id].name;
+    const grp = sv('g', { class: `skn st-${st}${S.part ? ' part' : ''}${v.tip === n.id ? ' sel' : ''}`, 'data-sk': n.id,
+      style: `--c:${branchColor(n.cat)}`, transform: `translate(${n.x},${n.y})`, tabindex: 0, role: 'button', 'aria-label': label });
+    const inner = sv('g', { class: 'skn-in' });
+    grp.append(inner);
+    if (!prev && st === 'open' && g.fpFree() > 0) inner.append(sv('circle', { r: r + 5, class: 'skn-pulse' }));
+    inner.append(sv('circle', { r, class: 'skn-c' }));
+    const sym = sv('g', { transform: 'translate(-15,-15)', class: 'skn-sym' });
+    sym.innerHTML = skSymbol(n.id);
+    const desc = sv('desc');
+    desc.textContent = label;
+    sym.prepend(desc);
+    inner.append(sym);
+    if (n.group || n.id === 'start') {
+      const stage = sv('text', { class: 'skn-stage', 'text-anchor': 'middle', y: r + 16 });
+      stage.textContent = n.group ? `${S.n}/${S.of}` : label;
+      inner.append(stage);
+    }
+    if (S.n > 0) {
+      const badge = sv('g', { class: 'skn-ok', transform: 'translate(21,21)' });
+      badge.append(sv('circle', { r: 9 }));
+      const check = sv('g', { transform: 'translate(-6,-6)' });
+      check.innerHTML = icon('ok', 12);
+      badge.append(check);
+      inner.append(badge);
+    }
+    grp.append(sv('circle', { r: r + 5, class: 'skn-focus' }));
+    if (learned.includes(n.id)) {
+      grp.classList.add('pop');
+      grp.append(sv('circle', { r, class: 'skn-burst' }));
+    } else if (added.includes(n.id)) grp.classList.add('reveal');
+    grp.addEventListener('pointerenter', e => {
+      if (e.pointerType === 'mouse' && !v.pin) {
+        clearTimeout(v.showT);
+        v.showT = setTimeout(() => { if (grp.isConnected && ui.modalKind === 'skills') showTip(ui, n.id); }, 250);
+      }
+    });
+    grp.addEventListener('pointerleave', () => clearTimeout(v.showT));
+    grp.addEventListener('focus', () => { if (!v.pin) showTip(ui, n.id); });
     root.append(grp);
   }
-  if (newK.length) ui.audio?.fanfare?.(); else if (newV.length) ui.audio?.install?.();
-  setTimeout(() => root.querySelectorAll('.draw, .pop, .reveal').forEach((x) => { x.classList.remove('draw', 'pop', 'reveal'); x.removeAttribute('pathLength'); }), 1600);
+  if (Number.isFinite(v.tx)) skPlaceLanes(ui);
+  if (focused) root.querySelector(`[data-sk="${focused}"]`)?.focus({ preventScroll: true });
+  if (learned.length) ui.audio?.fanfare?.(); else if (added.length) ui.audio?.install?.();
+  const animated = root.querySelectorAll('.draw, .pop, .reveal, .skn-burst');
+  if (animated.length) setTimeout(() => animated.forEach(el => {
+    if (el.classList.contains('skn-burst')) el.remove();
+    else { el.classList.remove('draw', 'pop', 'reveal'); el.removeAttribute('pathLength'); }
+  }), 400);
 }
 
 // Tooltip: Name, Können, Ort und Knopf
 function showTip(ui, id, pin = false) {
   const g = ui.g, v = ui.skView, tree = ui.skTree, n = tree?.L.N[id]; if (!n) return;
   const el = tree.tip, neu = v.tip !== id, fixiert = pin && (neu || !v.pin);
-  clearTimeout(v.hideT); clearTimeout(v.showT); v.pin = pin || (v.pin && !neu); v.tip = id;
+  clearTimeout(v.showT); v.pin = pin || (v.pin && !neu); v.tip = id;
   for (const x of tree.root.querySelectorAll('.skn')) x.classList.toggle('sel', x.dataset.sk === id);
-  if (id === 'start') { el.innerHTML = `<div class="tp-h"><span class="tp-sym">⭐</span><b>Start</b></div><p>Was du lernst, deckt den Baum auf.</p><p>${esc(T`Wo: ${T`Einzimmerwohnung → Dein erster PC`}`)}</p>`; el.classList.remove('hidden'); placeTip(ui, fixiert); return; }
+  if (id === 'start') { el.innerHTML = `<div class="tp-h"><span class="tp-sym">${skSymbol(id)}</span><b>${esc(T`Start`)}</b></div><p>${esc(T`Was du lernst, deckt den Baum auf.`)}</p><p>${esc(T`Wo: ${T`Einzimmerwohnung → Dein erster PC`}`)}</p>`; el.classList.remove('hidden'); placeTip(ui, fixiert); return; }
   const S = v.fog?.S[id] || nodeState(g, n), G = n.group ? GROUPS[id] : null, jl = G && v.just?.node === id && g.knows(v.just.sk) ? v.just.sk : null; // Stufe gerade gekauft: erst „Gelernt“, die nächste erst nach erneutem Antippen (kein Doppelklick-Kauf)
-  const k = SKILL[jl || S.cur], col = CAT_COLOR[n.cat];
+  const k = SKILL[jl || S.cur], col = branchColor(n.cat);
   const name = G ? `${G.name} · Stufe ${jl ? G.ids.indexOf(jl) + 1 : S.st === 'known' && !S.part ? S.of : Math.min(S.n + 1, S.of)}/${S.of}` : k.name;
-  el.innerHTML = `<div class="tp-h" style="--c:${col}"><span class="tp-sym">${skSymbol(k.id)}</span><b>${esc(name)}</b><button class="tp-x" title="Schließen (Esc)">✕</button></div><p>${esc(k.can)}</p><p>${esc(T`Wo: ${k.wo ?? k.use}`)}</p><div class="tp-act"></div>`;
-  el.querySelector('.tp-x').onclick = () => hideTip(ui, true);
+  el.innerHTML = `<div class="tp-h" style="--c:${col}"><span class="tp-sym">${skSymbol(k.id)}</span><b>${esc(name)}</b><button class="tp-x" title="${esc(T`Schließen (Esc)`)}" aria-label="${esc(T`Schließen (Esc)`)}">${icon('x', 16)}</button></div><p>${esc(k.can)}</p><p>${esc(T`Wo: ${k.wo ?? k.use}`)}</p><div class="tp-act"></div>`;
+  el.querySelector('.tp-x').onclick = () => hideTip(ui);
   const act = el.querySelector('.tp-act');
-  if (jl || (S.st === 'known' && !S.part)) { act.append(h('<span class="tp-done">✓ Gelernt</span>')); if (k.where && whereOk(ui, k)) { const b = h('<button class="btn small tp-where">Zeig mir wo</button>'); b.onclick = () => showWhere(ui, k); act.append(b); const wait = 500 - (performance.now() - (v.just?.at || 0)); if (wait > 0) { b.disabled = true; setTimeout(() => { b.disabled = false; }, wait); } } } // gerade gekauft: der zweite Klick eines Doppelklicks trifft hier nichts
-  else if (S.st === 'auto') act.append(h('<span class="tp-done dim">Kommt von selbst, sobald du es brauchst</span>'));
+  if (jl || (S.st === 'known' && !S.part)) {
+    act.append(h(`<span class="tp-done">${icon('ok', 16)}${esc(T`Gelernt`)}</span>`));
+    if (k.where && whereOk(ui, k)) {
+      const b = h(`<button class="btn small tp-where">${esc(T`Zeig mir wo`)}</button>`); b.onclick = () => showWhere(ui, k); act.append(b);
+      // Ein Doppelklick auf Freischalten soll nicht sofort zum Gerät springen.
+      const wait = v.just ? 500 - (performance.now() - v.just.at) : 0;
+      if (wait > 0) { b.disabled = true; setTimeout(() => { b.disabled = false; }, wait); }
+    }
+  }
+  else if (S.st === 'auto') act.append(h(`<span class="tp-done dim">${esc(T`Kommt von selbst, sobald du es brauchst`)}</span>`));
   else {
     const w = g.skillWays(S.cur)[0], st0 = g.skillState(S.cur), need = st0.st === 'soon' && /^braucht /.test(st0.why || '') ? st0.why.slice(8) : '';
-    if (need) {
-      act.append(h(`<small class="tp-why">Erst „${esc(need)}“ lernen.</small>`));
+    if (!w?.ok) {
+      const why = need ? T`Erst „${need}“ lernen.` : st0.st === 'open' ? w?.why : lockWhy(g, S.cur);
+      act.append(h(`<small class="tp-why">${esc(why || T`Noch nicht möglich`)}</small>`));
       el.classList.remove('hidden'); placeTip(ui, fixiert); return;
     }
-    const b = h(`<button class="btn primary tp-buy" ${w?.ok ? '' : 'disabled'}>${esc(w?.label || 'Freischalten')}</button>`); act.append(b);
-    const why = w && !w.ok ? (st0.st === 'open' ? w.why : lockWhy(g, S.cur)) : ''; if (why) act.append(h(`<small class="tp-why">${esc(why)}</small>`)); // gesperrt: immer mit Grund
+    const b = h(`<button class="btn primary tp-buy">${esc(w.n === 1 ? T`Freischalten · 1 Punkt` : T`Freischalten · ${w.n} Punkte`)}</button>`);
+    act.append(b);
     b.onclick = (e) => { e.stopPropagation(); const sk = S.cur, r = g.startLearn(sk); if (r) { ui.toast(esc(r), 'bad', 3000); return; } v.just = { node: G ? id : null, sk, at: performance.now() }; ui.toast(`<b>Gelernt:</b> ${esc(k.name)}`, 'good', 3000); skRefresh(ui); ui.dock?.(); };
   }
   el.classList.remove('hidden'); placeTip(ui, fixiert);
@@ -229,16 +326,20 @@ function lockWhy(g, id) {
   if (miss.length && !/^braucht /.test(st.why || '')) out.push(`braucht ${miss.join(' und ')}`);
   return out.filter(Boolean).join(' · ') || 'Noch nicht möglich';
 }
-function hideTip(ui, now = false) {
-  const v = ui.skView, T = ui.skTree; if (!T || !v) return; clearTimeout(v.hideT);
-  const go = () => { if (ui.skTree !== T) return; v.tip = null; v.pin = false; v.userPin = false; v.just = null; T.tip.classList.add('hidden'); T.root.querySelectorAll('.skn.sel').forEach((x) => x.classList.remove('sel')); };
-  if (now) go(); else if (!v.pin) v.hideT = setTimeout(go, 260);
+function hideTip(ui) {
+  const v = ui.skView, tree = ui.skTree;
+  if (!tree || !v) return;
+  clearTimeout(v.showT);
+  v.tip = null; v.pin = false; v.userPin = false; v.just = null;
+  if (tree.tip.contains(document.activeElement)) tree.view.focus({ preventScroll: true });
+  tree.tip.classList.add('hidden');
+  tree.root.querySelectorAll('.skn.sel').forEach(x => x.classList.remove('sel'));
 }
 // Karte zuerst an die nächste freie Seite setzen. Bei wenig Platz bekommt sie eine eigene Zeile.
 function placeTip(ui, fixiert = false) {
   const v = ui.skView, T = ui.skTree; if (!v?.tip || !T || T.tip.classList.contains('hidden')) return;
   const { body, view, foot, tip: el, L: { N } } = T, n = N[v.tip];
-  const fuss = foot.offsetHeight ? foot.offsetHeight + 8 : 0;
+  const fuss = foot.offsetHeight;
   const W = view.clientWidth, H = body.clientHeight - view.offsetTop - fuss;
   const w = el.offsetWidth, h = el.offsetHeight, pad = 8;
   const nahe = [n.id, ...n.par, ...n.kids].filter((id) => v.fog.vis.has(id)).map((id) => N[id]);
@@ -259,6 +360,7 @@ function placeTip(ui, fixiert = false) {
   });
   const frei = (box, a, b) => box.r <= a || box.l >= a + w || box.b <= b || box.t >= b + h;
   const alle = [...v.fog.vis].map((id) => rect(N[id]));
+  const schilder = T.lanes.map(({ el, w, h }) => ({ l: el.offsetLeft, t: el.offsetTop, r: el.offsetLeft + w, b: el.offsetTop + h }));
   const nachbarn = nahe.map(rect);
   const at = (z, end) => Math.round(Math.max(pad, Math.min(end - pad, z)));
   const xs = new Set([x - w / 2, pad, W - w - pad, ...nachbarn.flatMap((b) => [b.l - w - pad, b.r + pad])].map((a) => at(a, W - w)));
@@ -268,7 +370,8 @@ function placeTip(ui, fixiert = false) {
     for (const a of xs) for (const b of ys) {
       if (!alle.every((box) => frei(box, a, b))) continue;
       const abstand = Math.hypot(Math.max(a - x, x - a - w, 0), Math.max(b - y, y - b - h, 0));
-      if (!platz || abstand < platz.abstand) platz = { a, b, abstand };
+      const verdeckt = schilder.filter(box => !frei(box, a, b)).length;
+      if (!platz || verdeckt < platz.verdeckt || (verdeckt === platz.verdeckt && abstand < platz.abstand)) platz = { a, b, abstand, verdeckt };
     }
   }
   if (platz) {
@@ -306,13 +409,17 @@ function showWhere(ui, k) {
 // Betriebssystem-Installer: ersetzt den Inspektor-Inhalt, bis er fertig ist (Esc bricht nur den Installer ab)
 export function osWizard(ui, o, c) {
   const g = ui.g, w = ui.osWiz, lic = g.osPrice('win'), lin = g.knows('linux');
-  const box = h(`<div class="oswiz"><div class="os-scr"><div class="os-bar"><span>Setup</span><span>${esc(o.type === 'tower' ? 'Mining-PC' : PLACEABLE[o.type].name)}</span></div><div class="os-in"></div></div><div class="os-foot"><span>Esc bricht nur den Installer ab</span><button class="btn small os-ab">Abbrechen</button></div></div>`);
+  const box = h(`<div class="oswiz"><div class="os-scr"><div class="os-bar"><span>Setup</span><span>${esc(o.type === 'tower' ? 'Mining-PC' : PLACEABLE[o.type].name)}</span></div><div class="os-in"></div></div><div class="os-foot"><span><kbd>Esc</kbd> ${esc(T`bricht nur den Installer ab`)}</span><button class="btn small os-ab">Abbrechen</button></div></div>`);
   const inn = box.querySelector('.os-in'); box.querySelector('.os-ab').onclick = () => osAbort(ui);
   if (w.step === 0) {
     inn.innerHTML = `<div class="os-t">Willkommen beim Setup</div><div class="os-kv"><span>Sprache</span><b>Deutsch</b><span>Festplatte</span><b>${o.parts?.gpus?.length ? '120' : '80'} GB · leer</b><span>Arbeitsspeicher</span><b>4 GB</b></div><button class="btn primary os-go">Weiter ›</button>`;
     inn.querySelector('.os-go').onclick = () => { w.step = 1; ui.audio?.click?.(); ui.inspect(o.uid); };
   } else if (w.step === 1) {
-    inn.innerHTML = `<div class="os-t">Welches System?</div><button class="os-pick" data-k="win"><b>Windows 7</b><small>Lizenz ${money(lic)} · läuft sofort</small></button><button class="os-pick ${lin ? '' : 'no'}" data-k="linux" ${lin ? '' : 'disabled'}><b>Linux (Mining-Distribution)</b><small>${lin ? 'gratis · schlank, läuft stabil' : `Erst lernen: „Linux-Mining-System“ (${esc(K('skills'))})`}</small></button>${g.canAfford(lic) ? '' : `<div class="os-warn">Für die Lizenz fehlen ${money(lic - g.s.cash)}.</div>`}`;
+    const win = g.canAfford(lic)
+      ? `<button class="os-pick" data-k="win"><b>Windows 7</b><small>${esc(T`Lizenz ${money(lic)} · läuft sofort`)}</small></button>`
+      : `<div class="os-warn">${esc(T`Für die Lizenz fehlen ${money(lic - g.s.cash)}.`)}</div>`;
+    const linux = lin ? `<button class="os-pick" data-k="linux"><b>${esc(T`Linux (Mining-Distribution)`)}</b><small>${esc(T`gratis · schlank, läuft stabil`)}</small></button>` : '';
+    inn.innerHTML = `<div class="os-t">${esc(T`Welches System?`)}</div>${win}${linux}`;
     inn.querySelectorAll('.os-pick').forEach((b) => (b.onclick = () => { const kd = b.dataset.k, why = g.osWhy(o, kd); if (why) { ui.toast(esc(why), 'bad', 3000); return; } w.kind = kd; w.step = 2; w.t0 = performance.now(); ui.audio?.click?.(); ui.inspect(o.uid); }));
   } else {
     const dur = 6000, name = w.kind === 'win' ? 'Windows 7' : 'Linux';
@@ -333,7 +440,7 @@ function handBar(ui, sec, label, ms, act) {
   const tick = () => { if (!bar.isConnected) return; const p = Math.min(1, (performance.now() - t0) / ms); i.style.width = `${Math.round(p * 100)}%`; if (p < 1) requestAnimationFrame(tick); else act(); };
   requestAnimationFrame(tick);
 }
-const lockLine = (txt) => `<div class="sk-lock"><svg viewBox="0 0 24 24" width="14" height="14">${ICON.lock}</svg><span>${esc(txt)}</span>${kbd('skills')}</div>`;
+const lockLine = (txt) => `<div class="sk-lock">${icon('schloss', 16)}<span>${esc(txt)}</span>${kbd('skills')}</div>`;
 
 export function deviceSecs(ui, o) {
   const g = ui.g, s = g.s, def = PLACEABLE[o.type], fac = g.facOf(o.uid), out = document.createDocumentFragment(); if (!def) return out;
@@ -342,7 +449,7 @@ export function deviceSecs(ui, o) {
   if (def.kind === 'rig' && o.parts) {
     if (g.osNeed(o) && o.parts.mobo && o.parts.cpu && o.parts.psu) { // Installer erst, wenn Board, CPU und Netzteil drin sind – vorher bootet da nichts
       const n = g.facObjects(fac).filter((x) => g.osNeed(x) && x.parts?.mobo && x.parts.cpu && x.parts.psu).length;
-      const sec = h(`<div class="sec os-need"><h4>System</h4><div class="os-mini"><b>Kein Betriebssystem</b><span>Ohne System schürft ${o.type === 'tower' ? 'der PC' : 'das Rig'} nicht.</span></div><div class="row"></div></div>`), row = sec.querySelector('.row');
+      const sec = h(`<div class="sec os-need os-inst"><h4>System</h4><div class="os-mini"><b>Kein Betriebssystem</b><span>Ohne System schürft ${o.type === 'tower' ? 'der PC' : 'das Rig'} nicht.</span></div><div class="row"></div></div>`), row = sec.querySelector('.row');
       const b = h('<button class="btn primary">Installer starten</button>'); b.onclick = () => { ui.osWiz = { uid: o.uid, step: 0 }; ui.audio?.click?.(); re(); }; row.append(b);
       if (g.knows('image')) { const u = h('<button class="btn">USB-Stick: Image · 1 Klick</button>'); u.onclick = () => handBar(ui, sec, 'Image wird aufgespielt …', 1400, () => { g.osInstall(o.uid, 'linux', true); ui.toast('Linux-Image drauf – der Miner läuft.', 'good', 3000); re(); }); row.append(u); if (n > 1) { const a = h(`<button class="btn small">Alle ${n} hier per USB-Stick</button>`); a.onclick = () => handBar(ui, sec, `${n} Images werden aufgespielt …`, 1800, () => { const k = g.osImageAll(fac); ui.toast(`${k} Rigs mit Linux-Image`, 'good', 3000); re(); }); row.append(a); } }
       out.append(sec);
@@ -414,9 +521,17 @@ export function deviceSecs(ui, o) {
   if (o.type === 'robi') {
     const n = g.robiIn(fac).length, can = ['USB-Stick an neue Rigs', o.mods?.steck && 'Riser und Karten tauschen, Bausätze einbauen', o.mods?.loet && `löten${g.knows('hashboard') ? ', Hashboards' : ''}${g.knows('psumod') ? ', Netzteile umlöten' : ''}`].filter(Boolean);
     const sec = h(`<div class="sec"><h4>Robi · Stufe ${g.roboStage(o)}</h4><div class="sv-ln">${esc(can.join(' · '))}. ${g.roboJobs(o)} Fahrten am Tag${n > 1 ? ` · ${n} Robis teilen sich ${esc(FACILITY[fac].short)}` : ''} · nur Material, kein Gehalt.</div></div>`);
-    for (const [m, M] of Object.entries(g.roboMods)) { if (o.mods?.[m]) { sec.append(h(`<div class="bios-row"><span>${esc(M.name)}</span><b>eingebaut</b></div>`)); continue; } const why = g.roboModWhy(o, m), lk = !g.knows(M.skill); const b = h(`<button class="btn small" ${why ? 'disabled' : ''} title="${esc(why)}">${esc(M.name)} nachrüsten · ${money(M.price)}</button>`); b.onclick = () => { if (g.roboMod(o.uid, m)) ui.toast(`${M.name} eingebaut – Robi ist jetzt Stufe ${g.roboStage(o)}.`, 'good', 2500); re(); }; sec.append(b); if (lk) sec.insertAdjacentHTML('beforeend', lockLine(`Erst „${SKILL[M.skill].name}“ lernen`)); }
+    for (const [m, M] of Object.entries(g.roboMods)) { if (o.mods?.[m]) { sec.append(h(`<div class="bios-row"><span>${esc(M.name)}</span><b>eingebaut</b></div>`)); continue; } if (!g.knows(M.skill)) { sec.insertAdjacentHTML('beforeend', lockLine(T`Erst „${SKILL[M.skill].name}“ lernen`)); continue; } const why = g.roboModWhy(o, m); const b = h(`<button class="btn small" ${why ? 'disabled' : ''} title="${esc(why)}">${esc(M.name)} nachrüsten · ${money(M.price)}</button>`); b.onclick = () => { if (g.roboMod(o.uid, m)) ui.toast(`${M.name} eingebaut – Robi ist jetzt Stufe ${g.roboStage(o)}.`, 'good', 2500); re(); }; sec.append(b); }
     if (o.mods?.loet && !g.knows('hashboard')) sec.insertAdjacentHTML('beforeend', lockLine('Für kaputte Miner: „Hashboard-Reparatur“ lernen'));
     out.append(sec);
+  }
+  for (const sec of out.children) {
+    sec.classList.add('sk-device');
+    for (const button of sec.querySelectorAll('button:disabled')) {
+      const why = button.title;
+      if (why) button.replaceWith(h(`<small class="sk-reason">${esc(why)}</small>`));
+      else button.remove();
+    }
   }
   return out;
 }
@@ -426,6 +541,7 @@ const DEFECT = { loet: 'Brandgeruch – ein Kondensator ist durch.', steck: 'Sta
 const RGAME = { loet: { kind: 'loeten', btn: 'Selbst löten', title: 'Löten' }, steck: { kind: 'stecken', btn: 'Fehler suchen', title: 'Fehlersuche' }, chip: { kind: 'chips', btn: 'Hashboard reparieren', title: 'Chip-Kette' } };
 export function repairRow(ui, o, row) {
   const g = ui.g, broken = o.broken || (o.items && o.items.some((i) => i.b)); if (!broken) return;
+  row.classList.add('sk-repair');
   const rc = g.repairCost(o), re = () => ui.inspect(o.uid), k = g.repairKind(o), ok = g.repairSelfOk(o), nb = g.repairBrokenN(o);
   if (k) row.append(h(`<div class="rp-d">${esc(DEFECT[k])}${o.items ? ` · ${nb} von ${o.items.length} Plätzen` : ''}</div>`));
   if (ok) {
@@ -459,14 +575,14 @@ export function skillCard(ui, id) {
   const k = SKILL[id]; if (!k) return;
   if (ui.modalKind === 'skills') { skRefresh(ui); return; }
   document.getElementById('lvup')?.remove(); ui.audio?.fanfare?.(); ui.lvBusy = true; clearTimeout(ui.lvBT); ui.lvBT = setTimeout(() => { ui.lvBusy = false; }, 3900);
-  const el = h(`<div id="lvup" class="sklv"><div class="lv-ic" style="background:${CAT_COLOR[k.cat]}"><svg viewBox="0 0 24 24" width="30" height="30">${ICON.check}</svg></div><div class="lv-t1">Gelernt</div><div class="lv-t2">${esc(k.name)}</div><div class="lv-t3">${esc(k.use ? 'Neu: ' + k.use : k.desc)}</div><div class="lv-t4">${kbd('skills')} Fähigkeiten</div></div>`);
+  const el = h(`<div id="lvup" class="sklv"><div class="sk-notice"><div class="lv-ic" style="--c:${branchColor(k.cat)}">${skSymbol(k.id)}</div><div class="lv-t1">${esc(T`Gelernt`)}</div><div class="lv-t2">${esc(k.name)}</div><div class="lv-t3">${esc(k.use ? T`Neu: ${k.use}` : k.desc)}</div><div class="lv-t4">${kbd('skills')} ${esc(T`Fähigkeiten`)}</div></div></div>`);
   document.body.append(el); setTimeout(() => el.classList.add('out'), 3600); setTimeout(() => el.remove(), 4100);
 }
 export function pointCard(ui) {
   if (ui.modalKind === 'skills') { skRefresh(ui); return; }
   document.getElementById('lvup')?.remove(); ui.audio?.fanfare?.(); ui.lvBusy = true; clearTimeout(ui.lvBT); ui.lvBT = setTimeout(() => { ui.lvBusy = false; }, 3900);
   const free = ui.g.fpFree?.() || 1;
-  const el = h(`<div id="lvup"><div class="lv-ic">★</div><div class="lv-t1">Fähigkeitspunkt frei</div><div class="lv-t2">${free} ${free === 1 ? 'Punkt' : 'Punkte'} zum Freischalten</div><div class="lv-t3">Einlösen im Fähigkeiten-Baum</div><div class="lv-t4">${kbd('skills')} Fähigkeiten</div></div>`);
+  const el = h(`<div id="lvup" class="sk-point"><div class="sk-notice"><div class="lv-ic">${icon('punkt', 30)}</div><div class="lv-t1">${esc(T`Fähigkeitspunkt frei`)}</div><div class="lv-t2">${esc(free === 1 ? T`1 Punkt zum Freischalten` : T`${free} Punkte zum Freischalten`)}</div><div class="lv-t3">${esc(T`Einlösen im Fähigkeiten-Baum`)}</div><div class="lv-t4">${kbd('skills')} ${esc(T`Fähigkeiten`)}</div></div></div>`);
   document.body.append(el); setTimeout(() => el.classList.add('out'), 3400); setTimeout(() => el.remove(), 3900);
 }
-export const POT_SVG = { w: '<path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3.5 17.5a1.8 1.8 0 0 0 2.5 2.5l5.8-5.8a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z"/>', r: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>', g: '<circle cx="9" cy="9" r="5.5"/><path d="M14.6 8.8a5.5 5.5 0 1 1-5.8 5.8"/>' };
+export const POT_SVG = { w: ICONS.bauen, r: ICONS.grafik, g: ICONS.geld };

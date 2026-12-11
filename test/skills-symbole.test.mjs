@@ -7,11 +7,14 @@ import { skLayout, skSymbol } from '../src/ui/skills.js';
 
 test('Jede Fähigkeit hat ein eigenes Symbol', () => {
   const belegt = new Map();
-  for (const { id } of SKILLS) {
+  for (const id of ['start', 'robo', ...SKILLS.map(k => k.id)]) {
     const symbol = skSymbol(id);
-    assert.ok(symbol.trim() && symbol !== '•', `${id} hat kein Symbol`);
-    assert.ok(!belegt.has(symbol), `${id} und ${belegt.get(symbol)} teilen ${symbol}`);
-    belegt.set(symbol, id);
+    assert.match(symbol, /^<svg\b[^>]*viewBox="0 0 24 24"/, id);
+    const formen = symbol.match(/<(?:path|circle|rect)\b[^>]*\/>/g) || [];
+    assert.ok(formen.length && formen.length <= 5, id);
+    const motiv = formen.join('');
+    assert.ok(!belegt.has(motiv), `${id} und ${belegt.get(motiv)} teilen ein Motiv`);
+    belegt.set(motiv, id);
   }
 });
 
