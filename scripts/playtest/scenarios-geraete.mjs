@@ -221,6 +221,7 @@ export const SCENARIOS_GERAETE = [
       t.check(/Opa Heinz/.test(r.toast), `Toast: Opa Heinz fährt ihn hin („${r.toast.replace(/\s+/g, ' ').slice(0, 120)}“)`);
       await t.page.mouse.click(683, 400); await t.wait(150); await t.advance(50);
       await t.page.keyboard.press('KeyC'); await t.wait(300); await t.advance(200);
+      await t.page.getByRole('tab', { name: 'Ausbauten', exact: true }).click();
       const f = await t.hw(() => ({ kind: window.__hw.ui.modalKind, txt: document.querySelector('#modal .geraete-lent')?.innerText || '' }));
       t.check(f.kind === 'company' && /Bei Nachbarn/.test(f.txt) && /Frau Kowalczyk/.test(f.txt), `Firmenfenster: „Bei Nachbarn“ mit Frau Kowalczyk (${f.txt.replace(/\s+/g, ' ').slice(0, 140)})`);
       await t.shot('nachbarn');

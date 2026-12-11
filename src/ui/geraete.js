@@ -12,6 +12,7 @@ import { toDay } from '../data/history.js';
 import { coinTxt } from '../sim/skills_geraete.js';
 import { fmtUSD, fmtCoin, fmtWatt } from '../sim/game.js';
 import { keyLabel as K } from '../keys.js';
+import { icon } from './icons.js';
 import { T, tn, num } from '../i18n/index.js';
 
 const h = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; };
@@ -25,8 +26,8 @@ export function oddsTxt(info) {
   if (info.n < 1.5) return T`fast jeden Tag (${num(info.p * 100, 0)} %)`;
   return T`1 zu ${num(info.n, info.n < 10 ? 1 : 0)} am Tag`;
 }
-const seg2 = () => h('<div class="bios-seg" style="grid-template-columns:repeat(2,1fr)"></div>');
-const segBtn = (on, label, tip) => h(`<button class="bios-b ${on ? 'on' : ''}" title="${esc(tip)}">${label}</button>`); // nie ausgegraut: Was nicht geht, wird ausgeblendet und begründet
+const seg2 = () => h('<div class="bios-seg seg" style="grid-template-columns:repeat(2,minmax(0,1fr))"></div>');
+const segBtn = (on, label, tip) => h(`<button class="bios-b ${on ? 'on' : ''}" aria-pressed="${on}" title="${esc(tip)}">${label}</button>`); // nie ausgegraut: Was nicht geht, wird ausgeblendet und begründet
 
 export function geraeteSecs(ui, o) {
   const g = ui.g, s = g.s, def = PLACEABLE[o.type], fac = g.facOf(o.uid), out = document.createDocumentFragment();
@@ -77,7 +78,7 @@ function rentSec(ui, o, fac, re) {
   const c = g.rentCompare(o), m = c.mine, r = c.rent, mc = m.coins.length ? m.coins.join(' + ') : T`kein Coin`;
   const per = r.per != null ? T`${r.n} × ${fmtUSD(r.per)}` : tn(r.n, '1 Karte', '{n} Karten');
   const net = (v) => `<b class="${v >= 0 ? 'pos' : 'neg'}">${signed(v)}</b>`;
-  sec.append(h(`<div class="bios-kv rent-cmp" style="grid-template-columns:auto 1fr 1fr"><span></span><b>${T`Schürfen`}</b><b>${T`Vermieten`}</b><span>${T`Ertrag/Tag`}</span><b>${fmtUSD(m.usd)}</b><b>${fmtUSD(r.usd)}</b><span>${T`Strom/Tag`}</span><b>−${fmtUSD(m.cost)}</b><b>−${fmtUSD(r.cost)}</b><span>${T`Netto/Tag`}</span>${net(m.net)}${net(r.net)}</div>`));
+  sec.append(h(`<div class="bios-kv rent-cmp" style="grid-template-columns:auto repeat(2,minmax(0,1fr))"><span></span><b>${T`Schürfen`}</b><b>${T`Vermieten`}</b><span>${T`Ertrag/Tag`}</span><b>${fmtUSD(m.usd)}</b><b>${fmtUSD(r.usd)}</b><span>${T`Strom/Tag`}</span><b>−${fmtUSD(m.cost)}</b><b>−${fmtUSD(r.cost)}</b><span>${T`Netto/Tag`}</span>${net(m.net)}${net(r.net)}</div>`));
   sec.append(h(`<div class="pl-fx">${T`Schürfen: ${esc(mc)} · Vermieten: ${per}`}</div>`));
   const best = r.net > m.net + 0.005 ? T`Vermieten bringt gerade ${fmtUSD(r.net - m.net)} mehr am Tag.` : m.net > r.net + 0.005 ? T`Schürfen bringt gerade ${fmtUSD(m.net - r.net)} mehr am Tag.` : T`Gerade ungefähr gleich.`;
   sec.append(h(`<div class="pl-fx">${best} ${T`(je Tag, nach Strom)`}</div>`));
@@ -97,7 +98,7 @@ function dualSec(ui, o, fac, re) {
   if (why) { sec.append(h(`<div class="sk-lock">${esc(why)}</div>`)); return sec; }
   const all = g.dualOptions(o), opts = all.filter((p) => !p.psu);
   if (!opts.length) { sec.append(h(`<div class="sk-lock">${T`Das Netzteil schafft den zweiten Coin nicht (+${num((DUAL.P - 1) * 100, 0)} % Strom) – stärkeres Netzteil einbauen.`}</div>`)); return sec; }
-  const seg = h(`<div class="bios-seg" style="grid-template-columns:repeat(${opts.length + 1},1fr)"></div>`);
+  const seg = h(`<div class="bios-seg seg" style="grid-template-columns:repeat(${opts.length + 1},minmax(0,1fr))"></div>`);
   const off = segBtn(!opts.some((p) => p.coin === cur), T`Nur ${COIN[g.dualBase(o)?.coin]?.id || 'ETH'}`, T`Ein Coin, volle Hashrate`); off.dataset.dual = '';
   off.onclick = () => { if (cur) { g.setDual(o.uid, null); ui.audio?.click?.(); } re(); }; seg.append(off);
   for (const p of opts) { const b = segBtn(cur === p.coin, T`+ ${COIN[p.coin].name}`, T`Zweiter Coin dazu`); b.dataset.dual = p.coin; b.onclick = () => { if (cur !== p.coin) { g.setDual(o.uid, p.coin); ui.audio?.click?.(); } re(); }; seg.append(b); }
@@ -144,19 +145,19 @@ export function geraeteStats(ui, o, a, sm, rows) {
 export function lentSec(ui) {
   const g = ui.g, s = g.s, L = s.lent || [];
   if (!L.length && !(g.knows('heizung') && s.day >= HEAT_DAY)) return null;
-  const season = g.heatSeason(), sec = h(`<div class="sec geraete-lent"><h4>${T`Bei Nachbarn`}</h4><div class="fac-ext"></div></div>`), box = sec.querySelector('.fac-ext');
+  const season = g.heatSeason(), sec = h(`<div class="sec geraete-lent"><h4>${icon('bude', 18)} ${T`Bei Nachbarn`}</h4><div class="fac-ext"></div></div>`), box = sec.querySelector('.fac-ext');
   box.append(h(`<div class="fx-h">${season ? T`Heizsaison: Die Nachbarn zahlen den Strom, die Coins gehören dir.` : T`Sommerpause: Die Miner bei Nachbarn stehen bis November still.`}</div>`));
-  if (!L.length) box.append(h(`<div class="fx-row"><div class="fx-t"><small>${T`Noch keiner. Alte ASIC-Miner (ab drei Jahren) im Inspektor: „Zu Nachbarn bringen“.`} ${tn(NEIGHBORS.length, '1 Nachbar hat Platz.', '{n} Nachbarn haben Platz.')}</small></div></div>`));
+  if (!L.length) box.append(h(`<div class="fx-row card"><div class="fx-t"><small>${T`Noch keiner. Alte ASIC-Miner (ab drei Jahren) im Inspektor: „Zu Nachbarn bringen“.`} ${tn(NEIGHBORS.length, '1 Nachbar hat Platz.', '{n} Nachbarn haben Platz.')}</small></div></div>`));
   for (const e of L) {
     const nb = g.neighbor(e.who), d = PLACEABLE[e.o.type], c = Object.entries(g.heatCoinsDay(e)), name = d?.name || e.o.type;
     const what = season ? (c.length ? T`≈ ${c.map(([k, v]) => `${fmtCoin(v)} ${k}`).join(' + ')} am Tag, Strom zahlen die Nachbarn` : T`lohnt gerade nichts`) : T`steht still bis November`;
-    const r = h(`<div class="fx-row ${season ? 'on' : ''}" data-lent="${e.o.uid}"><div class="fx-t"><b>${esc(nb.name)} · ${esc(nb.where)}</b><small>${esc(name)} · ${what}</small></div></div>`);
+    const r = h(`<div class="fx-row card ${season ? 'on' : ''}" data-lent="${e.o.uid}"><div class="fx-t"><b>${esc(nb.name)} · ${esc(nb.where)}</b><small>${esc(name)} · ${what}</small></div></div>`);
     const b = h(`<button class="btn small">${T`Zurückholen`}</button>`);
     b.onclick = () => { if (g.heatBack(e.o.uid)) { ui.audio?.click?.(); ui.toast(T`${esc(name)} ist zurück: im Shop (${esc(K('build'))}) unter „Ausgepackt“.`, 'good', 4500); ui.reCompany(); } };
     r.append(b); box.append(r);
   }
-  const sum = s.lentSummer === 'back' ? 'back' : 'stay', row = h(`<div class="fx-row"><div class="fx-t"><b>${T`Im Sommer (April bis Oktober)`}</b><small>${sum === 'back' ? T`Am 1. April holt Opa Heinz alle zurück.` : T`Sie bleiben bei den Nachbarn und stehen still.`}</small></div></div>`);
-  for (const [v, l] of [['stay', T`Stehen lassen`], ['back', T`Zurückholen`]]) { const b = h(`<button class="btn small ${sum === v ? 'primary' : ''}" data-summer="${v}">${l}</button>`); b.onclick = () => { g.heatSummer(v); ui.reCompany(); }; row.append(b); }
+  const sum = s.lentSummer === 'back' ? 'back' : 'stay', row = h(`<div class="fx-row card"><div class="fx-t"><b>${T`Im Sommer (April bis Oktober)`}</b><small>${sum === 'back' ? T`Am 1. April holt Opa Heinz alle zurück.` : T`Sie bleiben bei den Nachbarn und stehen still.`}</small></div></div>`);
+  for (const [v, l] of [['stay', T`Stehen lassen`], ['back', T`Zurückholen`]]) { const b = h(`<button class="btn small ${sum === v ? 'on' : ''}" aria-pressed="${sum === v}" data-summer="${v}">${l}</button>`); b.onclick = () => { g.heatSummer(v); ui.reCompany(); }; row.append(b); }
   box.append(row);
   return sec;
 }

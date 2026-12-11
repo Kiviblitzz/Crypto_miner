@@ -102,12 +102,14 @@ export const SCENARIOS_STROM = [
       await ready(t);
       await t.hw((d) => { const { game: g, ui } = window.__hw; g.s.day = d; g.s.flags.papa1 = 0; g.dayUpdate(true); ui.company(); }, toDay('2010-11-01'));
       await t.advance(100);
+      await t.page.getByRole('tab', { name: 'Ausbauten', exact: true }).click();
       const w = await row(t, '[data-strom="tarif"][data-fac="kinder"]');
       t.check(!!w && /Warmmiete – nichts zu wechseln/.test(w.lab) && !w.btn, `Warmmiete: an der Stelle des Knopfs steht „${w?.lab}“ (kein grauer Knopf)`);
       await t.shot('warmmiete');
       await escRule(t, 'Firmenfenster (Warmmiete)');
       const b0 = await t.hw((d) => { const { game: g, ui } = window.__hw, s = g.s; s.day = d; s.sk.known.tarif = d; s.cash = 5000; const pc = g.facObjects('kinder').find((o) => o.type === 'tower'); pc.parts = { mobo: 'h55', cpu: 'cel33', psu: 'psu650', gpus: ['rhd5870'] }; pc.mode = 'on'; pc.os = 'xp'; g.dayUpdate(true); ui.company(); return g.elecPrice('kinder'); }, toDay('2012-01-02'));
       await t.advance(100);
+      await t.page.getByRole('tab', { name: 'Ausbauten', exact: true }).click();
       const w1 = await row(t, '[data-strom="tarif"][data-fac="kinder"]');
       t.check(!!w1 && /Neukundentarif wählen/.test(w1.btn) && !w1.dis, `Knopf „${w1?.btn}“ da und aktiv`);
       await t.page.click('[data-strom="tarif"][data-fac="kinder"] button'); await t.wait(200); await t.advance(100);
@@ -146,6 +148,7 @@ export const SCENARIOS_STROM = [
       // nur die Wohnung: Opa kommt erst ab dem Keller (docs/faehigkeiten.md Nr. 14 „ab Keller“) – die Zeile sagt das
       await t.hw((d) => { const { game: g, ui } = window.__hw, s = g.s; s.day = d; s.cash = 5000; delete s.sk.known.elektrik; g.dayUpdate(true); ui.company(); }, toDay('2012-01-02'));
       await t.advance(100);
+      await t.page.getByRole('tab', { name: 'Ausbauten', exact: true }).click();
       const rw = await row(t, '[data-strom="diy"][data-fac="kinder"]');
       t.check(!!rw && /Erst „Elektrik mit Opa“ lernen \(ab Standort Keller\)/.test(rw.text), `nur Wohnung: Grund in der Zeile („${rw?.text}“)`);
       await t.hw(() => { const { game: g, ui } = window.__hw, s = g.s; if (!s.unlocked.includes('keller')) s.unlocked.push('keller'); g.dayUpdate(true); ui.reCompany(); });
@@ -159,6 +162,7 @@ export const SCENARIOS_STROM = [
         t.check(!r.open && !r.paused, `Baum: Esc schließt Ebene für Ebene (${k}×), keine Pause dahinter (offen ${r.open}, Pause ${r.paused})`); if (r.paused) { await t.hw(() => window.__hw.ui.resume()); await t.advance(100); } }
       await t.hw((d) => { const { game: g, ui } = window.__hw; g.s.sk.known.elektrik = d; g.s.cash = 10; ui.company(); }, toDay('2012-01-02'));
       await t.advance(100);
+      await t.page.getByRole('tab', { name: 'Ausbauten', exact: true }).click();
       const rc = await row(t, '[data-strom="diy"][data-fac="keller"]');
       t.check(!!rc && !rc.btn && !rc.grey && /Material kostet/.test(rc.text), `zu wenig Geld: kein grauer Knopf, der Grund steht da („${rc?.text}“)`);
       await t.hw(() => { const { game: g, ui } = window.__hw; g.s.cash = 5000; ui.reCompany(); });
@@ -167,7 +171,7 @@ export const SCENARIOS_STROM = [
       t.check(!!r1 && /Selbst machen/.test(r1.btn) && !r1.dis && /statt/.test(r1.text), `Knopf „${r1?.btn}“ – ${r1?.text}`);
       await t.page.click('[data-strom="diy"][data-fac="keller"] button'); await t.wait(200); await t.advance(100);
       const r2 = await row(t, '[data-strom="diy"][data-fac="keller"]');
-      const st = await t.hw(() => { const { game: g } = window.__hw; return { diy: !!g.s.fac.keller.diy, sites: document.getElementById('sites')?.textContent || '', btn: [...document.querySelectorAll('#modal .card button')].map((b) => b.textContent).find((x) => /Starkstrom/.test(x)) || '', wait: [...document.querySelectorAll('#modal .card div')].map((d) => d.textContent).find((x) => /^Opa baut gerade um – fertig am /.test(x)) || '' }; });
+      const st = await t.hw(() => { const { game: g } = window.__hw; return { diy: !!g.s.fac.keller.diy, sites: document.getElementById('sites')?.textContent || '', btn: document.querySelector('#modal [data-bude-site="keller"] > .fx-row button[data-bude-next]')?.textContent || '', wait: [...document.querySelectorAll('#modal .card div')].map((d) => d.textContent).find((x) => /^Opa baut gerade um – fertig am /.test(x)) || '' }; });
       t.check(st.diy && r2?.on && /Geräte aus/.test(r2.text), `Klick wirkt: Umbau läuft („${r2?.text}“)`);
       t.check(/Umbau mit Opa/.test(st.sites), `Standortleiste zeigt den Umbau („${st.sites.replace(/\s+/g, ' ').slice(0, 120)}“)`);
       t.check(!st.btn && !!st.wait, `normaler Ausbau: kein Knopf, nur der Grund („${st.wait || st.btn}“)`); // ausblenden statt ausgrauen
@@ -206,6 +210,7 @@ export const SCENARIOS_STROM = [
       const pend = await t.hw((d) => { const { game: g, ui } = window.__hw, s = g.s; s.day = d; s.cash = 50000; s.sk.known.wartung = d; s.sk.known.sensoren = d; const pc = g.facObjects('kinder').find((o) => o.type === 'tower'); g.sensHit(pc, s.day, true); g.dayUpdate(true); ui.company(); return { uid: pc.uid, fa: pc.fa - s.day }; }, toDay('2024-02-01'));
       t.note('Abkürzung: Ausfall des PCs direkt vorab gewürfelt (sensHit), statt auf einen Elektronikdefekt zu warten');
       await t.advance(100);
+      await t.page.getByRole('tab', { name: 'Kosten', exact: true }).click();
       const sec = await t.hw(() => { const e = document.querySelector('#modal .strom-sens'); return e ? { text: e.textContent.replace(/\s+/g, ' '), btn: [...e.querySelectorAll('button')].map((b) => b.textContent.trim()) } : null; });
       t.check(!!sec && /Fällt bald aus/.test(sec.text) && sec.btn.some((b) => /Vorher warten/.test(b)), `Firmenfenster: „Fällt bald aus“ mit Knopf (${sec?.text.slice(0, 140)})`);
       await t.shot('faellt-bald-aus');

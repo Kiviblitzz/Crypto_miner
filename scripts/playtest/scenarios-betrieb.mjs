@@ -164,26 +164,52 @@ export const SCENARIOS_BETRIEB = [
   {
     name: 'kasten-kreise', title: 'Kasten zeigt jeden Stromkreis und seine Auslastung',
     async run(t) {
-      await t.page.setViewportSize({ width: 1366, height: 768 });
+      await t.page.setViewportSize({ width: 1340, height: 756 });
       await keller(t);
       await t.hw(() => window.__hw.ui.company());
-      await t.page.getByRole('button', { name: 'Sicherungskasten · Keller', exact: true }).click();
-      await t.wait(350);
-      const result = await t.hw(() => {
-        const modal = document.querySelector('#modal .modal-card'), b = modal.getBoundingClientRect();
-        const circuits = window.__hw.game.facSummary('keller').circuits;
-        const rows = [...modal.querySelectorAll('.breaker-list .breaker')];
-        const inside = (r) => r.top >= b.top && r.bottom <= b.bottom && r.left >= b.left && r.right <= b.right;
-        return { count: rows.length, expected: circuits.length,
-          load: rows.every((e, i) => Math.abs(+e.querySelector('.load').style.getPropertyValue('--r') - circuits[i]?.r) < 1e-8),
-          fits: b.top >= 0 && b.bottom <= innerHeight && b.left >= 0 && b.right <= innerWidth && rows.every((e) => inside(e.getBoundingClientRect())) && modal.scrollHeight <= modal.clientHeight + 1 && modal.scrollWidth <= modal.clientWidth + 1 };
-      });
-      t.check(result.count === result.expected, `${result.count} Stromkreise, erwartet ${result.expected}`);
-      t.check(result.load, 'Lastbalken entsprechen der Simulation');
-      t.check(result.fits, 'Alle Zeilen bei 1366×768 vollständig sichtbar');
-      await t.shot('kasten-kreise');
-      await t.press('Escape');
-      t.check(await t.hw(() => window.__hw.ui.modalKind === 'company'), 'Esc führt zurück zur Firma');
+      const tab = (name) => t.page.getByRole('tab', { name, exact: true });
+      for (const name of ['Überblick', 'Kosten', 'Ausbauten']) {
+        await tab(name).click();
+        t.check(await t.hw(() => {
+          const card = document.querySelector('#modal .bude-card');
+          const pane = card.querySelector('[role="tabpanel"]:not([hidden])');
+          return !!pane && card.scrollWidth <= card.clientWidth + 1 && pane.scrollWidth <= pane.clientWidth + 1;
+        }), '„' + name + '“ passt bei 1340×756 ohne waagrechtes Scrollen');
+      }
+      for (const [fac, label, expected] of [['kinder', 'Wohnung', 1], ['keller', 'Keller', 6]]) {
+        if (fac === 'keller') await t.hw(() => {
+          const { game: g } = window.__hw;
+          g.s.fac.keller.power = 2;
+          g.dayUpdate(true);
+        });
+        await t.page.getByRole('button', { name: 'Sicherungskasten · ' + label, exact: true }).click();
+        await t.wait(350);
+        const result = await t.hw((id) => {
+          const modal = document.querySelector('#modal .modal-card'), b = modal.getBoundingClientRect();
+          const circuits = window.__hw.game.facSummary(id).circuits;
+          const list = modal.querySelector('.breaker-list'), grid = list.getBoundingClientRect();
+          const rows = [...list.querySelectorAll('.breaker')];
+          const bounds = rows.map((row) => row.getBoundingClientRect());
+          const inside = (r) => r.top >= b.top && r.bottom <= b.bottom && r.left >= b.left && r.right <= b.right;
+          return {
+            count: rows.length,
+            load: rows.every((row, i) => {
+              const load = row.querySelector('.load');
+              return Math.abs(+load.style.getPropertyValue('--r') - circuits[i]?.r) < 1e-8 &&
+                Math.abs(parseFloat(load.firstElementChild.style.width) - Math.min(1, circuits[i]?.r) * 100) < 0.001;
+            }),
+            fit: b.top >= 0 && b.bottom <= innerHeight && b.left >= 0 && b.right <= innerWidth &&
+              bounds.every(inside) && modal.scrollHeight <= modal.clientHeight + 1 && modal.scrollWidth <= modal.clientWidth + 1,
+            fill: bounds.length && bounds.every((r) => Math.abs(r.top - bounds[0].top) < 1) &&
+              Math.abs(bounds.at(-1).right - grid.right) < 1,
+          };
+        }, fac);
+        t.check(result.count === expected && result.load, label + ' zeigt alle ' + expected + ' Stromkreise mit der Last aus der Simulation');
+        t.check(result.fit && result.fill, label + ' füllt die Kachelreihe bei 1340×756 ohne Überlauf');
+        await t.shot('kasten-' + expected + '-kreise');
+        await t.press('Escape');
+        t.check(await tab('Ausbauten').getAttribute('aria-selected') === 'true', 'Esc führt zurück zu den Ausbauten');
+      }
     },
   },
   {
@@ -226,7 +252,10 @@ export const SCENARIOS_BETRIEB = [
       await keller(t, true);
       await alarm(t).getByRole('button').click();
       t.check(await box(t).isVisible(), 'Sicherungskasten ist offen');
-      await t.press('Escape');
+      await t.page.keyboard.down('Escape');
+      await t.wait(650);
+      await t.page.keyboard.down('Escape'); // Playwright sendet das zweite keydown mit repeat.
+      await t.page.keyboard.up('Escape');
       await t.wait(250);
       t.check(!await box(t).isVisible(), 'Esc schließt den Kasten');
       t.check(await t.hw(() => !window.__hw.ui.paused && document.getElementById('pause').classList.contains('hidden')), 'Spiel geht nicht in die Pause');
@@ -288,7 +317,7 @@ export const SCENARIOS_BETRIEB = [
       }), 'Nur die Hauptsicherung ist raus');
       t.check(await alarm(t).isVisible() && /Hauptsicherung raus\s*·\s*Keller/.test(await alarm(t).innerText()), 'Alarm nennt die Hauptsicherung und den Ort');
       t.check(/Hauptsicherung raus/.test(await t.page.locator('#goals').innerText()), 'Zielzeile nutzt denselben Namen');
-      t.check(await t.page.locator('#sites .on button').filter({ hasText: '! Hauptsicherung raus' }).isVisible(), 'Standort hat die rote Alarmmarke');
+      t.check(await t.page.locator('#sites .on button').filter({ hasText: 'Hauptsicherung raus' }).isVisible(), 'Standort hat die rote Alarmmarke');
       if (await alarm(t).isVisible()) await alarm(t).getByRole('button').click();
       t.check(await box(t).isVisible() && /Hauptsicherung raus/.test(await box(t).innerText()), 'Alarm öffnet den Kasten mit derselben Wortwahl');
     },
@@ -353,7 +382,7 @@ export const SCENARIOS_BETRIEB = [
   },
   {
     name: 'inspektor-passt', title: '„Verkaufen“ bleibt nach „Umstecken“ ganz sichtbar',
-    viewport: { width: 1366, height: 768 },
+    viewport: { width: 1340, height: 756 },
     async run(t) {
       const { uid } = await keller(t);
       await t.hw((uid) => {
@@ -370,9 +399,12 @@ export const SCENARIOS_BETRIEB = [
         const panel = document.querySelector('#inspector'), bounds = panel.getBoundingClientRect();
         const button = [...panel.querySelectorAll('button')].find((b) => b.textContent.startsWith('Verkaufen'));
         const r = button?.getBoundingClientRect();
-        return r && bounds.top >= 0 && bounds.bottom <= innerHeight && r.top >= bounds.top &&
+        const hud = ['#dock', '#rbox'].map((selector) => document.querySelector(selector)).filter((el) => el.checkVisibility());
+        const hudFree = hud.every((el) => bounds.top > el.getBoundingClientRect().bottom);
+        const modesFirst = panel.querySelector('.insp-h').nextElementSibling.matches('.insp-modes');
+        return r && hudFree && modesFirst && panel.querySelectorAll('.btn.primary').length <= 1 && bounds.top >= 0 && bounds.bottom <= innerHeight && r.top >= bounds.top &&
           r.bottom <= bounds.bottom && document.elementFromPoint(r.left + r.width / 2, r.bottom - 3)?.closest('button') === button;
-      }), 'Fenster und Verkaufsbutton passen bei 1366×768 vollständig ins Bild');
+      }), 'Inspektor liegt unter Dock und Datum, Betriebsart steht oben und der Verkaufsbutton bleibt im Bild');
     },
   },
   {
@@ -393,6 +425,11 @@ export const SCENARIOS_BETRIEB = [
       await panel.getByRole('button', { name: 'Immer an', exact: true }).click();
       const running = await state();
       t.check(running.mode === 'on' && running.watt > 0, 'Das Gerät läuft wieder');
+      const coins = panel.locator('#insp-coin');
+      await coins.locator('summary').click();
+      await coins.getByRole('button', { name: /Bitcoin \(BTC\)/ }).click();
+      t.check(await t.hw((id) => window.__hw.game.findObj(id).coin === 'BTC', uid) &&
+        await coins.locator('summary').innerText() === 'Bitcoin (BTC)', 'Coin aus der Liste wählen übernimmt und schließt die Auswahl');
     },
   },
   {
@@ -458,7 +495,7 @@ export const SCENARIOS_BETRIEB = [
       const line = alarm(t).getByRole('button');
       t.check(setup.cold < 20 && setup.running === 4 && !!setup.uid, 'Im kalten Keller laufen alle vier S9');
       t.check(setup.warningBelow46, 'Hitzepause wird auch unter der Abschaltschwelle von 46 °C angekündigt');
-      t.check(await line.isVisible() && (await line.innerText()).includes('Keller wird zu heiß · 2 Geräte pausieren bald'), 'Alarmzeile warnt vor zwei Hitzepausen');
+      t.check(await line.isVisible() && (await alarm(t).innerText()).includes('Keller wird zu heiß · 2 Geräte pausieren bald'), 'Alarmzeile warnt vor zwei Hitzepausen');
       await t.hw((uid) => window.__hw.ui.openInspector(uid), setup.uid);
       t.check(await t.page.locator('#inspector .heat-pause-soon').innerText() === 'Pausiert bald: Raum wird zu heiß', 'Gerätefenster zeigt die Vorwarnung');
       const stopped = await t.hw(() => {
@@ -476,7 +513,7 @@ export const SCENARIOS_BETRIEB = [
       });
       t.check(stopped.threshold >= 38 && stopped.threshold < 38.05 && stopped.uids.length === 2, 'Zwei Geräte pausieren beim Erreichen von 38 °C');
       t.check(stopped.badges === 2, 'Beide pausierten Geräte zeigen Zz');
-      t.check(await line.isVisible() && (await line.innerText()).includes('Keller zu heiß · 2 Geräte pausiert'), 'Alarmzeile meldet die beiden Hitzepausen');
+      t.check(await line.isVisible() && (await alarm(t).innerText()).includes('Keller zu heiß · 2 Geräte pausiert'), 'Alarmzeile meldet die beiden Hitzepausen');
       if (await line.isVisible()) await line.click();
       t.check(stopped.uids.includes(await t.hw(() => window.__hw.ui.inspUid)), 'Alarm öffnet ein pausiertes Gerät');
     },
@@ -493,7 +530,7 @@ export const SCENARIOS_BETRIEB = [
         return { uid, target: Math.round(sm.tempTarget), running: devices.length === 3 && !g.s.inc.some((e) => e.kind === 'hot') };
       });
       const line = alarm(t).getByRole('button');
-      t.check(state.running && await line.isVisible() && (await line.innerText()).replace(/\s+/g, ' ') === `! Keller heizt auf ${state.target} °C`, 'Eine Warnung, während alle drei S9 noch laufen');
+      t.check(state.running && await line.isVisible() && (await alarm(t).locator('.alarm-text').innerText()).replace(/\s+/g, ' ') === `Keller heizt auf ${state.target} °C`, 'Eine Warnung, während alle drei S9 noch laufen');
       const speeds = await t.hw(() => {
         const { game: g, ui } = window.__hw, s = g.s;
         s.flags.noBrake = true; ui.setSpeed(5);
