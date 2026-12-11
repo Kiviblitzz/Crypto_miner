@@ -219,7 +219,11 @@ export const HUD_METHODS = {
       if (g.siteGone(f.id)) continue; // gekündigte Wohnung
       const sm = g.summary[f.id] || (un ? g.facSummary(f.id) : null);
       if (!un) {
-        if (g.canUnlock(f.id)) { const b = h(`<div class="site" title="Freischalten"><div class="n">${f.short}</div><div class="m">${f.cost > 0 ? `${this.money(f.cost)} · ` : ''}freischalten</div></div>`); b.onclick = () => this.company(); el.append(b); }
+        if (g.canUnlock(f.id)) {
+          const b = h(`<button type="button" class="site unlock" title="${T`Freischalten`}"><span class="n">${esc(f.short)}</span><span class="m">${f.cost > 0 ? `${this.money(f.cost)} · ` : ''}${T`freischalten`}</span></button>`);
+          b.onclick = () => this.company('expansions');
+          el.append(b);
+        }
         continue; // gesperrte Standorte nicht ankündigen
       }
       const kw = sm.watt / 1000, cap = sm.capKw, ci = this.capInfo(f.id), sb = this.siteBits(f.id);
@@ -271,14 +275,18 @@ export const HUD_METHODS = {
     const F = FEATURES[f]; if (!F || this.g.lesson() !== f) return;
     const box = $('#featcards'); box.querySelectorAll('.featcard').forEach((x) => x.remove()); clearTimeout(this.featHide);
     if (!this.lessonKeyed(f)) { this.speedBar(); this.dock(); this.keysHint(); this.sites(); this.goals(); return; } // „benutzt“ zählt weiter über Game.learned
-    const ring = f === 'phone', ph = this.g.has('phone');
+    if (f === 'phone') {
+      if (!quiet) this.toast(`${T`Handy bereit`} ${kbd('phone')}`, 'info', 6000);
+      this.dock(); this.keysHint(); return;
+    }
+    const ph = this.g.has('phone');
     if (!F.text) { // Anlernen: ganz kurz – Titel und Taste (die Erklärung steht, wenn nötig, in den Nachrichten)
       const title = f === 'bills' ? (ph ? 'Kontoauszug im Handy' : 'Kontoauszug am PC') : F.title, k = f === 'bills' ? (ph ? K('phone') : '') : keyFor(F.key);
-      const el = h(`<div class="featcard lesson mini ${ring ? 'ring' : ''}" data-f="${f}"><div class="fc-h">${icon(featureIcons[f] || 'tipp', 28)}<span>${esc(title)}</span>${k ? `<kbd class="fc-k">${esc(k)}</kbd>` : ''}</div></div>`);
+      const el = h(`<div class="featcard lesson mini" data-f="${f}"><div class="fc-h">${icon(featureIcons[f] || 'tipp', 28)}<span>${esc(title)}</span>${k ? `<kbd class="fc-k">${esc(k)}</kbd>` : ''}</div></div>`);
       box.append(el); if (!quiet) this.audio?.message?.(); this.speedBar(); this.dock(); this.keysHint(); this.sites(); this.goals(); return;
     }
     const key = F.key && !F.pseudo ? `<kbd class="fc-k">${esc(keyFor(F.key))}</kbd>` : '';
-    const el = h(`<div class="featcard lesson ${ring ? 'ring' : ''}" data-f="${f}"><div class="fc-t eyebrow tag">${ring ? T`Bzzz … bzzz …` : F.pseudo ? T`Nächster Schritt` : T`Neu`}</div><div class="fc-h">${icon(featureIcons[f] || 'tipp', 28)}<span>${esc(F.title)}</span>${key}</div><div class="fc-b">${F.text}</div></div>`);
+    const el = h(`<div class="featcard lesson" data-f="${f}"><div class="fc-t eyebrow tag">${F.pseudo ? T`Nächster Schritt` : T`Neu`}</div><div class="fc-h">${icon(featureIcons[f] || 'tipp', 28)}<span>${esc(F.title)}</span>${key}</div><div class="fc-b">${F.text}</div></div>`);
     box.append(el); if (!quiet) this.audio?.message();
     this.speedBar(); this.dock(); this.keysHint(); this.sites(); this.goals();
   },
@@ -386,18 +394,12 @@ export const HUD_METHODS = {
   goals() {
     const el = $('#goals'), g = this.g, s = g.s;
     const ch = CHAPTERS[s.chapter];
-    if (this.goalState !== s) { this.goalState = s; this.completedGoal = ''; clearTimeout(this.goalDoneTimer); }
-    else if (this.shownGoal && s.goals[this.shownGoal.id]) {
-      this.completedGoal = this.goalLine;
-      clearTimeout(this.goalDoneTimer);
-      this.goalDoneTimer = setTimeout(() => { this.completedGoal = ''; this.goals(); }, 1200);
+    if (this.goalState === s && this.shownGoal && s.goals[this.shownGoal.id]) {
+      this.toast(esc(this.goalLine), 'good', 1200);
     }
+    this.goalState = s;
     el.innerHTML = ''; this.shownGoal = null; this.goalLine = ''; this.goalLesson = null; // goalLesson: Ziel-Zeile ist eine Lektion („Karte ansehen“) – der Marker zeigt dann nicht auf Nachrichten
     const fin = () => {
-      if (this.completedGoal) {
-        const done = h(`<div class="goal done"><div class="ck">${icon('ok', 16)}</div><div><span class="goal-text">${esc(this.completedGoal)}</span></div></div>`);
-        if (el.firstElementChild) el.firstElementChild.replaceWith(done); else el.prepend(done);
-      }
       jobRows(this, el); this.evPill(el); el.classList.toggle('empty', !el.childElementCount);
     };
     const line = (txt, cls = '', title = '', extra = '') => (this.goalLine = txt, el.append(h(`<div class="goal ${cls}" ${title ? `title="${esc(title)}"` : ''}><div class="ck"></div><div><span class="goal-text">${esc(txt)}</span>${extra}</div></div>`)));
@@ -452,7 +454,7 @@ export const HUD_METHODS = {
     if (go.action && g.canPayGoal(go)) { const b = h(`<button class="btn small">${esc(paid > 0 && left > 0 ? `Rest überweisen · ${fmtUSD(left)}` : go.action.label)}${kbd('goal')}</button>`); b.onclick = () => { if (g.goalAction(go)) { this.toast(T`Erledigt!`, 'good'); this.goals(); } }; row.lastElementChild.append(b); }
     this.goalPlace = null;
     if (step === 'Gehäuse aufstellen') { const st = this.rigStock(s.current); if (st) { this.goalPlace = st.key; const pb = h(`<button class="btn small">${T`Aufstellen`}${kbd('goal')}</button>`); pb.onclick = () => this.placeFromStock(st.key); row.lastElementChild.append(pb); } }
-    if (go.open === 'company' && g.has('company')) { const cb = h(`<button class="btn small">${T`Ausbauten`}${kbd('company')}</button>`); cb.onclick = () => this.company(); row.lastElementChild.append(cb); } // z. B. Opas Nachtstromzähler
+    if (go.open === 'company' && g.has('company')) { const cb = h(`<button class="btn small">${T`Ausbauten`}${kbd('company')}</button>`); cb.onclick = () => this.company('expansions'); row.lastElementChild.append(cb); } // z. B. Opas Nachtstromzähler
     el.append(row); fin();
   },
   // Grund schon da? Ziele erscheinen erst nach ihrer Nachricht bzw. Freischaltung; „Fülle …“ erst ab etwa 70 %
@@ -512,6 +514,7 @@ export const HUD_METHODS = {
     if (!t && s.chapter === 0 && s.goals.gpu && !s.goals.rig2) t = g.readyOk('tower') ? `Drück <b>${KH('build')}</b> → Rigs → Tower: <b>Fertig bestückt</b> kaufen und hinstellen – oder als Bausatz selbst bauen.` : `Drück <b>${KH('build')}</b> → Rigs → Tower: <b>Als Bausatz</b> kaufen und hinstellen. Dann anschauen, <b>${KH('use')}</b> und die Teile aus dem Lager einbauen.`;
     if (!t && s.chapter === 1 && !s.goals.openrig) t = `Drück <b>${KH('build')}</b> → Rigs: Stell eine <b>Milchkiste</b> auf. Dann anschauen, <b>${KH('use')}</b> und bestücken (Mainboard, CPU, Netzteil, GPUs).`;
     if (!t) { const ch = CHAPTERS[s.chapter], go = ch && ch.goals.find((x) => !s.goals[x.id]); if (go) t = `Nächstes Ziel: ${esc(go.text)}`; }
+    if (this.evWaiting()) t = `${kbd('goal')} ${esc(T`Nachricht beantworten`)}`;
     if (el.dataset.t !== t) { el.dataset.t = t; el.innerHTML = t; el.classList.toggle('hidden', !t); if (t) { el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop'); } }
   },
 
@@ -575,7 +578,7 @@ export const HUD_METHODS = {
   toast(html, kind = 'info', ms = 4500, who) {
     html = String(html).replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{26FF}\u{2B50}\u{23E9}-\u{23FA}\u{2705}\u{2728}\u{2744}\u{274C}]\u{FE0F}?\s?/gu, '');
     const type = kind.split(/\s+/)[0];
-    if (type === 'bad') this.audio?.bad(); else if (type === 'msg') this.audio?.message();
+    if (type === 'bad') this.audio?.bad(); else if (type === 'msg' && !who) this.audio?.message();
     const art = who && type === 'msg' && typeof this.chatAvatar === 'function' ? this.chatAvatar(who, 24) : '';
     const symbol = art || icon({ good: 'ok', bad: 'fehler', msg: 'nachrichten', warn: 'warnung' }[type] || 'info', type === 'msg' ? 24 : 20);
     const key = html.match(/<kbd\b[^>]*>[^<]*<\/kbd>\s*$/i);

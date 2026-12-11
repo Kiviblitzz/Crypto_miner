@@ -7,7 +7,7 @@ import { DOMParser } from '@xmldom/xmldom';
 const read = file => readFileSync(new URL('../' + file, import.meta.url), 'utf8');
 const spec = read('docs/ui-look.md');
 const style = read('src/style.css');
-const baselineImportant = 309;
+const baselineImportant = 60;
 const root = new Map();
 postcss.parse(style).walkRules(':root', rule => rule.walkDecls(/^--/, d => root.set(d.prop, d.value)));
 
@@ -19,6 +19,36 @@ test('Basis und Fenster bleiben frei von Weichzeichnern und neuen Vorrangregeln'
     assert.ok(!read(file).includes('backdrop-filter'), file);
   }
   assert.ok((style.match(/!important/g) || []).length <= baselineImportant);
+});
+
+test('Feste Farben stehen nur im Tokenblock, die Inspektorposition bleibt erhalten', () => {
+  const ast = postcss.parse(style);
+  ast.walkDecls(d => {
+    if (d.parent.selector !== ':root') assert.doesNotMatch(d.value, /#[\da-f]{3,8}\b|\b(?:rgba?|hsla?)\(|\b(?:white|black)\b/i, d.toString());
+  });
+  assert.match(style, /#inspector\s*\{\s*top: 142px !important;/);
+  assert.doesNotMatch(style, /#st-(?:profit|nw|hash|btc)\b|#build \.cats\b/);
+  assert.match(style, /#goals \.goal\.evwait \{ width: fit-content; background: var\(--glass\); box-shadow: var\(--hl\); \}/);
+  assert.match(style, /#goals \.goal\.evwait:hover \{ background: var\(--surface-2\); \}/);
+});
+
+test('Pause hat eine echte Esc-Kappe und die Kursquellen stehen einmal im Titel', () => {
+  const html = read('index.html');
+  assert.match(html.match(/<button id="pause-resume".*?<\/button>/s)[0], /<kbd>Esc<\/kbd>/);
+  assert.equal(html.split('Mt.Gox').length, 2);
+  assert.match(html, /class="disclaimer"[^]*?Mt\.Gox[^]*?Hashrate: aus der Blockchain/);
+  assert.match(style, /#splash \.disclaimer:has\(> \.kursquellen\)::after\s*\{ content: none;/);
+  assert.match(html, /class="kursquellen">Kurse:/);
+});
+
+test('Leertaste löst im Pausenmenü keinen nativen Knopfdruck aus', () => {
+  const ui = read('src/ui/ui.js');
+  assert.match(ui, /\$\('#pause'\)\.addEventListener\('keydown', e => \{\s*if \(e\.key === ' '\) e\.preventDefault\(\);\s*\}\)/);
+});
+
+test('Fensterreiter haben den Tastaturfokus innen und nach Mausklick keinen Umriss', () => {
+  assert.match(style, /button:focus:not\(:focus-visible\)\s*\{\s*outline: none/);
+  assert.match(style, /\.mkb-tabs, \[role="tablist"\]\s*\{\s*--focus: inset/);
 });
 
 test('Alle vereinbarten Tokens und alle benutzten CSS-Variablen sind definiert', () => {

@@ -90,6 +90,12 @@ export const SCENARIOS_GERAETE = [
       t.check(/im Schnitt/.test(r.stats) && /Chance auf einen Block/.test(r.stats), `Kennzahlen ehrlich: „im Schnitt …“ und Chance statt fester Tageszahl (${r.stats.replace(/\s+/g, ' ').slice(0, 160)})`);
       t.check(/Chance auf einen Block \(50 BTC\)/.test(r.ctrl), 'Abschnitt nennt den Block (50 BTC)');
       await t.shot('solo');
+      const panel = t.page.locator('#inspector');
+      const gpu = panel.locator('[data-slot="gpu:0"] button');
+      await gpu.click();
+      t.check(await panel.locator('.rb-pick').isVisible(), 'Die Teile-Auswahl ist offen');
+      await t.page.keyboard.press('Escape');
+      t.check(await panel.isVisible() && !await panel.locator('.rb-pick').count(), 'Esc schließt nur die Teile-Auswahl');
       await esc1(t, 'Inspektor (Solo)');
     },
   },

@@ -87,12 +87,24 @@ export class MonitorOverlay {
 // Market.mirror baut die Seite (Reiterleiste, Shop, Börse, Nachrichten bzw. Konto) unsichtbar in der Größe wie im Sitzen; hier wird sie auf die Textur gemalt:
 // Flächen, Verläufe, Ränder, Texte an ihrer echten Stelle, Icons und Gesichter (SVG) und Vorschaubilder als Bild, der Chart direkt aus seinem Canvas.
 const BOOT_S = 2.6; // wie BOOT_MS in ui.js: so lange fährt der PC beim ersten Einschalten hoch
-const _img = new Map(); let _imgNew = false, _w = null;
+const _img = new Map(), _svg = new Map(); let _imgNew = false, _w = null;
+function imageReady() { _imgNew = true; if (_w) _w.screensDirty = true; }
 function svgImage(el, color, w, h) {
-  const c = el.cloneNode(true); c.setAttribute('width', Math.max(1, Math.round(w))); c.setAttribute('height', Math.max(1, Math.round(h)));
-  const src = new XMLSerializer().serializeToString(c).replace(/currentColor/g, color); let im = _img.get(src);
-  if (!im) { if (_img.size > 160) _img.clear(); im = new Image(); im.onload = () => { _imgNew = true; if (_w) _w.screensDirty = true; }; im.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(src)}`; _img.set(src, im); }
-  return im.complete && im.naturalWidth ? im : null;
+  const W = Math.max(1, Math.round(w)), H = Math.max(1, Math.round(h));
+  const key = `${W}x${H}|${color}|${el.outerHTML}`;
+  if (_svg.has(key)) return _svg.get(key);
+  _svg.set(key, null); // Auch ein laufender Ladevorgang gilt für alle Kopien des Symbols.
+  const c = el.cloneNode(true); c.setAttribute('width', W); c.setAttribute('height', H);
+  const src = new XMLSerializer().serializeToString(c).replace(/currentColor/g, color);
+  const im = new Image();
+  im.onload = () => {
+    const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+    cv.getContext('2d').drawImage(im, 0, 0, W, H);
+    _svg.set(key, cv);
+    imageReady();
+  };
+  im.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(src)}`;
+  return null;
 }
 const len = (v, ref) => (String(v).trim().endsWith('%') ? (parseFloat(v) / 100) * ref : parseFloat(v) || 0);
 function rrect(g, cs, x, y, w, h) { // Pfad (ohne beginPath) mit den Ecken des Elements
@@ -136,22 +148,31 @@ function text(g, node, cs, R, out) {
 function paint(g, el, R, out) {
   const cs = getComputedStyle(el); if (cs.display === 'none' || cs.visibility === 'hidden' || +cs.opacity === 0) return;
   const r = el.getBoundingClientRect(), x = r.left - R.left, y = r.top - R.top, w = r.width, h = r.height, tag = el.tagName.toLowerCase();
-  if (tag === 'svg') { const im = w && h && svgImage(el, cs.color, w, h); if (im) g.drawImage(im, x, y, w, h); return; }
+  if (tag === 'svg') {
+    const im = w && h && svgImage(el, cs.color, w, h);
+    if (im) {
+      g.save(); g.globalAlpha *= +cs.opacity;
+      g.drawImage(im, x, y, w, h);
+      g.restore();
+    }
+    return;
+  }
   if (tag === 'canvas') { if (w && h && el.width && el.height) g.drawImage(el, x, y, w, h); return; }
   if (tag === 'img') { // Vorschaubilder im Shop: wie object-fit: contain, mittig
     let im = el; if (!(w && h)) return;
     if (!im.complete || !im.naturalWidth) { // noch nicht geladen: einmal vorladen und neu malen, sobald es da ist
       const src = el.currentSrc || el.src; im = src && _img.get(src); if (!src) return;
-      if (!im) { im = new Image(); im.onload = () => { _imgNew = true; if (_w) _w.screensDirty = true; }; im.src = src; _img.set(src, im); }
+      if (!im) { im = new Image(); im.onload = imageReady; im.src = src; _img.set(src, im); }
       if (!im.complete || !im.naturalWidth) return;
     }
     const k = cs.objectFit === 'fill' ? null : Math.min(w / im.naturalWidth, h / im.naturalHeight), iw = k ? im.naturalWidth * k : w, ih = k ? im.naturalHeight * k : h;
     g.drawImage(im, x + (w - iw) / 2, y + (h - ih) / 2, iw, ih); return;
   }
   if (tag === 'input') { // Häkchen bzw. Schieber in den Extras der Börse
+    const accent = cs.accentColor === 'auto' ? cs.color : cs.accentColor;
     g.fillStyle = 'rgba(255,255,255,.16)';
-    if (el.type === 'checkbox') { g.beginPath(); g.roundRect?.(x, y, w, h, 3); g.fillStyle = el.checked ? '#f0b54a' : 'rgba(255,255,255,.16)'; g.fill(); }
-    else if (el.type === 'range') { const k = (+el.value - +el.min) / ((+el.max - +el.min) || 1); g.fillRect(x, y + h / 2 - 2, w, 4); g.fillStyle = '#f0b54a'; g.fillRect(x, y + h / 2 - 2, w * k, 4); g.beginPath(); g.arc(x + w * k, y + h / 2, h * 0.4, 0, 7); g.fill(); }
+    if (el.type === 'checkbox') { g.beginPath(); g.roundRect?.(x, y, w, h, 3); if (el.checked) g.fillStyle = accent; g.fill(); }
+    else if (el.type === 'range') { const k = (+el.value - +el.min) / ((+el.max - +el.min) || 1); g.fillRect(x, y + h / 2 - 2, w, 4); g.fillStyle = accent; g.fillRect(x, y + h / 2 - 2, w * k, 4); g.beginPath(); g.arc(x + w * k, y + h / 2, h * 0.4, 0, 7); g.fill(); }
     return;
   }
   const op = +cs.opacity < 1; if (op) { g.save(); g.globalAlpha *= +cs.opacity; }

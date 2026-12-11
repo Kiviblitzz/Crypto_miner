@@ -122,7 +122,7 @@ export class Market {
     this.setTab(first);
     this.el.querySelector('.mkb-tab.on')?.focus({ preventScroll: true });
   }
-  // erster Reiter am PC: Ungelesenes, sonst was gerade dran ist (Anlernen), sonst der zuletzt benutzte – auch für den Monitor aus dem Zimmer (mirror)
+  // Beim Hinsetzen haben Ungelesenes und Anlernen Vorrang.
   firstTab(mon) { const s = this.g.s, les = this.g.lesson?.(); return mon === 'msgs' || unreadChats(s) ? 'msgs' : les === 'market' ? 'market' : les === 'build' || (s.flags.cpuStart && !s.flags.gpuOrdered && !s.flags.boughtGpu) ? 'shop' : this.pcTab || 'market'; }
   browserFrame(where) {
     const close = T`Schließen (Esc)`;
@@ -151,7 +151,7 @@ export class Market {
     const tabs = this.tabs(); if (!tabs.includes(tab)) tab = tabs[0]; if (!tab || !this.el) return;
     const ui = this.ui, g = this.g, was = this.el.dataset.tab;
     const hadFocus = this.el.contains(document.activeElement);
-    this.tab = tab; if (this.where === 'pc') this.pcTab = tab; this.el.dataset.tab = tab;
+    this.tab = tab; if (this.where === 'pc' || (this.pcWin && this.prop?.label === 'PC-Monitor')) this.pcTab = tab; this.el.dataset.tab = tab;
     this.renderTabs();
     if (tab === 'shop') {
       this.closePicker(true); this.hostShop();
@@ -177,17 +177,19 @@ export class Market {
   tabHtml(tabs, on) {
     const L = { shop: 'Shop', market: 'Börse', msgs: 'Nachrichten', bank: 'Konto' }, K = { shop: KH('build'), market: KH('market') }, un = unreadChats(this.g.s), owe = !!this.g.s.bills?.open;
     return tabs.map(t => {
-      const n = t === 'msgs' && un ? `<i class="mkb-n tab-count">${un}</i>` : t === 'bank' && owe ? `<i class="mkb-n tab-count warn" title="${esc(T`Offene Rechnung`)}" aria-label="${esc(T`Offene Rechnung`)}">${icon('uhr', 14)}</i>` : '';
+      const n = t === 'msgs' && (un || this.g.s.ev?.open) ? `<i class="mkb-n tab-count${this.g.s.ev?.open ? ' warn' : ''}">${un || icon('uhr', 14)}</i>` : t === 'bank' && owe ? `<i class="mkb-n tab-count warn" title="${esc(T`Offene Rechnung`)}" aria-label="${esc(T`Offene Rechnung`)}">${icon('uhr', 14)}</i>` : '';
       return `<button class="mkb-tab tab ${t === on ? 'on' : ''}" data-program="${t}" aria-pressed="${t === on}">${icon(PROGRAMME[t], 18)}<span>${L[t]}</span>${K[t] ? `<kbd>${K[t]}</kbd>` : ''}${n}<i class="tab-line" aria-hidden="true"></i></button>`;
     });
   }
   // ---------- Monitor aus dem Zimmer (monitor.js, drawPcScreen): dieselbe Seite wie beim Hinsetzen ----------
   // Unsichtbar neben dem Bild gebaut, mit denselben Funktionen (render, ChatView, phoneKonto, Katalog), in der Größe wie im Sitzen; monitor.js malt sie auf die Textur.
-  // Gezeigt wird der Reiter, auf dem der PC beim Hinsetzen aufgeht (firstTab), nach dem Aufstehen der zuletzt benutzte. Shop: eine Kopie des Katalogs (#build),
+  // Nach dem Aufstehen bleibt der letzte PC-Reiter sichtbar. Shop: eine Kopie des Katalogs (#build),
   // nur solange gemalt wird (done() räumt sie weg, damit es #build nie zweimal gibt). opt.boot: PC fährt gerade hoch (wie im PC-Fenster), opt.size(top) → {W, H}
   mirror(opt = {}) {
     const g = this.g, ui = this.ui, prop = this.w.room?.props?.find((p) => p.label === 'PC-Monitor'); if (!prop) return null;
-    const tabs = this.tabs('pc', prop); let tab = this.where === 'pc' ? this.tab : this.firstTab(ui.monitorUse(prop)); if (!tabs.includes(tab)) tab = tabs[0];
+    const tabs = this.tabs('pc', prop);
+    let tab = tabs.includes(this.pcTab) ? this.pcTab : this.firstTab(ui.monitorUse(prop));
+    if (!tabs.includes(tab)) tab = tabs[0];
     if (!tab) return null;
     const M = this.mir ||= this.mirrorDom(), el = M.el, P = opt.size?.(this.topEdge()), W = Math.max(480, Math.round(P?.W || 1000)), H = Math.max(280, Math.round(P?.H || 580));
     el.style.width = `${W}px`; el.style.height = `${H}px`; el.dataset.tab = tab;
@@ -213,7 +215,7 @@ export class Market {
       } finally { M.cache = { colKey: this.colKey, colS: this.colS, cols: this.cols, step: this.step }; K.forEach((k, i) => { this[k] = keep[i]; }); }
     }
     const q = (sel, i = 0) => el.querySelectorAll(sel)[i]?.textContent || '', mk = tab === 'market';
-    return { el, tab, done, sig: `${tab}|${W}x${H}|${g.s.day}|${ui.range}|${!!g.s.bills?.open}|${el.textContent}`, drawn: { tab: q('.mkb-tab.on span'), tabs: [...el.querySelectorAll('.mkb-tab')].map((b) => b.querySelector('span').textContent + (b.querySelector('.mkb-n') ? ` (${b.querySelector('.mkb-n').textContent})` : '')).join(' | '), px: mk ? q('.mkp-px') : '', have: mk ? q('.mkp-fact b') : '', rate: mk ? q('.mkp-fact b', 1) : '', chats: tab === 'msgs' ? el.querySelectorAll('.ch-row').length : 0, items: tab === 'shop' ? el.querySelectorAll('.mkb-shop .item').length : 0, item: tab === 'shop' ? q('.mkb-shop .item .t span') : '', cash: tab === 'bank' ? q('.mkb-bank .kt-head b') : '' } };
+    return { el, tab, done, sig: `${tab}|${W}x${H}|${g.s.day}|${ui.range}|${!!g.s.bills?.open}|${!!g.s.ev?.open}|${el.textContent}`, drawn: { tab: q('.mkb-tab.on span'), tabs: [...el.querySelectorAll('.mkb-tab')].map((b) => b.querySelector('span').textContent + (b.querySelector('.mkb-n') ? ` (${b.querySelector('.mkb-n').textContent})` : '')).join(' | '), px: mk ? q('.mkp-px') : '', have: mk ? q('.mkp-fact b') : '', rate: mk ? q('.mkp-fact b', 1) : '', chats: tab === 'msgs' ? el.querySelectorAll('.ch-row').length : 0, items: tab === 'shop' ? el.querySelectorAll('.mkb-shop .item').length : 0, item: tab === 'shop' ? q('.mkb-shop .item .t span') : '', cash: tab === 'bank' ? q('.mkb-bank .kt-head b') : '' } };
   }
   mirrorDom() {
     const box = h('<div class="mk-mirror" aria-hidden="true" inert style="position:fixed;left:-40000px;top:0;pointer-events:none"></div>');
@@ -253,7 +255,7 @@ export class Market {
     if (cfg && !ui.onModalClose) ui.onModalClose = () => this.backToShop(); // Konfigurator zu: zurück in den Shop-Reiter (UI.closeModal ruft das vor dem Moduswechsel)
     if (this.tabSig() !== this.tabKey) this.renderTabs(); // neu freigeschaltet: Reiter erscheint; neue Nachricht: Zähler
   }
-  tabSig() { return this.tabs().join() + this.tab + unreadChats(this.g.s) + (this.g.s.bills?.open ? '!' : ''); }
+  tabSig() { return this.tabs().join() + this.tab + unreadChats(this.g.s) + (this.g.s.bills?.open ? '!' : '') + Number(!!this.g.s.ev?.open); }
   // ---------- Nachrichten und Konto (nur am PC) ----------
   renderChat() { const pane = this.el?.querySelector('.mkb-msgs'); if (!pane) return; if (this.chat.el.parentNode !== pane) pane.replaceChildren(this.chat.el); this.chat.render(); }
   renderBank() {
@@ -303,6 +305,7 @@ export class Market {
   }
   backToShop() { if (this.where && this.tab === 'shop') { this.hostShop(); document.body.classList.add('show-build'); this.ui.build(true); } }
   left() {
+    if (this.where === 'pc' || (this.pcWin && this.prop?.label === 'PC-Monitor')) this.w.screensDirty = true;
     const was = this.where; this.where = null; this.pcWin = false; this.closePicker(true); this.chat.who = null;
     document.body.classList.remove('at-monitor', 'mk-win', 'show-build'); this.homeShop();
     if (was === 'win') this.win?.classList.add('hidden');

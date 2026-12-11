@@ -34,12 +34,47 @@ test('Konfigurator bietet Teileknöpfe und blendet die Menge ohne Grafikkarten a
 test('Je Fenster gibt es nur eine Stelle für den Hauptknopf', () => {
   assert.doesNotMatch(shop + einkauf, /class="btn[^"]*\bprimary\b/);
   assert.equal([...config.matchAll(/classList\.add\('primary'\)/g)].length, 1);
-  assert.match(shop, /querySelectorAll\('\.btn\.primary'\)/);
+  assert.doesNotMatch(shop.slice(0, shop.indexOf('  configurator(')), /\bprimary\b/);
+  assert.match(config, /const main = br && !br\.disabled \? br : bk;\s*if \(!main\.disabled\) main\.classList\.add\('primary'\)/);
+});
+
+test('Esc behandelt die Teileliste vor der Rückkehr zur aktiven Shoprubrik', () => {
+  assert.match(config, /this\.openModal\(body, 'cfg w-l', 'config'\);\s*this\.modalBack = fromShop \? 'shop' : null/);
+  assert.match(config, /if \(opened\) \{\s*const trigger = opened;\s*closeList\(\);\s*trigger\.focus\(\{ preventScroll: true \}\);\s*\} else if \(!this\.escLocal\(\)\) return;/);
+  assert.match(config, /this\.onModalClose = \(\) => \{[\s\S]*?this\.cat = shopCat;\s*this\.mk\.backToShop\(\);/);
+});
+
+test('Gebrauchtkarten gruppieren die Kennwerte und zeigen den Verkäufer ohne führenden Trenner', () => {
+  const facts = einkauf.match(/class="ek-facts">(.*)<\/div>/)?.[1];
+  assert.equal((facts?.match(/<span>/g) || []).length, 3);
+  assert.doesNotMatch(facts, /·/);
+  assert.match(einkauf, /class="ek-seller">\$\{x\.seller \? `<span>\$\{esc\(T`von/);
+});
+
+test('Katalog hat eine feste Zone, deutsche Trennung und schlichte Kategorien', () => {
+  assert.match(shop, /<span lang="de">\$\{esc\(it\.name\)\}/);
+  assert.match(css, /\.t > :first-child \{[^}]*hyphens: auto;[^}]*overflow-wrap: normal;/);
+  assert.match(css, /\[data-id="fridge"\][^{]*\{[^}]*var\(--fs-md\)/);
+  assert.match(css, /body\.show-build #build:not\(\.mkb-shop > #build\)[^{]*\{[^}]*block-size: calc\(var\(--ui-hoehe\)/);
+  assert.match(css, /\.mkb-shop > #build \{ block-size: 100%; \}/);
+  assert.match(css, /#build \.cats button\.list-row \{[^}]*border: 0;[^}]*border-radius: 0;/);
+  assert.match(css, /\.cats button\.on > \.row-line \{ display: block; \}/);
+  assert.match(css, /@media \(max-width: 1366px\) \{\s*#build \.shop-grid \{ --shop-card-min: 248px; \}/);
+  assert.match(shop, /this\.company\('expansions'\)/);
+});
+
+test('Konfigurator überlagert Teilelisten und zeigt Vorschau und Wärme am Kennwert', () => {
+  assert.match(config, /this\.shopThumbnail\(it\.id, CASE_ICON\[it\.id\], 32\)/);
+  assert.match(config, /row\(T`Verbrauch`,\s*heatInfo,/);
+  assert.doesNotMatch(config, /row\(T`Abwärme`/);
+  assert.match(css, /\.cfgr \.cf-options \{[^}]*position: absolute;/);
+  assert.match(css, /\.cfgr \.cf-scroll \{[^}]*overflow: auto;/);
+  assert.match(css, /\.cfgr \.modal-actions \{ flex: none;/);
 });
 
 test('Shop-Markup und Paket-CSS bleiben auf dem Monitor malbar', () => {
   assert.doesNotMatch(shop + einkauf, /\p{Extended_Pictographic}|\uFE0F|<use\b|\.icon\}/u);
   assert.doesNotMatch(css, /::(?:before|after)|backdrop-filter|!important|\b(?:radial-gradient|mask(?:-image)?)\b/);
-  assert.match(css, /repeat\(auto-fill,\s*minmax\(min\(100%,\s*232px\),\s*1fr\)\)/);
+  assert.match(css, /repeat\(auto-fill,\s*minmax\(min\(100%,\s*var\(--shop-card-min\)\),\s*1fr\)\)/);
   assert.match(css, /\.shop-actions[^{]*\{[^}]*padding-top:\s*var\(--sp-3\)/);
 });

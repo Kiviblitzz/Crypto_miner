@@ -32,8 +32,9 @@
 #build .ek-grade.cB { background: var(--status-warn); }
 #build .ek-grade.cC { background: var(--money-minus); }
 #build .ek-cond { font-variant-numeric: tabular-nums; }
-#build .ek-facts { font-variant-numeric: tabular-nums; }
-#build .ek-facts > .ic { margin-inline-end: var(--sp-1); color: var(--dim); }
+#build .ek-facts { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-2); font-variant-numeric: tabular-nums; }
+#build .ek-facts > span { display: inline-flex; align-items: baseline; gap: var(--sp-1); }
+#build .ek-facts .ic { color: var(--dim); }
 #build .ek-seller {
   display: flex;
   justify-content: space-between;
@@ -43,7 +44,7 @@
   margin-top: var(--sp-1);
   color: var(--text2);
 }
-#build .ek-seller > span { white-space: pre-wrap; }
+#build .ek-seller:empty { display: none; }
 #build .ek-empty, #build .ek-sold { color: var(--text2); }
 #build .ek-why { color: var(--status-warn); }
 #build .ekbox { display: block; }

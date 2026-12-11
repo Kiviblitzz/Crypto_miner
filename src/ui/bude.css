@@ -1,4 +1,4 @@
-#modal .bude-card { height: min(640px, 100%); }
+body[data-modal] #modal .modal-card:is(.bude-card, .logbook-card) { height: min(640px, 100%); }
 #modal :is(.bude-head, .logbook .lb-head) {
   position: sticky;
   top: calc(-1 * var(--sp-5));

@@ -1,5 +1,8 @@
-#modal .modal-card.skt-card {
-  height: 100%; padding: 0; overflow: hidden;
+body[data-modal="skills"]:has(#toasts .toast) #modal:not(.hidden) {
+  padding-bottom: var(--edge-gap);
+}
+body[data-modal="skills"] #modal .modal-card.skt-card {
+  width: 100%; height: 100%; padding: 0; overflow: hidden;
   display: flex; flex-direction: column;
 }
 .skt-card .modal-body, .skt { flex: 1; min-height: 0; min-width: 0; display: flex; }

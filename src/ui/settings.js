@@ -23,6 +23,41 @@ const SENS_BASE = 0.0022;
 const bedienbar = 'button, a[href], input, summary, [tabindex]';
 const sichtbar = (el) => el?.isConnected && el.checkVisibility({ visibilityProperty: true });
 
+export function auswahlHoehe(knopf, oben, unten, abstand, bedarf) {
+  const davor = knopf.top - oben - abstand, danach = unten - knopf.bottom - abstand;
+  const nachOben = danach < bedarf && davor > danach;
+  return { oben: nachOben, hoehe: Math.max(0, nachOben ? davor : danach) };
+}
+
+function auswahlPlatzieren(details) {
+  const root = details.closest('#settings'), pane = details.closest('.set-body');
+  const summary = details.querySelector('summary'), list = details.querySelector('.set-options');
+  const knopf = summary.getBoundingClientRect(), inhalt = pane.getBoundingClientRect();
+  if (knopf.top < inhalt.top - 1 || knopf.bottom > inhalt.bottom + 1) {
+    if (list.contains(document.activeElement)) summary.focus({ preventScroll: true });
+    details.open = false;
+    return false;
+  }
+  const rahmen = root.getBoundingClientRect(), stil = getComputedStyle(root);
+  const zoom = Number(stil.getPropertyValue('--ui-skala')) || 1;
+  const abstand = parseFloat(stil.getPropertyValue('--sp-2')) * zoom;
+  const oberkante = rahmen.top + parseFloat(stil.getPropertyValue('--edge-gap')) * zoom;
+  const unterkante = root.querySelector('.set-foot').getBoundingClientRect().top;
+  list.style.width = `${knopf.width / zoom}px`;
+  const { oben, hoehe } = auswahlHoehe(knopf, oberkante, unterkante, abstand, list.scrollHeight * zoom);
+  list.style.maxHeight = `${hoehe / zoom}px`;
+  list.style.left = `${(knopf.left - rahmen.left) / zoom}px`;
+  list.style.top = oben ? 'auto' : `${(knopf.bottom + abstand - rahmen.top) / zoom}px`;
+  list.style.bottom = oben ? `${(rahmen.bottom - knopf.top + abstand) / zoom}px` : 'auto';
+  return true;
+}
+
+function auswahlOeffnen(details) {
+  details.querySelector('summary').scrollIntoView({ block: 'nearest' });
+  details.open = true;
+  return auswahlPlatzieren(details);
+}
+
 export function menueFokus(el) {
   if (!sichtbar(el) || el === document.body || el.matches(':disabled') || el.closest('[inert]')) return;
   el.focus({ focusVisible: true });
@@ -52,8 +87,7 @@ export function menueTasten(e, root, allePfeile = false) {
   if (!gruppe || !root.contains(gruppe) || aktiv?.matches('input, [tabindex="0"]:not(button, summary)')) return false;
   const richtung = e.key === 'ArrowUp' || e.key === 'ArrowLeft' ? -1 : 1;
   if (aktiv?.matches('.set-sel')) {
-    gruppe.open = true;
-    gruppe.querySelector('[aria-pressed="true"]')?.focus();
+    if (auswahlOeffnen(gruppe)) gruppe.querySelector('[aria-pressed="true"]')?.focus();
     e.preventDefault();
     return true;
   }
@@ -140,7 +174,12 @@ export function initSettings({ world, ui, audio }) {
       if (S.cap && !e.target.closest('.kb, .set-foot')) { S.cap = null; render(); }
       for (const list of root.querySelectorAll('.set-select[open]')) if (!list.contains(e.target)) list.open = false;
     });
+    root.querySelector('.set-body').addEventListener('scroll', offeneAuswahlPlatzieren);
     document.body.append(root);
+  }
+  function offeneAuswahlPlatzieren() {
+    const auswahl = root.querySelector('.set-select[open]');
+    if (auswahl) auswahlPlatzieren(auswahl);
   }
   function open(from) {
     if (!root) build();
@@ -184,6 +223,11 @@ export function initSettings({ world, ui, audio }) {
   function auswahl(opts, cur, pick, label, cls = '') {
     const el = h(`<details class="set-select" name="set-auswahl"><summary class="btn set-sel ${cls}" tabindex="0" aria-label="${esc(label)}"><span></span>${icon('weiter', 16)}</summary><div class="set-options" role="group" aria-label="${esc(label)}"></div></details>`);
     const summary = el.querySelector('summary'), text = summary.querySelector('span'), list = el.querySelector('.set-options');
+    summary.onclick = (e) => {
+      e.preventDefault();
+      if (el.open) el.open = false;
+      else auswahlOeffnen(el);
+    };
     const choose = (value) => {
       text.textContent = opts.find(([v]) => v === value)?.[1] ?? '';
       summary.setAttribute('aria-label', T`${label} · ${text.textContent}`);
@@ -342,9 +386,9 @@ export function initSettings({ world, ui, audio }) {
     if (e.key === 'Escape') {
       e.preventDefault();
       if (e.repeat) return;
-      if (S.cap) { S.cap = null; render(); return; }
       const list = root.querySelector('.set-select[open]');
       if (list) { list.open = false; menueFokus(list.querySelector('summary')); return; }
+      if (S.cap) { S.cap = null; render(); return; }
       close();
       return;
     }
@@ -368,7 +412,11 @@ export function initSettings({ world, ui, audio }) {
     if (S.open && S.cap === cap) commit(code, e.key);
   }, true);
   document.addEventListener('fullscreenchange', () => { if (S.open && S.tab === 'gfx') render(); });
-  window.addEventListener('resize', () => { if (S.open && S.tab === 'gfx' && platform.desktop) render(); });
+  window.addEventListener('resize', () => {
+    if (!S.open || S.tab !== 'gfx') return;
+    if (platform.desktop) render();
+    else offeneAuswahlPlatzieren();
+  });
 
   const api = { open, close, render, apply: applyAll, isOpen: () => S.open, state: S, get from() { return S.from; }, pauseOff() { if (S.open && S.from === 'pause') close(); } };
   ui.settings = api;

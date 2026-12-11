@@ -67,10 +67,11 @@
 .insp-foot > .row:not(:first-child) { margin-top: var(--sp-2); }
 .insp-foot .row { gap: var(--sp-2); }
 .insp-orders { align-items: start; }
-#inspector .again-sec { display: grid; gap: var(--sp-1); margin: 0; padding: 0; flex: 1 1 124px; }
+#inspector .again-sec { display: grid; gap: var(--sp-1); margin: 0; padding: 0; flex: 1 1 max-content; min-width: 0; max-width: 100%; }
 #inspector .again-sec::before { content: none; }
 #inspector .again-sec .again-why { font-size: var(--fs-sm); color: var(--status-warn); }
 #inspector :is(.insp-foot, .rb-quick, .rb-pick) .btn { white-space: normal; max-width: 100%; }
+#inspector .insp-orders .btn { white-space: nowrap; }
 #inspector #insp-stats .kv { margin: var(--sp-2) 0; gap: var(--sp-1) var(--sp-2); line-height: 1.35; }
 #inspector .trip-next { color: var(--dim); font-size: var(--fs-sm); }
 #inspector .insp-coin {
@@ -78,11 +79,16 @@
   grid-template-columns: auto minmax(0, 1fr);
   align-items: baseline;
   gap: var(--sp-1) var(--sp-2);
+  margin-top: var(--sp-2);
+  padding-top: var(--sp-2);
 }
-.insp-coin > h4 { grid-column: 1 / -1; justify-self: start; }
+#inspector .insp-coin > h4 { grid-column: 1 / -1; margin: 0; text-transform: uppercase; color: var(--dim); }
 .insp-coin > span { color: var(--text2); font-size: var(--fs-sm); }
 .insp-choice { min-width: 0; }
-.insp-choice > summary { display: list-item; padding-block: var(--sp-2); overflow-wrap: anywhere; }
+.insp-choice > summary { display: flex; justify-content: space-between; list-style: none; overflow-wrap: anywhere; }
+.insp-choice > summary::-webkit-details-marker { display: none; }
+.insp-choice > summary > svg { rotate: 90deg; }
+.insp-choice[open] > summary > svg { rotate: -90deg; }
 .insp-options { max-height: 224px; overflow-y: auto; margin-block: var(--sp-2); background: var(--well); border-radius: var(--r-md); }
 .insp-options .list-row {
   width: 100%;

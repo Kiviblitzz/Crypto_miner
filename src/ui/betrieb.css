@@ -54,19 +54,9 @@ body.lowfx #alarm.alarm-pulse { animation: none; }
 @keyframes notice-milestone { 0%, 100% { opacity: 0; } 10%, 80% { opacity: 1; } }
 body:is(.mk-win, .at-monitor) #notice-cards { display: none; }
 body:has(#modal:not(.hidden)) #notices { z-index: 23; }
-body.mk-win {
-  /* Fester Platz für Alarm und Meldung über der Fensterleiste. */
-  --shop-card-top: calc(var(--mk-top, 96px) + 38px + 72px + 8px);
-}
-body.mk-win #mkwin .mkw-card { top: var(--shop-card-top); }
-body.mk-win:not(.at-monitor) #toasts {
-  top: auto !important;
-  bottom: calc(100% - var(--shop-card-top) + 8px) !important;
-  left: 50% !important;
-  right: auto !important;
-  transform: translateX(-50%) !important;
-  align-items: center !important;
-  max-width: min(520px, calc(100vw - 36px));
+body.mk-win:has(#alarm:not(.hidden)) #mkwin .mkw-card {
+  top: max(calc(var(--top-h) + var(--edge-gap)),
+    calc(var(--notice-top) / var(--ui-skala) + var(--notice-height) + 2 * var(--sp-2)));
 }
 @media (min-width: 1051px) {
   body:not(.mk-win, .at-monitor) #toasts .toast { max-width: min(340px, calc((100vw - 460px) / 2 - 38px)); }
@@ -88,8 +78,8 @@ body.mk-win:not(.at-monitor) #toasts {
   body[data-mode="play"] #sites .site.betrieb-vorfall:not(.on) :is(.m, .caps) { display: none; }
 }
 
-#modal .breakerbox { gap: var(--sp-3); }
-#modal .breakerbox h2 { margin-bottom: 0; }
+#modal .breakerbox { display: block; }
+.breakerbox > :is(.breaker-list, .breaker-notes) { margin-top: var(--sp-3); }
 .breaker-main, .breaker-data { display: grid; gap: var(--sp-1); }
 .breaker-list { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
 #modal .breakerbox .breaker {

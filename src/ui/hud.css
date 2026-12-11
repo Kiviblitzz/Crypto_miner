@@ -69,7 +69,7 @@ body #top {
 .bill-due, .cost-label { color: var(--text2); }
 #top #st-wallet :is(.cn, .wv, .wu, .wrate) { vertical-align: middle; }
 #top #st-wallet .v { color: var(--coin); }
-#top #st-wallet .l { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+#top #st-wallet .l { display: inline; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 #top #st-wallet .wu { color: var(--text2); font-size: var(--fs-sm); }
 #top #st-wallet .wr { display: none; }
 #top :is(#st-hash, #st-nw) { display: none; }
@@ -86,17 +86,18 @@ body #top {
 body[data-mode="ui"] #top :is(.stats, #rbox) { padding-block: var(--sp-1); gap: 0 var(--sp-1); }
 body[data-mode="ui"] #top :is(#st-profit, #st-wallet) { block-size: 18px; }
 body[data-mode="ui"] #top #hud-metrics { display: none; }
+body[data-modal="skills"] #top .stats, body.modal-hud-off #top .stats { visibility: hidden; }
 body.showrun #top #st-wallet { visibility: hidden; }
 
 #top #rbox {
   grid-area: datum;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: var(--sp-1);
-  max-width: min(300px, calc(var(--ui-breite) * .32));
+  max-width: min(352px, calc(var(--ui-breite) * .44));
 }
 #top #date {
   display: flex;
-  grid-column: 1;
+  grid-column: 1 / -1;
   grid-row: 1;
   justify-content: flex-start;
   justify-self: stretch;
@@ -111,16 +112,16 @@ body.showrun #top #st-wallet { visibility: hidden; }
   letter-spacing: 0;
   white-space: nowrap;
 }
-#date .date-day { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+#date .date-day { white-space: normal; }
 #date :is(.clk, .tod, .hw-ic) { flex: none; margin: 0; }
 #date .clk { color: var(--text2); }
 #date .tod { display: flex; color: var(--accent); }
-#top #rbox #st-btc { position: static; grid-area: 2 / 1 / auto / -1; justify-self: start; }
+#top #rbox #st-btc { position: static; grid-area: 2 / 1; justify-self: start; }
 #top #st-btc .v { color: var(--coin); font-size: var(--fs-sm); }
-#top #st-btc .v::before { content: none; }
 #top #pausetag {
   position: static;
-  grid-area: 1 / 2;
+  grid-area: 2 / 2;
+  justify-self: end;
   transform: none;
   display: inline-flex;
   gap: var(--sp-1);
@@ -133,8 +134,9 @@ body.showrun #top #st-wallet { visibility: hidden; }
 #top #speed {
   position: static;
   grid-area: 3 / 1 / auto / -1;
-  justify-self: start;
+  justify-self: stretch;
   display: flex;
+  flex-wrap: wrap;
   min-height: 0;
   min-width: 0;
   gap: 0;
@@ -145,20 +147,26 @@ body.showrun #top #st-wallet { visibility: hidden; }
   box-shadow: none;
 }
 #top #speed button {
+  font: 600 var(--fs-sm)/1 var(--font-num);
   min-width: 0;
   height: 28px;
   padding-inline: var(--sp-1);
   border: 0;
   border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--text2);
+  cursor: pointer;
   box-shadow: none;
   white-space: nowrap;
 }
+#top #speed button:hover { background: var(--surface-2); }
+#top #speed button.on { background: var(--accent); color: var(--ink); }
 #speed .speed-symbol { display: inline-flex; align-items: center; gap: var(--sp-1); }
 #top #speed button:focus-visible { box-shadow: var(--focus); }
 body:not([data-mode="ui"]) #top #speed,
 body.at-monitor #top :is(#speed, #st-btc, #pausetag, .tod, .hw-ic) { display: none; }
 body.at-monitor #top #date { grid-column: 1 / -1; }
-body.at-monitor #top #rbox { grid-template-rows: auto 0; }
+body.at-monitor #top #rbox { gap: 0; }
 body.tut-nobtc #top #st-btc { display: none; }
 
 .dock-slot {
@@ -302,8 +310,18 @@ body[data-mode="play"] #goals { opacity: 1; }
 #goals .goal-text, #goals .goal .cnt { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #goals .goal .cnt { color: var(--accent-hover); font: 600 var(--fs-sm)/1.1 var(--font-num); font-variant-numeric: tabular-nums; }
 #goals .goal:has(.bag) > div:last-child, #goals .goal.egoal > div:last-child { display: grid; justify-items: start; }
-#goals .goal .bag { flex-wrap: wrap; }
-#goals .goal .bag i { color: var(--text2); background: var(--surface-2); }
+#goals .goal .bag { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+#goals .goal .bag i {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  padding: var(--sp-1);
+  border-radius: var(--r-sm);
+  color: var(--text2);
+  background: var(--surface-2);
+  font: 600 var(--fs-xs)/1 var(--font-ui);
+}
+#goals .goal .bag em { font-style: normal; }
 #goals .goal .bag i.got { color: var(--status-good); background: var(--good-soft); }
 #goals .goal .bag .tk { display: inline-flex; color: var(--status-good); }
 #hud #goals .goal .btn, #goals #jobrows { pointer-events: auto; }
@@ -349,8 +367,9 @@ body #hud #sites {
   border-radius: var(--r-md);
   box-shadow: var(--hl), var(--sh-1);
 }
-#hud #sites .site:not(.on, .fix, .betrieb-vorfall) { display: none; }
-#hud #sites .site:is(.on, .fix, .betrieb-vorfall) { display: block; }
+#hud #sites .site:not(.on, .fix, .betrieb-vorfall, .unlock) { display: none; }
+#hud #sites .site:is(.on, .fix, .betrieb-vorfall, .unlock) { display: block; }
+#hud #sites .site.unlock { cursor: pointer; text-align: left; }
 #hud #sites .site {
   padding: 0;
   min-width: 0;
@@ -372,6 +391,7 @@ body #hud #sites {
 #hud #sites .caps .cp {
   display: flex;
   align-items: center;
+  white-space: nowrap;
   gap: var(--sp-1);
   font: 500 var(--fs-sm)/1.1 var(--font-num);
   font-variant-numeric: tabular-nums;
@@ -601,6 +621,7 @@ body:is([data-modal="skills"], [data-modal="market"], .mk-win, .at-monitor, .sho
 #notices #notice-cards #milestone { animation: milestone-hud 4140ms var(--ease) both; }
 #notice-cards :is(#milestone .t1, #lvup .lv-t1) {
   display: inline-block;
+  width: fit-content;
   padding-inline: var(--sp-2);
   border-radius: var(--r-sm);
   background: var(--paper);

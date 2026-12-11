@@ -137,7 +137,11 @@ export const SCENARIOS_BOERSE = [
       const market = t.page.locator('#mkwin .mkp-win');
       await market.locator('.mkp-big.sell').click();
       await t.press('Digit2');
-      t.check(await market.locator('.mkp-chips[data-g="k"] button.on').innerText() === '50 %', 'Taste 2 wählt 50 %');
+      const chips = await market.locator('.mkp-chips[data-g="k"] button').evaluateAll(buttons =>
+        buttons.map(b => ({ text: b.textContent, pressed: b.getAttribute('aria-pressed'), bg: getComputedStyle(b).backgroundColor })));
+      t.check(chips[1]?.text === '50 %' && chips[1].pressed === 'true' &&
+        chips.filter(b => b.pressed === 'true').length === 1 && chips.every((b, i) => i === 1 || b.bg !== chips[1].bg),
+      'Taste 2 wählt 50 % und hebt den Chip farblich ab');
       t.check(await market.locator('.btn.primary.mkp-ok').count() === 1, 'Die Mengenwahl hat genau einen Hauptknopf');
       await t.shot('mengenwahl');
       await t.page.keyboard.down('Escape');
@@ -245,6 +249,24 @@ export const SCENARIOS_BOERSE = [
       t.check(!/7-Tage/.test(off.a), '7-Tage-Schalter weg, solange „Neue Coins gleich in die Cold-Wallet“ an ist');
       t.check(!/7-Tage/.test(off.b), '7-Tage-Schalter weg bei Auto-Verkauf 0 %');
       await t.shot('optionen');
+      const bounds = await t.hw(() => {
+        const { game: g, ui: { mk } } = window.__hw, s = g.s;
+        s.trades = Array.from({ length: 5 }, (_, i) =>
+          ({ d: s.day - i, coin: 'BTC', side: 'sell', n: 1, p: g.price('BTC'), usd: 100 }));
+        s.autoSell.BTC = 0.5;
+        mk.render();
+        mk.openPicker('sell');
+        mk.pg.querySelector('.mkp-log').open = true;
+        const content = mk.pg.querySelector('.mkp-content'), bar = mk.pg.querySelector('.mkp-act');
+        const before = bar.getBoundingClientRect().top;
+        content.scrollTop = content.scrollHeight;
+        const last = [...content.querySelectorAll('.mkp-opt')].at(-1).getBoundingClientRect();
+        const clip = content.getBoundingClientRect(), after = bar.getBoundingClientRect().top;
+        return { before, after, scroll: content.scrollTop, top: clip.top, bottom: Math.min(clip.bottom, after), lastTop: last.top, lastBottom: last.bottom };
+      });
+      t.check(bounds.scroll > 0 && Math.abs(bounds.before - bounds.after) < 1 &&
+        bounds.lastTop >= bounds.top - 1 && bounds.lastBottom <= bounds.bottom + 1,
+      `Letzte Einstellungszeile vollständig über der festen Handelsleiste (${JSON.stringify(bounds)})`);
     },
   },
   {

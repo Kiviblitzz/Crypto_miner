@@ -17,19 +17,12 @@ const h = (html) => { const t = document.createElement('template'); t.innerHTML 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const CAT_ICON = { rigs: 'rigs', parts: 'teile', asic: 'miner', holder: 'lager', cool: 'kuehlung', betrieb: 'kasten', robo: 'bauen', decor: 'deko' };
 const PART_ICON = { type: 'gehaeuse', mobo: 'mainboard', cpu: 'cpu', gpu: 'gpu', psu: 'netzteil' };
+const CASE_ICON = { tower: 'gehaeuse', crate: 'paket', frame6: 'rigs', frame8: 'lager', frame12: 'kasten' };
 const stat = (name, value) => `<div class="shop-stat">${icon(name, 16)}<span>${value}</span></div>`;
 const signedMoney = value => `${value >= 0 ? '+' : '−'}${fmtUSD(Math.abs(value))}`;
 const daily = value => `<b class="number ${value >= 0 ? 'pos' : 'neg'}">${signedMoney(value)}/Tag</b>`;
 const warning = msg => msg ? `<div class="rc-warn shop-hint">${icon('warnung', 16)}<span>${esc(msg)}</span></div>` : '';
 const newTag = () => `<span class="new eyebrow tag">${T`NEU`}</span>`;
-
-function shopPrimary(list) {
-  const action = list.querySelector('.shop-actions:not([hidden]) > .shop-action:not(:disabled), .place:not(:disabled):not([hidden])');
-  for (const button of list.querySelectorAll('.btn.primary')) {
-    if (button !== action) button.classList.remove('primary');
-  }
-  if (action && !action.classList.contains('primary')) action.classList.add('primary');
-}
 
 export const SHOP_METHODS = {
   buildAfford() {
@@ -47,8 +40,6 @@ export const SHOP_METHODS = {
     }
     if (again && !this.affordT) this.affordT = setTimeout(() => { this.affordT = null; this.build(true); }, 50);
     for (const b of document.querySelectorAll('#build button[data-p]')) b.disabled = +b.dataset.p > cash || b.dataset.full === '1';
-    const list = $('#build .items');
-    if (list) shopPrimary(list);
   },
   // Offener Katalog: Tagespreise aktualisieren, ohne die Karten neu aufzubauen
   buildPrices() {
@@ -96,7 +87,6 @@ export const SHOP_METHODS = {
     list.dataset.cat = this.cat;
     const showList = () => {
       list.append(goods);
-      shopPrimary(list);
       el.append(list);
       if (previous?.dataset.cat === this.cat) list.scrollTop = scroll;
       if (activeCat) cats.querySelector(`[data-cat="${activeCat}"]`)?.focus({ preventScroll: true });
@@ -138,7 +128,7 @@ export const SHOP_METHODS = {
         why = pm && g.pendingSlots() ? T`Kein Platz mehr – Bestelltes belegt die letzten Plätze`
           : g.slotsUsed(fac) >= max ? T`Alle ${max} Plätze belegt` : T`Zu wenig Platz frei`;
       }
-      const card = h(`<div class="item ${price > g.s.cash || hyNo || noSlot ? 'dis' : ''}" data-price="${price}" data-id="${it.id}" ${hyNo ? 'data-hydro="1"' : ''} ${noSlot ? 'data-full="1"' : ''}><div class="t"><span>${esc(it.name)}${isNew ? newTag() : ''}</span><span class="p">${this.money(price)}</span></div><div class="s">${s}${hints}</div><div class="miss">${why}</div><div class="shop-actions"><button class="btn place" ${price > g.s.cash || hyNo || noSlot ? 'disabled' : ''} ${sold || hyNo || noSlot ? 'hidden' : ''}>${this.buyLabel(price)}</button></div></div>`);
+      const card = h(`<div class="item ${price > g.s.cash || hyNo || noSlot ? 'dis' : ''}" data-price="${price}" data-id="${it.id}" ${hyNo ? 'data-hydro="1"' : ''} ${noSlot ? 'data-full="1"' : ''}><div class="t"><span lang="de">${esc(it.name)}${isNew ? newTag() : ''}</span><span class="p">${this.money(price)}</span></div><div class="s">${s}${hints}</div><div class="miss">${why}</div><div class="shop-actions"><button class="btn place" ${price > g.s.cash || hyNo || noSlot ? 'disabled' : ''} ${sold || hyNo || noSlot ? 'hidden' : ''}>${this.buyLabel(price)}</button></div></div>`);
       this.shopPicture(card, it.id, CAT_ICON[it.cat]);
       if (sold) { card.dataset.sold = '1'; card.classList.add('dis'); card.querySelector('.place').disabled = true; card.addEventListener('click', (e) => { e.stopImmediatePropagation(); this.toast(`${it.name}: ${g.stockText(it)}`, 'bad'); }); }
       card.onclick = () => {
@@ -156,10 +146,13 @@ export const SHOP_METHODS = {
   },
   // Deko im Shop erst mit einem Grund (Mamas Nachricht), alte Stände ohne Anlernen wie bisher
   decorOk() { const s = this.g.s; return !s.flags?.tutor || s.chapter >= 2 || s.messages.some((m) => m.id === 'mDeko'); },
-  shopPicture(card, id, symbol) {
+  shopThumbnail(id, symbol, size) {
     let url;
     try { if (id) url = this.w.thumbnail(id); } catch { /* Symbol statt Vorschau */ }
-    card.prepend(h(`<div class="thumb">${url ? `<img alt="" src="${esc(url)}"/>` : icon(symbol || 'shop', 40)}</div>`));
+    return url ? `<img alt="" src="${esc(url)}"/>` : icon(symbol || 'shop', size);
+  },
+  shopPicture(card, id, symbol) {
+    card.prepend(h(`<div class="thumb">${this.shopThumbnail(id, symbol, 40)}</div>`));
   },
   // Kaufknopf: im Paket-Modus „Bestellen · X $“, sonst „Platzieren · X $“
   buyLabel(price, verb = null) { return `${verb || (this.g.parcelMode() ? 'Bestellen' : 'Platzieren')} · ${this.money(price)}`; },
@@ -219,7 +212,7 @@ export const SHOP_METHODS = {
       ${sb.plc ? meter('platz', T`Platz`, ci.plc, ci.sp) : ''}
       ${sb.pw ? meter('strom', T`Strom`, ci.pw, ci.pp) : ''}
       ${nx && g.has('company') && ci.pp >= 60 ? '<button class="btn small bc-up">Strom ausbauen</button>' : ''}</div>`);
-    const b = el.querySelector('.bc-up'); if (b) b.onclick = () => { this.resume(); this.company(); };
+    const b = el.querySelector('.bc-up'); if (b) b.onclick = () => { this.resume(); this.company('expansions'); };
     return el;
   },
   // Rig-Karte: Vorschlag aus dem, was man sich gerade leisten kann (Bausatz bzw. fertig bestückt), selbst zusammenstellen, nur Gehäuse.
@@ -238,7 +231,7 @@ export const SHOP_METHODS = {
     const fd = full ? 'data-full="1"' : '', warn = r && !full ? this.rigWarn(fac, it, r.watt) : '', cid = g.readyBy(it.id);
     const main = !r || full ? '' : lock ? `<button class="btn small wide rc-kit" data-p="${r.price}" title="${pm ? 'Gehäuse und Teile kommen morgen im Paket – auspacken, aufstellen, selbst einbauen' : 'Gehäuse wird aufgestellt, die Teile liegen im Lager – selbst einbauen'}">${pm ? 'Bausatz bestellen' : 'Als Bausatz'} · ${this.money(r.price)}</button>` : `<button class="btn small wide rc-ready" data-p="${r.price}" title="${cid ? `Fertig montiert von ${esc(CONTACT[cid].name)} · ${Math.round(g.buildFee(it.id) * 100)} % Montage` : 'Fertig montiert'}">${pm ? 'Fertig bestellen' : 'Fertig bestückt'} · ${this.money(r.price)}</button>`;
     const save = !r && !full && entry; // nichts bezahlbar: statt eines leeren Kastens „Spar noch X $“
-    const card = h(`<div class="item rigc ${full || price > g.s.cash ? 'dis' : ''}" data-rig="1" data-price="${price}" data-fp="${price}" data-id="${it.id}" ${save ? 'data-save="1"' : ''} ${fd}><div class="t"><span>${esc(it.name)}${isNew ? newTag() : ''}</span><span class="p">${save ? 'ab ' : ''}${this.money(price)}</span></div><div class="s">${spec}${warning(warn)}</div>${lock && cid ? this.lockLine(cid) : ''}<div class="miss ${save ? 'rc-save' : ''}">${full ? (pm && g.pendingSlots() ? 'Kein Platz mehr – Bestelltes belegt die letzten Plätze' : 'Kein Platz mehr – Zeit für einen größeren Standort') : save ? this.saveText(price) : ''}</div><div class="shop-actions"${full ? ' hidden' : ''}><button class="btn rc-cfg shop-action" data-p="0" ${fd} ${full ? 'disabled' : ''} title="Teile selbst wählen${lock ? '' : ': als Bausatz oder fertig montiert'}">Selbst bauen</button><div class="rc-row"><button class="btn small rc-case" data-p="${cp}" ${fd} ${full || cp > g.s.cash ? 'disabled' : ''} title="Leeres Gehäuse – Teile einzeln einbauen">Gehäuse · ${this.money(cp)}</button>${main}</div></div></div>`);
+    const card = h(`<div class="item rigc ${full || price > g.s.cash ? 'dis' : ''}" data-rig="1" data-price="${price}" data-fp="${price}" data-id="${it.id}" ${save ? 'data-save="1"' : ''} ${fd}><div class="t"><span lang="de">${esc(it.name)}${isNew ? newTag() : ''}</span><span class="p">${save ? 'ab ' : ''}${this.money(price)}</span></div><div class="s">${spec}${warning(warn)}</div>${lock && cid ? this.lockLine(cid) : ''}<div class="miss ${save ? 'rc-save' : ''}">${full ? (pm && g.pendingSlots() ? 'Kein Platz mehr – Bestelltes belegt die letzten Plätze' : 'Kein Platz mehr – Zeit für einen größeren Standort') : save ? this.saveText(price) : ''}</div><div class="shop-actions"${full ? ' hidden' : ''}><button class="btn rc-cfg shop-action" data-p="0" ${fd} ${full ? 'disabled' : ''} title="Teile selbst wählen${lock ? '' : ': als Bausatz oder fertig montiert'}">Selbst bauen</button><div class="rc-row"><button class="btn small rc-case" data-p="${cp}" ${fd} ${full || cp > g.s.cash ? 'disabled' : ''} title="Leeres Gehäuse – Teile einzeln einbauen">Gehäuse · ${this.money(cp)}</button>${main}</div></div></div>`);
     this.shopPicture(card, it.id, 'rigs');
     const go = (fn) => (e) => { e?.stopPropagation(); if (g.parcelMode() ? !g.orderRoomOk(it) : !g.slotOk(fac, it)) { this.toast(g.parcelMode() ? `${esc(g.orderWhy(it))}.` : 'Kein Platz mehr – Zeit für einen größeren Standort.', 'bad'); return; } fn(); };
     // gekauft wird genau die gezeigte Zusammenstellung; hat sich der Preis spürbar geändert oder ist ein Teil ausgelaufen: Katalog neu
@@ -328,6 +321,7 @@ export const SHOP_METHODS = {
   // Vorbelegt „wie dein PC“ (sonst das Bezahlbare). fromShop: Esc führt zurück in den Shop.
   configurator(type, cfg0 = null, fromShop = false) {
     const g = this.g, fac = g.s.current;
+    const shopCat = this.cat;
     const base = cfg0 || this.likeMyPc(type) || g.readyRig(type, fac, g.s.cash, false) || { type };
     const cfg = { type: base.type || type, mobo: base.mobo, cpu: base.cpu, psu: base.psu, gpu: base.gpu,
       n: Math.max(1, base.n ?? 1), psuWant: base.psuWant ?? base.psu };
@@ -343,6 +337,7 @@ export const SHOP_METHODS = {
       </div></div>
     </div>`);
     const grid = body.querySelector('.cf-grid'), sum = body.querySelector('.cf-sum');
+    const scroll = body.querySelector('.cf-scroll');
     const goEl = body.querySelector('.cf-go'), whyEl = body.querySelector('.cf-why'), cfx = body.querySelector('.cf-x');
     const preview = body.querySelector('.cf-preview'), el = g.elecPrice(fac);
     const val = it => {
@@ -358,12 +353,14 @@ export const SHOP_METHODS = {
       trigger.nextElementSibling.hidden = true;
     };
     body.onkeydown = e => {
-      if (e.key !== 'Escape' || !opened || e.repeat) return;
+      if (e.key !== 'Escape' || e.repeat) return;
+      if (opened) {
+        const trigger = opened;
+        closeList();
+        trigger.focus({ preventScroll: true });
+      } else if (!this.escLocal()) return;
       e.preventDefault();
       e.stopPropagation();
-      const trigger = opened;
-      closeList();
-      trigger.focus();
     };
     grid.addEventListener('focusout', e => {
       if (opened && !opened.parentElement.contains(e.relatedTarget)) closeList();
@@ -378,7 +375,8 @@ export const SHOP_METHODS = {
       }
       const part = it => {
         const description = detail(it);
-        return `${icon(PART_ICON[key], 18)}<span class="cf-name"><b>${esc(it.name)}</b>${description ? `<small>${esc(description)}</small>` : ''}</span><span class="number">${this.money(g.itemPrice(it) * quantity)}</span>`;
+        const picture = key === 'type' ? `<span class="cf-part-thumb">${this.shopThumbnail(it.id, CASE_ICON[it.id], 32)}</span>` : icon(PART_ICON[key], 18);
+        return `${picture}<span class="cf-name"><b>${esc(it.name)}</b>${description ? `<small>${esc(description)}</small>` : ''}</span><span class="number">${this.money(g.itemPrice(it) * quantity)}</span>`;
       };
       if (list.length === 1) {
         row.append(h(`<div class="cf-current list-row" data-value="${current.id}">${part(current)}</div>`));
@@ -404,7 +402,17 @@ export const SHOP_METHODS = {
         opened = trigger;
         options.hidden = false;
         trigger.setAttribute('aria-expanded', 'true');
-        options.querySelector('.on').focus();
+        const viewport = scroll.getBoundingClientRect(), anchor = trigger.getBoundingClientRect();
+        const scale = viewport.height / scroll.offsetHeight || 1;
+        const above = (anchor.top - viewport.top) / scale, below = (viewport.bottom - anchor.bottom) / scale;
+        options.style.removeProperty('--cf-options-space');
+        const height = options.offsetHeight;
+        const up = below < height && above > below;
+        options.classList.toggle('cf-up', up);
+        options.style.setProperty('--cf-options-space', `${Math.max(0, Math.min(height, up ? above : below))}px`);
+        const selected = options.querySelector('.on');
+        options.scrollTop = selected.offsetTop - (options.clientHeight - selected.offsetHeight) / 2;
+        selected.focus({ preventScroll: true });
       };
       row.append(trigger, options);
     };
@@ -416,7 +424,7 @@ export const SHOP_METHODS = {
       if (rigs.length && !rigs.some(x => x.id === cfg.type)) cfg.type = rigs[0].id;
       if (previewType !== cfg.type) {
         preview.querySelector('.thumb')?.remove();
-        this.shopPicture(preview, cfg.type, 'rigs');
+        this.shopPicture(preview, cfg.type, CASE_ICON[cfg.type]);
         previewType = cfg.type;
       }
       const cid = g.readyBy(cfg.type), lock = !g.readyOk(cfg.type), met = cid && g.contactMet(cid);
@@ -474,16 +482,19 @@ export const SHOP_METHODS = {
       const roi = lock ? roiKit : rd.roi;
       const row = (label, value, cls = '') => `<div class="k">${label}</div><div class="v ${cls}">${value}</div>`;
       const hash = algo ? fmtHash(kit.hash[algo] || 0, algo) : '–';
-      const hashWithInfo = system ? `<span class="cf-help" tabindex="0" aria-describedby="cf-system">${hash} ${icon('info', 16)}
-        <span class="cf-tooltip" role="tooltip" id="cf-system">${esc(T`System: ${system}`)}</span></span>` : hash;
-      const showHeat = forecast ? row(T`Abwärme`, T`${fmtWatt(kit.watt)} · Raum danach ≈ ${Math.round(forecast.temp)} °C`, forecast.hot ? 'neg' : '') : '';
+      const help = (value, id, label, hot = false) => `<span class="cf-help${hot ? ' cf-hot' : ''}" tabindex="0" aria-describedby="${id}">${value} ${icon(hot ? 'warnung' : 'info', 16)}
+        <span class="cf-tooltip" role="tooltip" id="${id}">${esc(label)}</span></span>`;
+      const hashWithInfo = system ? help(hash, 'cf-system', T`System: ${system}`) : hash;
+      const use = T`${fmtWatt(kit.watt)} von ${fmtWatt(kit.cap)}`;
+      const heat = forecast && T`${fmtWatt(kit.watt)} · Raum danach ≈ ${Math.round(forecast.temp)} °C`;
+      const heatInfo = heat ? help(use, 'cf-heat', `${T`Abwärme`}: ${heat}`, forecast.hot) : use;
       const showCircuit = circuit ? row(T`Stromkreis`, T`Kreis ${circuit.name}: ${circuit.before} % → ${circuit.after} %`
         + (circuit.overload ? `<small class="cf-circuit-warn">${icon('warnung', 16)}<span>${esc(circuitWarning(circuit))}</span></small>` : ''), circuit.overload ? 'neg' : '') : '';
       const coin = kit.coin ? `<span class="cf-coin">${kit.coin === 'BTC' ? icon('btc', 16) : ''}≈ ${cn >= 10 ? Math.round(cn).toLocaleString('de-DE') : fmtCoin(cn)} ${kit.coin}</span>` : '';
       sum.innerHTML = `<div class="kv">
         ${row(T`Rechenleistung`, hashWithInfo)}
-        ${row(T`Verbrauch`, T`${fmtWatt(kit.watt)} von ${fmtWatt(kit.cap)}`, kit.cap && kit.watt > kit.cap ? 'neg' : '')}
-        ${showHeat}${showCircuit}
+        ${row(T`Verbrauch`, heatInfo, kit.cap && kit.watt > kit.cap ? 'neg' : '')}
+        ${showCircuit}
         ${row(T`Ertrag / Tag`, kit.coin ? `<span class="pos">${signedMoney(kit.rev)}</span> ${coin}` : '–')}
         ${row(T`Strom`, pausch ? T`Pauschale in der Warmmiete` : `−${fmtUSD(kit.rev - kit.net)}/Tag`, pausch ? '' : 'neg')}
         ${pausch ? '' : row(T`Gewinn / Tag`, signedMoney(kit.net), `cf-profit ${kit.net >= 0 ? 'pos' : 'neg'}`)}
@@ -508,7 +519,8 @@ export const SHOP_METHODS = {
         }
         const bk = buy(T`Bausatz`, kit, false, T`Die Teile liegen im Lager, du baust sie selbst ein.`);
         const br = lock ? null : buy(T`Fertig`, rd, true, T`Fertig montiert, läuft sofort.`);
-        (br && !br.disabled ? br : bk).classList.add('primary');
+        const main = br && !br.disabled ? br : bk;
+        if (!main.disabled) main.classList.add('primary');
       }
     };
     render();
@@ -516,7 +528,11 @@ export const SHOP_METHODS = {
     this.modalBack = fromShop ? 'shop' : null;
     if (fromShop) {
       body.querySelector('.cf-back').onclick = () => this.escLocal();
-      if (this.mk?.where) this.onModalClose = () => this.mk.backToShop();
+      if (this.mk?.where) this.onModalClose = () => {
+        this.cat = shopCat;
+        this.mk.backToShop();
+        $('#build .cats button.on')?.focus({ preventScroll: true });
+      };
     }
   },
   // „Wie dein PC“: die Teile des ersten PCs, sofern es sie noch zu kaufen gibt
@@ -574,7 +590,7 @@ export const SHOP_METHODS = {
       }
       const pending = pend[it.id];
       if (n || pending) spec += stat('lager', [n ? `<b class="pv-n">${T`Im Lager: ${n}`}</b>` : '', pending ? `<b class="pv-n pv-pending">${T`Unterwegs: ${pending}`}</b>` : ''].filter(Boolean).join(' · '));
-      const card = h(`<div class="item part ${price > g.s.cash ? 'dis' : ''}" data-price="${price}"><div class="t"><span>${esc(it.name)}${isNew ? newTag() : ''}</span><span class="p">${this.money(price)}</span></div><div class="s">${spec}${hint}${it.id === bestId ? `<b class="pv-best">${T`Bester Wert für dein Geld`}</b>` : ''}</div><div class="miss">${this.missText(price)}</div><div class="rc-row shop-actions"><button class="btn place" data-p="${price}" ${price > g.s.cash ? 'disabled' : ''}>${pm ? T`Bestellen` : T`Kaufen`} · ${this.money(price)}</button></div></div>`);
+      const card = h(`<div class="item part ${price > g.s.cash ? 'dis' : ''}" data-price="${price}"><div class="t"><span lang="de">${esc(it.name)}${isNew ? newTag() : ''}</span><span class="p">${this.money(price)}</span></div><div class="s">${spec}${hint}${it.id === bestId ? `<b class="pv-best">${T`Bester Wert für dein Geld`}</b>` : ''}</div><div class="miss">${this.missText(price)}</div><div class="rc-row shop-actions"><button class="btn place" data-p="${price}" ${price > g.s.cash ? 'disabled' : ''}>${pm ? T`Bestellen` : T`Kaufen`} · ${this.money(price)}</button></div></div>`);
       this.shopPicture(card, null, PART_ICON[active]);
       const b1 = card.querySelector('.place');
       const buy = (k) => (e) => { e.stopPropagation(); if (g.parcelMode()) { const got = g.orderPart(it.id, k); if (!got) { this.toast('Nicht genug Geld.', 'bad'); return; } this.ordered(`${got}× ${it.name}`); return; } const got = g.buyPart(it.id, k); if (!got) { this.toast('Nicht genug Geld.', 'bad'); return; } this.audio?.buy?.(); this.toast(`${got}× ${esc(it.name)} im Lager`, 'good', 3000); };

@@ -139,7 +139,7 @@ export class SavesUI {
   list(mode, msg = null, cb = null) {
     this.mode = mode; this.cb = cb;
     if (!this.win) {
-      this.win = h(`<div id="svwin" class="sv-back" role="dialog" aria-modal="true" aria-labelledby="sv-title"><div class="sv-card w-m"><div class="sv-h"><h3 id="sv-title"></h3><button class="btn ghost sv-x modal-x" title="${T`Schließen (Esc)`}" aria-label="${T`Schließen`}">${icon('x', 18)}<kbd>Esc</kbd></button></div><div class="sv-body"></div></div></div>`);
+      this.win = h(`<div id="svwin" class="sv-back" role="dialog" aria-modal="true" aria-labelledby="sv-title"><div class="sv-card w-m"><div class="sv-h"><h3 id="sv-title"></h3><button class="btn ghost sv-x modal-x" title="${T`Schließen (Esc)`}" aria-label="${T`Schließen`}">${icon('x', 18)}<kbd>Esc</kbd></button></div><div class="sv-body"></div><div class="sv-foot" hidden></div></div></div>`);
       this.win.querySelector('.sv-x').onclick = () => this.closeTop();
       this.win.addEventListener('pointerdown', (ev) => { if (ev.target === this.win) this.closeTop(); });
     }
@@ -166,7 +166,12 @@ export class SavesUI {
     if (mode === 'load' && L.autos.length) { sec('Autosaves'); for (const e of L.autos) body.append(this.row(e, mode, inGame)); }
     if (mode === 'load' && L.rescue) { sec('Nach einem Fehler'); body.append(this.row(L.rescue, mode, inGame)); }
     if (mode === 'load' && !slots.length && !L.autos.length && !L.rescue) body.append(h(`<div class="sv-foot empty-state">${icon('laden', 40)}<span>${T`Noch kein Spielstand.`}</span></div>`));
-    if (mode === 'save') body.append(h(`<div class="sv-foot">${st.cur ? `Dein Spiel speichert auf ${esc(this.label(st.cur))}. Ein anderer Platz bekommt eine Kopie, die du getrennt weiterspielen kannst.<br/>` : ''}Autosave: alle 3 Minuten, morgens und beim Standortwechsel.</div>`)); // Kopie: eigene Kennung, das laufende Spiel bleibt an seinem Platz (sim/saves.js)
+    const foot = w.querySelector('.sv-card > .sv-foot');
+    foot.hidden = mode !== 'save';
+    if (mode === 'save') {
+      const hinweis = st.cur ? T`Dein Spiel speichert auf ${this.label(st.cur)}. Ein anderer Platz bekommt eine Kopie, die du getrennt weiterspielen kannst.` : '';
+      foot.innerHTML = (hinweis ? `${esc(hinweis)}<br>` : '') + esc(T`Autosave: alle 3 Minuten, morgens und beim Standortwechsel.`);
+    }
     if (msg) body.prepend(h(`<div class="sv-msg">${esc(msg)}</div>`));
     const first = body.querySelector(mode === 'save' ? '.sv-row.cur .sv-do' : mode === 'new' ? '.sv-free .sv-do' : '.sv-do')
       || body.querySelector('.sv-do');

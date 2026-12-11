@@ -1,7 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { registerHooks } from 'node:module';
+import { DOMParser, XMLSerializer } from '@xmldom/xmldom';
 import postcss from 'postcss';
+import { icon } from '../src/ui/icons.js';
+import { drawPcScreen } from '../src/world/monitor.js';
+
+const hook = registerHooks({ load: (url, ctx, next) => url.endsWith('.css')
+  ? { format: 'module', source: '', shortCircuit: true } : next(url, ctx) });
+const { Market } = await import('../src/ui/market.js').finally(() => hook.deregister());
 
 const read = file => readFileSync(new URL('../' + file, import.meta.url), 'utf8');
 const js = read('src/ui/market.js');
@@ -45,4 +53,105 @@ test('PC und Spiegelbild behalten ihre Schnittstellen und teilen den Rahmen und 
   assert.match(method('renderBank', 'onMessage'), /this\.bankPage\(/);
   assert.match(method('mirror', 'mirrorDom'), /this\.bankPage\(/);
   assert.match(method('bankPage', 'onMessage'), /\.classList\.remove\('primary'\)/);
+});
+
+test('Monitor behält den letzten verfügbaren PC-Reiter trotz ungelesener Nachricht oder Anlernen', () => {
+  const pc = { label: 'PC-Monitor' };
+  const mk = Object.assign(Object.create(Market.prototype), {
+    g: { s: { flags: {}, messages: [{ from: 'papa' }] }, has: () => true, lesson: () => 'build' },
+    w: { room: { props: [pc] } }, ui: { monitorUse: () => 'both' },
+    mirrorDom() { return { el: { style: {}, dataset: {}, querySelector: () => ({}), querySelectorAll: () => [] }, chat: { render() {} } }; },
+  });
+  assert.equal(mk.mirror().tab, 'msgs');
+  mk.pcTab = 'bank';
+  mk.bankPage = () => ({});
+  mk.mir.bank = { replaceChildren() {} };
+  mk.g.s.stats = { bills: 1 };
+  assert.equal(mk.mirror().tab, 'bank');
+  mk.g.has = () => false;
+  mk.g.s.stats.bills = 0;
+  assert.equal(mk.mirror().tab, 'msgs');
+});
+
+test('Nachrichten markieren die offene Entscheidung auch nach dem Lesen', () => {
+  const s = { messages: [] };
+  const mk = { g: { s }, tabs: () => ['msgs'], tab: 'msgs' };
+  const badge = () => Market.prototype.tabHtml.call(mk, ['msgs'], 'msgs')[0];
+  const sig = () => Market.prototype.tabSig.call(mk);
+  const closed = sig();
+  assert.doesNotMatch(badge(), /tab-count/);
+  s.ev = { open: { seen: true } };
+  assert.notEqual(sig(), closed);
+  assert.match(badge(), /tab-count warn"><svg/);
+  s.messages.push({ from: 'papa' });
+  assert.match(badge(), /tab-count warn">1<\/i>/);
+  s.ev.open = null;
+  assert.match(badge(), /tab-count">1<\/i>/);
+});
+
+test('Börse lässt den Chart schrumpfen und hält die Aktionsleiste außerhalb des Scrollbereichs', () => {
+  const prop = (selector, name) => css.nodes.find(r => r.selectors?.includes(selector))?.nodes.find(d => d.prop === name)?.value;
+  assert.equal(prop('.mkp-content', 'overflow'), 'auto');
+  assert.equal(prop('.mkp-content', 'min-height'), '0');
+  assert.match(prop('.mkp-chart', 'flex') || '', /^1 0 /);
+  assert.equal(prop('.mkp-more', 'flex'), 'none');
+  assert.equal(prop('.mkp-act', 'flex'), 'none');
+  assert.match(method('page', 'render'), /<div class="mkp-more"><\/div>\s*<\/div>\s*<div class="mkp-act">/);
+});
+
+test('Der gewählte Mengen-Chip hat Vorrang vor den normalen Knopffarben', () => {
+  assert.match(method('renderAct', 'renderMore'), /class="chip .*?\bon\b.*?aria-pressed=/);
+  const selected = css.nodes.find(r => r.selector === '.mkp .mkp-chips .chip.on');
+  assert.equal(selected?.nodes.find(d => d.prop === 'background')?.value, 'var(--accent)');
+  assert.equal(selected?.nodes.find(d => d.prop === 'color')?.value, 'var(--ink)');
+});
+
+test('Monitor zeichnet SVGs nach dem Laden aus dem Rastercache und nutzt die Akzentfarbe der Eingaben', t => {
+  const icons = [], rasters = [], drawn = [], fills = [];
+  const g = {
+    globalAlpha: 1,
+    setTransform() {}, beginPath() {}, roundRect() {}, arc() {}, save() {}, restore() {},
+    fill() { fills.push(this.fillStyle); }, fillRect() { fills.push(this.fillStyle); },
+    drawImage(im) { drawn.push(im); },
+  };
+  const globals = {
+    Image: class { constructor() { icons.push(this); } },
+    XMLSerializer,
+    getComputedStyle: el => ({ overflow: 'visible', opacity: '1', color: 'rgb(9, 8, 7)', accentColor: el.accent }),
+    document: { createElement: () => ({ getContext: () => ({ drawImage: im => rasters.push(im) }) }) },
+  };
+  const previous = Object.entries(globals).map(([key]) => [key, Object.getOwnPropertyDescriptor(globalThis, key)]);
+  Object.assign(globalThis, globals);
+  t.after(() => { for (const [key, descriptor] of previous) {
+    if (descriptor) Object.defineProperty(globalThis, key, descriptor); else delete globalThis[key];
+  } });
+  const el = (tagName, extras = {}) => ({ tagName, nodeType: 1, childNodes: [],
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 18, height: 18 }), ...extras });
+  const outerHTML = icon('shop', 20), parser = new DOMParser();
+  const svg = () => el('svg', { outerHTML, cloneNode: () => parser.parseFromString(outerHTML, 'image/svg+xml').documentElement });
+  const root = el('div', { childNodes: [svg(), svg(),
+    el('input', { type: 'checkbox', checked: true, accent: 'rgb(1, 2, 3)' }),
+    el('input', { type: 'range', value: 5, min: 0, max: 10, accent: 'rgb(4, 5, 6)' })] });
+  const world = { game: { s: {} }, pcMirror: () => ({ sig: 'shop', el: root }) };
+  const screen = { canvas: { width: 18, height: 18, getContext: () => g } };
+  assert.equal(drawPcScreen(world, screen), true);
+  assert.ok(fills.includes('rgb(1, 2, 3)') && fills.includes('rgb(4, 5, 6)'));
+  assert.equal(icons.length, 1);
+  const src = decodeURIComponent(icons[0].src.split(',')[1]);
+  const image = parser.parseFromString(src, 'image/svg+xml').documentElement;
+  assert.equal(image.namespaceURI, 'http://www.w3.org/2000/svg');
+  assert.equal(image.getAttribute('stroke'), 'rgb(9, 8, 7)');
+  assert.equal(image.getAttribute('width'), '18');
+  assert.deepEqual(drawn, []);
+  icons[0].onload();
+  assert.equal(world.screensDirty, true);
+  assert.equal(drawPcScreen(world, screen), true);
+  assert.deepEqual(rasters, icons);
+  assert.equal(drawn.length, 2);
+  assert.equal(drawn[0], drawn[1]);
+  assert.notEqual(drawn[0], icons[0]);
+  screen.sig = '';
+  drawPcScreen(world, screen);
+  assert.equal(icons.length, 1);
+  assert.equal(rasters.length, 1);
 });

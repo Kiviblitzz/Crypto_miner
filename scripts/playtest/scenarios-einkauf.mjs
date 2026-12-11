@@ -259,11 +259,14 @@ export const SCENARIOS_EINKAUF = [
         return {
           cards: cards.length, bar: document.querySelector('#build .ek-usedbar')?.innerText || '',
           grades: cards.map(c => c.querySelector('.ek-grade')?.innerText || ''),
+          facts: cards.every(c => c.querySelector('.ek-facts').children.length === 3 && !c.querySelector('.ek-facts').innerText.includes('·')),
+          sellers: cards.every(c => c.querySelector('.ek-seller > span')?.innerText.startsWith('von ')),
           first: document.querySelector('#build .item.ek-used:not(.dis) .place')?.innerText || '',
         };
       });
       t.check(v.cards >= 4 && /Gebrauchtmarkt/.test(v.bar) && v.grades.every(grade => /^[ABC]\s+\S/.test(grade)),
         `${v.cards} Angebote mit Zustandsbuchstabe und Text (${v.grades.join(' · ')})`);
+      t.check(v.facts && v.sellers, 'Drei gruppierte Kennwerte und Verkäufer ohne überzählige Trennpunkte');
       await t.shot('gebraucht');
       const n0 = await t.hw(() => window.__hw.game.s.unpacked.length);
       await click(t, '#build .item.ek-used:not(.dis) .place');
@@ -276,7 +279,7 @@ export const SCENARIOS_EINKAUF = [
     name: 'einkauf-konfigurator', title: 'Teilewahl, GPU-Menge, Esc und leerer Grafikkartenhandel',
     async run(t) {
       await t.newGame('normal');
-      await setup(t, { day: toDay('2017-07-01'), sites: ['keller'], cur: 'keller', known: [] });
+      await setup(t, { day: toDay('2017-07-01'), sites: ['keller'], cur: 'keller', known: ['riser'] });
       await t.hw(() => { window.__hw.game.s.flags.gpuMore = true; });
       await shop(t, 'rigs');
       const layout = await t.page.locator('#build .items').evaluate(list => {
@@ -285,19 +288,47 @@ export const SCENARIOS_EINKAUF = [
         return {
           scroll: getComputedStyle(list).overflowY === 'auto',
           horizontal: list.scrollWidth > list.clientWidth,
+          height: list.closest('#build').offsetHeight,
           rows: Math.max(...cards.map(card => card.querySelectorAll('.shop-stat').length)),
           gap: Math.min(...actions.map(button => button.getBoundingClientRect().top - button.parentElement.getBoundingClientRect().top)),
           primary: list.querySelectorAll('.btn.primary').length,
         };
       });
-      t.check(layout.scroll && !layout.horizontal && layout.rows <= 3 && layout.gap >= 12 && layout.primary === 1,
-        `Shop scrollt innen, drei Kennzeilen, 12 px Abstand und eine Hauptaktion (${JSON.stringify(layout)})`);
+      t.check(layout.scroll && !layout.horizontal && layout.rows <= 3 && layout.gap >= 12 && layout.primary === 0,
+        `Shop scrollt innen, drei Kennzeilen, 12 px Abstand und neutrale Katalogknöpfe (${JSON.stringify(layout)})`);
+      await click(t, '#build .cats button[data-cat="asic"]');
+      const miner = await t.hw(() => {
+        const build = document.getElementById('build'), list = build.querySelector('.items'), active = build.querySelector('.cats button.on');
+        return { width: innerWidth, height: build.offsetHeight, columns: getComputedStyle(list.querySelector('.shop-grid')).gridTemplateColumns.split(' ').length,
+          horizontal: list.scrollWidth > list.clientWidth, line: getComputedStyle(active.querySelector('.row-line')).display,
+          radius: getComputedStyle(active).borderRadius };
+      });
+      t.check(layout.height === miner.height && !miner.horizontal && miner.line === 'block' && miner.radius === '0px'
+        && (miner.width !== 1366 || miner.columns === 3), `Fensterhöhe stabil, aktive Kategorie mit Balken, bei 1366 px drei Spalten (${JSON.stringify(miner)})`);
+      await click(t, '#build .cats button[data-cat="rigs"]');
       await click(t, '#build .rigc[data-id="tower"] .rc-cfg');
       const config = t.page.locator('#modal .cfgr');
       const gpu = config.locator('[data-cf-part="gpu"]');
       const choice = gpu.locator('.cf-choice');
       const before = await choice.getAttribute('data-value');
+      const geometry = () => config.evaluate(root => {
+        const { top, bottom } = root.getBoundingClientRect();
+        const foot = root.querySelector('.modal-actions').getBoundingClientRect();
+        const scroll = root.querySelector('.cf-scroll').getBoundingClientRect();
+        return { top, bottom, foot: foot.top, visible: foot.top >= scroll.bottom - 1 && foot.bottom <= innerHeight };
+      });
+      await t.wait(250);
+      const closed = await geometry();
+      const caseChoice = config.locator('[data-cf-part="type"] .cf-choice');
+      await caseChoice.click();
+      const pictures = await config.locator('[data-cf-part="type"] .cf-option .cf-part-thumb').evaluateAll(thumbs =>
+        thumbs.map(thumb => thumb.querySelector('img')?.getAttribute('src') || thumb.innerHTML));
+      t.check(pictures.length >= 2 && new Set(pictures).size === pictures.length, 'Jedes Gehäuse hat eine eigene Vorschau');
+      await escKey(t);
       await choice.click();
+      const opened = await geometry();
+      t.check(closed.visible && opened.visible && closed.top === opened.top && closed.bottom === opened.bottom && closed.foot === opened.foot,
+        'Teileliste überlagert den Inhalt, Fenster und sichtbare Aktionszeile behalten ihre Position');
       const next = gpu.locator('.cf-option:not(.on)').first();
       const id = await next.getAttribute('data-value');
       await next.click();
@@ -313,12 +344,16 @@ export const SCENARIOS_EINKAUF = [
       t.check(max > 1 && Number(await output.innerText()) === start + (step === '.cf-more' ? 1 : -1), 'Mengenknopf passt die Anzahl an');
       t.check(await config.locator('.btn.primary').count() === 1 && await config.locator('select').count() === 0,
         'Konfigurator mit einem Hauptknopf und eigener Auswahl');
+      t.check(await config.locator('.cf-sum .k').filter({ hasText: 'Abwärme' }).count() === 0 && await config.locator('.cf-help #cf-heat').count() === 1,
+        'Abwärme steht im Tooltip beim Verbrauch');
       await choice.click();
       await escKey(t);
-      t.check(await config.isVisible() && await choice.getAttribute('aria-expanded') === 'false', 'Erstes Esc schließt nur die Teileliste');
+      t.check(await config.isVisible() && await choice.getAttribute('aria-expanded') === 'false'
+        && await choice.evaluate(button => button === document.activeElement), 'Erstes Esc schließt nur die Teileliste und fokussiert den Knopf');
       await escKey(t);
       const back = await shopState(t);
-      t.check(back.build && !back.modal && !back.paused, 'Zweites Esc führt zum Shop zurück');
+      t.check(back.build && !back.modal && !back.paused && await t.page.locator('#build .cats button.on').getAttribute('data-cat') === 'rigs',
+        'Zweites Esc führt zur selben Shoprubrik zurück');
       await esc1(t, 'Shop nach dem Konfigurator');
 
       await setup(t, { day: toDay('2033-06-01'), sites: ['keller'], cur: 'keller', known: [] });

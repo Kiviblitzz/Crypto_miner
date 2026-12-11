@@ -161,6 +161,10 @@ export class UI {
     { const m = $('#modal'), card = m.querySelector('.modal-card'); new MutationObserver(() => this.fitModal()).observe(m, { attributes: true, attributeFilter: ['class'] }); // auf/zu: Fenster und Kontostand sortieren (fitModal)
       if (window.ResizeObserver) new ResizeObserver(() => { cancelAnimationFrame(this.fitRaf); this.fitRaf = requestAnimationFrame(() => this.fitModal()); }).observe(card); // Inhalt wächst (neu gezeichnet)
       addEventListener('resize', () => this.fitModal()); }
+    // Leertaste ist die Tempo-Taste. Im Menü bestätigt Enter den fokussierten Knopf.
+    $('#pause').addEventListener('keydown', e => {
+      if (e.key === ' ') e.preventDefault();
+    });
     $('#pause-resume').onclick = () => this.resume();
     $('#pause-menu').onclick = () => this.toTitle(); // Pause: zurück zum Titelbild (dort Weiterspielen oder Neues Spiel)
     // Ton, Grafik, Maus, Tasten: Einstellungen (settings.js, prefs.js) – hier nur noch der Jahresrückblick-Schalter (pref.year)
@@ -462,7 +466,7 @@ export class UI {
     let n = 0; const tk = setInterval(() => { this.audio?.clockTick?.(); if (++n >= 8) clearInterval(tk); }, 280);
     setTimeout(() => {
       if (nextDay) g.advanceDay();
-      s.frac = 0.29; this.w.visFrac = 0.29;
+      s.frac = 7 / 24; this.w.visFrac = s.frac;
       g.opsStep(s.frac * 24 - s.opsHours, true);
       g.learned?.('sleep');
       const mined = btc() - b0, day = new Date(s.day * 864e5).toLocaleDateString('de-DE', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });

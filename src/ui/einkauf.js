@@ -83,10 +83,10 @@ export function ekUsedView(ui, list, fac) {
       <div class="t"><span>${esc(name)}</span><span class="p">${ui.money(x.price)}</span></div>
       <div class="s">
         <div class="ek-grade c${x.cond}" title="${esc(condTxt(g, x))}"><b class="ek-cond c${x.cond}">${x.cond}</b> ${cond}</div>
-        <div class="ek-facts">${icon('zustand', 16)}${T`Zustand ${x.hp} %`} · ${icon('staub', 16)}${T`Staub: ${dust}`} · ${icon('uhr', 16)}${runtime}</div>
+        <div class="ek-facts"><span>${icon('zustand', 16)}${T`Zustand ${x.hp} %`}</span><span>${icon('staub', 16)}${T`Staub: ${dust}`}</span><span>${icon('uhr', 16)}${runtime}</span></div>
         <div class="shop-stat">${icon('geld', 16)}<span>${T`${pct} % vom Neupreis`}${x.cond === 'C' ? '' : ` · ${perDay(net)}${T`/Tag hier`}`}</span></div>
         ${fan}
-        <div class="ek-seller"><span> · ${esc(T`von ${x.seller}`)}</span></div>
+        <div class="ek-seller">${x.seller ? `<span>${esc(T`von ${x.seller}`)}</span>` : ''}</div>
       </div>
       <div class="miss">${!x.sold && !full ? ui.missText(x.price) : ''}</div>
       <div class="shop-actions">${act}</div>

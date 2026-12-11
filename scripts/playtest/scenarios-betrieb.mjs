@@ -49,7 +49,7 @@ const s9Schalten = (t, mode) => t.hw((mode) => {
 
 export const SCENARIOS_BETRIEB = [
   {
-    name: 'hud-oben-ruhig', title: 'Tageskosten bleiben eine halbe Spielstunde ruhig',
+    name: 'hud-oben-ruhig', title: 'Tageskosten bleiben bei unveränderter Last ruhig',
     viewport: { width: 1366, height: 768 },
     async run(t) {
       await keller(t);
@@ -71,19 +71,22 @@ export const SCENARIOS_BETRIEB = [
       });
       const before = await read();
       t.check(/^st-cash st-profit( st-wallet)?$/.test(before.rows.join(' ')) && before.gap >= 10, `Höchstens drei Zeilen mit mindestens 10 px Abstand zum Ziel (${before.rows.join(' ')} · ${before.gap} px)`);
-      t.check(before.oneLine && /Miete \+ Strom.*Abrechnung in 3 Tagen/.test(before.text) && /^−?[\d.]+ \$$/.test(before.value), 'Gerundete Kosten und Abrechnung stehen in einer Zeile');
-      await t.hw(() => {
-        const { game: g, ui } = window.__hw;
-        g.s.frac += 0.5 / 24; g.s.opsHours += 0.5;
-        g.facObjects('keller').find(o => o.type === 's9').mode = 'off';
-        g.dayUpdate(true); ui.top();
-      });
-      t.check((await read()).value === before.value, 'Die halbe Spielstunde und der Lastwechsel ändern die Tageszahl nicht');
+      t.check(before.oneLine && /\/ Tag.*Abrechnung in 3 Tagen/.test(before.text) && /^[+−][\d.]+(?:,\d+)? \$$/.test(before.value), 'Tageswert und Abrechnung stehen in einer Zeile');
+      await t.page.locator('#st-profit').hover();
+      const costs = t.page.locator('#hudtip:not(.hidden) .ht-r > span');
+      const labels = await costs.allTextContents();
+      t.check(labels.includes('Miete') && labels.includes('Strom'), 'Der Tooltip schlüsselt Miete und Strom auf');
       await t.hw(() => {
         const { game: g, ui } = window.__hw;
         g.s.frac += 0.5 / 24; g.s.opsHours += 0.5; ui.top();
       });
-      t.check((await read()).value !== before.value, 'Mit der nächsten Spielstunde wird die Last übernommen');
+      t.check((await read()).value === before.value, 'Die halbe Spielstunde bei gleicher Last ändert die Tageszahl nicht');
+      await t.hw(() => {
+        const { game: g, ui } = window.__hw;
+        g.facObjects('keller').find(o => o.type === 's9').mode = 'off';
+        g.dayUpdate(true); ui.top();
+      });
+      t.check((await read()).value !== before.value, 'Die Tageszahl übernimmt die neue Last');
     },
   },
   {
@@ -167,6 +170,17 @@ export const SCENARIOS_BETRIEB = [
       await t.page.setViewportSize({ width: 1340, height: 756 });
       await keller(t);
       await t.hw(() => window.__hw.ui.company());
+      const frames = await t.hw(() => {
+        const { ui } = window.__hw;
+        const modal = document.querySelector('#modal .modal-card');
+        const rect = () => [modal.offsetLeft, modal.offsetTop, modal.offsetWidth, modal.offsetHeight];
+        const company = rect();
+        ui.ranking();
+        const logbook = rect();
+        ui.company();
+        return { company, logbook };
+      });
+      t.check(frames.company.every((value, i) => value === frames.logbook[i]), 'Bude und Logbuch teilen Größe und Position');
       const tab = (name) => t.page.getByRole('tab', { name, exact: true });
       for (const name of ['Überblick', 'Kosten', 'Ausbauten']) {
         await tab(name).click();
@@ -191,8 +205,11 @@ export const SCENARIOS_BETRIEB = [
           const rows = [...list.querySelectorAll('.breaker')];
           const bounds = rows.map((row) => row.getBoundingClientRect());
           const inside = (r) => r.top >= b.top && r.bottom <= b.bottom && r.left >= b.left && r.right <= b.right;
+          const head = modal.querySelector('.modal-head').getBoundingClientRect(), close = modal.querySelector('.modal-x').getBoundingClientRect();
           return {
             count: rows.length,
+            header: Math.abs(head.top - b.top) < 1 && Math.abs(head.left - b.left) < 1 &&
+              close.top >= head.top && close.bottom <= head.bottom && close.right <= head.right,
             load: rows.every((row, i) => {
               const load = row.querySelector('.load');
               return Math.abs(+load.style.getPropertyValue('--r') - circuits[i]?.r) < 1e-8 &&
@@ -206,6 +223,7 @@ export const SCENARIOS_BETRIEB = [
         }, fac);
         t.check(result.count === expected && result.load, label + ' zeigt alle ' + expected + ' Stromkreise mit der Last aus der Simulation');
         t.check(result.fit && result.fill, label + ' füllt die Kachelreihe bei 1340×756 ohne Überlauf');
+        t.check(result.header, label + ' hat eine bündige Kopfzeile mit Esc-Knopf im Band');
         await t.shot('kasten-' + expected + '-kreise');
         await t.press('Escape');
         t.check(await tab('Ausbauten').getAttribute('aria-selected') === 'true', 'Esc führt zurück zu den Ausbauten');
@@ -351,8 +369,8 @@ export const SCENARIOS_BETRIEB = [
         ui.toast('Mietkeller · Bei den Eltern', 'info', 4000);
       });
       await t.wait(300);
-      const shop = await measure(['#alarm', '#toasts .toast:last-child', '#mkwin .mkb-bar']);
-      t.check(shop.visible && shop.disjoint, 'Alarm und Ortsmeldung liegen frei über der Shop-Kopfzeile');
+      const shop = await measure(['#alarm', '#toasts .toast:last-child', '#dock', '#mkwin .mkb-bar']);
+      t.check(shop.visible && shop.disjoint, 'Alarm und Meldung überschneiden weder Dock noch Shop-Kopfzeile');
     },
   },
   {
@@ -426,6 +444,9 @@ export const SCENARIOS_BETRIEB = [
       const running = await state();
       t.check(running.mode === 'on' && running.watt > 0, 'Das Gerät läuft wieder');
       const coins = panel.locator('#insp-coin');
+      await coins.locator('summary').click();
+      await t.page.keyboard.press('Escape');
+      t.check(await panel.isVisible() && !await panel.locator('#insp-coin[open]').count(), 'Esc schließt nur die Coin-Auswahl');
       await coins.locator('summary').click();
       await coins.getByRole('button', { name: /Bitcoin \(BTC\)/ }).click();
       t.check(await t.hw((id) => window.__hw.game.findObj(id).coin === 'BTC', uid) &&
@@ -593,8 +614,9 @@ export const SCENARIOS_BETRIEB = [
       t.check(before.overloaded, 'Kreis A ist zu Schlafbeginn überlastet und noch eingeschaltet');
       const card = t.page.locator('#morning');
       await card.waitFor({ timeout: 10000 });
-      const [amount = ''] = await card.locator('.hc-l').filter({ hasText: 'Nachts geschürft' }).locator('b').allTextContents();
-      const shown = Number(amount.replace('₿', '').replace(/\./g, '').replace(',', '.').trim());
+      await t.wait(350);
+      const amount = await card.locator('.hc-coin').textContent();
+      const shown = Number(amount.replace(/\./g, '').replace(',', '.').trim());
       const after = await t.hw(() => {
         const g = window.__hw.game, s = g.s;
         const hours = s.opsHours;
@@ -614,16 +636,20 @@ export const SCENARIOS_BETRIEB = [
     async run(t) {
       await t.newGame('normal');
       t.note('Abkürzung: Abends direkt vor der Matratze, ohne Anlernen. Beide E-Drücke gehen über die Spielsteuerung.');
+      const aim = (bed) => t.hw((bed) => {
+        const w = window.__hw.world;
+        const [x, y, z] = w.room.props.find((p) => p.action === 'sleep').c;
+        w.player.setPose(x + 1.3, z, bed ? Math.PI / 2 : -Math.PI / 2, Math.atan2(y - 1.62, 1.3));
+      }, bed);
       await t.hw(() => {
-        const { game: g, world: w, ui } = window.__hw, s = g.s;
+        const { game: g, ui } = window.__hw, s = g.s;
         g.readLetter('deniz'); g.readLetter('papa');
         for (const k of Object.keys(s.loose || {})) g.pickUp(k);
         s.feat = null; s.flags.tutor = 0; s.flags.miningStarted = true;
         s.frac = 21 / 24; s.opsHours = 21;
         ui.tipps.setOn(false); ui.setMorning(true); ui.resume(); ui.setSpeed(0);
-        const [x, y, z] = w.room.props.find((p) => p.action === 'sleep').c;
-        w.player.setPose(x + 1.3, z, Math.PI / 2, Math.atan2(y - 1.62, 1.3));
       });
+      await aim(true);
       await t.advance(200);
       const card = t.page.locator('#morning');
       const prompt = t.page.locator('#prompt');
@@ -637,10 +663,15 @@ export const SCENARIOS_BETRIEB = [
       t.check(await card.isVisible(), 'Die Morgenkarte ist nach 16 Sekunden Echtzeit noch sichtbar');
       await t.page.keyboard.press('KeyE');
       t.check(!await t.page.locator('#morning:not(.out)').isVisible(), 'E schließt die Morgenkarte');
-      t.check(await prompt.isVisible() && /Schlafen/.test(await prompt.innerText()), 'Der Benutzen-Hinweis erscheint sofort wieder');
+      t.check(!await prompt.isVisible() || !/Schlafen/.test(await prompt.innerText()), 'Der Bett-Hinweis bleibt beim Schließen ausgeblendet');
       const stayedAwake = await t.hw(() => !window.__hw.ui.sleeping && !document.querySelector('#sleepfx') && !document.querySelector('#toasts')?.textContent.includes('Noch nicht müde'));
       t.check(stayedAwake, 'E löst weder erneutes Schlafen noch den Hinweis „Noch nicht müde“ aus');
       await card.waitFor({ state: 'detached' });
+      await aim(false);
+      await t.advance(200);
+      await aim(true);
+      await t.advance(200);
+      t.check(await prompt.isVisible() && /Schlafen/.test(await prompt.innerText()), 'Beim erneuten Anvisieren des Betts erscheint der Hinweis wieder');
     },
   },
 ];

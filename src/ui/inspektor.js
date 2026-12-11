@@ -23,7 +23,7 @@ const tick = () => '<i class="tick">' + icon('ok', 12) + '</i>';
 function inspectorChoice(id, label, options, value, choose) {
   const box = h('<details class="insp-choice"></details>');
   if (id) box.id = id;
-  const summary = h('<summary class="btn small"><span></span></summary>');
+  const summary = h(`<summary class="btn small"><span></span>${icon('weiter', 16)}</summary>`);
   const list = h('<div class="insp-options"></div>');
   const show = (name) => {
     summary.firstElementChild.textContent = name;
@@ -51,6 +51,25 @@ function inspectorChoice(id, label, options, value, choose) {
 
 const inspectorControls = (el) => [...el.querySelectorAll('button:not(:disabled), input:not(:disabled), summary, a[href]')]
   .filter((node) => !node.closest('[inert]') && node.checkVisibility({ visibilityProperty: true }));
+
+function inspectorListEscape(event) {
+  if (event.key !== 'Escape' || event.repeat) return;
+  const panel = $('#inspector:not(.hidden)');
+  if (!panel || $('#modal:not(.hidden)')) return;
+  const details = 'details[open]:is(.insp-choice, .pcb-parts)';
+  const list = event.target.closest?.(`${details}, .rb-pick`) || panel.querySelector(`${details}, .rb-pick`);
+  if (!list || !panel.contains(list)) return;
+  event.preventDefault();
+  event.stopPropagation();
+  if (list.matches(details)) {
+    list.open = false;
+    list.querySelector('summary').focus({ preventScroll: true });
+  } else {
+    const toggle = list.previousElementSibling.querySelector('button');
+    toggle.focus({ preventScroll: true });
+    toggle.click();
+  }
+}
 
 function inspectorPrimary(el, next) {
   for (const button of el.querySelectorAll('.btn.primary')) button.classList.remove('primary');
@@ -80,6 +99,8 @@ export const INSPEKTOR_METHODS = {
     const o = this.g.findObj(uid); if (!o) { el.classList.add('hidden'); this.inspUid = null; return; }
     if (this.w.mode === 'play') this.openUI(); // Inspektor offen ⇒ Fenster-Modus mit freier Maus (sonst gibt Esc im Browser nur die Maus frei und das Spiel pausiert)
     el.classList.toggle('hidden', !!this.mg || this.modalBack === 'insp'); // Mini-Spiel ersetzt den Inspektor, bis es vorbei ist
+    // Vor der globalen Esc-Regel, auch wenn der Fokus außerhalb des Inspektors liegt.
+    document.addEventListener('keydown', inspectorListEscape);
     const def = PLACEABLE[o.type], g = this.g;
     this.w.focusObject?.(o.type === 'tower' && o.parts && g.s.chapter === 0 ? uid : null);
     const firstPc = o.type === 'tower' && g.facObjects('kinder').find((x) => x.type === 'tower')?.uid === uid; // nur der allererste PC heißt „Dein PC“
@@ -118,7 +139,7 @@ export const INSPEKTOR_METHODS = {
       this.inspectStats();
     };
     if (device && g.has('coins')) {
-      const sec = h(`<div class="sec insp-coin"><h4 class="eyebrow tag">${T`Schürft`}</h4><span>${T`Coin`}</span></div>`);
+      const sec = h(`<div class="sec insp-coin"><h4 class="eyebrow">${T`Schürft`}</h4><span>${T`Coin`}</span></div>`);
       const hashProf = this.hashProfile(o);
       const options = [['auto', T`Auto (profitabelster Coin)`, '']];
       for (const cn of COINS) {
@@ -162,7 +183,8 @@ export const INSPEKTOR_METHODS = {
       const src = o.kit && !g.pcReady(o) ? { ...o, parts: o.kit } : o; // offener Bausatz: „noch so einen“ = derselbe Bausatz, nicht das leere Gehäuse
       const fac = g.facOf(uid), pm = g.parcelMode(), full = pm ? !g.orderRoomOk(def) : !g.slotOk(fac, def), rig = g.cloneRig(src), lock = rig && (!g.readyOk(o.type) || src !== o), cc = g.cloneCost(src, lock), ck = rig ? g.cloneCost(src, true) : 0, cid = g.readyBy(o.type), ow = g.cloneWhy?.(src, lock) || ''; // auch für Geräte (Kontingent ausverkauft): grau mit Grund statt „Nicht genug Geld“
       const kitT = () => ({ type: o.type, rot: o.rot, coin: o.coin, parts: { mobo: null, cpu: null, psu: null, gpus: [] }, kit: true, src }); // Bausatz-Kopie: leeres Gehäuse, Teile ins Lager
-      const ag = h(`<button class="btn small again" ${full || ow || cc > g.s.cash ? 'disabled' : ''} title="${full ? 'Alle Plätze belegt' : ow ? esc(ow) : lock ? 'Gleiches Gehäuse, alle Teile ins Lager – selbst einbauen' : rig && cid ? `Gleicher Rig, fertig montiert von ${esc(CONTACT[cid].name)} (${Math.round(g.buildFee(o.type) * 100)} % Montage)` : 'Gleiches Gerät mit allen Teilen noch mal kaufen und hinstellen'}">${full ? (pm ? 'Kein Platz mehr frei' : 'Kein Platz mehr hier') : lock ? `Noch so einen als Bausatz${pm ? ' bestellen' : ''} <span class="nw">· ${this.money(cc)}</span>` : `Noch so einen ${pm ? 'bestellen' : 'bauen'} <span class="nw">· ${this.money(cc)}</span>`}</button>`);
+      const againLabel = lock ? (pm ? T`Bausatz bestellen` : T`Noch ein Bausatz`) : (pm ? T`Noch einen bestellen` : T`Noch einer`);
+      const ag = h(`<button class="btn small again" ${full || ow || cc > g.s.cash ? 'disabled' : ''} title="${full ? 'Alle Plätze belegt' : ow ? esc(ow) : lock ? 'Gleiches Gehäuse, alle Teile ins Lager – selbst einbauen' : rig && cid ? `Gleicher Rig, fertig montiert von ${esc(CONTACT[cid].name)} (${Math.round(g.buildFee(o.type) * 100)} % Montage)` : 'Gleiches Gerät mit allen Teilen noch mal kaufen und hinstellen'}">${full ? (pm ? 'Kein Platz mehr frei' : 'Kein Platz mehr hier') : `<span class="nw">${esc(againLabel)} · ${this.money(cc)}</span>`}</button>`);
       ag.onclick = () => { if (pm) { this.orderAgain(lock ? src : o, lock); return; } this.resume(); this.w.startPlacement(o.type, null, lock ? kitT() : o); };
       const as = h('<div class="sec again-sec"></div>'); as.append(ag);
       if (ow) as.append(h(`<div class="again-why">${esc(ow)}.</div>`));

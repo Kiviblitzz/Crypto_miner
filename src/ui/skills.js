@@ -29,6 +29,9 @@ export function skSymbol(id, size = 30) {
 const ORDER = { robo_usb: '2015-09-01', robo_steck: '2016-06-01', robo_loet: '2017-03-01', windows: '2010-11-01', wartung: '2010-10-20', loeten: '2010-11-15', stecken: '2011-03-01', gpuminer: '2010-10-25', boerse: '2010-11-01' }; // nur die Reihenfolge am Ast (nicht sichtbar)
 const order = (iso) => { const d = new Date(iso); return d.getUTCFullYear() + d.getUTCMonth() / 12 + (d.getUTCDate() - 1) / 365; };
 const R0 = 100, STEP = 74, NR = 30, RAD = Math.PI / 180;
+// Breitformat für die Astachsen. Kreise und Symbole behalten ihre Proportionen.
+const AST_X = 1.4, AST_Y = .65;
+const point = (r, a) => ({ x: AST_X * r * Math.cos(a * RAD), y: AST_Y * r * Math.sin(a * RAD) });
 
 // ---------- Graph und Layout: Knoten (gebaute Fähigkeiten, Stufen-Gruppen, Start), Eltern = Voraussetzungen; ohne Voraussetzung hängt ein Knoten am Vorgänger seines Astes ----------
 // Abstand vom Start = Tiefe im Ast (kein Zeitstrahl); Winkel nahe den Eltern im eigenen Ast, ohne Überlappung
@@ -50,9 +53,9 @@ function layout() {
     let r = Math.max(R0, ...n.par.map((p) => (N[p].r || 0) + STEP)), ok = false;
     for (let tries = 0; tries < 30 && !ok; tries++, r += 24) {
       const cands = [0]; for (let d = 5; d <= 2 * B.w; d += 5) cands.push(d, -d);
-      for (const d of cands) { const a = pref + d; if (a < B.a - B.w || a > B.a + B.w) continue; const x = Math.cos(a * RAD) * r, y = Math.sin(a * RAD) * r; if (placed.every((p) => Math.hypot(p.x - x, p.y - y) >= (p.id === 'start' ? 84 : 2 * NR + 18))) { Object.assign(n, { x, y, r, a }); ok = true; break; } }
+      for (const d of cands) { const a = pref + d; if (a < B.a - B.w || a > B.a + B.w) continue; const { x, y } = point(r, a); if (placed.every((p) => Math.hypot(p.x - x, p.y - y) >= (p.id === 'start' ? 84 : 2 * NR + 18))) { Object.assign(n, { x, y, r, a }); ok = true; break; } }
     }
-    if (!ok) Object.assign(n, { r, a: pref, x: Math.cos(pref * RAD) * r, y: Math.sin(pref * RAD) * r });
+    if (!ok) Object.assign(n, { r, a: pref, ...point(r, pref) });
     placed.push(n); done.add(n.id);
   }
   const all = Object.values(N);
@@ -69,7 +72,7 @@ function nodeState(g, n) {
   return { st: kn === n.ids.length ? 'known' : kn && s0.st !== 'open' ? 'known' : s0.st, why: s0.why, hw: s0.hw, n: kn, of: n.ids.length, cur, part: kn > 0 && kn < n.ids.length };
 }
 // Nebel: gelernte Knoten, ihre Nachbarn (wenn es sie schon gibt), alles Lernbare und der gerade gezeigte Knoten
-function fog(g, L, v) {
+export function skFog(g, L, v) {
   const S = {}, known = new Set(['start']), vis = new Set(['start']);
   for (const n of Object.values(L.N)) { S[n.id] = nodeState(g, n); if (n.id !== 'start' && (S[n.id].st === 'known' || S[n.id].n > 0)) known.add(n.id); }
   for (const n of Object.values(L.N)) {
@@ -81,15 +84,13 @@ function fog(g, L, v) {
 
 const nodeRadius = n => n.id === 'start' ? 36 : NR;
 
-export function skFit(nodes, width, height, frameHeight = height) {
-  const left = Math.min(...nodes.map(n => n.x - nodeRadius(n)));
-  const right = Math.max(...nodes.map(n => n.x + nodeRadius(n)));
-  const top = Math.min(...nodes.map(n => n.y - nodeRadius(n)));
-  const bottom = Math.max(...nodes.map(n => n.y + nodeRadius(n)));
-  // Platz für Ast-Schilder und Stufenzahlen außerhalb der Kreise.
-  const marginY = Math.max(0, Math.min(48, (height - .74 * frameHeight) / 2));
-  const k = Math.min((width - 2 * Math.min(140, width * .12)) / (right - left),
-    (height - 2 * marginY) / (bottom - top));
+export function skFit(nodes, width, height, states, selected) {
+  const clear = nodes.filter(n => !states || n.id === selected || ['known', 'open'].includes(states[n.id].st));
+  const left = Math.min(...clear.map(n => n.x - nodeRadius(n)));
+  const right = Math.max(...clear.map(n => n.x + nodeRadius(n)));
+  const top = Math.min(...clear.map(n => n.y - nodeRadius(n)));
+  const bottom = Math.max(...clear.map(n => n.y + nodeRadius(n)));
+  const k = .96 * Math.min(width / (right - left), height / (bottom - top));
   return { k, tx: (width - (left + right) * k) / 2, ty: (height - (top + bottom) * k) / 2 };
 }
 
@@ -102,16 +103,16 @@ export function skillsMenu(ui, sel = undefined) {
   const body = h(`<div class="skt"><div class="skt-head"><h2>${icon('baum')}${esc(T`Fähigkeiten`)}</h2><div class="skh-pts"></div><button class="modal-x skh-x" title="${esc(T`Schließen (Esc)`)}" aria-label="${esc(T`Schließen (Esc)`)}">${icon('x')}<kbd>Esc</kbd></button></div><div class="skt-view" tabindex="0"></div><div class="skt-tip hidden" role="dialog"></div><div class="skt-foot">${esc(footText)}</div></div>`);
   body.querySelector('.skh-x').onclick = () => ui.resume();
   ui.openModal(body, 'skt-card', 'skills');
-  const view = body.querySelector('.skt-view'), tip = body.querySelector('.skt-tip'), foot = body.querySelector('.skt-foot');
+  const view = body.querySelector('.skt-view'), tip = body.querySelector('.skt-tip');
   const svg = sv('svg', { class: 'skt-svg', width: '100%', height: '100%' }), root = sv('g'); svg.append(root); view.prepend(svg);
   const vw = () => view.clientWidth || 900, vh = () => view.clientHeight || 500;
   const clamp = () => { const k = v.k; v.tx = Math.min(vw() / 2 - L.minX * k, Math.max(vw() / 2 - L.maxX * k, v.tx)); v.ty = Math.min(vh() / 2 - L.minY * k, Math.max(vh() / 2 - L.maxY * k, v.ty)); };
-  const apply = (mitKarte = true) => { clamp(); root.setAttribute('transform', `translate(${v.tx.toFixed(1)},${v.ty.toFixed(1)}) scale(${v.k.toFixed(3)})`); skPlaceLanes(ui); if (mitKarte) placeTip(ui); };
+  const apply = () => { clamp(); root.setAttribute('transform', `translate(${v.tx},${v.ty}) scale(${v.k})`); skPlaceLanes(ui); placeTip(ui); };
   const zoomAt = (px, py, f) => { v.navigated = true; const k1 = Math.max(Math.min(.35, v.fitK), Math.min(Math.max(2.2, v.fitK), v.k * f)); v.tx = px - ((px - v.tx) * k1) / v.k; v.ty = py - ((py - v.ty) * k1) / v.k; v.k = k1; apply(); };
-  ui.skTree = { body, root, view, tip, foot, apply, L };
+  ui.skTree = { body, root, view, tip, apply, L };
   renderHead(ui); drawTree(ui);
   const fit = () => {
-    Object.assign(v, skFit([...v.fog.vis].map(id => L.N[id]), vw(), vh(), body.clientHeight));
+    Object.assign(v, skFit(ui.skTree.nodes, vw(), vh(), v.fog.S, v.reveal));
     v.fitK = v.k;
     apply();
   };
@@ -139,12 +140,15 @@ export function skillsMenu(ui, sel = undefined) {
   body.addEventListener('pointerdown', e => {
     if (!view.contains(e.target) && !tip.contains(e.target)) hideTip(ui);
   });
+  let width = vw(), height = vh();
   const resize = new ResizeObserver(() => {
     if (!body.isConnected || ui.modalKind !== 'skills' || ui.skTree?.body !== body) resize.disconnect();
-    else if (!v.tip && v.k === v.fitK && !v.navigated) fit();
-    else apply();
+    else if (width !== vw() || height !== vh()) {
+      width = vw(); height = vh();
+      if (!v.navigated) fit(); else apply();
+    }
   });
-  resize.observe(body);
+  resize.observe(view);
 }
 // Tooltip: Esc schließt zuerst ihn (main.js über ui.escLocal)
 // Esc schließt zuerst nur eine selbst angeklickte Detailkarte. Hover-Tooltip (die Maus liegt zufällig auf einem Knoten) und die beim Öffnen
@@ -168,19 +172,64 @@ function renderHead(ui) {
   pts.innerHTML = `${icon('punkt', 16)}<b>${esc(free === 1 ? T`1 Punkt frei` : T`${free} Punkte frei`)}</b><span class="skh-bar"><i style="width:${e.pc}%"></i></span><em>${esc(T`nächster Punkt`)}</em>`;
 }
 
+function nodeBox(n, { k, tx, ty }) {
+  const x = tx + n.x * k, y = ty + n.y * k, r = (nodeRadius(n) + 7) * k;
+  return { l: x - r, r: x + r, t: y - r, b: y + r + (n.group || n.id === 'start' ? 16 * k : 0) };
+}
+
+// An jeder Hinderniskante den nächsten freien Abschnitt in der Höhe prüfen.
+function freeSpot(width, height, w, h, x, y, obstacles) {
+  const maxX = width - w - 1, maxY = height - h - 1;
+  if (maxX < 1 || maxY < 1) return null;
+  const clampX = value => Math.max(1, Math.min(value, maxX));
+  const boxes = obstacles.filter(b => b.r > 0 && b.b > 0 && b.l < width && b.t < height)
+    .sort((a, b) => a.t - b.t);
+  const xs = new Set([clampX(x), ...boxes.flatMap(b => [clampX(b.l - w), clampX(b.r)])]);
+  let best = null, distance = Infinity;
+  for (const left of xs) {
+    const dx = (left - x) ** 2;
+    if (dx >= distance) continue;
+    let low = 1;
+    const consider = high => {
+      if (low > high) return;
+      const top = Math.max(low, Math.min(high, y)), d = dx + (top - y) ** 2;
+      if (d < distance) { best = { left, top }; distance = d; }
+    };
+    for (const b of boxes) {
+      if (left <= b.l - w || left >= b.r) continue;
+      consider(Math.min(b.t - h, maxY));
+      low = Math.max(low, b.b);
+    }
+    consider(maxY);
+  }
+  return best;
+}
+
 export function skPlaceLanes(ui) {
-  const { view, lanes } = ui.skTree, { k, tx, ty } = ui.skView;
+  const { view, lanes, nodes } = ui.skTree, camera = ui.skView, { k, tx, ty } = camera;
   const width = view.clientWidth, height = view.clientHeight;
-  for (const { el, x, y, dx, dy, w, h } of lanes) {
-    const left = Math.max(0, Math.min(width - w, tx + x * k + (dx - 1) * w / 2));
-    const top = Math.max(0, Math.min(height - h, ty + y * k + (dy - 1) * h / 2));
-    el.style.left = `${left}px`;
-    el.style.top = `${top}px`;
+  const occupied = nodes.map(n => nodeBox(n, camera));
+  for (const lane of lanes) {
+    const { el, branch, w, h } = lane;
+    const anchor = branch.find(n => {
+      const x = tx + n.x * k, y = ty + n.y * k;
+      return x >= 0 && x <= width && y >= 0 && y <= height;
+    }) ?? branch[0] ?? lane;
+    const length = Math.hypot(anchor.x, anchor.y) || 1;
+    const left = tx + anchor.x * k - w / 2 + anchor.x / length * (NR * k + w / 2);
+    const top = ty + anchor.y * k - h / 2 + anchor.y / length * (NR * k + h / 2);
+    const spot = freeSpot(width, height, w, h, left, top, occupied);
+    el.style.visibility = spot ? '' : 'hidden';
+    lane.box = null;
+    if (!spot) continue;
+    el.style.left = `${spot.left}px`; el.style.top = `${spot.top}px`;
+    lane.box = { l: spot.left, t: spot.top, r: spot.left + w, b: spot.top + h };
+    occupied.push(lane.box);
   }
 }
 
 function drawTree(ui) {
-  const g = ui.g, { root, L } = ui.skTree, v = ui.skView, { N } = L, F = fog(g, L, v);
+  const g = ui.g, { root, L } = ui.skTree, v = ui.skView, { N } = L, F = skFog(g, L, v);
   const prev = v.seen;
   const nodes = [...F.vis].map(id => N[id]);
   const learned = nodes.filter(n => prev && F.S[n.id].n > prev.S[n.id].n).map(n => n.id);
@@ -189,31 +238,32 @@ function drawTree(ui) {
   if (prev && !learned.length && !added.length && F.vis.size === prev.vis.size &&
       nodes.every(n => F.S[n.id].st === prev.S[n.id].st)) return;
   v.seen = F;
+  ui.skTree.nodes = nodes;
   const { view } = ui.skTree;
   const focused = document.activeElement?.closest?.('[data-sk]')?.dataset.sk;
   root.replaceChildren();
   view.querySelectorAll('.skt-lane').forEach(el => el.remove());
   ui.skTree.lanes = [];
   for (const [cat, angle] of Object.entries(BRANCH)) {
-    const radius = Math.max(R0, ...nodes.filter(n => n.cat === cat && !n.group).map(n => n.r)) + NR + 24;
-    const a = angle * RAD, a0 = (angle - sector) * RAD, a1 = (angle + sector) * RAD;
+    const branch = nodes.filter(n => n.cat === cat && !n.group).sort((a, b) => b.r - a.r);
+    const radius = (branch[0]?.r ?? R0) + NR + 24;
+    const a0 = point(radius, angle - sector), a1 = point(radius, angle + sector);
     const color = branchColor(cat);
     root.append(sv('path', { class: 'skt-sec', style: `fill:${color}`,
-      d: `M0 0 L${Math.cos(a0) * radius} ${Math.sin(a0) * radius} A${radius} ${radius} 0 0 1 ${Math.cos(a1) * radius} ${Math.sin(a1) * radius} Z` }));
+      d: `M0 0 L${a0.x} ${a0.y} A${AST_X * radius} ${AST_Y * radius} 0 0 1 ${a1.x} ${a1.y} Z` }));
     const el = h(`<span class="skt-lane eyebrow" style="--c:${color}">${esc(SKILL_CAT[cat].name)}</span>`);
     view.append(el);
-    const dx = Math.cos(a), dy = Math.sin(a);
-    ui.skTree.lanes.push({ el, x: dx * radius, y: dy * radius, dx, dy });
+    ui.skTree.lanes.push({ el, branch, ...point(R0, angle) });
   }
   const measureLanes = () => {
     for (const lane of ui.skTree.lanes) {
-      lane.w = lane.el.offsetWidth;
-      lane.h = lane.el.offsetHeight;
+      lane.w = lane.el.offsetWidth + 1;
+      lane.h = lane.el.offsetHeight + 1;
     }
   };
   measureLanes();
   document.fonts.ready.then(() => {
-    if (ui.modalKind === 'skills' && view.isConnected && ui.skTree?.view === view) { measureLanes(); skPlaceLanes(ui); }
+    if (ui.modalKind === 'skills' && view.isConnected && ui.skTree?.view === view) { measureLanes(); skPlaceLanes(ui); placeTip(ui); }
   });
   const edges = sv('g', { class: 'skt-edges' });
   root.append(edges);
@@ -286,10 +336,10 @@ function drawTree(ui) {
 // Tooltip: Name, Können, Ort und Knopf
 function showTip(ui, id, pin = false) {
   const g = ui.g, v = ui.skView, tree = ui.skTree, n = tree?.L.N[id]; if (!n) return;
-  const el = tree.tip, neu = v.tip !== id, fixiert = pin && (neu || !v.pin);
+  const el = tree.tip, neu = v.tip !== id;
   clearTimeout(v.showT); v.pin = pin || (v.pin && !neu); v.tip = id;
   for (const x of tree.root.querySelectorAll('.skn')) x.classList.toggle('sel', x.dataset.sk === id);
-  if (id === 'start') { el.innerHTML = `<div class="tp-h"><span class="tp-sym">${skSymbol(id)}</span><b>${esc(T`Start`)}</b></div><p>${esc(T`Was du lernst, deckt den Baum auf.`)}</p><p>${esc(T`Wo: ${T`Einzimmerwohnung → Dein erster PC`}`)}</p>`; el.classList.remove('hidden'); placeTip(ui, fixiert); return; }
+  if (id === 'start') { el.innerHTML = `<div class="tp-h"><span class="tp-sym">${skSymbol(id)}</span><b>${esc(T`Start`)}</b></div><p>${esc(T`Was du lernst, deckt den Baum auf.`)}</p><p>${esc(T`Wo: ${T`Einzimmerwohnung → Dein erster PC`}`)}</p>`; el.classList.remove('hidden'); placeTip(ui); return; }
   const S = v.fog?.S[id] || nodeState(g, n), G = n.group ? GROUPS[id] : null, jl = G && v.just?.node === id && g.knows(v.just.sk) ? v.just.sk : null; // Stufe gerade gekauft: erst „Gelernt“, die nächste erst nach erneutem Antippen (kein Doppelklick-Kauf)
   const k = SKILL[jl || S.cur], col = branchColor(n.cat);
   const name = G ? `${G.name} · Stufe ${jl ? G.ids.indexOf(jl) + 1 : S.st === 'known' && !S.part ? S.of : Math.min(S.n + 1, S.of)}/${S.of}` : k.name;
@@ -310,17 +360,17 @@ function showTip(ui, id, pin = false) {
     const w = g.skillWays(S.cur)[0], st0 = g.skillState(S.cur), need = st0.st === 'soon' && /^braucht /.test(st0.why || '') ? st0.why.slice(8) : '';
     if (!w?.ok) {
       const why = need ? T`Erst „${need}“ lernen.` : st0.st === 'open' ? w?.why : lockWhy(g, S.cur);
-      act.append(h(`<small class="tp-why">${esc(why || T`Noch nicht möglich`)}</small>`));
-      el.classList.remove('hidden'); placeTip(ui, fixiert); return;
+      act.append(h(`<small class="tp-why sk-reason">${esc(why || T`Noch nicht möglich`)}</small>`));
+      el.classList.remove('hidden'); placeTip(ui); return;
     }
     const b = h(`<button class="btn primary tp-buy">${esc(w.n === 1 ? T`Freischalten · 1 Punkt` : T`Freischalten · ${w.n} Punkte`)}</button>`);
     act.append(b);
     b.onclick = (e) => { e.stopPropagation(); const sk = S.cur, r = g.startLearn(sk); if (r) { ui.toast(esc(r), 'bad', 3000); return; } v.just = { node: G ? id : null, sk, at: performance.now() }; ui.toast(`<b>Gelernt:</b> ${esc(k.name)}`, 'good', 3000); skRefresh(ui); ui.dock?.(); };
   }
-  el.classList.remove('hidden'); placeTip(ui, fixiert);
+  el.classList.remove('hidden'); placeTip(ui);
 }
 // Grund für einen gesperrten Knopf: Datum/Standort und fehlende Vorgänger zusammen („ab Januar 2017 · braucht Löten“)
-function lockWhy(g, id) {
+export function lockWhy(g, id) {
   const st = g.skillState(id); if (st.st === 'open' || st.st === 'known') return '';
   const miss = needsOf(SKILL[id] || {}).filter((x) => !g.knows(x)).map((x) => SKILL[x]?.name || x), out = [st.why];
   if (miss.length && !/^braucht /.test(st.why || '')) out.push(`braucht ${miss.join(' und ')}`);
@@ -335,53 +385,23 @@ function hideTip(ui) {
   tree.tip.classList.add('hidden');
   tree.root.querySelectorAll('.skn.sel').forEach(x => x.classList.remove('sel'));
 }
-// Karte zuerst an die nächste freie Seite setzen. Bei wenig Platz bekommt sie eine eigene Zeile.
-function placeTip(ui, fixiert = false) {
-  const v = ui.skView, T = ui.skTree; if (!v?.tip || !T || T.tip.classList.contains('hidden')) return;
-  const { body, view, foot, tip: el, L: { N } } = T, n = N[v.tip];
-  const fuss = foot.offsetHeight;
-  const W = view.clientWidth, H = body.clientHeight - view.offsetTop - fuss;
-  const w = el.offsetWidth, h = el.offsetHeight, pad = 8;
-  const nahe = [n.id, ...n.par, ...n.kids].filter((id) => v.fog.vis.has(id)).map((id) => N[id]);
-  const radius = NR + 13, unten = (m) => m.id === 'start' || m.group ? 54 : radius;
-  const insBild = (hoch) => {
-    const l = Math.min(...nahe.map((m) => m.x)) - radius, r = Math.max(...nahe.map((m) => m.x)) + radius;
-    const t = Math.min(...nahe.map((m) => m.y)) - radius, b = Math.max(...nahe.map((m) => m.y + unten(m)));
-    v.k = Math.max(0.1, Math.min(v.k, (W - 2 * pad) / (r - l), (hoch - 2 * pad) / (b - t)));
-    v.tx = Math.max(pad - l * v.k, Math.min(W - pad - r * v.k, v.tx));
-    v.ty = Math.max(pad - t * v.k, Math.min(hoch - pad - b * v.k, v.ty));
-    T.apply(false);
-  };
-  if (fixiert) insBild(view.clientHeight);
-  const x = v.tx + n.x * v.k, y = v.ty + n.y * v.k;
-  const rect = (m) => ({
-    l: v.tx + (m.x - radius) * v.k, r: v.tx + (m.x + radius) * v.k,
-    t: v.ty + (m.y - radius) * v.k, b: v.ty + (m.y + unten(m)) * v.k,
-  });
-  const frei = (box, a, b) => box.r <= a || box.l >= a + w || box.b <= b || box.t >= b + h;
-  const alle = [...v.fog.vis].map((id) => rect(N[id]));
-  const schilder = T.lanes.map(({ el, w, h }) => ({ l: el.offsetLeft, t: el.offsetTop, r: el.offsetLeft + w, b: el.offsetTop + h }));
-  const nachbarn = nahe.map(rect);
-  const at = (z, end) => Math.round(Math.max(pad, Math.min(end - pad, z)));
-  const xs = new Set([x - w / 2, pad, W - w - pad, ...nachbarn.flatMap((b) => [b.l - w - pad, b.r + pad])].map((a) => at(a, W - w)));
-  const ys = new Set([y - h / 2, pad, H - h - pad, ...nachbarn.flatMap((b) => [b.t - h - pad, b.b + pad])].map((b) => at(b, H - h)));
-  let platz = null;
-  if (W >= w + 2 * pad && H >= h + 2 * pad) {
-    for (const a of xs) for (const b of ys) {
-      if (!alle.every((box) => frei(box, a, b))) continue;
-      const abstand = Math.hypot(Math.max(a - x, x - a - w, 0), Math.max(b - y, y - b - h, 0));
-      const verdeckt = schilder.filter(box => !frei(box, a, b)).length;
-      if (!platz || verdeckt < platz.verdeckt || (verdeckt === platz.verdeckt && abstand < platz.abstand)) platz = { a, b, abstand, verdeckt };
-    }
-  }
-  if (platz) {
-    el.style.position = '';
-    el.style.left = `${platz.a}px`; el.style.top = `${view.offsetTop + platz.b}px`;
-  } else {
-    const wechselt = el.style.position !== 'static';
-    el.style.position = 'static';
-    if (wechselt) insBild(view.clientHeight);
-  }
+// Der Tooltip bewegt sich im Ausschnitt, auch beim Lernen.
+export function placeTip(ui) {
+  const { skView: v, skTree: tree } = ui;
+  if (!v.tip || tree.tip.classList.contains('hidden')) return;
+  const { view, tip, nodes, lanes, L } = tree, n = L.N[v.tip];
+  const w = tip.offsetWidth, h = tip.offsetHeight, width = view.clientWidth, height = view.clientHeight;
+  const x = v.tx + n.x * v.k - w / 2, y = v.ty + n.y * v.k - h / 2;
+  const find = obstacles => freeSpot(width, height, w, h, x, y, obstacles);
+  const boxes = nodes.map(m => nodeBox(m, v));
+  const open = nodes.filter(m => m === n || v.fog.S[m.id].st === 'open');
+  const adjacent = open.filter(m => m === n || n.par.includes(m.id) || n.kids.includes(m.id));
+  const spot = find([...boxes, ...lanes.map(lane => lane.box).filter(Boolean)])
+    ?? find(boxes) ?? find(open.map(m => nodeBox(m, v)))
+    ?? find(adjacent.map(m => nodeBox(m, v)))
+    ?? find([nodeBox(n, v)]) ?? find([]) ?? { left: 0, top: 0 };
+  tip.style.left = `${spot.left}px`;
+  tip.style.top = `${view.offsetTop + spot.top}px`;
 }
 
 // „Zeig mir wo“: Baum zu, dann das passende Fenster (nie zwei übereinander). Inspektor: gleich zum passenden Abschnitt („Inspektor → Wartung“) scrollen und kurz aufleuchten
@@ -389,10 +409,10 @@ const WHERE_PICK = (g) => ({ rig: (o) => PLACEABLE[o.type].kind === 'rig' && o.p
 function whereObj(ui, k) { const g = ui.g, objs = g.facObjects(g.s.current), pick = WHERE_PICK(g)[k.where]; return pick ? objs.find(pick) || (k.where === 'rigNoOs' ? objs.find((x) => PLACEABLE[x.type].kind === 'rig') : null) : null; }
 // Gibt es am Standort etwas zu zeigen? Sonst kein Knopf (statt eines Klicks ins Leere). Fenster und Shop gibt es immer, sobald sie freigeschaltet sind
 function whereOk(ui, k) { const g = ui.g, w = k.where; if (w === 'market') return g.has('market'); if (w === 'company') return g.has('company'); if (w === 'phone') return g.has('phone'); if (w?.startsWith('shop:')) return g.has('build'); return !!whereObj(ui, k); }
-function showWhere(ui, k) {
+export function showWhere(ui, k) {
   ui.resume();
   if (k.where === 'market') { ui.market(); return; }
-  if (k.where === 'company') { ui.company(); return; }
+  if (k.where === 'company') { ui.company(k.id === 'sensoren' ? 'costs' : 'expansions'); return; }
   if (k.where === 'phone') { ui.phone('contacts'); return; }
   if (k.where?.startsWith('shop:')) { ui.cat = k.where.slice(5); ui.toggleBuild(); return; }
   const o = whereObj(ui, k);

@@ -20,6 +20,39 @@ async function skalaWaehlen(t, wert) {
   await t.page.click(`#settings .set-select:has(.set-skala) .set-option[data-value="${wert}"]`);
 }
 
+async function skalaListe(t) {
+  const regler = t.page.locator('#settings .set-skala');
+  await regler.click();
+  const geo = await t.hw(() => {
+    const knopf = document.querySelector('#settings .set-skala');
+    const list = knopf.parentElement.querySelector('.set-options');
+    const r = list.getBoundingClientRect(), k = knopf.getBoundingClientRect();
+    const f = document.querySelector('#settings .set-foot').getBoundingClientRect();
+    const erste = list.firstElementChild.getBoundingClientRect();
+    const trifft = (x, y) => list.contains(document.elementFromPoint(x, y));
+    const frei = (r.bottom < k.top || r.top > k.bottom) && r.top >= 0 && r.bottom <= f.top + 1
+      && r.left >= 0 && r.right <= innerWidth && trifft(r.left + r.width / 2, Math.max(r.top, erste.top) + 10);
+    list.scrollTop = list.scrollHeight;
+    const letzte = list.lastElementChild.getBoundingClientRect();
+    return { frei, scrollt: list.scrollTop > 0 && trifft(letzte.left + letzte.width / 2, letzte.bottom - 8) };
+  });
+  t.check(geo.frei && geo.scrollt, 'Auswahlliste liegt neben dem Knopf im Fenster und scrollt bis 200 %');
+  await t.page.keyboard.press('Escape');
+  t.check(await regler.evaluate((b) => document.activeElement === b && !b.parentElement.open), 'Erstes Esc schließt die Liste und fokussiert den Knopf');
+}
+
+async function innenScrollt(t, name, inhalt, fuss) {
+  const passt = await t.hw(([inhalt, fuss]) => {
+    const box = document.querySelector(inhalt), foot = document.querySelector(fuss);
+    const vorher = foot.getBoundingClientRect();
+    box.scrollTop = box.scrollHeight;
+    const danach = foot.getBoundingClientRect();
+    return box.clientHeight > 0 && box.scrollTop > 0 && box.scrollWidth <= box.clientWidth + 1
+      && vorher.top === danach.top && danach.top >= 0 && danach.bottom <= innerHeight;
+  }, [inhalt, fuss]);
+  t.check(passt, `${name} scrollt innen, der Fuß bleibt im Bild`);
+}
+
 const fokus = (t, selector) => t.hw((s) => document.activeElement.matches(s)
   && document.activeElement.matches(':focus-visible, .menue-fokus'), selector);
 
@@ -237,8 +270,25 @@ export const SCENARIOS_SKALA = [
       await t.shot('einstellungen');
       await t.press('Escape');
       await t.page.click('#pause-save');
-      await imBild(t, 'Speichern', ['#svwin .sv-card', '#svwin .sv-h', '#svwin .sv-body']);
+      await imBild(t, 'Speichern', ['#svwin .sv-card', '#svwin .sv-h', '#svwin .sv-body', '#svwin .sv-card > .sv-foot']);
       await t.shot('spielstaende');
+      await t.press('Escape');
+      await t.page.click('#pause-help');
+      await imBild(t, 'Hilfe', ['#hilfe .hl-card', '#hilfe .hl-tabs', '#hilfe .set-foot']);
+      await t.press('Escape');
+      await t.page.click('#pause-settings');
+      await skalaListe(t);
+      await skalaWaehlen(t, 200);
+      await faktor(t, 2);
+      await skalaListe(t);
+      await t.page.click('#settings .set-tab[data-t="keys"]');
+      await innenScrollt(t, 'Einstellungen bei 200 %', '#settings .set-body', '#settings .set-foot');
+      await t.press('Escape');
+      await t.page.click('#pause-save');
+      await innenScrollt(t, 'Speichern bei 200 %', '#svwin .sv-body', '#svwin .sv-card > .sv-foot');
+      await t.press('Escape');
+      await t.page.click('#pause-help');
+      await innenScrollt(t, 'Hilfe bei 200 %', '#hilfe .hl-body', '#hilfe .set-foot');
     },
   },
 ];

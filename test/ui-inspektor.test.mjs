@@ -44,3 +44,38 @@ test('Paket 7 behält die Aufrufe des Fensterrahmens bei', () => {
   assert.match(read('geraete.js'), /export function geraeteSecs\(ui, o\)/);
   assert.match(read('strom.js'), /export function stromInsp\(g, o, def, facId\)/);
 });
+
+test('Kauf und Verkauf bleiben im Fuß einzeilig und dürfen als ganze Knöpfe umbrechen', () => {
+  const css = read('inspektor.css');
+  assert.match(css, /\.again-sec\s*\{[^}]*flex:\s*1 1 max-content/);
+  assert.match(css, /\.insp-orders \.btn\s*\{[^}]*white-space:\s*nowrap/);
+});
+
+test('Die Coin-Auswahl hat einen eigenen Pfeil und eine zentrierte Zusammenfassung', () => {
+  assert.match(inspector, /<summary class="btn small"><span><\/span>\$\{icon\('weiter', 16\)\}/);
+  const css = read('inspektor.css');
+  assert.match(css, /\.insp-choice > summary\s*\{[^}]*display:\s*flex[^}]*list-style:\s*none/);
+  assert.match(css, /summary::-webkit-details-marker\s*\{\s*display:\s*none/);
+});
+
+test('Escape behandelt Auswahllisten vor dem globalen Fensterhandler', () => {
+  assert.match(inspector, /document\.addEventListener\('keydown', inspectorListEscape\)/);
+  assert.match(inspector, /event\.key !== 'Escape' \|\| event\.repeat/);
+  assert.match(inspector, /details\[open\]/);
+  assert.match(inspector, /\.rb-pick/);
+  assert.match(inspector, /event\.stopPropagation\(\)/);
+});
+
+test('Schürft steht als flache Abschnittsmarke dicht unter den Messwerten', () => {
+  assert.match(inspector, /<h4 class="eyebrow">\$\{T`Schürft`\}/);
+  assert.match(read('inspektor.css'), /\.insp-coin\s*\{[^}]*margin-top:\s*var\(--sp-2\)[^}]*padding-top:\s*var\(--sp-2\)/);
+});
+
+test('Der Sicherungskasten verwendet den gemeinsamen Fenstertitel im Blockfluss', () => {
+  assert.match(read('betrieb.js'), /class="breakerbox"><h2 class="modal-head">/);
+  assert.match(read('betrieb.css'), /#modal \.breakerbox\s*\{\s*display:\s*block/);
+});
+
+test('Bude und Logbuch teilen sich die Höhe des Fensterrahmens', () => {
+  assert.match(read('bude.css'), /#modal \.modal-card:is\(\.bude-card, \.logbook-card\)\s*\{\s*height:\s*min\(640px, 100%\)/);
+});
