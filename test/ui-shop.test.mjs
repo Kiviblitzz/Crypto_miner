@@ -64,9 +64,11 @@ test('Kühlkarten halten Angaben zusammen, Prozessorkarten zeigen Watt und Hashr
   assert.doesNotMatch(cpu, /schürft mit|\(\$\{fmtHash/);
 });
 
-test('Vier Teilekarten füllen zwei Reihen mit gleich hohen Karten', () => {
-  assert.match(shop, /parts\.length === 4 \? h\('<div class="shop-grid shop-grid-parts"/);
-  assert.match(css, /\.shop-grid\.shop-grid-parts\s*\{[^}]*grid-template-columns:[^;]*50%[^;]*;[^}]*grid-auto-rows:\s*1fr/);
+test('Symbolkarten nutzen ein linksbündiges Raster mit höchstens 420 px je Karte', () => {
+  assert.doesNotMatch(shop, /shop-grid-parts|parts\.length === 4/);
+  assert.match(css, /--shop-symbol-width:\s*420px/);
+  assert.match(css, /repeat\(auto-fill,\s*minmax\(0,\s*min\(100%,\s*var\(--shop-symbol-width\)\)\)\)/);
+  assert.match(css, /\.thumb:not\(:has\(img\)\)[^{]*\{[^}]*background:\s*var\(--surface-2\)/);
 });
 
 test('Katalog hat eine feste Zone, deutsche Trennung und schlichte Kategorien', () => {

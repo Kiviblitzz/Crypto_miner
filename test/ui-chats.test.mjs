@@ -336,6 +336,34 @@ test('Nachrichten ohne Absender erscheinen weder im Gespräch noch im Ungelesen-
   assert.equal(unreadChats(state), 1);
 });
 
+test('Alte Ablaufzeilen zählen nicht mit, und der Frist-Chip lässt Platz für das Ungelesen-Abzeichen', t => {
+  const g = gameWithOffer('kemal'), s = g.s, rows = [], parser = new DOMParser();
+  s.ev.open.until = s.day + 9;
+  s.ev.open.seen = true;
+  s.messages = [
+    { day: s.day, from: 'Herr Lindqvist', text: 'Keine Antwort – Angebot verfallen.', expired: true, read: false },
+    { day: s.day, from: 'Deniz', text: 'Moin!', read: false },
+  ];
+  useDocument(t, { createElement: () => ({
+    content: {},
+    set innerHTML(html) {
+      const node = parser.parseFromString(html, 'text/html').documentElement;
+      node.append = child => node.appendChild(child);
+      this.content.firstElementChild = node;
+    },
+  }) });
+  const el = { prepend(list) { this.list = list; } };
+  ChatView.prototype.list.call({ g, el, avatar: () => '' }, chatThreads(s));
+  for (const row of Array.from(el.list.getElementsByTagName('button'))) {
+    const spans = Array.from(row.getElementsByTagName('span'));
+    const textOf = name => spans.find(span => (span.getAttribute('class') || '').split(' ').includes(name))?.textContent.trim();
+    rows.push([row.getAttribute('data-who'), textOf('ch-deadline'), textOf('ch-n')]);
+  }
+  assert.deepEqual({ total: unreadChats(s), rows }, {
+    total: 1, rows: [['Deniz', '9 T.', '1'], ['Herr Lindqvist', undefined, undefined]],
+  });
+});
+
 test('Am breiten PC bleibt der Neu-Trenner auch ohne Tippanimation beim ersten Lesen sichtbar', t => {
   const nodes = [];
   useDocument(t, {

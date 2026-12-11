@@ -119,7 +119,9 @@ function dismissChatToasts(who) {
   }
 }
 
-export function chatThreads(s) {
+const unreadMessage = m => !m.read && !m.me && !m.expired;
+
+function collectThreads(s) {
   const map = new Map();
   function at(who) {
     if (!map.has(who)) map.set(who, { who, msgs: [], unread: 0, day: -1, i: -1, ev: null, pending: null });
@@ -128,7 +130,7 @@ export function chatThreads(s) {
   function add(who, m, i) {
     const t = at(who);
     t.msgs.push(m);
-    if (!m.read && !m.me) t.unread++;
+    if (unreadMessage(m)) t.unread++;
     if (m.day >= t.day) { t.day = m.day; t.i = i; }
   }
   (s.messages || []).forEach((m, i) => {
@@ -150,13 +152,16 @@ export function chatThreads(s) {
     if (bill.chatNotice !== billKey(bill)) add(LANDLORD, billNotice(s), s.messages?.length || 0);
     t.bill = bill;
   }
-  for (const t of map.values()) t.msgs.sort((a, b) => a.day - b.day);
-  return [...map.values()].sort((a, b) => Number(!!(b.pending || b.bill)) - Number(!!(a.pending || a.bill)) || b.day - a.day || b.i - a.i);
+  return [...map.values()];
 }
 
-export const unreadChats = s => (s.messages || []).filter(m => inChat(m) && !m.read && !m.me).length
-  + Number(!!EVENT[s.ev?.open?.id]?.from && !s.ev.open.seen && !(s.ev.open.id === 'mahnung' && s.bills?.open))
-  + Number(!!s.bills?.open && s.bills.open.chatNotice !== billKey(s.bills.open));
+export function chatThreads(s) {
+  const threads = collectThreads(s);
+  for (const t of threads) t.msgs.sort((a, b) => a.day - b.day);
+  return threads.sort((a, b) => Number(!!(b.pending || b.bill)) - Number(!!(a.pending || a.bill)) || b.day - a.day || b.i - a.i);
+}
+
+export const unreadChats = s => collectThreads(s).reduce((total, thread) => total + thread.unread, 0);
 
 function dayText(day, today, list) {
   const days = today - day;
@@ -312,11 +317,12 @@ export class ChatView {
     for (const t of ts) {
       const last = t.msgs.at(-1), selected = this.wide && t.who === this.who;
       const prev = t.bill ? billTitle() : t.ev ? g.evText(t.ev, 'title') : last?.me ? T`Du: ${last.text}` : last?.text || '';
-      const chip = t.pending ? deadline(t.pending.o.until - s.day, true) : t.unread ? `<span class="ch-n">${t.unread}</span>` : '';
+      const due = t.pending?.o.until ?? t.bill?.due;
+      const badge = t.unread ? `<span class="ch-n">${t.unread}</span>` : '';
       const row = h(`<button class="ch-row${t.unread ? ' unread' : ''}${t.ev ? ' ev' : ''}${selected ? ' sel' : ''}" data-who="${esc(t.who)}">
         ${selected ? '<i class="ch-selected"></i>' : ''}${this.avatar(t.who, 40)}
         <span class="ch-mid"><b class="ch-name">${esc(t.who)}</b><span class="ch-prev">${esc(prev)}</span></span>
-        <span class="ch-side"><span class="ch-date">${esc(dayText(t.day, s.day, true))}</span>${chip}${t.bill && t.unread ? `<small class="eyebrow tag">${T`Neu`}</small>` : ''}</span></button>`);
+        <span class="ch-side"><span class="ch-date">${esc(dayText(t.day, s.day, true))}</span>${deadline(due - s.day, true)}${badge}</span></button>`);
       row.onclick = () => this.open(t.who); list.append(row);
     }
   }
@@ -368,7 +374,7 @@ export class ChatView {
     let day, previous, firstNew, anchor;
     const typed = [];
     for (const m of messages) {
-      const fresh = !m.read && !m.me;
+      const fresh = unreadMessage(m);
       const startsDay = m.day !== day;
       if (startsDay) {
         day = m.day; previous = null;

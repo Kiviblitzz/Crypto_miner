@@ -104,7 +104,7 @@ export const HUD_METHODS = {
   pauseTag() {
     const s = this.g.s, on = s.speed === 0 && !this.paused && !this.sleeping && this.w.mode !== 'map' && !!$('#splash')?.classList.contains('hidden');
     let el = this.pTag; if (!el && !on) return;
-    if (!el) { el = this.pTag = h(`<div id="pausetag" class="hidden eyebrow tag">${icon('pause', 12)}<span>${T`Pausiert`}</span></div>`); $('#rbox').append(el); }
+    if (!el) { el = this.pTag = h(`<div id="pausetag" class="hidden eyebrow tag">${T`Pausiert`}</div>`); $('#rbox').append(el); }
     el.classList.toggle('hidden', !on); if (on) el.title = `Weiter mit ${K('halt')}`;
   },
   // Zielhinweis direkt am Objekt: wo der nächste Handgriff wartet

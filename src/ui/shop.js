@@ -579,8 +579,6 @@ export const SHOP_METHODS = {
     if (active === 'gpu') parts = [...parts].sort((a, b) => val(b).net / g.itemPrice(b) - val(a).net / g.itemPrice(a));
     if (active === 'psu') parts = [...parts].sort((a, b) => a.cap - b.cap);
     const bestId = active === 'gpu' && parts.length > 1 && val(parts[0]).net > 0 ? parts[0].id : null;
-    const cards = parts.length === 4 ? h('<div class="shop-grid shop-grid-parts"></div>') : list;
-    if (cards !== list) list.append(cards);
     for (const it of parts) {
       const price = g.itemPrice(it), n = g.bagN(it.id), isNew = g.s.day - it.releaseDay < 120;
       let spec = '', hint = '';
@@ -607,7 +605,7 @@ export const SHOP_METHODS = {
       const b1 = card.querySelector('.place');
       const buy = (k) => (e) => { e.stopPropagation(); if (g.parcelMode()) { const got = g.orderPart(it.id, k); if (!got) { this.toast('Nicht genug Geld.', 'bad'); return; } this.ordered(`${got}× ${it.name}`); return; } const got = g.buyPart(it.id, k); if (!got) { this.toast('Nicht genug Geld.', 'bad'); return; } this.audio?.buy?.(); this.toast(`${got}× ${esc(it.name)} im Lager`, 'good', 3000); };
       b1.onclick = buy(1); card.onclick = buy(1);
-      cards.append(card);
+      list.append(card);
     }
   },
 };

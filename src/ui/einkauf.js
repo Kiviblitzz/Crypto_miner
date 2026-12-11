@@ -85,7 +85,7 @@ export function ekUsedView(ui, list, fac) {
       <div class="s">
         <div class="ek-grade c${x.cond}" title="${esc(condTxt(g, x))}"><b class="ek-cond c${x.cond}">${x.cond}</b> ${cond}</div>
         <div class="ek-facts"><span title="${esc(T`Zustand ${x.hp} %`)}">${icon('zustand', 16)}${x.hp}\u00a0%</span><span title="${esc(T`Staub: ${dust}`)}">${icon('staub', 16)}${dust}</span><span title="${esc(laufzeit)}">${icon('uhr', 16)}${esc(runtime)}</span></div>
-        <div class="shop-stat">${icon('geld', 16)}<span>${T`${pct} % vom Neupreis`}${x.cond === 'C' ? '' : ` · ${perDay(net)}${T`/Tag hier`}`}</span></div>
+        <div class="shop-stat">${icon('geld', 16)}<span>${T`${pct} % vom Neupreis`}${x.cond === 'C' ? '' : ` · <span style="white-space:nowrap">${perDay(net)}${T`/Tag hier`}</span>`}</span></div>
         ${fan}
         <div class="ek-seller">${x.seller ? `<span>${esc(T`von ${x.seller}`)}</span>` : ''}</div>
       </div>

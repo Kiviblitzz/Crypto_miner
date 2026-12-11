@@ -205,7 +205,7 @@ body.at-monitor #hud #top #rbox { max-width: calc(var(--pc-lane) - 2 * var(--edg
 body.at-monitor #top #date { font-size: var(--fs-sm); }
 body.at-monitor #date .date-day { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 body.at-monitor #xpbox {
-  inset: calc(var(--sp-4) + var(--sp-1)) var(--edge-gap) auto auto;
+  inset: calc(var(--sp-4) + var(--sp-3)) var(--edge-gap) auto auto;
   align-items: flex-end;
   width: calc(var(--pc-lane) - 2 * var(--edge-gap));
   transform: none;
@@ -237,14 +237,15 @@ body[data-mode="ui"] #hud #top #dock:not(.solo), body:has(#inspector:not(.hidden
 }
 #top #dock button {
   position: relative;
-  flex: 0 0 72px;
+  flex: 0 0 83px;
   min-width: 0;
   height: 52px;
   display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   grid-template-rows: 20px 1fr;
   align-items: start;
   justify-items: start;
-  gap: var(--sp-1);
+  gap: var(--sp-1) var(--sp-2);
   padding: var(--sp-1);
   border: 0;
   border-radius: var(--r-sm);
@@ -256,12 +257,18 @@ body[data-mode="ui"] #hud #top #dock:not(.solo), body:has(#inspector:not(.hidden
   transition: background-color var(--fast);
 }
 #top #dock button .ic { display: block; }
-#top #dock button .dock-word { align-self: end; padding-bottom: var(--sp-1); }
+#top #dock button .dock-word {
+  grid-area: 2 / 1;
+  align-self: end;
+  max-width: 100%;
+  padding-bottom: var(--sp-1);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 #top #dock button .key {
-  position: absolute;
-  right: var(--sp-1);
-  top: var(--sp-1);
-  bottom: auto;
+  grid-area: 1 / 2;
+  justify-self: end;
   min-width: 18px;
   min-height: 18px;
   height: 18px;
@@ -269,7 +276,7 @@ body[data-mode="ui"] #hud #top #dock:not(.solo), body:has(#inspector:not(.hidden
   padding-inline: var(--sp-1);
   font-size: var(--fs-xs);
 }
-#top #dock button:has(.bdg) .key { top: auto; bottom: var(--sp-1); }
+#top #dock button:has(.bdg) .key { grid-row: 2; align-self: end; }
 #top #dock .bdg {
   position: absolute;
   inset: var(--sp-1) var(--sp-1) auto auto;
@@ -300,10 +307,10 @@ body[data-mode="ui"] #hud #top #dock:not(.solo), body:has(#inspector:not(.hidden
 #dock button.learn { animation: learnpulse 600ms var(--ease) 3; }
 @keyframes hud-pop { 50% { transform: scale(1.18); } }
 @keyframes learnpulse { 50% { background-color: var(--acc-soft); } }
-@container (width < 620px) {
-  #top #dock button { flex-basis: 48px; }
+@container (width < 692px) {
+  #top #dock button { flex-basis: 48px; grid-template-columns: 1fr; }
   #top #dock button .dock-word { display: none; }
-  #top #dock button .key { top: auto; bottom: var(--sp-1); }
+  #top #dock button .key { grid-area: 2 / 1; align-self: end; }
 }
 
 /* Ziel, Aufträge und Standort bleiben auf der linken Seite. */

@@ -115,9 +115,10 @@ export const INSPEKTOR_METHODS = {
     this.w.focusObject?.(o.type === 'tower' && o.parts && g.s.chapter === 0 ? uid : null);
     const firstPc = o.type === 'tower' && g.facObjects('kinder').find((x) => x.type === 'tower')?.uid === uid; // nur der allererste PC heißt „Dein PC“
     const typeIcon = def.kind === 'rig' ? 'gpu' : def.kind === 'cooling' ? 'kuehlung' : def.kind === 'decor' ? 'deko' : 'miner';
+    const name = esc(firstPc ? T`Dein PC` : o.type === 'tower' ? T`Mining-PC` : (def.short || def.name.replace(/[-‑]Gehäuse|\s*\(.*\)/g, '')));
     el.setAttribute('role', 'dialog');
     el.setAttribute('aria-labelledby', 'insp-title');
-    el.innerHTML = `<div class="insp-h">${icon(typeIcon)}<h3 id="insp-title">${esc(firstPc ? T`Dein PC` : o.type === 'tower' ? T`Mining-PC` : (def.short || def.name.replace(/[-‑]Gehäuse|\s*\(.*\)/g, '')))}</h3><span id="insp-badge"></span><button type="button" class="modal-x insp-x" title="${esc(T`Schließen (Esc)`)}" aria-label="${esc(T`Schließen`)}">${icon('x', 18)}<kbd>Esc</kbd></button></div><div class="insp-body"><div id="insp-stats"></div><div id="insp-ctrl"></div></div><div class="insp-foot"></div>`;
+    el.innerHTML = `<div class="insp-h">${icon(typeIcon)}<div class="insp-heading"><h3 id="insp-title" title="${name}">${name}</h3><span id="insp-badge"></span></div><button type="button" class="modal-x insp-x" title="${esc(T`Schließen (Esc)`)}" aria-label="${esc(T`Schließen`)}">${icon('x', 18)}<kbd>Esc</kbd></button></div><div class="insp-body"><div id="insp-stats"></div><div id="insp-ctrl"></div></div><div class="insp-foot"></div>`;
     el.querySelector('.insp-x').onclick = () => this.resume();
     el.onkeydown = (event) => {
       if (event.code === 'Space' && event.target.matches(':focus-visible:is(button, summary, input[type="checkbox"])')) event.stopPropagation();

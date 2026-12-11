@@ -35,14 +35,29 @@
   background: var(--glass-strong);
   box-shadow: inset 0 -1px 0 var(--line);
 }
-#inspector .insp-h > .ic { color: var(--dim); }
-#inspector .insp-h h3 { font: 600 var(--fs-xl)/1.1 var(--font-num); min-width: 0; overflow-wrap: anywhere; }
+#inspector .insp-h > .ic { flex: none; color: var(--dim); }
+.insp-heading {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
+  gap: 2px;
+}
+#inspector .insp-heading h3 {
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font: 600 var(--fs-xl)/1.1 var(--font-num);
+}
 #insp-badge:empty { display: none; }
 #insp-badge { min-width: 0; }
-#inspector .badge { white-space: normal; font-size: var(--fs-sm); }
+#inspector .badge { white-space: nowrap; font-size: var(--fs-xs); }
 #inspector .insp-x {
   position: static;
   display: inline-flex;
+  flex: none;
   align-items: center;
   gap: var(--sp-1);
   margin-left: auto;
@@ -126,6 +141,24 @@
 .insp-options .list-row > .row-text { white-space: normal; overflow-wrap: anywhere; }
 .insp-options .list-row > small:empty { display: none; }
 .insp-options .list-row:not(.on) > svg { visibility: hidden; }
+#insp-coin .insp-options {
+  /* Eine halbe weitere Zeile macht zusätzliche Coins sichtbar. */
+  max-height: min(234px, max(126px, calc(var(--ui-hoehe, 100dvh) - var(--insp-top) - 116px)));
+  scrollbar-width: thin;
+  scrollbar-color: var(--dim) var(--well);
+  overscroll-behavior: contain;
+}
+#insp-coin .list-row {
+  min-height: 36px;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  padding-block: 0;
+}
+#insp-coin .list-row > .row-text { white-space: nowrap; }
+#insp-coin .list-row > small {
+  grid-column: 3;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
 
 #inspector .pcb-step {
   display: grid;

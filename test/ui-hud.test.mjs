@@ -24,7 +24,9 @@ test('Die vier HUD-Spalten enden vor der projizierten Monitorfläche', t => {
   assert.match(css, /body\.at-monitor #hud #top \.stats \{[^}]*max-height: var\(--pc-band-h\)/);
   assert.match(css, /body\.at-monitor #hud #notices \{[^}]*left: calc\(var\(--pc-lane\) \+ var\(--sp-2\)\)/);
   assert.match(css, /body\.at-monitor #hud #toasts \{[^}]*--top-h: calc\(var\(--sp-1\) \+ var\(--pc-band-h\)\);[^}]*margin-left: calc\(var\(--pc-lane\) \/ 2\)/);
-  assert.match(css, /body\.at-monitor #xpbox \{[^}]*inset: calc\(var\(--sp-4\) \+ var\(--sp-1\)\) var\(--edge-gap\)/);
+  assert.match(css, /body\.at-monitor #xpbox \{[^}]*inset: calc\(var\(--sp-4\) \+ var\(--sp-3\)\) var\(--edge-gap\)/);
+  const xpTop = token('--sp-4') + token('--sp-3');
+  assert.ok(xpTop - (pad + token('--fs-sm') * 1.1 + 2) >= 6);
   assert.match(css, /#xpbox \.xp:not\(:last-child\) \{ display: none/);
   const mesh = new Mesh(new PlaneGeometry(.49, .285));
   const restore = ['innerWidth', 'innerHeight'].map(name => Object.getOwnPropertyDescriptor(globalThis, name));
