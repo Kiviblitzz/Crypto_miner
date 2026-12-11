@@ -1,52 +1,54 @@
-/* Tipps (ui/tipps.js), Hilfe in der Pause, Erklärungen an den HUD-Zahlen, Aufträge (ui/jobs.js) */
-
-/* ---------- Tipp-Karte: unten links über den Standort-Reitern, deckt weder Ziel, Fadenkreuz noch Lektionskarte ---------- */
-#tipcard { position: fixed; left: 28px; bottom: 84px; z-index: 29; width: 340px; max-width: calc(var(--ui-breite, 100vw) - 56px); padding: 12px 16px 11px; border-radius: var(--r-md);
-  background: var(--glass-strong); box-shadow: var(--hl), var(--sh-1);
-  color: var(--text); animation: tcin var(--normal) cubic-bezier(.2,.7,.2,1); transition: opacity var(--normal), transform var(--normal); }
-#tipcard.out { opacity: 0; transform: translateY(10px); }
-@keyframes tcin { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
-#tipcard .tc-k { display: flex; align-items: center; gap: 7px; font: 700 12px var(--font); letter-spacing: .6px; color: var(--acc); }
-#tipcard .tc-k svg { flex: none; }
-#tipcard .tc-x { margin-left: auto; width: 24px; height: 24px; border: 0; border-radius: 50%; cursor: pointer; background: var(--surface-2); color: var(--text2, #b7c0cc); font: 700 11px var(--font); display: grid; place-items: center; }
-#tipcard .tc-x:hover { background: var(--surface-3); color: #fff; }
-#tipcard .tc-t { margin: 4px 0 3px; font: 600 19px/1.2 var(--font-fun, var(--font)); }
-#tipcard .tc-b { font: 500 14.5px/1.45 var(--font); color: var(--text); }
-#tipcard .tc-b kbd, #hilfe .hl-tip kbd, #hudtip kbd { margin: 0 1px; vertical-align: 1px; }
+/* Tipps, Hilfe, Erklärungen an den HUD-Zahlen und Aufträge. */
+body #tipcard {
+  position: fixed;
+  left: var(--edge-gap);
+  bottom: calc(2 * var(--edge-gap) + var(--hud-site-height));
+  z-index: 29;
+  width: min(360px, calc(var(--ui-breite) - 2 * var(--edge-gap)));
+  padding: var(--sp-3);
+  border-radius: var(--r-md);
+  background: var(--glass-raised);
+  box-shadow: inset 0 0 0 1px var(--line-strong), var(--sh-1);
+  color: var(--text);
+  animation: fenster-ein var(--normal) var(--ease);
+  transition: opacity var(--fast);
+}
+#tipcard.out { opacity: 0; pointer-events: none; }
+#tipcard .tc-mark { position: absolute; inset: var(--sp-2) auto var(--sp-2) 0; width: 3px; background: var(--status-warn); }
+#tipcard .tc-k, #tipcard .tc-f { display: flex; align-items: center; gap: var(--sp-2); }
+#tipcard .tc-x { margin-left: auto; }
+#tipcard .tc-t { margin: var(--sp-1) 0; font: 600 var(--fs-lg)/1.1 var(--font-num); }
+#tipcard .tc-b {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  color: var(--text2);
+  font: 600 var(--fs-sm)/1.35 var(--font-ui);
+}
 #tipcard .tip-key, #hilfe .tip-key { white-space: nowrap; }
-#tipcard .tc-f { display: flex; align-items: center; gap: 4px; margin-top: 8px; font: 600 12px var(--font); color: var(--dim); }
-#tipcard .tc-f kbd { margin-right: 3px; }
+#tipcard .tc-f { flex-wrap: wrap; margin-top: var(--sp-2); color: var(--dim); font: 600 var(--fs-sm)/1.35 var(--font-ui); }
 #tipcard .tc-f span { margin-left: auto; }
-/* nur im freien Spiel zu sehen: Fenster, Pause, Karte, Schlafszene, Morgenkarte, Einstellungen verdecken sie nicht, sie wartet */
-body:not([data-mode="play"]) #tipcard, body:has(#pause:not(.hidden)) #tipcard, body.settings-open #tipcard, body.cine #tipcard, body.empire #tipcard,
-body:has(#sleepfx) #tipcard, body:has(#morning:not(.out)) #tipcard, body:has(#modal:not(.hidden)) #tipcard { visibility: hidden; }
-@media (max-width: 720px) { #tipcard { left: 8px; right: 8px; width: auto; bottom: 200px; } }
+body:not([data-mode="play"]) #tipcard, body.settings-open #tipcard, body.cine #tipcard, body.empire #tipcard,
+body:has(#pause:not(.hidden), #sleepfx, #morning:not(.out), #modal:not(.hidden), #crash:not(.hidden), #gfxlost:not(.hidden), .sv-back) #tipcard { visibility: hidden; }
+body.lowfx #tipcard { animation: none; transition: none; }
 @media (prefers-reduced-motion: reduce) { #tipcard { animation: none; transition: none; } }
 
-/* ---------- Pause: Einstellungen | Hilfe in einer Zeile ---------- */
-.pause-hl { display: flex; gap: 10px; width: 100%; }
-#pause .pause-card .pause-hl #pause-settings { flex: 1.65 1 0; min-width: 0; padding-right: 10px !important; gap: 8px; }
-#pause .pause-card .pause-hl #pause-help { flex: 1 1 0; min-width: 0; padding-right: 10px !important; gap: 8px; }
-#pause .pause-card .pause-hl .btn .bt { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 body.help-open #pause .pause-card { visibility: hidden; }
-
-/* ---------- Hilfe (über der Pause, unter den Einstellungen) ---------- */
-#hilfe { position: fixed; inset: 0; z-index: 54; display: grid; place-items: center; padding: 16px; background: var(--scrim); }
-#hilfe .hl-card { height: auto; max-height: min(720px, calc(var(--ui-hoehe, 100vh) - 32px)); }
-#hilfe .hl-body { padding-bottom: 18px; }
-#hilfe .hl-sec h3 { margin: 18px 0 6px; font: 700 12px var(--font); letter-spacing: 1.4px; text-transform: uppercase; color: var(--acc); }
-#hilfe .hl-tip { padding: 10px 14px 11px; margin: 0 0 8px; border-radius: var(--r-md); background: var(--surface-1); box-shadow: inset 0 0 0 1px var(--surface-2); }
-#hilfe .hl-tip b { display: block; font: 600 16px/1.2 var(--font-fun, var(--font)); }
-#hilfe .hl-tip p { margin: 4px 0 0; font: 500 14px/1.45 var(--font); color: var(--text2, #d8d0c4); }
-#hilfe .hl-empty { margin: 22px 0 8px; font: 600 14px/1.45 var(--font); color: var(--dim); text-align: center; }
-#hilfe .set-foot { flex: none; }
-/* Steuerung (immer oben): Taste(n) und was sie tun, zweispaltig */
-#hilfe .hl-ctl h3 { margin: 12px 0 8px; font: 700 12px var(--font); letter-spacing: 1.4px; text-transform: uppercase; color: var(--acc); }
-#hilfe .hl-keys { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 22px; margin-bottom: 6px; }
-#hilfe .hl-k { display: flex; align-items: center; gap: 10px; min-height: 28px; font: 600 14px/1.25 var(--font); color: var(--text2, #d8d0c4); }
-#hilfe .hl-k .hk { flex: none; display: inline-flex; align-items: center; gap: 3px; min-width: 112px; color: var(--dim); }
-#hilfe .hl-k .hk kbd { margin: 0; }
-@media (max-width: 560px) { #hilfe .hl-keys { grid-template-columns: 1fr; } }
+#hilfe { z-index: 54; container-type: inline-size; }
+#hilfe .hl-card { height: min(680px, 100%); }
+#hilfe .hl-tabs { flex: none; gap: var(--sp-1); padding-inline: var(--sp-5); background: var(--glass-strong); }
+#hilfe .hl-tabs .tab { padding-inline: var(--sp-4); }
+#hilfe .hl-body:focus-visible { outline-offset: -4px; }
+#hilfe .hl-sec h3 { margin: var(--sp-5) 0 var(--sp-2); }
+#hilfe .hl-tip { margin-bottom: var(--sp-4); }
+#hilfe .hl-tip b { display: block; font: 600 var(--fs-lg)/1.1 var(--font-num); }
+#hilfe .hl-tip p { margin: var(--sp-1) 0 0; font-size: var(--fs-md); color: var(--text2); overflow-wrap: anywhere; }
+#hilfe .hl-ctl h3 { margin: 0 0 var(--sp-2); }
+#hilfe .hl-keys { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 var(--sp-5); }
+#hilfe .hl-k { display: grid; grid-template-columns: minmax(112px, 40%) minmax(0, 1fr); gap: var(--sp-2); align-items: center; min-height: 44px; padding-block: var(--sp-1); border-bottom: 1px solid var(--line); color: var(--text2); }
+#hilfe .hl-k .hk { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); }
+@container (max-width: 560px) { #hilfe .hl-keys { grid-template-columns: 1fr; } }
 
 /* ---------- Erklärung an den Zahlen oben ---------- */
 #hudtip { position: fixed; z-index: 60; width: max-content; max-width: 300px; padding: 10px 14px 11px; border-radius: var(--r-md); pointer-events: none;

@@ -6,9 +6,11 @@
 // Die Karte ist eine eigene Ebene über allem (auch über Pause, Titelbild und Fehlerfenster). Esc und alle anderen Tasten gehen nicht ins Spiel; nur der Knopf schließt sie.
 import './gfxlost.css';
 import { platform } from '../platform.js';
+import { T } from '../i18n/index.js';
+import { icon } from './icons.js';
+import { menueFokus, menueTasten } from './settings.js';
 
 const RESTORE_MS = 700; // Grafik von selbst zurück: kurz zeigen, was passiert, dann neu starten
-const ICON = '<svg viewBox="0 0 48 48" width="46" height="46" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="9" width="36" height="24" rx="3"/><path d="M18 40h12M24 33v7"/><path d="M26 14l-5 7h6l-5 7"/></svg>';
 
 export class GfxLost {
   // opt: inGame() → bool, save() → bool (Stand sichern), onShow() (Maus frei, Ton aus), freeMouse(), restart() (neu laden in den Stand)
@@ -23,6 +25,7 @@ export class GfxLost {
       if (!this.open) return;
       e.stopImmediatePropagation();
       if (e.key === 'Escape') e.preventDefault();
+      else menueTasten(e, this.el, true);
     }, true);
     document.addEventListener('pointerlockchange', () => { if (this.open && document.pointerLockElement) this.call('freeMouse'); }); // Maus bleibt frei für den Knopf
   }
@@ -40,22 +43,25 @@ export class GfxLost {
     let el = this.el;
     if (!el || !el.isConnected) {
       el = document.createElement('div'); el.id = 'gfxlost'; el.setAttribute('role', 'alertdialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-labelledby', 'gl-h');
-      el.innerHTML = `<div class="gl-card"><div class="gl-ic">${ICON}</div><h3 id="gl-h">Die Grafik ist kurz weg.</h3><p class="gl-sub"></p><button type="button" class="btn big primary gl-go">Grafik neu starten</button></div>`;
+      el.innerHTML = `<div class="gl-card w-s">
+        <div class="sv-h"><h3 id="gl-h"><span class="gl-ic">${icon('fehler')}</span>${T`Die Grafik ist kurz weg.`}</h3></div>
+        <div class="sv-body"><p class="gl-sub"></p></div>
+        <div class="sv-btns"><button type="button" class="btn big primary gl-go">${T`Grafik neu starten`}</button></div></div>`;
       el.querySelector('.gl-go').onclick = () => this.restart();
       document.body.append(el); this.el = el;
     }
-    const sub = !this.inGame ? 'Die Grafikkarte wurde zurückgesetzt.'
-      : this.saved ? 'Die Grafikkarte wurde zurückgesetzt. Dein Stand ist gespeichert.'
-      : 'Die Grafikkarte wurde zurückgesetzt. Sichern ging gerade nicht – es geht beim letzten Stand weiter.';
+    const sub = !this.inGame ? T`Die Grafikkarte wurde zurückgesetzt.`
+      : this.saved ? T`Dein Stand ist gespeichert.`
+      : T`Sichern ging gerade nicht – es geht beim letzten Stand weiter.`;
     el.querySelector('.gl-sub').textContent = sub;
     const b = el.querySelector('.gl-go'); b.disabled = false;
     el.classList.remove('hidden');
-    try { b.focus({ preventScroll: true }); } catch (e) { /* egal */ }
+    menueFokus(b);
   }
   // Der Browser hat den Kontext wiederhergestellt: frisch starten (dasselbe wie der Knopf)
   restored() {
     if (!this.open || this.going) return;
-    const sub = this.el?.querySelector('.gl-sub'); if (sub) sub.textContent = 'Grafik ist wieder da – startet neu …';
+    const sub = this.el?.querySelector('.gl-sub'); if (sub) sub.textContent = T`Grafik ist wieder da – startet neu …`;
     setTimeout(() => this.restart(), RESTORE_MS);
   }
   restart() {

@@ -4,6 +4,9 @@
 // Fehler beim Start (vor window.__hwBoot) zeigt das kleine Skript in index.html. Fehler im Fenster selbst lösen keine Schleife aus.
 import './saves.css';
 import { platform } from '../platform.js';
+import { T } from '../i18n/index.js';
+import { icon } from './icons.js';
+import { menueFokus, menueTasten } from './settings.js';
 
 export const FLOOD_N = 5, FLOOD_MS = 10000;
 const RESCUE_GAP = 10000; // Notfall-Sicherung höchstens alle 10 s
@@ -28,9 +31,10 @@ export class Crash {
       this.report(r, 'Promise');
     });
     window.addEventListener('keydown', (e) => { // offenes Fenster: Esc = Weiterspielen (nicht, wenn angehalten); andere Tasten gehen nicht ins Spiel
-      if (!this.open) return;
+      if (!this.open || document.querySelector('#gfxlost:not(.hidden)')) return;
       e.stopImmediatePropagation();
-      if (e.key === 'Escape') { e.preventDefault(); this.resume(); }
+      if (e.key === 'Escape') { e.preventDefault(); if (!e.repeat) this.resume(); }
+      else menueTasten(e, this.el, true);
     }, true);
   }
   log(t) { try { platform.log(t); } catch (e) { /* egal */ } }
@@ -51,31 +55,49 @@ export class Crash {
   }
   show() {
     const first = !this.open; this.open = true;
-    if (first) try { this.opt.onShow?.(); } catch (e) { /* egal */ }
+    if (first) {
+      this.back = document.activeElement;
+      try { this.opt.onShow?.(); } catch (e) { /* egal */ }
+    }
     let el = this.el;
     if (!el || !el.isConnected) {
-      el = document.createElement('div'); el.id = 'crash'; el.setAttribute('role', 'alertdialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-label', 'Fehler');
-      el.innerHTML = '<div class="cr-card"><h3>Ups, Fehler.</h3><p class="cr-sub"></p><p class="cr-halt"></p><div class="cr-btns"><button class="btn big primary cr-go">Weiterspielen</button><button class="btn big cr-load">Letzten Stand laden</button><button class="btn big cr-title">Hauptmenü</button></div><p class="cr-det"></p></div>';
+      el = document.createElement('div'); el.id = 'crash'; el.setAttribute('role', 'alertdialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-labelledby', 'cr-title');
+      el.innerHTML = `<div class="cr-card w-s">
+        <div class="sv-h"><h3 id="cr-title">${icon('fehler')}${T`Ups, Fehler.`}</h3></div>
+        <div class="sv-body"><p class="cr-sub"></p><p class="cr-halt"></p><details class="cr-info"><summary>${T`Fehlerdetails`}</summary><p class="cr-det"></p></details></div>
+        <div class="cr-btns">
+          <button class="btn big cr-go">${T`Weiterspielen`}<kbd>Esc</kbd></button>
+          <button class="btn cr-load">${T`Letzten Stand laden`}</button><button class="btn cr-title">${T`Hauptmenü`}</button>
+        </div></div>`;
       el.querySelector('.cr-go').onclick = () => this.resume();
       el.querySelector('.cr-load').onclick = () => this.act('loadLast');
       el.querySelector('.cr-title').onclick = () => this.act('toTitle');
       document.body.append(el); this.el = el;
     }
     if (first || this.has === undefined) { try { this.has = !!this.opt.hasSave?.(); } catch (e) { this.has = false; } } // heiler Stand da? (einmal je Fenster – bei einer Fehlerflut nicht jedes Mal alle Dateien lesen)
-    el.querySelector('.cr-sub').textContent = this.rescued || this.has ? 'Spielstand ist gesichert.' : 'Sichern ging nicht.';
-    el.querySelector('.cr-halt').textContent = this.halted ? 'Zu viele Fehler hintereinander – das Spiel ist angehalten.' : '';
-    el.querySelector('.cr-go').classList.toggle('hidden', this.halted);
-    el.querySelector('.cr-load').classList.toggle('primary', this.halted);
-    el.querySelector('.cr-load').classList.toggle('hidden', !this.has);
-    el.querySelector('.cr-title').classList.toggle('hidden', !this.halted);
+    const sub = el.querySelector('.cr-sub'), halt = el.querySelector('.cr-halt');
+    sub.textContent = this.rescued || this.has ? T`Spielstand ist gesichert.` : T`Sichern ging nicht.`;
+    halt.textContent = T`Zu viele Fehler hintereinander – das Spiel ist angehalten.`;
+    sub.classList.toggle('hidden', this.halted);
+    halt.classList.toggle('hidden', !this.halted);
+    const go = el.querySelector('.cr-go'), load = el.querySelector('.cr-load'), title = el.querySelector('.cr-title');
+    go.classList.toggle('hidden', this.halted);
+    load.classList.toggle('hidden', !this.has);
+    title.classList.toggle('hidden', !this.halted);
+    const primary = !this.halted ? go : this.has ? load : title;
+    for (const b of [go, load, title]) b.classList.toggle('primary', b === primary);
     el.querySelector('.cr-det').textContent = `${this.last}${this.count > 1 ? ` (${this.count}×)` : ''}`;
     el.classList.remove('hidden');
-    if (first) el.querySelector(this.halted ? '.cr-load' : '.cr-go')?.focus();
+    if (first || !el.contains(document.activeElement) || document.activeElement.classList.contains('hidden')) {
+      if (!document.querySelector('#gfxlost:not(.hidden)')) menueFokus(primary);
+    }
   }
   resume() {
     if (this.halted || !this.open) return;
     this.open = false; this.el?.classList.add('hidden');
     try { this.opt.onResume?.(); } catch (e) { /* egal */ }
+    menueFokus(this.back);
+    this.back = null;
   }
   act(k) { try { this.opt[k]?.(); } catch (e) { try { location.reload(); } catch (e2) { /* nichts mehr zu tun */ } } }
 }

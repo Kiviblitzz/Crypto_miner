@@ -6,6 +6,9 @@ import './saves.css';
 import { fmtDate, fmtUSD } from '../sim/game.js';
 import { FACILITY, DIFFICULTY } from '../data/world.js';
 import { SLOTS } from '../sim/saves.js';
+import { T } from '../i18n/index.js';
+import { icon } from './icons.js';
+import { menueFokus, menueTasten } from './settings.js';
 
 const h = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; };
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -13,13 +16,8 @@ export const AUTO_MS = 180000; // Autosave alle 3 Minuten Echtzeit (geschrieben 
 const BOOT_KEY = 'hw-boot'; // sessionStorage: nach dem Neuladen gleich diesen Stand laden ('*' = jüngster heiler ohne Notfall-Sicherung)
 const BOOT_MSG = 'hw-boot-msg'; // dazu, wenn gesetzt: die Meldung nach dem Laden (z. B. „Grafik läuft wieder.“ nach „Grafik neu starten“)
 const WHY = { json: 'unlesbar', summe: 'Prüfsumme falsch', felder: 'unvollständig', format: 'fremde Datei', version: 'aus neuerer Version', laden: 'lässt sich nicht laden', leer: 'leer' };
-const svg = (p, s = 20) => `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`;
-const IC = {
-  load: '<path d="M3.5 7.5a2 2 0 0 1 2-2h3.8l2 2h7.2a2 2 0 0 1 2 2v7.5a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z" fill="currentColor" stroke="none"/>',
-  save: '<path d="M5 4.5h11.5l3 3V18a1.5 1.5 0 0 1-1.5 1.5H6A1.5 1.5 0 0 1 4.5 18V6A1.5 1.5 0 0 1 5 4.5z"/><path d="M8.5 4.5v4.5h6V4.5"/><circle cx="12" cy="14.5" r="2"/>',
-  trash: '<path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12"/>',
-  x: '<path d="M6 6l12 12M18 6L6 18"/>',
-};
+const modusText = { load: T`Laden`, save: T`Speichern`, new: T`Neues Spiel` };
+const modusIcon = { load: 'laden', save: 'speichern', new: 'neu' };
 const when = (t) => (t ? new Date(t).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) + ' Uhr' : '');
 // kurz für die Rückfrage: heute „von 23:54“, sonst „vom 06.12., 23:54“
 const whenShort = (t) => { const d = new Date(t), hm = d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }); return d.toDateString() === new Date().toDateString() ? `von ${hm}` : `vom ${d.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' })}, ${hm}`; };
@@ -27,7 +25,7 @@ const whenShort = (t) => { const d = new Date(t), hm = d.toLocaleTimeString('de-
 export class SavesUI {
   // o: game, world, ui, store, splash, enter(msg) (ins Spiel nach dem Laden), inGame(), crash
   constructor(o) {
-    Object.assign(this, o); this.stack = []; this.failAt = 0;
+    Object.assign(this, o); this.stack = []; this.failAt = 0; this.fokus = new WeakMap();
     const st = this.store;
     st.onSaved = (why, ok) => { if (ok && this.inGame() && why !== 'exit') this.flash(); };
     st.onFail = () => { if (!this.inGame() || performance.now() - this.failAt < 300000) return; this.failAt = performance.now(); this.ui.toast('Speichern ging gerade nicht.', 'bad', 5000); };
@@ -36,6 +34,7 @@ export class SavesUI {
       if (!this.stack.length || this.crash?.open) return;
       e.stopImmediatePropagation();
       if (e.key === 'Escape') { e.preventDefault(); if (!e.repeat) this.closeTop(); } // gehaltenes Esc schließt nur ein Fenster
+      else menueTasten(e, this.stack.at(-1), true);
     }, true);
     setInterval(() => { if (this.inGame() && !this.crash?.stop) this.game.save('zeit'); }, AUTO_MS);
     this.watch = { s: null, site: null, sleep: false };
@@ -46,7 +45,7 @@ export class SavesUI {
   initTitle() {
     const cont = document.getElementById('btn-continue');
     if (!document.getElementById('btn-load')) { // „Laden“ zwischen Weiterspielen und Neues Spiel
-      const b = h(`<button id="btn-load" class="btn big hidden"><span class="bi">${svg(IC.load)}</span><span class="bt">Laden</span></button>`);
+      const b = h(`<button id="btn-load" class="btn big hidden"><span class="bi">${icon('laden')}</span><span class="bt">${modusText.load}</span></button>`);
       b.onclick = () => this.list('load'); cont.after(b);
     }
     const name = this.bootTarget();
@@ -63,7 +62,7 @@ export class SavesUI {
     const cont = document.getElementById('btn-continue'), load = document.getElementById('btn-load'), nw = document.getElementById('btn-new');
     const e = this.store.latest(), any = this.store.hasAny();
     cont.classList.toggle('hidden', !e); cont.classList.toggle('primary', !!e); nw.classList.toggle('primary', !e); load?.classList.toggle('hidden', !any);
-    if (e) cont.innerHTML = `<span class="bi"><svg viewBox="0 0 24 24" width="20" height="20"><path d="M8 5.5v13l10.5-6.5z" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></span><span class="bt">Weiterspielen<small>${fmtDate(e.day)} · ${fmtUSD(e.cash ?? 0)}</small></span>`;
+    if (e) cont.innerHTML = `<span class="bi">${icon('play')}</span><span class="bt">${T`Weiterspielen`}<small>${fmtDate(e.day)} · ${fmtUSD(e.cash ?? 0)}</small></span>`;
   }
   // Titelbild „Weiterspielen“: jüngster heiler Stand, kaputte werden übersprungen
   continue() {
@@ -82,7 +81,7 @@ export class SavesUI {
   // ---------- Pause ----------
   initPause() {
     if (document.getElementById('pause-save')) return;
-    const row = h(`<div class="pause-sv"><button id="pause-save" class="btn"><span class="bi">${svg(IC.save, 18)}</span><span class="bt">Speichern</span></button><button id="pause-load" class="btn"><span class="bi">${svg(IC.load, 18)}</span><span class="bt">Laden</span></button></div>`);
+    const row = h(`<div class="pause-sv"><button id="pause-save" class="btn"><span class="bi">${icon('speichern')}</span><span class="bt">${modusText.save}</span></button><button id="pause-load" class="btn"><span class="bi">${icon('laden')}</span><span class="bt">${modusText.load}</span></button></div>`);
     row.querySelector('#pause-save').onclick = () => this.list('save');
     row.querySelector('#pause-load').onclick = () => this.list('load');
     document.getElementById('pause-resume')?.after(row);
@@ -98,7 +97,7 @@ export class SavesUI {
   // kleines Speicher-Symbol in der Ecke
   flash() {
     let el = document.getElementById('svicon');
-    if (!el) { el = h(`<div id="svicon" aria-hidden="true">${svg(IC.save, 18)}</div>`); document.body.append(el); }
+    if (!el) { el = h(`<div id="svicon" aria-hidden="true">${icon('speichern', 18)}</div>`); document.body.append(el); }
     el.classList.remove('on'); void el.offsetWidth; el.classList.add('on');
     clearTimeout(this.iconT); this.iconT = setTimeout(() => el.classList.remove('on'), 1400);
   }
@@ -140,50 +139,71 @@ export class SavesUI {
   list(mode, msg = null, cb = null) {
     this.mode = mode; this.cb = cb;
     if (!this.win) {
-      this.win = h(`<div id="svwin" class="sv-back" role="dialog" aria-modal="true"><div class="sv-card"><div class="sv-h"><h3></h3><button class="sv-x" title="Schließen (Esc)" aria-label="Schließen">${svg(IC.x, 18)}</button></div><div class="sv-body"></div></div></div>`);
+      this.win = h(`<div id="svwin" class="sv-back" role="dialog" aria-modal="true" aria-labelledby="sv-title"><div class="sv-card w-m"><div class="sv-h"><h3 id="sv-title"></h3><button class="btn ghost sv-x modal-x" title="${T`Schließen (Esc)`}" aria-label="${T`Schließen`}">${icon('x', 18)}<kbd>Esc</kbd></button></div><div class="sv-body"></div></div></div>`);
       this.win.querySelector('.sv-x').onclick = () => this.closeTop();
       this.win.addEventListener('pointerdown', (ev) => { if (ev.target === this.win) this.closeTop(); });
     }
-    if (!this.stack.includes(this.win)) { document.body.append(this.win); this.stack.push(this.win); this.sync(); }
+    if (!this.stack.includes(this.win)) {
+      this.fokus.set(this.win, document.activeElement);
+      document.body.append(this.win);
+      this.stack.push(this.win);
+      this.sync();
+    }
     this.render(msg);
   }
   render(msg = null) {
     const st = this.store, mode = this.mode, inGame = this.inGame(), w = this.win; if (!w) return;
-    w.querySelector('h3').textContent = { load: 'Laden', save: 'Speichern', new: 'Neues Spiel – welcher Platz?' }[mode];
-    w.setAttribute('aria-label', w.querySelector('h3').textContent);
-    const L = st.list(), body = w.querySelector('.sv-body'); body.innerHTML = ''; this.gids = Object.fromEntries(L.slots.map((e) => [e.name, e.exists ? e.gid : null]));
-    const sec = (t) => body.append(h(`<div class="sv-sec">${esc(t)}</div>`));
+    const title = w.querySelector('h3');
+    title.innerHTML = icon(modusIcon[mode]) + esc(mode === 'new' ? T`Neues Spiel – welcher Platz?` : modusText[mode]);
+    const L = st.list(), body = w.querySelector('.sv-body'), keep = body.scrollTop;
+    const active = document.activeElement, row = active?.closest('.sv-row');
+    body.replaceChildren();
+    this.gids = Object.fromEntries(L.slots.map((e) => [e.name, e.exists ? e.gid : null]));
+    const sec = (t) => body.append(h(`<div class="sv-sec eyebrow">${esc(t)}</div>`));
     const slots = mode === 'load' ? L.slots.filter((e) => e.exists) : L.slots; // Laden: freie Plätze weglassen (da gibt es nichts zu laden)
     if (mode === 'load' && slots.length) sec('Spielstände');
     for (const e of slots) body.append(this.row(e, mode, inGame));
     if (mode === 'load' && L.autos.length) { sec('Autosaves'); for (const e of L.autos) body.append(this.row(e, mode, inGame)); }
     if (mode === 'load' && L.rescue) { sec('Nach einem Fehler'); body.append(this.row(L.rescue, mode, inGame)); }
-    if (mode === 'load' && !slots.length && !L.autos.length && !L.rescue) body.append(h('<div class="sv-foot">Noch kein Spielstand.</div>'));
+    if (mode === 'load' && !slots.length && !L.autos.length && !L.rescue) body.append(h(`<div class="sv-foot empty-state">${icon('laden', 40)}<span>${T`Noch kein Spielstand.`}</span></div>`));
     if (mode === 'save') body.append(h(`<div class="sv-foot">${st.cur ? `Dein Spiel speichert auf ${esc(this.label(st.cur))}. Ein anderer Platz bekommt eine Kopie, die du getrennt weiterspielen kannst.<br/>` : ''}Autosave: alle 3 Minuten, morgens und beim Standortwechsel.</div>`)); // Kopie: eigene Kennung, das laufende Spiel bleibt an seinem Platz (sim/saves.js)
     if (msg) body.prepend(h(`<div class="sv-msg">${esc(msg)}</div>`));
+    const first = body.querySelector(mode === 'save' ? '.sv-row.cur .sv-do' : mode === 'new' ? '.sv-free .sv-do' : '.sv-do')
+      || body.querySelector('.sv-do');
+    if (mode !== 'new' || first?.closest('.sv-free')) first?.classList.add('primary');
+    const oldRow = row && [...body.querySelectorAll('.sv-row')].find((r) => r.dataset.name === row.dataset.name);
+    const oldButton = oldRow?.querySelector(active.classList.contains('del') ? '.del' : '.sv-do');
+    body.scrollTop = keep;
+    menueFokus(oldButton || first || w.querySelector('.sv-x'));
   }
   row(e, mode, inGame) {
     const st = this.store, cur = e.name === st.cur && inGame, name = this.label(e.name, e, this.gids);
-    const r = h(`<div class="sv-row" data-name="${e.name}"><div class="sv-main"><div class="sv-t"><b>${esc(name)}</b></div><div class="sv-i"></div><div class="sv-d"></div></div><div class="sv-act"></div></div>`);
-    const t = r.querySelector('.sv-t'), i = r.querySelector('.sv-i'), d = r.querySelector('.sv-d'), act = r.querySelector('.sv-act');
-    const tag = (txt, cls = '') => t.append(h(`<span class="sv-tag ${cls}">${esc(txt)}</span>`));
-    if (cur) { r.classList.add('cur'); tag('läuft gerade'); }
-    if (!e.exists) { r.classList.add('sv-free'); i.textContent = 'Frei'; }
+    const n = SLOTS.indexOf(e.name) + 1;
+    const r = h(`<div class="sv-row card" data-name="${esc(e.name)}"><div class="sv-t"><b>${n ? `${T`Platz`} <strong>${n}</strong>` : esc(name)}</b></div><div class="sv-main"><div class="sv-i"></div><div class="sv-d"></div><div class="sv-tags"></div></div><div class="sv-act"></div></div>`);
+    const i = r.querySelector('.sv-i'), d = r.querySelector('.sv-d'), tags = r.querySelector('.sv-tags'), act = r.querySelector('.sv-act');
+    const tag = (txt, cls = '', parent = tags) => parent.appendChild(h(`<span class="sv-tag ${cls}">${esc(txt)}</span>`));
+    if (cur) { r.classList.add('cur'); tag(T`läuft gerade`, 'sv-run', act); }
+    if (!e.exists) { r.classList.add('sv-free'); i.textContent = T`Frei`; }
     else {
       const gs = cur && e.ok ? this.game.s : null; // laufender Platz: Werte von jetzt, dazu wann zuletzt gesichert wurde
       i.textContent = (gs ? this.info({ day: gs.day, cash: gs.cash, site: gs.current }) : this.info(e)) || '–'; d.textContent = gs && e.savedAt ? `zuletzt gespeichert ${when(e.savedAt)}` : when(e.savedAt);
       if (e.ok && DIFFICULTY[e.diff]) tag(DIFFICULTY[e.diff].name, 'dim'); // Entspannt / Normal / Schwer
-      if (e.label && e.kind !== 'rescue') { const tg = h(`<span class="sv-tag dim">${esc(e.label)}</span>`); if (e.label === 'Kopie') tg.title = 'Eigenes Spiel – läuft getrennt vom Original weiter'; t.append(tg); }
+      if (e.label && e.kind !== 'rescue') { const tg = tag(e.label, 'dim'); if (e.label === 'Kopie') tg.title = 'Eigenes Spiel – läuft getrennt vom Original weiter'; }
       if (!e.ok) { r.classList.add('bad'); tag(`Beschädigt – ${WHY[e.why] || e.why}`, 'bad'); }
     }
-    const btn = (txt, cls, fn, icon) => { const b = h(`<button class="btn small ${cls}">${icon ? svg(icon, 15) : ''}<span>${esc(txt)}</span></button>`); b.onclick = (ev) => { ev.stopPropagation(); fn(); }; act.append(b); return b; };
-    if (mode === 'load') {
-      if (e.exists && e.ok) { r.classList.add('pick'); r.onclick = () => this.load(e.name); }
-      if (e.exists && !e.ok) { const bk = st.backupFor(e.name); if (bk) btn(bk.kind === 'bak' ? 'Sicherung laden' : 'Autosave laden', 'good', () => this.load(bk.name)).title = `${this.label(bk.name, bk, this.gids)} · ${this.info(bk)} · ${when(bk.savedAt)}`; }
-      if (e.exists && !cur) btn('Löschen', 'del', () => this.ask(`${name} löschen?`, e.exists && e.ok ? `${this.info(e)}\n${when(e.savedAt)}` : 'Beschädigter Stand', 'Löschen', () => { st.remove(e.name); this.render(); if (!this.inGame()) this.refreshTitle(); }), IC.trash).setAttribute('aria-label', `${name} löschen`);
-    } else {
+    const btn = (txt, cls, fn) => { const b = h(`<button class="btn small ${cls}"><span>${esc(txt)}</span></button>`); b.onclick = (ev) => { ev.stopPropagation(); fn(); }; act.append(b); return b; };
+    const pick = (fn) => {
+      const b = btn(modusText[mode], 'sv-do', fn);
+      b.setAttribute('aria-label', T`${name}: ${modusText[mode]}`);
       r.classList.add('pick');
-      r.onclick = () => (mode === 'save' ? this.saveTo(e) : this.pickNew(e));
+      r.onclick = () => { b.focus(); b.click(); };
+    };
+    if (mode === 'load') {
+      if (e.exists && e.ok) pick(() => this.load(e.name));
+      if (e.exists && !e.ok) { const bk = st.backupFor(e.name); if (bk) btn(bk.kind === 'bak' ? 'Sicherung laden' : 'Autosave laden', 'sv-do good', () => this.load(bk.name)).title = `${this.label(bk.name, bk, this.gids)} · ${this.info(bk)} · ${when(bk.savedAt)}`; }
+      if (e.exists && !cur) btn('Löschen', 'del danger', () => this.ask(`${name} löschen?`, e.ok ? `${this.info(e)}\n${when(e.savedAt)}` : 'Beschädigter Stand', 'Löschen', () => { st.remove(e.name); this.render(); if (!this.inGame()) this.refreshTitle(); })).setAttribute('aria-label', `${name} löschen`);
+    } else {
+      pick(() => (mode === 'save' ? this.saveTo(e) : this.pickNew(e)));
     }
     return r;
   }
@@ -200,14 +220,32 @@ export class SavesUI {
   }
   // Rückfrage über der Liste
   ask(title, sub, yes, onYes) {
-    const a = h(`<div class="sv-back sv-ask" role="alertdialog" aria-modal="true" aria-label="${esc(title)}"><div class="sv-card"><h3>${esc(title)}</h3><p>${esc(sub || '')}</p><div class="sv-btns"><button class="btn danger sv-yes">${esc(yes)}</button><button class="btn sv-no">Abbrechen</button></div></div></div>`);
+    const a = h(`<div class="sv-back sv-ask" role="alertdialog" aria-modal="true" aria-label="${esc(title)}"><div class="sv-card w-s"><div class="sv-h"><h3>${icon('warnung')}${esc(title)}</h3></div><div class="sv-body"><p>${esc(sub || '')}</p></div><div class="sv-btns"><button class="btn danger sv-yes">${esc(yes)}</button><button class="btn sv-no">${T`Abbrechen`} <kbd>Esc</kbd></button></div></div></div>`);
     a.querySelector('.sv-yes').onclick = () => { this.pop(a); onYes(); };
     a.querySelector('.sv-no').onclick = () => this.pop(a);
     a.addEventListener('pointerdown', (ev) => { if (ev.target === a) this.pop(a); });
-    document.body.append(a); this.stack.push(a); a.querySelector('.sv-no').focus();
+    this.fokus.set(a, document.activeElement);
+    document.body.append(a);
+    this.stack.push(a);
+    this.sync();
+    menueFokus(a.querySelector('.sv-no'));
   }
-  pop(el) { const i = this.stack.indexOf(el); if (i >= 0) this.stack.splice(i, 1); el.remove(); this.sync(); }
-  sync() { document.body.classList.toggle('sv-open', this.stack.length > 0); } // Liste offen: Pausenkarte/Titelbild-Knöpfe aus (saves.css)
+  pop(el) {
+    const i = this.stack.indexOf(el); if (i >= 0) this.stack.splice(i, 1);
+    el.remove();
+    this.sync();
+    const back = this.fokus.get(el);
+    this.fokus.delete(el);
+    menueFokus(back);
+    if (document.activeElement === document.body) {
+      const top = this.stack.at(-1);
+      menueFokus(top ? top.querySelector('.sv-do, .sv-x') : document.querySelector('#pause:not(.hidden) #pause-resume, #splash:not(.hidden) .btn.primary:not(.hidden)'));
+    }
+  }
+  sync() {
+    document.body.classList.toggle('sv-open', this.stack.length > 0);
+    if (this.win) this.win.inert = this.stack.length > 1;
+  }
   closeTop() { const el = this.stack[this.stack.length - 1]; if (el) this.pop(el); }
   closeAll() { while (this.stack.length) this.closeTop(); }
 }

@@ -15,6 +15,19 @@ async function faktor(t, soll, text = 'Anzeigefaktor') {
   t.check(ist === soll, `${text}: ${ist} (erwartet ${soll})`);
 }
 
+async function skalaWaehlen(t, wert) {
+  await t.page.click('#settings .set-skala');
+  await t.page.click(`#settings .set-select:has(.set-skala) .set-option[data-value="${wert}"]`);
+}
+
+const fokus = (t, selector) => t.hw((s) => document.activeElement.matches(s)
+  && document.activeElement.matches(':focus-visible, .menue-fokus'), selector);
+
+async function hauptknopf(t, selector) {
+  const anzahl = await t.page.locator(`${selector} .btn.primary:visible`).count();
+  t.check(anzahl === 1, `${selector} hat einen sichtbaren Hauptknopf (${anzahl})`);
+}
+
 async function keller(t) {
   await t.newGame('normal');
   t.note('Keller, Fähigkeiten und Swarm S9 für die Ansichten per Testhook vorbereitet.');
@@ -102,6 +115,14 @@ function hd(width, height, soll, minSchrift) {
       await t.page.click('#pause-settings');
       await imBild(t, 'Einstellungen', ['.set-card', '.set-tabs', '.set-foot', '.set-skala']);
       await t.shot('einstellungen');
+      await t.press('Escape');
+      await t.page.click('#pause-save');
+      await imBild(t, 'Speichern', ['#svwin .sv-card', '#svwin .sv-h', '#svwin .sv-body']);
+      await t.shot('spielstaende');
+      await t.press('Escape');
+      await t.page.click('#pause-help');
+      await imBild(t, 'Hilfe', ['#hilfe .hl-card', '#hilfe .hl-tabs', '#hilfe .set-foot']);
+      await t.shot('hilfe');
     },
   };
 }
@@ -113,16 +134,16 @@ export const SCENARIOS_SKALA = [
     name: 'skala-regler', title: 'Anzeigegröße gilt sofort und bleibt nach dem Neuladen',
     viewport: { width: 1920, height: 1080 },
     async run(t) {
-      const regler = t.page.getByRole('combobox', { name: 'Größe der Anzeige' });
+      const regler = t.page.locator('#settings .set-skala');
       await t.page.click('#btn-settings');
-      t.check(await regler.inputValue() === '', '„Automatisch“ ist voreingestellt');
-      await regler.selectOption('120');
+      t.check(await regler.innerText() === 'Automatisch', '„Automatisch“ ist voreingestellt');
+      await skalaWaehlen(t, 120);
       await faktor(t, 1.2, 'Sofort nach „120 %“');
       await t.reload();
       await faktor(t, 1.2, 'Nach dem Neuladen');
       await t.page.click('#btn-settings');
-      t.check(await regler.inputValue() === '120', 'Regler zeigt weiter „120 %“');
-      await regler.selectOption('');
+      t.check(await regler.innerText() === '120 %', 'Auswahl zeigt weiter „120 %“');
+      await skalaWaehlen(t, '');
       await faktor(t, 1.4, 'Wieder „Automatisch“');
       await t.page.setViewportSize({ width: 2560, height: 1440 });
       await t.page.waitForFunction(() => getComputedStyle(document.documentElement).getPropertyValue('--ui-skala') === '1.9');
@@ -130,12 +151,94 @@ export const SCENARIOS_SKALA = [
     },
   },
   {
+    name: 'skala-menues-200', title: 'Menüs bei 200 % mit Tastatur und Scrollen',
+    viewport: { width: 1920, height: 1080 },
+    async run(t) {
+      const { keyboard } = t.page;
+      t.check(await fokus(t, '#splash .btn.primary'), 'Hauptmenü startet mit sichtbarem Fokus');
+      await hauptknopf(t, '#splash');
+      await keyboard.press('ArrowDown');
+      t.check(await fokus(t, '#btn-settings'), 'Pfeil führt zu „Einstellungen“');
+      await keyboard.press('Enter');
+      t.check(await fokus(t, '#settings .set-tab.on'), 'Einstellungen starten am aktiven Reiter');
+      await skalaWaehlen(t, 200);
+      await faktor(t, 2);
+
+      await t.page.locator('#settings .set-tab[data-t="gfx"]').focus();
+      await keyboard.press('ArrowDown');
+      t.check(await fokus(t, '#settings .set-tab[data-t="snd"].on'), 'Pfeil wechselt zum Ton-Reiter');
+      await t.page.click('#settings .set-tab[data-t="keys"]');
+      const scrollt = await t.hw(() => {
+        const body = document.querySelector('#settings .set-body');
+        body.scrollTop = body.scrollHeight;
+        return body.scrollTop > 0;
+      });
+      t.check(scrollt, 'Tastenliste scrollt');
+      await imBild(t, 'Einstellungen bei 200 %', ['.set-card', '.set-head', '.set-tabs', '.set-foot']);
+      await t.shot('einstellungen');
+      await keyboard.press('Escape');
+      t.check(await fokus(t, '#btn-settings'), 'Esc gibt den Fokus an den Menüknopf zurück');
+
+      await keyboard.press('ArrowUp');
+      await keyboard.press('Enter');
+      t.check(await fokus(t, '.diff-pick [data-diff="normal"]'), 'Schwierigkeitswahl öffnet mit Fokus auf „Normal“');
+      await keyboard.press('Escape');
+      t.check(await fokus(t, '#btn-new'), 'Schwierigkeitswahl gibt den Fokus an „Neues Spiel“ zurück');
+
+      await t.newGame('normal');
+      await t.hw(() => { const { ui } = window.__hw; ui.pref.year = false; ui.pref.morning = false; ui.pause(true); });
+      await t.page.waitForFunction(() => document.activeElement.id === 'pause-resume');
+      t.check(await fokus(t, '#pause-resume'), 'Pause startet auf „Weiterspielen“');
+      await hauptknopf(t, '#pause');
+      const layout = await t.hw(() => {
+        const pause = document.getElementById('pause');
+        const widths = [...pause.querySelectorAll('.btn')].filter((b) => b.checkVisibility()).map((b) => b.getBoundingClientRect().width);
+        const rolls = pause.scrollHeight > pause.clientHeight;
+        return { equal: widths.length >= 6 && new Set(widths).size === 1, rolls };
+      });
+      t.check(layout.equal, 'Alle sichtbaren Pause-Knöpfe sind gleich breit');
+      t.check(layout.rolls, 'Pause mit beiden Kurzschaltern kann scrollen');
+      await keyboard.press('ArrowDown');
+      t.check(await fokus(t, '#pause-save'), 'Pfeil führt zu „Speichern“');
+      await keyboard.press('Enter');
+      t.check(await fokus(t, '#svwin .sv-do'), 'Erster Speicherknopf ist fokussiert');
+      await hauptknopf(t, '#svwin');
+      await imBild(t, 'Speicherstände bei 200 %', ['#svwin .sv-card', '#svwin .sv-h', '#svwin .sv-body']);
+      await t.shot('spielstaende');
+      await keyboard.press('Escape');
+      t.check(await fokus(t, '#pause-save'), 'Esc schließt die Liste und kehrt zum Speicherknopf zurück');
+
+      await keyboard.press('ArrowDown');
+      await keyboard.press('ArrowDown');
+      await keyboard.press('Enter');
+      t.check(await fokus(t, '#settings .set-tab.on'), 'Einstellungen aus der Pause per Tastatur erreicht');
+      await keyboard.down('Escape');
+      await keyboard.down('Escape');
+      t.check(await fokus(t, '#pause-settings'), 'Gehaltenes Esc schließt nur Einstellungen');
+      await keyboard.up('Escape');
+      await keyboard.press('Escape');
+      t.check(await t.hw(() => !window.__hw.ui.paused), 'Neuer Esc-Druck schließt die Pause');
+    },
+  },
+  {
     name: 'skala-768', title: '1366 × 768 behält die bisherige Größe',
     viewport: { width: 1366, height: 768 },
     async run(t) {
+      await t.shot('titel');
       await t.newGame('normal');
       await faktor(t, 1);
       t.check(await t.hw(() => document.getElementById('top').currentCSSZoom === 1), 'HUD bleibt bei Originalgröße');
+      await t.hw(() => window.__hw.ui.pause(true));
+      await t.page.locator('#pause-resume').waitFor();
+      await imBild(t, 'Pause', ['.pause-card', '.pause-card button']);
+      await t.shot('pause');
+      await t.page.click('#pause-settings');
+      await imBild(t, 'Einstellungen', ['.set-card', '.set-tabs', '.set-foot', '.set-skala']);
+      await t.shot('einstellungen');
+      await t.press('Escape');
+      await t.page.click('#pause-save');
+      await imBild(t, 'Speichern', ['#svwin .sv-card', '#svwin .sv-h', '#svwin .sv-body']);
+      await t.shot('spielstaende');
     },
   },
 ];

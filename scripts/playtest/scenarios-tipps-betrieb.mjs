@@ -81,6 +81,10 @@ export const SCENARIOS_TIPPS_BETRIEB = [
       const help = t.page.locator('#pause-help');
       for (let i = 0; i < 3 && !await help.isVisible(); i++) { await t.press('Escape'); await t.wait(450); }
       await help.click();
+      t.check(await t.page.locator('#hl-tab-keys').evaluate((b) => document.activeElement === b && b.getAttribute('aria-selected') === 'true'), 'Hilfe öffnet den Reiter „Tasten“ mit Fokus');
+      await t.page.keyboard.press('ArrowRight');
+      t.check(await t.page.locator('#hl-tab-tips').evaluate((b) => document.activeElement === b && b.getAttribute('aria-selected') === 'true'), 'Pfeil wechselt zum Reiter „Tipps“');
+      await t.wait(250);
       const layout = await t.hw((ids) => {
         const dialog = document.querySelector('#hilfe .hl-card'), body = dialog.querySelector('.hl-body');
         const box = dialog.getBoundingClientRect(), viewport = body.getBoundingClientRect();
@@ -100,6 +104,14 @@ export const SCENARIOS_TIPPS_BETRIEB = [
       t.check(!layout.missing.length, `${ids.length} Betriebstipps vollständig lesbar${layout.missing.length ? `, fehlen: ${layout.missing.join(', ')}` : ''}`);
       t.check(layout.carry === ids.includes('tragen'), 'Tragen steht bei verfügbarer Aktion in der Hilfe');
       await t.shot('hilfe-betrieb');
+      await t.page.keyboard.press('Tab');
+      await t.page.keyboard.press('Tab');
+      const schalter = t.page.locator('#hl-tips .set-tg');
+      t.check(await schalter.evaluate((b) => document.activeElement === b), 'Tipps-Schalter ist per Tab erreichbar');
+      const an = await schalter.getAttribute('aria-checked');
+      await t.page.keyboard.press('Enter');
+      t.check(await schalter.getAttribute('aria-checked') !== an, 'Enter schaltet Tipps um');
+      t.check(await schalter.evaluate((b) => document.activeElement === b), 'Fokus bleibt nach dem Umschalten am Schalter');
     },
   },
   {

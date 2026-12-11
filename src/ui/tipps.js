@@ -1,8 +1,8 @@
 // Erklären, ohne aufzuhalten (Texte: src/data/tipps.js)
 //  1. Tipp-Karte unten links: jeder Tipp einmal, genau wenn er passt; blockiert nichts, Maus bleibt gefangen.
-//     Weg mit Enter (Aktion 'tip'), Esc, ✕ oder von selbst. Esc schließt zuerst die Karte, erst das nächste pausiert –
+//     Weg mit Enter (Aktion 'tip'), Esc, Schließen-Knopf oder von selbst. Esc schließt zuerst die Karte, erst das nächste pausiert –
 //     auch bei gefangener Maus (Chrome schluckt das Esc, dann kommt es über world.onPause → UI.escSoft hier an).
-//  2. Hilfe in der Pause: oben immer „Steuerung“ (aktuelle Belegung, nur Freigeschaltetes), dann der Schalter „Tipps zeigen“ und alle schon gesehenen Tipps nach Themen.
+//  2. Hilfe in der Pause: aktuelle Tasten und schon gesehene Tipps in zwei Reitern.
 //  3. Erklärungen an den Zahlen oben (Maus drüber): Kontostand, Gewinn/Tag, Bitcoin-Bestand, Kurs, Vermögen, Hashrate, Datum/Tempo.
 // Gesehen-Stand im Spielstand (s.tipps, alte Stände werden beim ersten Blick übernommen), „Tipps aus“ fürs ganze Gerät (Datei 'tipps').
 import { TIPPS, TIPP, TIPP_PRIO, TIPP_THEMEN } from '../data/tipps.js';
@@ -17,6 +17,9 @@ import { siteIn } from '../data/bills.js';
 import { inHeatwave } from '../data/history.js';
 import { platform } from '../platform.js';
 import { jobList } from './jobs.js';
+import { T } from '../i18n/index.js';
+import { icon } from './icons.js';
+import { menueFokus, menueTasten } from './settings.js';
 import './tipps.css';
 
 const $ = (s) => document.querySelector(s);
@@ -28,7 +31,6 @@ const obj = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
 const FILE = 'tipps';
 const URGENT = new Set(['schalter', 'abschaltung', 'instabil', 'kaputt', 'kreisvoll', 'bremse', 'hitze']); // dürfen kurz nach einem anderen Tipp kommen
 const GAP = 60, GAP_URGENT = 8, START = 8; // Sekunden: Abstand zwischen zwei Tipps, Ruhe nach dem Laden
-const BULB = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.6 10.8c.7.6 1.1 1.3 1.1 2.2h5c0-.9.4-1.6 1.1-2.2A6 6 0 0 0 12 3z"/></svg>';
 
 export class Tipps {
   // speeds: Tempo-Stufen wie in ui.js (SPEEDS), damit die Beschriftung überall gleich ist
@@ -142,10 +144,10 @@ export class Tipps {
     const ui = this.ui, w = ui.w;
     if (!$('#splash')?.classList.contains('hidden') || w.mode !== 'play' || ui.paused || w.cine || ui.sleeping || ui.mg || ui.osWiz || ui.installing) return false;
     if (ui.anyPanelOpen?.() || ui.mk?.where || ui.morningOff || w.placing || w.empire || ui.settings?.isOpen?.()) return false;
-    return !document.querySelector('#lvup, #milestone, #sleepfx, #featcards .featcard:not(.mini):not(.out), .hcard:not(.out):not(.wait)');
+    return !document.querySelector('#lvup, #milestone, #sleepfx, #crash:not(.hidden), #gfxlost:not(.hidden), .sv-back, #featcards .featcard:not(.mini):not(.out), .hcard:not(.out):not(.wait)');
   }
   // Ist die Karte gerade zu sehen und dran? (sonst gehören Esc und Enter anderen)
-  live() { const ui = this.ui, w = ui.w; return !!this.card && w.mode === 'play' && !ui.paused && !w.cine && !ui.sleeping && !ui.mg && !ui.morningOff && !ui.mk?.where && !ui.anyPanelOpen?.() && !ui.settings?.isOpen?.(); }
+  live() { const ui = this.ui, w = ui.w; return !!this.card?.checkVisibility({ visibilityProperty: true }) && w.mode === 'play' && !ui.paused && !w.cine && !ui.sleeping && !ui.mg && !ui.morningOff && !ui.mk?.where && !ui.anyPanelOpen?.() && !ui.settings?.isOpen?.(); }
 
   // ---------- Jede Sekunde ----------
   tick() {
@@ -177,14 +179,15 @@ export class Tipps {
 
   // ---------- Karte ----------
   show(id, c = this.ctx()) {
-    const T = TIPP[id], t = this.st(); if (!T || !t) return false;
-    const body = safe(() => T.text(c), ''); if (!body) return false;
+    const tipp = TIPP[id], t = this.st(); if (!tipp || !t) return false;
+    const body = safe(() => tipp.text(c), ''); if (!body) return false;
     this.closeCard(true); t.seen[id] = this.ui.g.s.day || 1; delete this.held[id];
-    const th = TIPP_THEMEN.find((x) => x[0] === T.thema)?.[1] || '';
+    const th = TIPP_THEMEN.find((x) => x[0] === tipp.thema)?.[1] || '';
     const el = h(`<div id="tipcard" role="status" aria-live="polite" data-tip="${id}">
-      <div class="tc-k">${BULB}<span>Tipp${th ? ` · ${esc(th)}` : ''}</span><button class="tc-x" title="Schließen" aria-label="Tipp schließen">✕</button></div>
-      <div class="tc-t">${esc(T.titel)}</div><div class="tc-b">${keepKeyTogether(body)}</div>
-      <div class="tc-f">${kbd('tip')} ok<span>Alle Tipps: Pause → Hilfe</span></div></div>`);
+      <i class="tc-mark" aria-hidden="true"></i>
+      <div class="tc-k"><span class="eyebrow tag">${icon('tipp', 16)} ${T`Tipp`}${th ? ` · ${esc(th)}` : ''}</span><button class="btn icon tc-x" title="${T`Schließen`}" aria-label="${T`Tipp schließen`}">${icon('x', 16)}</button></div>
+      <div class="tc-t">${esc(tipp.titel)}</div><div class="tc-b">${keepKeyTogether(body)}</div>
+      <div class="tc-f">${kbd('tip')} ${T`ok`}<span>${T`Alle Tipps: Pause → Hilfe`}</span></div></div>`);
     el.querySelector('.tc-x').onclick = (e) => { e.stopPropagation(); this.closeCard(); };
     document.body.append(el);
     this.card = el; this.cardId = id; this.vis = 0; this.dur = Math.min(30, 12 + el.querySelector('.tc-b').textContent.length * 0.06);
@@ -198,13 +201,18 @@ export class Tipps {
   closeCard(now = false) {
     const el = this.card; if (!el) return false;
     this.card = null; this.cardId = null; this.lastEnd = performance.now();
-    if (now) el.remove(); else { el.classList.add('out'); setTimeout(() => el.remove(), 400); }
+    if (now) el.remove(); else { el.classList.add('out'); setTimeout(() => el.remove(), 120); }
     return true;
   }
   // Esc bei gefangener Maus (world.onPause → UI.escSoft): erst die Karte
   escSoft() { return this.live() ? this.closeCard() : false; }
   onKey(e) {
-    if (this.help && e.key === 'Escape' && !this.ui.settings?.isOpen?.()) { e.preventDefault(); e.stopImmediatePropagation(); this.helpOff(); return; } // Hilfe: Esc zurück in die Pause
+    if (this.help && !this.ui.settings?.isOpen?.()) {
+      e.stopImmediatePropagation();
+      if (e.key === 'Escape') { e.preventDefault(); if (!e.repeat) this.helpOff(); }
+      else menueTasten(e, this.help);
+      return;
+    }
     if (!e.repeat && keyIs('crouch', e) && this.calm() && !e.target?.closest?.('input, textarea, select, [contenteditable="true"]')) {
       const t = this.st(); if (t) t.did.crouch = 1;
     }
@@ -216,40 +224,61 @@ export class Tipps {
   // ---------- Hilfe in der Pause ----------
   pauseButton() {
     if ($('#pause-help')) return;
-    const set = $('#pause-settings'), b = h(`<button id="pause-help" class="btn big"><span class="bi">${BULB.replace(/15/g, '20')}</span><span class="bt">Hilfe</span></button>`);
+    const set = $('#pause-settings'), b = h(`<button id="pause-help" class="btn big"><span class="bi">${icon('hilfe')}</span><span class="bt">${T`Hilfe`}</span></button>`);
     b.onclick = () => this.openHelp();
-    if (set) { const row = h('<div class="pause-sv pause-hl"></div>'); set.before(row); row.append(set, b); } // Einstellungen | Hilfe in einer Zeile (Pausenkarte bleibt so hoch wie vorher)
+    if (set) { const row = h('<div class="pause-sv pause-hl"></div>'); set.before(row); row.append(set, b); }
     else $('#pause-resume')?.after(b);
   }
   openHelp() {
     if (this.help) return;
-    const el = h(`<div id="hilfe" role="dialog" aria-modal="true" aria-labelledby="hl-title"><div class="set-card hl-card">
-      <div class="set-head"><h2 id="hl-title">Hilfe</h2><button class="set-x" title="Zurück (Esc)" aria-label="Zurück">✕</button></div>
-      <div class="set-body hl-body"></div>
-      <div class="set-foot"><span><kbd>Esc</kbd> zurück · Tasten ändern: Einstellungen → Tasten</span></div></div></div>`);
+    const el = h(`<div id="hilfe" role="dialog" aria-modal="true" aria-labelledby="hl-title"><div class="set-card hl-card w-l">
+      <div class="set-head"><h2 id="hl-title">${icon('hilfe')}${T`Hilfe`}</h2><button class="btn ghost set-x modal-x" title="${T`Schließen (Esc)`}" aria-label="${T`Zurück`}">${icon('x', 18)}<kbd>Esc</kbd></button></div>
+      <div class="hl-tabs tabs" role="tablist">
+        <button id="hl-tab-keys" class="tab hl-tab on" data-t="keys" role="tab" aria-selected="true" aria-controls="hl-keys">${icon('tasten', 18)}${T`Tasten`}<i class="tab-line"></i></button>
+        <button id="hl-tab-tips" class="tab hl-tab" data-t="tips" role="tab" aria-selected="false" aria-controls="hl-tips" tabindex="-1">${icon('tipp', 18)}${T`Tipps`}<i class="tab-line"></i></button>
+      </div>
+      <div class="set-body hl-body" tabindex="0" aria-label="${T`Hilfe`}"></div>
+      <div class="set-foot"><span><kbd>Esc</kbd> ${T`zurück · Tasten ändern: Einstellungen → Tasten`}</span></div></div></div>`);
     el.querySelector('.set-x').onclick = () => this.helpOff();
     el.addEventListener('pointerdown', (e) => { if (e.target === el) this.helpOff(); });
+    const tabs = el.querySelectorAll('.hl-tab'), body = el.querySelector('.hl-body');
+    for (const tab of tabs) tab.onclick = () => {
+      for (const b of tabs) {
+        const on = b === tab;
+        b.classList.toggle('on', on);
+        b.setAttribute('aria-selected', on);
+        b.tabIndex = on ? 0 : -1;
+        el.querySelector('#' + b.getAttribute('aria-controls')).classList.toggle('hidden', !on);
+      }
+      body.scrollTop = 0;
+    };
     document.body.append(el); document.body.classList.add('help-open'); this.help = el; this.renderHelp();
-    el.querySelector('.set-x').focus({ preventScroll: true });
+    menueFokus(tabs[0]);
   }
-  helpOff() { if (!this.help) return; this.help.remove(); this.help = null; document.body.classList.remove('help-open'); $('#pause-help')?.focus?.({ preventScroll: true }); }
+  helpOff() { if (!this.help) return; this.help.remove(); this.help = null; document.body.classList.remove('help-open'); menueFokus($('#pause-help')); }
   renderHelp() {
     const body = this.help?.querySelector('.hl-body'); if (!body) return;
     const t = this.st() || { seen: {} }, c = this.ctx(true), keep = body.scrollTop;
+    const tipsOn = this.help.querySelector('#hl-tab-tips').classList.contains('on');
+    const switchFocus = body.querySelector('.set-tg') === document.activeElement;
     body.innerHTML = '';
-    body.append(this.ctlBlock());
-    const tg = h(`<div class="set-row"><div class="set-l"><b>Tipps zeigen</b><small>Kleine Karte unten links, wenn etwas zum ersten Mal passiert. Hier stehen sie danach zum Nachlesen.</small></div><div class="set-c"><button class="set-tg ${this.on() ? 'on' : ''}" role="switch" aria-checked="${this.on()}"><i></i><span>${this.on() ? 'An' : 'Aus'}</span></button></div></div>`);
+    const ctl = this.ctlBlock();
+    ctl.classList.toggle('hidden', tipsOn);
+    const tips = h(`<section id="hl-tips" class="hl-tipps ${tipsOn ? '' : 'hidden'}" role="tabpanel" aria-labelledby="hl-tab-tips"></section>`);
+    body.append(ctl, tips);
+    const tg = h(`<div class="set-row"><div class="set-l"><b id="hl-show">${T`Tipps zeigen`}</b><small>Kleine Karte unten links, wenn etwas zum ersten Mal passiert. Hier stehen sie danach zum Nachlesen.</small></div><div class="set-c"><button class="set-tg ${this.on() ? 'on' : ''}" role="switch" aria-checked="${this.on()}" aria-labelledby="hl-show"><i aria-hidden="true"><i></i></i><span>${this.on() ? T`An` : T`Aus`}</span></button></div></div>`);
     tg.querySelector('.set-tg').onclick = () => this.setOn(!this.on());
-    body.append(tg);
+    tips.append(tg);
     let n = 0;
     for (const [th, label] of TIPP_THEMEN) {
       const list = TIPPS.filter((T) => T.thema === th && t.seen[T.id] != null); if (!list.length) continue;
-      const sec = h(`<section class="hl-sec"><h3>${esc(label)}</h3></section>`);
-      for (const T of list) { const txt = safe(() => (T.hilfe || T.text)(c), ''); if (!txt) continue; n++; sec.append(h(`<div class="hl-tip" data-tip="${T.id}"><b>${esc(T.titel)}</b><p>${keepKeyTogether(txt)}</p></div>`)); }
-      body.append(sec);
+      const sec = h(`<section class="hl-sec"><h3 class="eyebrow">${esc(label)}</h3></section>`);
+      for (const T of list) { const txt = safe(() => (T.hilfe || T.text)(c), ''); if (!txt) continue; n++; sec.append(h(`<div class="hl-tip card" data-tip="${T.id}"><b>${esc(T.titel)}</b><p>${keepKeyTogether(txt)}</p></div>`)); }
+      if (sec.querySelector('.hl-tip')) tips.append(sec);
     }
-    if (!n) body.append(h('<p class="hl-empty">Noch keine Tipps. Die kommen, wenn sie gerade passen – und landen dann hier.</p>'));
+    if (!n) tips.append(h(`<div class="hl-empty empty-state">${icon('tipp', 40)}<span>${T`Noch keine Tipps. Die kommen, wenn sie gerade passen – und landen dann hier.`}</span></div>`));
     body.scrollTop = keep;
+    if (switchFocus) menueFokus(tg.querySelector('button'));
   }
   // Steuerung mit der aktuellen Belegung (keys.js) – nur, was der Spieler schon hat (UI.keyOk, wie Einstellungen → Tasten)
   ctlBlock() {
@@ -259,7 +288,7 @@ export class Tipps {
     for (const a of ['crouch', 'lamp', 'heat', 'goal', 'drop', 'carry', 'rotate', 'phone', 'build', 'market', 'skills', 'company', 'ranking', 'map', 'speed', 'halt']) if (ACTION[a] && ok(a)) L.push([kbd(a), NAME[a] || ACTION[a].name]);
     if (mx > 2) L.push([`${kbd('sp1')}–${kbd('sp' + mx)}`, 'Tempo direkt']);
     L.push(['<kbd>Esc</kbd>', 'Menü, zurück']);
-    return h(`<section class="hl-ctl"><h3>Steuerung</h3><div class="hl-keys">${L.map(([k, l]) => `<div class="hl-k"><span class="hk">${k}</span><span>${esc(l)}</span></div>`).join('')}</div></section>`);
+    return h(`<section id="hl-keys" class="hl-ctl" role="tabpanel" aria-labelledby="hl-tab-keys"><h3 class="eyebrow">${T`Steuerung`}</h3><div class="hl-keys">${L.map(([k, l]) => `<div class="hl-k"><span class="hk">${k}</span><span>${esc(l)}</span></div>`).join('')}</div></section>`);
   }
 }
 
