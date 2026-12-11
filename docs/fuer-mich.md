@@ -7,8 +7,9 @@ Start 11:37 Uhr, Ende 20:00 Uhr. Branch `umbau`, nichts gepusht. Der Stand vor d
 1. **Blender-Installation:** erledigt. Blender 5.3.1 liegt unter `C:\Program Files\Blender Foundation\Blender 5.3\`.
 2. **Blender-MCP einschalten** (erst wenn Blender installiert ist), siehe Abschnitt „Werkzeuge“.
 3. **Vier Fragen zum Umfang** stehen am Ende unter „Offene Fragen“. Ich habe für jede die empfohlene Antwort gebaut.
+4. **Bildzeit sauber messen (Nacht 10./11.12.):** Mit offenem Chrome schwankt die Messung um 2 bis 4 ms, das ist mehr als der gesuchte Unterschied. Sag mir Bescheid, wenn Chrome und andere Grafik-Programme zu sind, dann messe ich Halle und Rechenzentrum bei 2560×1440 auf Ultra noch einmal. Liegt das Rechenzentrum dann über 16,7 ms, nehme ich dort Licht oder Effekte zurück.
 
-## Nacht vom 10. auf den 11.12. (ab 22:45 Uhr, wird laufend ergänzt)
+## Nacht vom 10. auf den 11.12. (22:45 bis 03:50 Uhr)
 
 Dein Auftrag: weiter bis morgen, alles komplett überarbeiten – auch die Chats, die ganze Ansicht und alle Grafiken. Steht wörtlich in `docs/wunschprofil.md`, Paket 27. „Grafiken“ habe ich als beides gelesen: die 3D-Welt und die Bilder der Oberfläche (Symbole, Fensterrahmen, Karten).
 
@@ -26,13 +27,57 @@ Dein Auftrag: weiter bis morgen, alles komplett überarbeiten – auch die Chats
 
 Geprüft: 392 Node-Tests grün, die sechs neuen Browser-Tests grün auf der Grafikkarte. Langlauf bis Ende 2016 über fünf Startwerte: Endvermögen im Mittel 2 bis 3 % niedriger, das liegt innerhalb der Streuung (±7 %).
 
-**Runde 2 – 3D-Grafik (gebaut, Abnahme läuft).** Ein Gutachter hat alle sechs Standorte gesichtet (`docs/grafik-runde2.md`, Bilder in `playtest-drive/gfxad/`). Sechs Pakete: Licht und Bild (Astra), Flächen und Räume (Astra), Geräte in Betrieb (Astra), Figuren und Hände (Sol), alte Modelle (Sol), Außenwelt (Sol).
+**Runde 2 – 3D-Grafik (fertig, committet, im Browser abgenommen).** Ein Gutachter hat alle sechs Standorte gesichtet (`docs/grafik-runde2.md`, Vorher-Bilder in `playtest-drive/gfxad/`). Sechs Pakete (`fe34cad`): Licht und Bild (Astra), Flächen und Räume (Astra), Geräte in Betrieb (Astra), Figuren und Hände (Sol), alte Modelle (Sol), Außenwelt (Sol). Danach drei Nacharbeiten aus der Abnahme:
 
-**Runde 3 – Oberfläche und Chats (Entwurf fertig, Bau läuft).** Entwurf „Werkstatt-Etikett“ in `docs/ui-look.md`. Zuerst werden die zwei großen Oberflächen-Dateien zerlegt, ohne am Aussehen etwas zu ändern, dann kommt der neue Look.
+| Was | Worker | Commit |
+|---|---|---|
+| Kabel mit Durchhang, Nachtstimmung, Bodenspiegel in Halle/RZ aus, Fassade, Ziegel, Kellerbeton | Astra | `2084961` |
+| Lichthöfe der Lichterkette, Hoflaterne, Monitorschein, Kabel-Abgänge | Sol | `219d1d0` |
+| Feste Lichtplätze gegen nachgeladene Shader, Rack-Zählung, Trassenhalter im RZ | Astra | `efda261` |
 
-**Bildrate.** Der Gutachter hat in der Halle bei 2560×1440 auf Ultra 16,7 ms je Bild gemessen (mit erzwungenem Warten nach jedem Bild, während andere Tests liefen). Das widerspricht den Zahlen von gestern Abend (Halle 6 bis 8 ms). Ich messe nach.
+Abnahme-Bilder: `playtest-drive/nach/`, `playtest-drive/nach3/` (im Hauptordner) und `C:\Users\Desktop\Hashwerk-b\playtest-drive\abn\`. Bildzeit bei 2560×1440 auf Ultra vor → nach den sechs Paketen: Halle 13,2 → 13,3 ms, RZ 15,3 → 14,1–15,0, Werkstatt 17,1 → 13,6, Fjord 12,7 → 12,5. Die 16,7 ms des Gutachters haben sich nicht bestätigt.
 
-**Offen aus Runde 1 (klein):** leeres Grafikkarten-Feld im Konfigurator, wenn keine Karte mehr im Handel ist (freies Spiel ab 2032).
+**Bildzeit nach den drei Nacharbeiten: nicht sauber messbar.** Um 01:50 Uhr lagen Halle und Rechenzentrum bei 2560×1440 auf Ultra im Median zwischen 13,6 und 20,3 ms – bei gleichem Stand schwankten die Werte um 2 bis 4 ms. Ein direkter Vergleich vor und nach den festen Lichtplätzen (zweimal abwechselnd) zeigt keinen belegbaren Unterschied: Halle im Mittel 14,7 gegen 15,6 ms, Rechenzentrum 15,2 gegen 18,2 ms, die Reihenfolge dreht sich zwischen den Durchgängen. Während der Messung lief dein Chrome mit und belegte etwa 10 % der Grafikkarte. Fest steht nur: Halle und Rechenzentrum liegen auf Ultra nah an deiner Grenze von 16,7 ms. Siehe „Das brauche ich von dir“, Punkt 4.
+
+Bekannte Reste: ein schräger Kabelzug in der Werkstatt, die Werkbank-Ecke ist nachts grenzwertig dunkel, der Brief auf der Tastatur leuchtet nachts im Monitorschein sehr hell.
+
+**Runde 3 – Oberfläche und Chats (gebaut, committet, dreimal im Browser nachgeprüft).** Entwurf „Werkstatt-Etikett“ in `docs/ui-look.md`: warme, deckende Flächen, cremefarbene Tastenkappen, Orange nur für die eine Hauptaktion, eigener Symbolsatz, keine Emoji.
+
+| Was | Worker | Commit |
+|---|---|---|
+| Zerlegung der zwei großen Oberflächen-Dateien, ohne am Aussehen etwas zu ändern (83 Zustände im Browser verglichen: 0 Abweichungen) | Astra | `5e95873` |
+| Farbwelt, Basis-Bausteine, 85 Symbole | Astra | `5741f99` |
+| HUD, Dock, Ziele, Meldungen | Sol | `a316c73` |
+| Shop, Konfigurator, Gebrauchtmarkt | Sol | `7e1b99b` |
+| PC-Rahmen, Börse, Konto | Sol | `38322c4` |
+| **Chats:** Angebote, Aufträge, Bank und Familie als Gespräch mit Antwortknöpfen; nichts öffnet sich mehr von selbst, stattdessen wartet eine Zeile unter dem Ziel (Taste `G`) | Astra | `16f8f33` |
+| Fähigkeiten-Baum mit 56 eigenen Symbolen | Astra | `40cb990` |
+| Inspektor, Sicherungskasten, Wärmebild, Meine Bude, Logbuch | Sol | `a0107d2` |
+| Hauptmenü, Pause, Einstellungen, Speicherstände, Hilfe, Tipps | Sol | `424b9f5` |
+| Nacharbeit nach der ersten Sichtprüfung (Datum, Tempoleiste, Baumgröße, Esc-Stufen, Symbole auf dem 3D-Monitor, alte Vorrang-Regeln im Fundament von 206 auf 6) | Astra, Sol | `ac1b94a` |
+| Chats: Mahnungen als Gespräch mit Herrn Krause, Zähler und Toasts | Astra | `9de336c` |
+| Ereignisse: Kommt ein Datums-Ereignis, während schon eine Entscheidung wartet, wird es bis zu 14 Tage vorgemerkt statt verschluckt; Mahn-Meldungen ohne Amtston | Sol | `78e1ba6` |
+| 102 Browser-Szenarien an die neue Oberfläche angepasst | Sol | `cdb21c6` |
+| Nacharbeit nach der zweiten Sichtprüfung (am PC liegt das HUD über dem Monitor statt darauf, Sicherungskasten mit Kippschaltern, Auswahllisten bleiben im Fenster, Baum ohne Anschnitt) | Astra, Sol | `decc047` |
+| 21 rote Browser-Szenarien: echte Fehler im Spiel behoben (Chat-Absturz bei leeren Einträgen, Inspektor bei 1366×768 zu hoch, Kaufknöpfe zweizeilig, Fristablauf im Chat), veraltete Prüfungen angepasst | Astra, Sol | `0cc9dae`, `7acb5cb` |
+| Nacharbeit nach der dritten Sichtprüfung (kompakte Teile-Karten, Coin-Liste einzeilig, Dock-Abstand, ein Pause-Zeichen, gemeinsamer Ungelesen-Zähler) | Sol | `47c2466` |
+
+Sichtprüfung 1 (Bilder in `playtest-drive/ui6/` und `C:\Users\Desktop\Hashwerk-b\playtest-drive\hwchat7\`): alle sieben Pakete „bestanden mit Mängeln“, kein Blocker. Sichtprüfung 2 nach der ersten Nacharbeit (Bilder in `playtest-drive/ui9/`, 1920×1080, Stichproben bei 1366×768 und 2560×1440): Shop und Chats bestanden, in den übrigen Bereichen 33 von 38 gemeldeten Mängeln behoben, dazu zwei neue deutliche (Auswahlliste der Einstellungen ragte aus dem Fenster, am PC lagen Alarm und Geldtafel über dem Monitor). Beide gingen in `decc047`. Sichtprüfung 3 (Bilder in `playtest-drive/ui10/`, drei Auflösungen): Die Korrekturen stimmen. Neu gefunden und behoben: Die Teile-Karten im Shop waren durch die zweite Nacharbeit riesig geworden (`47c2466`; Ergebnis in `playtest-drive/n3/` angesehen).
+
+Voller Browser-Lauf um 02:25 Uhr (Stand `cdb21c6`, echte Grafikkarte): 257 von 278 Szenarien grün. **Schlusslauf um 03:36 Uhr (Stand `7acb5cb`): 278 von 278 grün.** Danach kam nur noch `47c2466`; die 64 davon berührten Szenarien (Shop, Inspektor, HUD, Chats) liefen um 03:44 Uhr auf diesem Stand grün, die übrigen 214 nicht noch einmal. Node-Tests: 568 bestanden, 4 übersprungen, 0 rot.
+
+**Offen aus dieser Nacht (klein, nichts davon blockiert das Spielen):**
+- Aus `47c2466` habe ich nur die Shop-Karten selbst angesehen. Coin-Liste, Inspektor-Kopf, Dock-Abstand, Pause-Pille und Ungelesen-Zähler sind durch Szenarien und Node-Tests gedeckt, aber nicht mit eigenen Augen geprüft.
+- Esc: Ein zweiter, schneller Esc-Druck innerhalb von 0,35 s wird verschluckt (`src/main.js`, Zeile 204). Ich habe das nachts nicht angefasst, weil die Esc-Logik heikel ist.
+- Am PC steht im Börsen-Reiter links ein kurzer oranger Strich (Rest der eingefrorenen Monitor-Textur, `src/world/monitor.js`, Zeile 192).
+- Im Inspektor sind „Verschieben“ und „Drehen“ bei kleinem Fenster nur Symbole mit Tooltip. Im Gebrauchtmarkt stehen Zustand, Staub und Alter als Symbol mit Wert, das Wort kommt erst im Tooltip.
+- Kühlung-Karte: Die zweite Zeile beginnt mit einem Punkt („· verbraucht 45 W“).
+- Die Mahnung von Herrn Krause enthält noch den Satz „Die Monatsabrechnung … ist nicht gedeckt“ (`src/data/bills.js`, Zeile 42) – klingt nach Amt.
+- Grafik: ein schräges Kabel in der Werkstatt, dunkle Werkbank-Ecke bei Nacht, heller Buchstabe auf der Tastatur bei Nacht.
+
+Langlauf-Simulation bis Ende 2016 (neun Läufe, drei Spielweisen): keine Funde, keine Abstürze.
+
+**Unterwegs gefunden und behoben.** Fünf Browser-Szenarien waren seit Runde 1 und 2 rot, weil ich nach Runde 1 nur die sechs neuen hatte laufen lassen: Deniz’ Auftrag „Prospekt“ enthielt ein Papierkram-Wort (jetzt „Fotos fürs RZ“), drei Aufträgen fehlten Angaben, drei Ziele waren zu lang (`80da5c7`); dazu die drei Grafik-Szenarien oben (`efda261`).
 
 ## Zusammenfassung zum Abschluss (20:00 Uhr)
 
