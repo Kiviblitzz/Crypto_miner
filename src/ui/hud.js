@@ -143,7 +143,7 @@ export const HUD_METHODS = {
     if (!pos && play && (home || where) && (gl === 'Grafikkarte einbauen' || gl === 'Stärkeres Netzteil einbauen') && !(home || where === 'up')) route('kinder', 'Wohnung'); // Paket im Treppenhaus/Keller ausgepackt: erst zurück in die Wohnung
     if (!pos && play && (home || where === 'up') && (gl === 'Grafikkarte einbauen' || gl === 'Stärkeres Netzteil einbauen')) { const pc = g.facObjects('kinder').find((o) => o.type === 'tower' && o.parts); if (pc) { pos = [pc.x, 0.78, pc.z]; label = 'Dein PC'; kind = 'pc'; aimed = w.aim?.uid === pc.uid; } }
     const msgMain = !this.shownGoal && !this.goalLesson; // ungelesene Nachricht als Hauptmarker nur, wenn die Ziel-Zeile auf sie wartet (nicht bei „Karte ansehen“ & Co.) – sonst kleines Symbol am Monitor (msgMark)
-    if (!pos && play && gl === LESSON_LINE.market) {
+    if (!pos && !parcelFirst && play && gl === LESSON_LINE.market) {
       const pr = w.room?.props?.find(p => p.label === 'PC-Monitor');
       if (pr) { pos = monPos(pr); label = 'Börse'; kind = 'monitor'; aimed = w.aim?.prop === pr; }
     }
