@@ -8,6 +8,7 @@ import { toDay, inHeatwave } from '../data/history.js';
 import { PEOPLE, talkWho, KEEPSAKE } from '../data/story.js';
 import { endlessGoals } from './finale.js';
 import { unreadChats } from './chat.js';
+import { icon } from './icons.js';
 import { papaPrompt } from './papa.js';
 import { keyLabel as K, keyHtml as KH, kbd, keyFor, is as keyIs } from '../keys.js';
 import { jobRows } from './jobs.js';
@@ -15,12 +16,12 @@ import { stromBadge } from './strom.js';
 import { updateBetriebHUD, circuitLoad, powerOutText, siteTemperatureText } from './betrieb.js';
 import { T } from '../i18n/index.js';
 import { uiSkala } from './skala.js';
-import { PHONE_SVG } from './nachrichten.js';
 import { PNAME, partSvg } from './inspektor.js';
 
 const $ = (s) => document.querySelector(s);
 const h = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; };
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const featureIcons = { build: 'shop', market: 'boerse', phone: 'handy', bills: 'konto', company: 'bude', skills: 'baum', ranking: 'logbuch', map: 'karte', heat: 'waermebild', speed2: 'schnell', speed3: 'schnell', rigs: 'rigs', autosell: 'verkauf', coins: 'btc', cold: 'schloss', loan: 'bank', buycoins: 'kauf' };
 export const SPEEDS = [{ l: 'II', v: 0, t: 'Pause' }, { l: '1×', v: 1, t: 'Echtzeit – eine Sekunde ist eine Sekunde' }, { l: '60×', v: 2, t: '1 Minute pro Sekunde' }, { l: '1 h/s', v: 3, t: '1 Stunde pro Sekunde – ein Tag in 24 s' }, { l: '6 h/s', v: 4, t: '6 Stunden pro Sekunde – ein Tag in 4 s' }, { l: '2 Tage/s', v: 5, t: '2 Tage pro Sekunde' }, { l: '8 Tage/s', v: 6, t: '8 Tage pro Sekunde' }];
 export const FAC_ACC = { kinder: 'die Wohnung', keller: 'den Keller', werkstatt: 'die Werkstatt', halle: 'die Halle', rz: 'das RZ', fjord: 'die Fjordhalle' };
 // Ziel-Zeile ohne sichtbares Ziel: die laufende Lektion als kurzer Satz (ohne Taste – die steht auf der Karte bzw. am Fadenkreuz)
@@ -31,21 +32,23 @@ export const HUD_METHODS = {
   // ---------- Topbar ----------
   speedBar() {
     const el = $('#speed'); el.innerHTML = '';
-    SPEEDS.forEach((s) => { const b = h(`<button title="${esc(`${s.t} (Taste ${K(s.v ? 'sp' + s.v : 'halt')})`)}">${s.l}</button>`); b.onclick = () => this.setSpeed(s.v); if (!this.speedOk(s.v)) b.style.display = 'none'; el.append(b); });
+    SPEEDS.forEach((s) => { const b = h(`<button type="button" title="${esc(`${s.t} (Taste ${K(s.v ? 'sp' + s.v : 'halt')})`)}">${s.v < 2 ? `<span class="speed-symbol">${icon(s.v ? 'play' : 'pause', 16)}<span>${s.l}</span></span>` : s.l}</button>`); b.onclick = () => this.setSpeed(s.v); if (!this.speedOk(s.v)) b.style.display = 'none'; el.append(b); });
     el.style.display = this.g.s.flags?.tutor && !this.g.has('speed2') ? 'none' : ''; // Anlernen: Tempo-Knöpfe erst mit dem Zeitraffer
     this.setSpeed(this.g.s.speed ?? 0);
   },
   top() {
     const g = this.g, s = g.s;
     const vf = s.frac ?? 0.5, day = vf > 0.27 && vf < 0.79; // Spielzeit, nicht das nachziehende Licht (world.visFrac)
-    const mins = Math.floor(((vf % 1) + 1) % 1 * 1440), clk = (s.speed || 0) >= 5 ? '' : `${String(Math.floor(mins / 60)).padStart(2, '0')}:${String(mins % 60).padStart(2, '0')}`; // Uhr wie in Stardew Valley; bei Tagen pro Sekunde nur das Datum
-    const dk = `${s.day}|${clk}|${day}|${inHeatwave(s.day)}`;
+    const mins = Math.floor((vf - Math.floor(vf)) * 1440 + 1e-8) % 1440;
+    const clk = s.speed >= 5 && !this.mk?.where ? '' : `${String(Math.floor(mins / 60)).padStart(2, '0')}:${String(mins % 60).padStart(2, '0')}`;
+    const hot = inHeatwave(s.day), dk = `${s.day}|${clk}|${day}|${hot}`;
     if (dk !== this.dateKey) { // nur bei Minutenwechsel ins DOM schreiben
       this.dateKey = dk;
-      const icon = day ? '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4.2" fill="currentColor"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6"/></svg>' : '<svg viewBox="0 0 24 24" width="18" height="18"><path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a6.8 6.8 0 0 0 10.5 10.5z" fill="currentColor"/></svg>';
-      $('#date').innerHTML = `${fmtDate(s.day, true)}${clk ? `<span class="clk">${clk}</span>` : ''}<span class="tod">${icon}</span>${inHeatwave(s.day) ? '<span class="hw-ic"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M10 4.5a2 2 0 0 1 4 0v9.2a4 4 0 1 1-4 0z"/><circle cx="12" cy="16.8" r="1.6" fill="currentColor"/><path d="M12 9v6"/></svg></span>' : ''}`;
+      $('#date').innerHTML = `<span class="date-day">${fmtDate(s.day, true)}</span>${clk ? `<span class="clk">${clk}</span>` : ''}<span class="tod">${icon(day ? 'sonne' : 'mond', 16)}</span>${hot ? `<span class="hw-ic">${icon('hitze', 16)}</span>` : ''}`;
     }
     this.pauseTag(); // Tempo 0: klares „Pausiert“-Schild
+    if (this.sleeping && this.tipps?.cardId === 'nacht') this.tipps.closeCard(true);
+    if (this.w.aim?.prop?.action === 'sleep' && (this.sleeping ? !this.hideBedHint : this.hideBedHint && !this.tooEarly())) this.prompt(this.w.aim);
     const btc = g.price('BTC'), btc7 = g.price('BTC', s.day - 7) || btc;
     const ch = ((btc / btc7 - 1) * 100);
     let sh = g.algoHash('sha256'), shAlgo = 'sha256';
@@ -64,36 +67,31 @@ export const HUD_METHODS = {
     const ob = g.owed?.() || 0, dl = (g.nextBillDay?.() ?? s.day + 99) - s.day;
     const bsub = ob > 0 ? T`Rechnung offen` : mOn && s.flags.miningStarted && dl >= 0 && dl <= 3 ?
       (dl <= 0 ? T`Abrechnung heute` : dl === 1 ? T`Abrechnung morgen` : T`Abrechnung in ${dl} Tagen`) : '';
-    const hour = s.day * 24 + Math.floor((s.frac || 0) * 24 + 1e-8);
-    if (this.dayCosts?.state !== s || this.dayCosts.hour !== hour) {
-      let costs = 0;
-      for (const id of s.unlocked) {
-        const sm = g.summary[id]; if (!sm) continue;
-        costs += FACILITY[id].rent / 30.4 * g.fx('rent', id);
-        if (!sm.tripped) costs += Math.max(0, sm.watt / 1000 * 24 - g.solarKwh(id)) * sm.elec;
-      }
-      this.dayCosts = { state: s, hour, amount: Math.round(costs) };
-    }
-    const amount = this.dayCosts.amount;
+    const profitOn = !!(mOn && s.flags.miningStarted), amount = profitOn ? g.dailyProfit().net : 0;
     // Kontostand: feste Knoten, nur Text und Klasse wechseln – sonst begänne das Aufleuchten (flashCash) alle 200 ms von vorn und bliebe hängen
-    const ce = $('#st-cash'); if (!ce.querySelector('.cv')) ce.innerHTML = '<div class="l">Kontostand</div><div class="cash-row"><div class="v cv"></div></div>';
+    const ce = $('#st-cash');
+    if (!ce.querySelector('.cv')) ce.innerHTML = `<div class="l">${T`Kontostand`}</div><div class="cash-row"><div class="v"><span class="cv"></span></div></div>`;
     const cv = ce.querySelector('.cv');
     const whole = Math.abs(this.dCash) < 1 || (this.dCash !== s.cash && Math.abs(this.dCash) < 100);
     const ct = fmtUSD(whole ? Math.sign(this.dCash) * Math.round(Math.abs(this.dCash)) : this.dCash);
     if (cv.textContent !== ct) cv.textContent = ct; cv.classList.toggle('neg', s.cash < 0);
     const put = (id, html) => { const c = (this.topHtml ||= {}); if (c[id] !== html) { c[id] = html; $(id).innerHTML = html; } }; // nur bei Änderung ins DOM (Animationen laufen durch)
     put('#st-nw', `<div class="l">Vermögen</div><div class="v">${fmtUSD(this.dNw)}</div>`);
-    $('#st-profit').style.display = bsub || (mOn && s.flags.miningStarted) ? '' : 'none';
-    put('#st-profit', `<span class="cost-row"><span class="v${amount ? ' neg' : ''}">${amount ? '−' : ''}${esc(T`${fmtNum(amount, 0)} $`)}</span> <span class="cost-label">${esc(T`/ Tag · Miete + Strom`)}</span>${bsub ? ` <span class="bill-due${ob > 0 ? ' neg' : ''}">· ${esc(bsub)}</span>` : ''}</span>`);
-    put('#st-btc', `<div class="l">Bitcoin</div><div class="v">${fmtUSD(btc)} <small class="${ch >= 0 ? 'pos' : 'neg'}">${ch >= 0 ? '▲' : '▼'} ${Math.abs(ch).toLocaleString('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} %</small></div>`);
+    $('#st-profit').style.display = bsub || profitOn ? '' : 'none';
+    put('#st-profit', `<span class="cost-row">${profitOn ? `<span class="v ${amount < 0 ? 'neg' : 'pos'}"><span class="cost-value">${amount < 0 ? '−' : '+'}${fmtUSD(Math.abs(amount))}</span></span> <span class="cost-label">${T`/ Tag`}</span>` : ''}${bsub ? ` <span class="bill-due${ob > 0 ? ' neg' : ''}">${profitOn ? '· ' : ''}${esc(bsub)}</span>` : ''}</span>`);
+    put('#st-btc', `<div class="l">${T`Bitcoin`}</div><div class="v">${icon('btc', 16)} ${fmtUSD(btc)} <small class="${ch >= 0 ? 'pos' : 'neg'}">${ch >= 0 ? '▲' : '▼'} ${fmtNum(Math.abs(ch), 1)} %</small></div>`);
     put('#st-hash', `<div class="l">${ALGO_LABEL[shAlgo]} Hashrate</div><div class="v">${fmtHash(sh, shAlgo)}</div>`);
+    const walletIcon = $('#st-wallet .cn');
+    if (walletIcon && !walletIcon.firstElementChild) walletIcon.innerHTML = icon('btc', 16);
+    if (!$('#hud-metrics')) ce.parentElement.append(h('<div id="hud-metrics"></div>'));
+    put('#hud-metrics', `${mOn ? `<span>${icon('hash', 16)} ${fmtHash(sh, shAlgo)}</span>` : ''}${g.has('rigs') ? `<span>${esc(T`Vermögen`)} ${fmtUSD(this.dNw)}</span>` : ''}`);
   },
 
   // Tempo 0 (Taste, Knopf II): „Pausiert“-Schild oben, wie in Cities: Skylines – sonst steht die Zeit, ohne dass man es merkt
   pauseTag() {
     const s = this.g.s, on = s.speed === 0 && !this.paused && !this.sleeping && this.w.mode !== 'map' && !!$('#splash')?.classList.contains('hidden');
     let el = this.pTag; if (!el && !on) return;
-    if (!el) { el = this.pTag = h(`<div id="pausetag" class="hidden"><svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg><span>Pausiert</span></div>`); document.body.append(el); }
+    if (!el) { el = this.pTag = h(`<div id="pausetag" class="hidden eyebrow tag">${icon('pause', 12)}<span>${T`Pausiert`}</span></div>`); $('#rbox').append(el); }
     el.classList.toggle('hidden', !on); if (on) el.title = `Weiter mit ${K('halt')}`;
   },
   // Zielhinweis direkt am Objekt: wo der nächste Handgriff wartet
@@ -154,8 +152,13 @@ export const HUD_METHODS = {
     const sp = pos && w.toScreen(...pos);
     this.objTarget = sp && sp.dist < 2.0 ? { label, kind, pos, final, door: tdoor } : null;
     if (!sp || aimed || (w.aim && !aimed)) { el.classList.add('hidden'); return; }
-    el.classList.toggle('far', sp.dist > 2.2);
+    el.classList.toggle('far', sp.dist > 8);
     el.classList.remove('hidden'); el.classList.toggle('edge', !sp.on); el.classList.toggle('left', !sp.on && sp.side < 0);
+    const t = el.querySelector('.om-t'); if (t.textContent !== label) t.textContent = label;
+    let dist = el.querySelector('.om-dist');
+    if (!dist) { dist = h('<span class="om-dist"></span>'); t.after(dist); }
+    const meters = sp.dist > 8 ? T`${Math.round(sp.dist)} m` : '';
+    if (dist.textContent !== meters) dist.textContent = meters;
     const scale = uiSkala(), fc = sp.side >= 0 && document.querySelector('#featcards .featcard');
     const fcTop = fc ? fc.getBoundingClientRect().top - 40 * scale : innerHeight;
     const edgeX = Math.min(150 * scale, innerWidth / 2);
@@ -164,20 +167,21 @@ export const HUD_METHODS = {
     el.style.transform = sp.on ? `translate(${Math.round(sp.x)}px, ${Math.round(Math.min(sp.y, innerHeight - 120 * scale))}px)` : `translate(${ex}px, ${Math.round(ey)}px)`;
     // nicht mit Meldungen und Lektionskarten überlappen (der Marker scheint sonst durch die Handy-Karte)
     const mr = el.querySelector('.om-in').getBoundingClientRect(); let hit = false; for (const t of document.querySelectorAll('#alarm:not(.hidden), #toasts .toast, #featcards .featcard, .hcard:not(.wait), #tipcard')) { const r = t.getBoundingClientRect(); if (mr.right > r.left - 12 && mr.left < r.right + 12 && mr.bottom > r.top - 12 && mr.top < r.bottom + 12) { hit = true; break; } } el.style.visibility = hit ? 'hidden' : '';
-    const t = el.querySelector('.om-t'), full = label; if (t.textContent !== full) t.textContent = full;
   },
   // Kleines Brief-Symbol über dem PC-Monitor: Ungelesenes wartet, ist aber gerade nicht das Ziel (kein Pfeil am Rand)
   msgMark(on) {
     let el = document.getElementById('msgmark'); const w = this.w, pr = on && w.room?.props?.find((p) => p.label === 'PC-Monitor' && (w.facId === 'kinder' || p.home));
     const sp = pr && w.toScreen(pr.c[0], pr.c[1] + (pr.s?.[1] || 0.4) / 2 + 0.12, pr.c[2]);
     if (!sp || !sp.on || sp.dist > 9 || w.aim?.prop === pr) { el?.classList.add('hidden'); return; }
-    if (!el) { el = h('<div id="msgmark" class="hidden" title="Neue Nachricht am PC"><svg viewBox="0 0 24 24" width="16" height="16"><rect x="3" y="5" width="18" height="14" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M3.5 6.5 12 13l8.5-6.5" fill="none" stroke="currentColor" stroke-width="2"/></svg></div>'); document.body.append(el); }
+    if (!el) { el = h(`<div id="msgmark" class="hidden" title="${esc(T`Neue Nachricht am PC`)}"><span class="om-in">${icon('nachrichten', 16)}<span class="om-count"></span></span></div>`); document.body.append(el); }
+    const count = el.querySelector('.om-count'), unread = String(unreadChats(this.g.s));
+    if (count.textContent !== unread) count.textContent = unread;
     el.classList.remove('hidden'); el.style.transform = `translate(${Math.round(sp.x)}px, ${Math.round(sp.y)}px)`;
   },
   bumpWallet() { const el = $('#st-wallet'); if (!el) return; el.classList.remove('bump'); void el.offsetWidth; el.classList.add('bump'); },
-  jumpToast(msg) { // eine Meldung statt zwei: der Einbau-Toast, der im selben Klick kam, wird zur zweiten Zeile
+  jumpToast(msg) { // Einbau und Leistungszuwachs gehören in dieselbe Meldung.
     const now = performance.now(), mate = [...$('#toasts').children].reverse().find((e) => now - (e._t || 0) < 400 && e.classList.contains('good') && /eingebaut/i.test(e.textContent));
-    let sub = ''; if (mate) { sub = `<br><span class="tsub">${mate.innerHTML}</span>`; mate.remove(); }
+    let sub = ''; if (mate) { sub = ` · <span class="tsub">${mate.querySelector('.toast-body').innerHTML}</span>`; mate.remove(); }
     this.audio?.jump?.(); this.toast(msg + sub, 'good', 5500);
   },
   jumpFly(text, kind = 'jumpfly') {
@@ -209,6 +213,7 @@ export const HUD_METHODS = {
   sites() {
     const el = $('#sites'); el.innerHTML = '';
     const g = this.g;
+    const switcher = h(`<div class="site-switch" role="group" aria-label="${esc(T`Standort wechseln`)}"></div>`);
     for (const f of FACILITIES) {
       const un = g.s.unlocked.includes(f.id);
       if (g.siteGone(f.id)) continue; // gekündigte Wohnung
@@ -218,20 +223,25 @@ export const HUD_METHODS = {
         continue; // gesperrte Standorte nicht ankündigen
       }
       const kw = sm.watt / 1000, cap = sm.capKw, ci = this.capInfo(f.id), sb = this.siteBits(f.id);
-      const caps = `${sb.plc ? `<span class="cp ${ci.c.used >= ci.c.max ? 'full' : ''}" title="Stellplätze für Rigs, Miner und Regale"><em>Platz</em> ${ci.plc}<i><b style="width:${ci.sp}%"></b></i></span>` : ''}${sb.pw || sm.circuits.length > 1 ? `<span class="cp power-load ${ci.pp >= 90 ? 'full' : ''}" title="Last am Stromanschluss"><em>Strom</em> ${ci.pw}<i><b style="width:${ci.pp}%"></b></i></span>` : ''}${circuitLoad(sm)}`;
-      const b = h(`<div class="site ${g.s.current === f.id ? 'on' : ''}" data-fac="${f.id}"><div class="n">${esc(f.id === g.s.current ? (this.w.locationName() ?? f.short) : f.short)} ${g.s.fac[f.id].mothball ? '<b class="moth">· eingemottet</b>' : ''}${stromBadge(g, f.id)}</div>
-        ${sb.temp ? `<div class="m" title="${kw < 10 ? kw.toFixed(2) : kw.toFixed(0)} / ${cap} kW"><span class="site-temp">${siteTemperatureText(sm)}</span></div>` : ''}
+      const current = g.s.current === f.id;
+      const caps = `${sb.plc ? `<span class="cp ${ci.sp >= 100 ? 'full' : ci.sp >= 80 ? 'warn' : ''}" title="Stellplätze für Rigs, Miner und Regale">${icon('platz', 16)}<em>${T`Platz`}</em> ${ci.plc}<i><b style="width:${ci.sp}%"></b></i></span>` : ''}${sb.pw || sm.circuits.length > 1 ? `<span class="cp power-load ${ci.pp >= 100 ? 'full' : ci.pp >= 80 ? 'warn' : ''}" title="Last am Stromanschluss">${icon('strom', 16)}<em>${T`Strom`}</em> ${ci.pw}<i><b style="width:${ci.pp}%"></b></i></span>` : ''}${circuitLoad(sm)}`;
+      const b = h(`<div class="site ${current ? 'on' : ''}" data-fac="${f.id}"><div class="n">${esc(current ? (this.w.locationName() ?? f.short) : f.short)} ${g.s.fac[f.id].mothball ? '<b class="moth">· eingemottet</b>' : ''}${stromBadge(g, f.id)}</div>
+        ${sb.temp ? `<div class="m" title="${kw < 10 ? kw.toFixed(2) : kw.toFixed(0)} / ${cap} kW">${icon('temp', 16)}<span class="site-temp">${siteTemperatureText(sm)}</span></div>` : ''}
         ${caps ? `<div class="caps">${caps}</div>` : ''}</div>`);
-      b.onclick = () => { if (g.s.current !== f.id) this.goSite(f.id); };
+      b.onclick = () => { if (!current) this.goSite(f.id); };
       el.append(b);
+      const pick = h(`<button type="button" class="${current ? 'on' : ''}" aria-pressed="${current}">${esc(f.short)}</button>`);
+      pick.onclick = () => { if (!current) this.goSite(f.id); };
+      switcher.append(pick);
     }
     updateBetriebHUD(this, el);
+    if (switcher.childElementCount > 1) el.append(switcher);
     const hb = h(`<div class="site ${this.w.heatMode ? 'on' : ''}" title="Wärmebild ein/aus (Taste ${KH('heat')})"><div class="n">Wärmebild</div><div class="m">Taste ${KH('heat')}</div></div>`);
     hb.onclick = () => this.toggleHeat(); if (g.has('heat')) el.append(hb);
     const br = g.brokenIn(g.s.current);
-    if (br.n) { const b = h(`<div class="site fix" title="Alle defekten Geräte hier reparieren"><div class="n">${br.n} defekt</div><div class="m">Alle reparieren: ${fmtUSD(br.c)}</div></div>`); b.onclick = () => { const n = g.repairAll(g.s.current); this.toast(n ? `${n} ${n === 1 ? 'Gerät' : 'Geräte'} repariert` : 'Nicht genug Geld.', n ? 'good' : 'bad'); this.sites(); }; el.append(b); }
+    if (br.n) { const b = h(`<div class="site fix"><div class="n" title="Alle defekten Geräte hier reparieren">${br.n} defekt</div><div class="m">Alle reparieren: ${fmtUSD(br.c)}</div></div>`); b.onclick = () => { const n = g.repairAll(g.s.current); this.toast(n ? `${n} ${n === 1 ? 'Gerät' : 'Geräte'} repariert` : 'Nicht genug Geld.', n ? 'good' : 'bad'); this.sites(); }; el.append(b); }
   },
-  flashCash(u) { const el = $('#st-cash'); if (!el) return; el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); clearTimeout(this.flashT); this.flashT = setTimeout(() => el.classList.remove('flash'), 900); if (u > 0) this.jumpFly(`+${fmtUSD(u)}`, 'cashfly'); },
+  flashCash(u) { const el = $('#st-cash'); if (!el) return; el.classList.remove('flash'); el.classList.toggle('loss', u < 0); void el.offsetWidth; el.classList.add('flash'); clearTimeout(this.flashT); this.flashT = setTimeout(() => el.classList.remove('flash'), 600); if (u > 0) this.jumpFly(`+${fmtUSD(u)}`, 'cashfly'); },
   // „Neu freigeschaltet“-Karte mit kurzer Erklärung
   featureCard(f) {
     if (!FEATURES[f]) return;
@@ -247,8 +257,8 @@ export const HUD_METHODS = {
     const box = $('#featcards'); box.innerHTML = '';
     const PRIO = ['market', 'build', 'skills', 'speed2', 'autosell', 'rigs', 'company', 'coins', 'cold', 'heat', 'map', 'techs', 'ranking', 'loan', 'buycoins', 'speed3', 'phone'];
     const top = [...q].sort((a, b) => (PRIO.indexOf(a) + 99) % 99 - (PRIO.indexOf(b) + 99) % 99)[0], rest = q.filter((f) => f !== top);
-    const T = FEATURES[top], tk = !T.text && T.key ? ` <kbd class="fc-k">${esc(keyFor(T.key))}</kbd>` : '';
-    const el = h(`<div class="featcard ${T.text ? '' : 'mini'}"><div class="fc-t">Neu</div><div class="fc-h">${esc(T.title)}${tk}</div>${T.text ? `<div class="fc-b">${T.text}</div>` : ''}${rest.length && top !== 'market' ? `<div class="fc-more">Außerdem: ${rest.map((f) => esc(FEATURES[f].title)).join(', ')}</div>` : ''}</div>`);
+    const f = FEATURES[top], tk = f.key ? `<kbd class="fc-k">${esc(keyFor(f.key))}</kbd>` : '';
+    const el = h(`<div class="featcard ${f.text ? '' : 'mini'}"><div class="fc-t eyebrow tag">${T`Neu`}</div><div class="fc-h">${icon(featureIcons[top] || 'neu', 28)}<span>${esc(f.title)}</span>${tk}</div>${f.text ? `<div class="fc-b">${f.text}</div>` : ''}${rest.length && top !== 'market' ? `<div class="fc-more">${T`Außerdem:`} ${rest.map((id) => esc(FEATURES[id].title)).join(', ')}</div>` : ''}</div>`);
     box.append(el); clearTimeout(this.featHide);
     this.featHide = setTimeout(() => { el.classList.add('out'); setTimeout(() => { el.remove(); this.restoreLesson(); }, 600); }, top === 'market' ? 4000 : 5200); // danach die laufende Lektionskarte wieder hin
     this.speedBar(); this.dock(); this.keysHint(); this.sites(); this.goals();
@@ -264,11 +274,11 @@ export const HUD_METHODS = {
     const ring = f === 'phone', ph = this.g.has('phone');
     if (!F.text) { // Anlernen: ganz kurz – Titel und Taste (die Erklärung steht, wenn nötig, in den Nachrichten)
       const title = f === 'bills' ? (ph ? 'Kontoauszug im Handy' : 'Kontoauszug am PC') : F.title, k = f === 'bills' ? (ph ? K('phone') : '') : keyFor(F.key);
-      const el = h(`<div class="featcard lesson mini ${ring ? 'ring' : ''}" data-f="${f}"><div class="fc-h">${ring ? PHONE_SVG : ''}<span>${esc(title)}</span>${k ? `<kbd class="fc-k">${esc(k)}</kbd>` : ''}</div></div>`);
+      const el = h(`<div class="featcard lesson mini ${ring ? 'ring' : ''}" data-f="${f}"><div class="fc-h">${icon(featureIcons[f] || 'tipp', 28)}<span>${esc(title)}</span>${k ? `<kbd class="fc-k">${esc(k)}</kbd>` : ''}</div></div>`);
       box.append(el); if (!quiet) this.audio?.message?.(); this.speedBar(); this.dock(); this.keysHint(); this.sites(); this.goals(); return;
     }
     const key = F.key && !F.pseudo ? `<kbd class="fc-k">${esc(keyFor(F.key))}</kbd>` : '';
-    const el = h(`<div class="featcard lesson ${ring ? 'ring' : ''}" data-f="${f}"><div class="fc-t">${ring ? `${PHONE_SVG}Bzzz … bzzz …` : F.pseudo ? 'Nächster Schritt' : 'Neu'}</div><div class="fc-h">${key}${esc(F.title)}</div><div class="fc-b">${F.text}</div></div>`);
+    const el = h(`<div class="featcard lesson ${ring ? 'ring' : ''}" data-f="${f}"><div class="fc-t eyebrow tag">${ring ? T`Bzzz … bzzz …` : F.pseudo ? T`Nächster Schritt` : T`Neu`}</div><div class="fc-h">${icon(featureIcons[f] || 'tipp', 28)}<span>${esc(F.title)}</span>${key}</div><div class="fc-b">${F.text}</div></div>`);
     box.append(el); if (!quiet) this.audio?.message();
     this.speedBar(); this.dock(); this.keysHint(); this.sites(); this.goals();
   },
@@ -289,12 +299,14 @@ export const HUD_METHODS = {
     if (g.has('phone')) ks.unshift(['phone', unread ? `Handy (${unread})` : 'Handy']);
     if (this.w.facId === 'keller' && this.w.dusty) ks.unshift(['lamp', this.w.vm?.lampOn ? 'Lampe aus' : 'Taschenlampe']);
     const escL = pl ? (this.placedRun ? 'Fertig' : 'Abbrechen') : 'Menü'; // Aufstellen: Esc bricht ab (nach dem ersten gesetzten Stück: fertig), sonst Menü
-    el.innerHTML = ks.map(([a, l]) => `<span>${kbd(a)}${l}</span>`).join('') + `<span><kbd>Esc</kbd>${escL}</span>`;
+    el.innerHTML = ks.slice(0, 3).map(([a, l]) => `<span>${kbd(a)}${l}</span>`).join('') + `<span><kbd>Esc</kbd>${escL}</span>`;
   },
   prompt(aim) {
     const el = $('#prompt');
     if (this.w.mode !== 'play') this.morningOff?.(); // Beim Wechsel in den Fenster-Modus räumt World.setMode den Hinweis auf.
-    if (!aim || this.w.mode !== 'play' || this.morningOff) { el.classList.add('hidden'); return; }
+    if (aim?.prop?.action !== 'sleep' || !this.tooEarly()) this.hideBedHint = false;
+    if (aim?.prop?.action === 'sleep' && this.sleeping) this.hideBedHint = true;
+    if (!aim || this.w.mode !== 'play' || this.morningOff || this.hideBedHint || this.sleeping) { el.classList.add('hidden'); return; }
     if (aim.keep || aim.prop?.action === 'talk') { el.innerHTML = this.promptLife(aim); el.classList.remove('hidden'); return; }
     let html = '';
     if (aim.letter) {
@@ -319,28 +331,40 @@ export const HUD_METHODS = {
       let line = '';
       if (a && a.units.length) { const rev = a.units.reduce((x, u) => x + u.rev, 0) * sm.throttle; const cost = a.watt / 1000 * 24 * sm.elec; line = `${a.units.filter((u) => u.h).map((u) => fmtHash(u.h * sm.throttle, u.algo)).join(' · ') || 'pausiert'} · <span class="${rev - cost >= 0 ? 'pos' : 'neg'}">${rev - cost >= 0 ? '+' : ''}${fmtUSD(rev - cost)}/Tag</span>`; }
       else if (def.kind === 'cooling') line = `kühlt ${fmtWatt(def.cool)}`;
-      const st = (def.kind !== 'decor' && powerOutText(sm, a?.ck)) || (a?.psuOff && a.status === 'ok' ? `Netzteil zu schwach – ${a.psuOff === 1 ? '1 Karte' : a.psuOff + ' Karten'} aus` : { broken: 'Defekt – reparieren', partial: 'Teilweise defekt', psu: 'Netzteil zu schwach', incomplete: 'Teile fehlen – bestücken', noos: 'Kein Betriebssystem – installieren', nobit: 'Bitstream fehlt – laden', empty: '➕ Leer – Geräte einsetzen', idle: { heat: 'pausiert (zu heiß)', event: 'gedrosselt (Ereignis)', loss: 'pausiert (kaum rentabel)' }[a?.limit] || 'pausiert (unrentabel)', full: 'pausiert (Anschluss voll)', off: '⏻ aus' }[a?.status]);
+      const st = (def.kind !== 'decor' && powerOutText(sm, a?.ck)) || (a?.psuOff && a.status === 'ok' ? `Netzteil zu schwach – ${a.psuOff === 1 ? '1 Karte' : a.psuOff + ' Karten'} aus` : { broken: 'Defekt – reparieren', partial: 'Teilweise defekt', psu: 'Netzteil zu schwach', incomplete: 'Teile fehlen – bestücken', noos: 'Kein Betriebssystem – installieren', nobit: 'Bitstream fehlt – laden', empty: 'Leer – Geräte einsetzen', idle: { heat: 'pausiert (zu heiß)', event: 'gedrosselt (Ereignis)', loss: 'pausiert (kaum rentabel)' }[a?.limit] || 'pausiert (unrentabel)', full: 'pausiert (Anschluss voll)', off: 'aus' }[a?.status]);
       const build = o.type === 'tower' && o.parts && !this.g.s.flags.miningStarted, first = this.g.isFirstPc(o), need = first ? this.g.firstNeed().length : 4, miss = build ? (first ? this.g.firstMissing(o) : this.g.pcMissing(o)).length : 0;
       const gp = !build && def.kind === 'rig' && o.parts?.mobo && o.parts.gpus.length < this.g.rigGpuCap(o) ? this.g.bagList('gpu') : []; // passende Karte im Lager und ein Platz frei: „Grafikkarte einbauen“ wie in der Ziel-Zeile
       const gpOk = gp.length && gp.some((b) => !this.g.psuWhy(o, b.id));
       if (gp.length) { html = `${kbd('use')}Grafikkarte einbauen${gpOk ? '' : '<div class="st">Netzteil zu schwach</div>'}`; el.innerHTML = this.w.betrieb.prompt(aim, html); el.classList.remove('hidden'); return; }
-      html = build ? `${kbd('use')}${miss ? 'Teile einbauen' : 'PC einschalten'}<div class="st">${need - miss} von ${need} Teilen eingebaut</div>` : `${kbd('use')}Ansehen${st ? `<div class="st">${esc(st)}</div>` : line ? `<div class="ln">${line}</div>` : ''}`;
+      const symbol = a?.status === 'empty' ? icon('plus', 16) : a?.status === 'off' ? icon('pause', 16) : '';
+      html = build ? `${kbd('use')}${miss ? 'Teile einbauen' : 'PC einschalten'}<div class="st">${need - miss} von ${need} Teilen eingebaut</div>` : `${kbd('use')}Ansehen${st ? `<div class="st">${symbol}${esc(st)}</div>` : line ? `<div class="ln">${line}</div>` : ''}`;
     }
     el.innerHTML = this.w.betrieb.prompt(aim, html); el.classList.remove('hidden');
   },
   morningCard(day, mined) {
     if (this.paused || this.anyPanelOpen() || this.mk?.where) return false;
     const g = this.g, s = g.s, p1 = g.price('BTC') || 0, p0 = g.price('BTC', s.day - 7) || p1, ch = p0 > 0 ? (p1 / p0 - 1) * 100 : 0, L = [];
-    if (mined >= 0.00001) L.push(`Nachts geschürft: <b>₿ ${fmtCoin(mined)}</b>${mined * p1 >= 0.005 ? ` <span class="hc-d">(≈ ${fmtUSD(mined * p1)})</span>` : ''}`);
-    if (p1 > 0 && (g.has('market') || !s.flags.tutor)) L.push(`Bitcoin ${fmtUSD(p1)} <span class="${ch >= 0 ? 'pos' : 'neg'}">${ch >= 0 ? '▲' : '▼'} ${fmtNum(Math.abs(ch), 1)} %</span>`);
+    if (mined >= 0.00001) L.push(`<span>${T`Nachts geschürft`}</span><span class="hc-mined"><b>${icon('btc', 16)} <span class="hc-coin">${fmtCoin(mined)}</span></b>${mined * p1 >= 0.005 ? ` <span class="hc-d pos">≈ +${fmtUSD(mined * p1)}</span>` : ''}</span>`);
+    if (p1 > 0 && (g.has('market') || !s.flags.tutor)) L.push(`<span>${T`Bitcoin`}</span><b>${fmtUSD(p1)} <span class="${ch >= 0 ? 'pos' : 'neg'}">${ch >= 0 ? '▲' : '▼'} ${fmtNum(Math.abs(ch), 1)} %</span></b>`);
     const ob = g.owed?.() || 0, dl = (g.nextBillDay?.() ?? s.day + 99) - s.day, est = ob <= 0 && s.flags.miningStarted && dl <= 3 ? g.billEstimate?.() || 0 : 0;
     if (s.parcels?.length) L.push(`Heute: ${s.parcels.length > 1 ? `${s.parcels.length} Pakete` : 'Paket'} vor der Tür`);
     else if (ob > 0) L.push(`<span class="neg">Offene Rechnung: ${fmtUSD(ob)}</span>`);
     else if (est >= 1) L.push(`Abrechnung ${dl <= 0 ? 'heute' : dl === 1 ? 'morgen' : `in ${dl} Tagen`}: ~${fmtUSD(est)}`); // wie im HUD unterm Kontostand
     if (!L.length) return false; // nichts zu melden: nur der kurze Toast (sleepScene)
     this.morningOff?.(); s.flags.mornSeen ||= s.day || 1; // ab jetzt steht der Kurzschalter „Tagesbilanz“ in der Pause
-    const el = h(`<div id="morning" class="hcard" title="Weiter mit ${esc(K('use'))}, Leertaste oder Klick"><div class="hc-k">Guten Morgen · ${esc(day)}</div>${L.slice(0, 3).map((t) => `<div class="hc-l">${t}</div>`).join('')}<div class="hc-x">${kbd('use')} weiter</div></div>`);
+    const el = h(`<div id="morning" class="hcard" title="Weiter mit ${esc(K('use'))}, Leertaste oder Klick"><div class="hc-k">${icon('sonne', 20)} ${T`Guten Morgen`} · ${esc(day)}</div>${L.slice(0, 3).map((t) => `<div class="hc-l">${t}</div>`).join('')}<div class="hc-x">${kbd('use')} ${T`weiter`}</div></div>`);
     document.body.append(el); const t0 = performance.now();
+    const coin = el.querySelector('.hc-coin'), usd = el.querySelector('.hc-d');
+    if (coin && !document.body.classList.contains('lowfx') && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      const count = (now) => {
+        if (!el.isConnected || el.classList.contains('out')) return;
+        const p = Math.min(1, (now - t0) / 300);
+        coin.textContent = fmtCoin(mined * p);
+        if (usd) usd.textContent = `≈ +${fmtUSD(mined * p1 * p)}`;
+        if (p < 1) requestAnimationFrame(count);
+      };
+      requestAnimationFrame(count);
+    }
     const sp0 = s.speed || 0; if (sp0 > 1) this.setSpeed(1); // beim Lesen keine Stunden verlieren: kurz Echtzeit, danach wieder das alte Tempo
     const off = () => {
       if (this.morningOff !== off) return;
@@ -362,9 +386,21 @@ export const HUD_METHODS = {
   goals() {
     const el = $('#goals'), g = this.g, s = g.s;
     const ch = CHAPTERS[s.chapter];
+    if (this.goalState !== s) { this.goalState = s; this.completedGoal = ''; clearTimeout(this.goalDoneTimer); }
+    else if (this.shownGoal && s.goals[this.shownGoal.id]) {
+      this.completedGoal = this.goalLine;
+      clearTimeout(this.goalDoneTimer);
+      this.goalDoneTimer = setTimeout(() => { this.completedGoal = ''; this.goals(); }, 1200);
+    }
     el.innerHTML = ''; this.shownGoal = null; this.goalLine = ''; this.goalLesson = null; // goalLesson: Ziel-Zeile ist eine Lektion („Karte ansehen“) – der Marker zeigt dann nicht auf Nachrichten
-    const fin = () => { jobRows(this, el); this.evPill(el); el.classList.toggle('empty', !el.childElementCount); }; // unter dem Ziel: Aufträge (jobs.js), dann die aufgeschobene Entscheidung (evPill)
-    const line = (txt, cls = '', title = '', extra = '') => (this.goalLine = txt, el.append(h(`<div class="goal ${cls}" ${title ? `title="${esc(title)}"` : ''}><div class="ck"></div><div>${esc(txt)}${extra}</div></div>`)));
+    const fin = () => {
+      if (this.completedGoal) {
+        const done = h(`<div class="goal done"><div class="ck">${icon('ok', 16)}</div><div><span class="goal-text">${esc(this.completedGoal)}</span></div></div>`);
+        if (el.firstElementChild) el.firstElementChild.replaceWith(done); else el.prepend(done);
+      }
+      jobRows(this, el); this.evPill(el); el.classList.toggle('empty', !el.childElementCount);
+    };
+    const line = (txt, cls = '', title = '', extra = '') => (this.goalLine = txt, el.append(h(`<div class="goal ${cls}" ${title ? `title="${esc(title)}"` : ''}><div class="ck"></div><div><span class="goal-text">${esc(txt)}</span>${extra}</div></div>`)));
     // Hindernis (offene Rechnung, Strom gesperrt, Papas Umschlag): ersetzt die Zeile, statt angehängt zu werden
     const blk = g.blocker?.();
     if (blk?.text) {
@@ -377,7 +413,17 @@ export const HUD_METHODS = {
     const fu = FACILITIES.find((f) => g.canUnlock(f.id));
     if (fu) { if (fu.cost > 0 && s.cash < fu.cost) line(`Spar ${this.money(fu.cost)} für ${FAC_ACC[fu.id] || fu.short}`, 'next', 'Kostet beim Einzug – dann durch die Tür', `<span class="cnt">${fmtNum(Math.max(0, Math.floor(s.cash)), 0)} / ${this.money(fu.cost)}</span>`); else line(`${fu.short} frei · ${this.unlockDoorText(fu.id)}`, 'next'); fin(); return; }
     const mc = g.moveCrates().filter((e) => g.liveSites().some((id) => g.placeableAllowed(PLACEABLE[e.type], id) && g.slotOk(id, PLACEABLE[e.type]))).length; if (mc) { this.goalLine = 'Umzugskisten auspacken'; el.append(h(`<div class="goal next"><div class="ck"></div><div>Umzugskisten auspacken <span class="cnt">${mc}</span></div></div>`)); fin(); return; } // nach dem Umzug: erst die Kisten
-    if (!ch) { endlessGoals(this, el); fin(); return; }
+    if (!ch) {
+      endlessGoals(this, el);
+      const goal = el.firstElementChild, invest = goal?.nextElementSibling;
+      const action = invest?.querySelector('button:not(:disabled)');
+      if (action) goal.lastElementChild.append(action);
+      invest?.remove();
+      for (const button of el.querySelectorAll('.btn')) {
+        if (button.disabled) button.remove(); else button.classList.remove('primary');
+      }
+      fin(); return;
+    }
     const first = ch.goals.find((x) => !s.goals[x.id]);
     let go = null; for (const x of ch.goals) { if (s.goals[x.id]) continue; if (this.goalVisible(x)) { go = x; break; } if (!x.skip) break; } // der Reihe nach; nur „Fülle …“ unter 70 % wird übersprungen
     if (!go) {
@@ -397,15 +443,16 @@ export const HUD_METHODS = {
     const left = go.action ? g.payLeft(go) : 0, paid = go.action ? g.payPaid(go) : 0;
     if (go.action) { const fund = Math.min(g.payFunds(), left); prog = `<span class="cnt" title="Konto und Coins (nach Gebühr) – was auf dem Konto fehlt, wird beim Bezahlen aus den Coins verkauft">${fmtNum(Math.floor(fund), 0)} / ${this.money(left)}</span>`; }
     const gk = s.chapter + ':' + go.id, enter = gk !== this.goalKey; this.goalKey = gk;
-    const bag = s.loose && !s.flags.miningStarted && go.id === 'collect' ? `<span class="bag">${g.firstNeed().map((t) => `<i class="${s.loose[t] ? 'miss' : 'got'}" title="${PNAME[t]}${s.loose[t] ? ' – noch nicht gefunden' : ' – eingesammelt'}">${partSvg(t, 16)}${s.loose[t] ? '' : '<b class="tk"></b>'}<em>${{ mobo: 'Mainboard', cpu: 'Prozessor', gpu: 'Grafikkarte', psu: 'Netzteil' }[t]}</em></i>`).join('')}</span>` : '';
+    const bag = s.loose && !s.flags.miningStarted && go.id === 'collect' ? `<span class="bag">${g.firstNeed().map((t) => `<i class="${s.loose[t] ? 'miss' : 'got'}" title="${PNAME[t]}${s.loose[t] ? ' – noch nicht gefunden' : ' – eingesammelt'}">${partSvg(t, 16)}<em>${{ mobo: 'Mainboard', cpu: 'Prozessor', gpu: 'Grafikkarte', psu: 'Netzteil' }[t]}</em>${s.loose[t] ? '' : `<b class="tk">${icon('ok', 12)}</b>`}</i>`).join('')}</span>` : '';
     const step = this.goalStep(go);
     const gtext = step || ((go.id === 'sell' && !g.has('market') ? 'PC schürfen lassen' : go.id === 'pcbuild' && this.w.facId === 'keller' ? 'Zurück in die Wohnung' : go.text) + (go.skip && ch.unlock && !ch.hard ? ` → ${FACILITY[ch.unlock].short} sofort` : '')); // kurz: höchstens ein paar Wörter; „sofort“ nur, wenn ein voller Standort das Wartedatum wirklich aufhebt (Game.chSkip)
     this.goalLine = gtext;
-    const row = h(`<div class="goal ${enter ? 'enter' : ''}" ${go.orDate && !go.skip ? `title="Sonst ab ${this.monthYear(g.orDate(ch, go))} auch so"` : ''}><div class="ck"></div><div>${bag ? `<div class="goal-line">${esc(gtext)}${step ? '' : prog}</div>${bag}` : `${esc(gtext)}${step ? '' : prog}`}</div></div>`);
-    if (go.action) { const b = h(`<button class="btn small primary">${kbd('goal')}${esc(paid > 0 && left > 0 ? `Rest überweisen · ${fmtUSD(left)}` : go.action.label)}</button>`); b.disabled = !g.canPayGoal(go); b.onclick = () => { if (g.goalAction(go)) { this.toast('✔ Erledigt!', 'good'); this.goals(); } }; row.lastElementChild.append(b); }
+    const summary = `<span class="goal-text">${esc(gtext)}</span>${step ? '' : prog}`;
+    const row = h(`<div class="goal ${enter ? 'enter' : ''}" ${go.orDate && !go.skip ? `title="Sonst ab ${this.monthYear(g.orDate(ch, go))} auch so"` : ''}><div class="ck"></div><div>${bag ? `<div class="goal-line">${summary}</div>${bag}` : summary}</div></div>`);
+    if (go.action && g.canPayGoal(go)) { const b = h(`<button class="btn small">${esc(paid > 0 && left > 0 ? `Rest überweisen · ${fmtUSD(left)}` : go.action.label)}${kbd('goal')}</button>`); b.onclick = () => { if (g.goalAction(go)) { this.toast(T`Erledigt!`, 'good'); this.goals(); } }; row.lastElementChild.append(b); }
     this.goalPlace = null;
-    if (step === 'Gehäuse aufstellen') { const st = this.rigStock(s.current); if (st) { this.goalPlace = st.key; const pb = h(`<button class="btn small primary">${kbd('goal')}Aufstellen</button>`); pb.onclick = () => this.placeFromStock(st.key); row.lastElementChild.append(pb); } }
-    if (go.open === 'company' && g.has('company')) { const cb = h(`<button class="btn small primary">${kbd('company')}Ausbauten</button>`); cb.onclick = () => this.company(); row.lastElementChild.append(cb); } // z. B. Opas Nachtstromzähler
+    if (step === 'Gehäuse aufstellen') { const st = this.rigStock(s.current); if (st) { this.goalPlace = st.key; const pb = h(`<button class="btn small">${T`Aufstellen`}${kbd('goal')}</button>`); pb.onclick = () => this.placeFromStock(st.key); row.lastElementChild.append(pb); } }
+    if (go.open === 'company' && g.has('company')) { const cb = h(`<button class="btn small">${T`Ausbauten`}${kbd('company')}</button>`); cb.onclick = () => this.company(); row.lastElementChild.append(cb); } // z. B. Opas Nachtstromzähler
     el.append(row); fin();
   },
   // Grund schon da? Ziele erscheinen erst nach ihrer Nachricht bzw. Freischaltung; „Fülle …“ erst ab etwa 70 %
@@ -475,18 +522,42 @@ export const HUD_METHODS = {
     const skN = g.has('skills') && g.s.sk && g.skillsOpenN() ? g.fpFree() : 0; // Zahl = freie Punkte (wie oben im Baum), nur wenn man davon gerade etwas lernen kann
     el.innerHTML = '';
     const btns = [
-      ['', 'Shop', 'B', () => this.toggleBuild()], ['', 'Börse', 'M', () => this.market()], ['', 'Handy', 'H', () => this.phone(), unread], ['', this.budeName(), 'C', () => this.company()],
-      ['', 'Fähigkeiten', 'T', () => this.skills(), skN], ['', 'Logbuch', 'L', () => this.ranking(), this.achNew || 0], ['', this.w.empire ? 'Zurück' : 'Karte', 'K', () => this.toggleMap()], ['', 'Menü', 'ESC', () => this.menu()],
+      ['shop', T`Shop`, 'B', () => this.toggleBuild()], ['boerse', T`Börse`, 'M', () => this.market()], ['handy', T`Handy`, 'H', () => this.phone(), unread],
+      ['bude', this.budeName(), 'C', () => this.company(), 0, g.s.flags?.gmbh ? T`Firma` : T`Bude`], ['baum', T`Fähigkeiten`, 'T', () => this.skills(), skN, T`Baum`],
+      ['logbuch', T`Logbuch`, 'L', () => this.ranking(), this.achNew || 0], ['karte', this.w.empire ? T`Zurück` : T`Karte`, 'K', () => this.toggleMap()], ['menue', T`Menü`, 'ESC', () => this.menu()],
     ];
     const need = { B: 'build', M: 'market', H: 'phone', C: 'company', T: 'skills', L: 'ranking', K: 'map' };
     const act = document.body.classList.contains('show-build') ? 'B' : this.w.empire ? 'K' : ({ market: 'M', phone: 'H', intro: 'H', company: 'C', skills: 'T', ranking: 'L', menu: 'ESC' })[this.modalKind] || (this.paused ? 'ESC' : null);
     const les = g.lesson(), lf = les && (les === 'bills' ? 'phone' : FEATURES[les]?.by || les); // Anlernen: der Knopf der laufenden Lektion leuchtet (Monatsabrechnung: das Handy)
-    for (const [ic, l, key, fn, b] of btns.filter((x) => !need[x[2]] || g.has(need[x[2]]))) { const kl = need[key] ? KH(need[key]) : key; const e = h(`<button class="${act === key ? 'on' : ''} ${lf && need[key] === lf ? 'learn' : ''}" title="${l} (${kl})">${ic}${l}<span class="key">${kl}</span>${b ? `<span class="bdg">${b}</span>` : ''}</button>`); e.onclick = () => { if (this.stickyModal()) return; fn(); }; el.append(e); }
+    for (const [ic, name, key, fn, count, label = name] of btns.filter((x) => !need[x[2]] || g.has(need[x[2]]))) {
+      const kl = need[key] ? K(need[key]) : 'Esc', on = act === key;
+      const pop = key === 'T' && skN > (this.dockPoints ?? skN);
+      const e = h(`<button type="button" class="${on ? 'on' : ''} ${lf && need[key] === lf ? 'learn' : ''}" title="${esc(`${name} (${kl})`)}" aria-label="${esc(name)}" data-name="${esc(name)}" aria-pressed="${on}">${icon(ic, 20)}<span class="dock-word">${esc(label)}</span><kbd class="key">${esc(kl)}</kbd>${count ? `<span class="bdg${pop ? ' pop' : ''}">${count}</span>` : ''}<i class="dock-line" aria-hidden="true"></i></button>`);
+      e.onclick = () => { if (this.stickyModal()) return; fn(); }; el.append(e);
+    }
+    this.dockPoints = skN;
     el.classList.toggle('solo', el.childElementCount <= 1); // nur „Menü“: die Leiste oben bliebe verwaist – dann weg (Esc tut's auch)
     this.dockFit();
   },
-  // Tasten in der Leiste immer zeigen – nur wenn es wirklich nicht passt (schmales Fenster, viele Knöpfe), fallen sie weg statt dass Knöpfe umbrechen
-  dockFit() { const el = $('#dock'); if (!el) return; el.classList.remove('tight'); if (el.offsetWidth && el.scrollWidth > el.clientWidth + 1) el.classList.add('tight'); },
+  dockFit() {
+    const el = $('#dock'), top = $('#top'), card = $('#modal .modal-card'); if (!el || !top) return;
+    if (el.parentElement === $('#hud')) {
+      const slot = h('<div class="dock-slot"></div>'); top.append(slot); slot.append(el);
+      const goals = $('#goals'), goalSlot = h('<div class="hud-goal-slot"></div>'); goals.before(goalSlot); goalSlot.append(goals);
+      new ResizeObserver(() => this.dockFit()).observe(card);
+      const sites = $('#sites');
+      new ResizeObserver(() => document.documentElement.style.setProperty('--hud-site-height', `${sites.offsetHeight}px`)).observe(sites);
+      for (const stat of top.querySelectorAll('.stat:not(#st-nw, #st-hash), #date')) {
+        stat.tabIndex = 0;
+        stat.setAttribute('aria-describedby', 'hudtip');
+        // Derselbe Zahlen-Tooltip reagiert auf Tastaturfokus.
+        stat.addEventListener('focus', () => stat.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })));
+        stat.addEventListener('blur', () => this.hudTip?.hide());
+      }
+    }
+    const room = (innerWidth / uiSkala() - card.offsetWidth) / 2;
+    document.body.classList.toggle('hud-toast-side', room >= 392);
+  },
 
   // ---------- Lebendige Welt: Gespräche & Fundstücke ----------
   promptLife(aim) {
@@ -501,11 +572,19 @@ export const HUD_METHODS = {
     const t = this.g.s.ticker.slice(0, 6);
     $('#tk-text').innerHTML = t.length ? t.map((n) => `<span class="d">${fmtDate(n.day)}</span>${esc(n.text)}`).join('<span class="sep">◆</span>') : '<span class="d">Lindental</span>Willkommen bei HASHWERK.';
   },
-  toast(html, kind = 'info', ms = 4500) {
+  toast(html, kind = 'info', ms = 4500, who) {
     html = String(html).replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{26FF}\u{2B50}\u{23E9}-\u{23FA}\u{2705}\u{2728}\u{2744}\u{274C}]\u{FE0F}?\s?/gu, '');
-    if (kind === 'bad') this.audio?.bad(); else if (kind === 'msg') this.audio?.message();
-    const el = h(`<div class="toast ${kind}">${html}</div>`); el._t = performance.now(); $('#toasts').append(el);
-    while ($('#toasts').childElementCount > 5) $('#toasts').firstElementChild.remove();
+    const type = kind.split(/\s+/)[0];
+    if (type === 'bad') this.audio?.bad(); else if (type === 'msg') this.audio?.message();
+    const art = who && type === 'msg' && typeof this.chatAvatar === 'function' ? this.chatAvatar(who, 24) : '';
+    const symbol = art || icon({ good: 'ok', bad: 'fehler', msg: 'nachrichten', warn: 'warnung' }[type] || 'info', type === 'msg' ? 24 : 20);
+    const key = html.match(/<kbd\b[^>]*>[^<]*<\/kbd>\s*$/i);
+    const body = (key ? html.slice(0, key.index).trimEnd() : html).replace(/\s*<br\s*\/?\s*>\s*/gi, ' · ');
+    const el = h(`<div class="toast ${esc(kind)}"><i class="toast-bar" aria-hidden="true"></i><span class="toast-icon">${symbol}</span><span class="toast-body">${body}</span>${key ? `<span class="toast-key">${key[0]}</span>` : ''}</div>`);
+    const box = $('#toasts'); el._t = performance.now();
+    while (box.childElementCount >= 3) box.firstElementChild.remove();
+    box.append(el);
+    setTimeout(() => el.classList.add('out'), Math.max(0, ms - 120));
     setTimeout(() => el.remove(), ms);
     return el;
   },
@@ -542,10 +621,10 @@ export const HUD_METHODS = {
   levelUp(kind, v) { if (!this.g.has('skills')) return; if (kind === 'sk') skillCard(this, v); else pointCard(this, v); },
   milestone(title, sub, kicker = 'Meilenstein') {
     if (performance.now() < (this.msBusy || 0)) { (this.msQ ||= []).push([title, sub, kicker]); this.msPump(); return; } // nacheinander statt übereinander
-    this.msBusy = performance.now() + 3200;
+    this.msBusy = performance.now() + 4140;
     document.getElementById('milestone')?.remove();
-    const el = h(`<div id="milestone"><div class="t1">${esc(kicker.toUpperCase())}</div><div class="t2">${esc(title)}</div><div class="t3">${esc(sub || '')}</div></div>`);
-    $('#notice-cards').append(el); setTimeout(() => el.remove(), 4300);
+    const el = h(`<div id="milestone"><div class="t1 eyebrow tag">${esc(kicker)}</div><div class="t2">${esc(title)}</div>${sub ? `<div class="t3">${esc(sub)}</div>` : ''}</div>`);
+    $('#notice-cards').append(el); setTimeout(() => el.remove(), 4140);
     this.audio?.fanfare();
     if (this.msQ?.length) this.msPump();
   },
