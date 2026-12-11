@@ -223,7 +223,7 @@ test('Weihnachten und Opas fälliger Auftrag kommen über Tageswechsel nacheinan
   assert.deepEqual(arrivals, ['xmas', 'auftrag_opa_leitung']);
 });
 
-test('Weihnachten wartet auch dann, wenn Opas Angebot über das Kalenderfenster offen bleibt', t => {
+test('Weihnachten wartet auch dann, wenn Opas Angebot über das Kalenderfenster offen bleibt', () => {
   const g = decemberGame(21);
   g.advanceDay();
   assert.equal(g.s.ev.open?.id, 'auftrag_opa_leitung');
@@ -232,7 +232,6 @@ test('Weihnachten wartet auch dann, wenn Opas Angebot über das Kalenderfenster 
   g.chooseEvent(1);
   g.advanceDay();
   const next = ui.evWaiting.call({ g });
-  if (next?.e.id !== 'xmas') t.todo('checkEvents überspringt das gesamte Weihnachtsfenster bei offener Entscheidung');
   assert.equal(next?.e.id, 'xmas');
 });
 

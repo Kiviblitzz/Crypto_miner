@@ -3,7 +3,7 @@
 // Ablauf: Miete und Strom je Standort (dazu Gehälter, Ausbauten und laufende Verträge) sammeln sich über den Monat in s.bills.acc und werden
 // am 1. als Monatsabrechnung abgebucht (s.bills.hist). Reicht das Konto nicht – ab Kapitel 3 auch nicht mit dem Dispo der Bank –,
 // bleibt die Rechnung offen (s.bills.open) und es wird gemahnt, jede Stufe mit BILL_GRACE Tagen Frist:
-//   0 Zahlungserinnerung → 1 zweite Mahnung (+ Gebühr) → 2 letzte Mahnung (+ Gebühr, Sperre angedroht)
+//   0 offene Rechnung → 1 zweite Mahnung (+ Gebühr) → 2 letzte Mahnung (+ Gebühr, Sperre angedroht)
 //   → 3 Sperre: an den Standorten mit offenen Posten ist der Strom abgestellt (f.cut), bis alles bezahlt ist (+ Wiederanschluss).
 // Bezahlt wird automatisch, sobald das Konto reicht. Im Ereignis per Knopf: Coins verkaufen, Papa fragen (Kapitel 1–3, kommt aufs Darlehen),
 // mit der Bank reden (ab Kapitel 3, dort Notverkauf, Umschuldung, Opa, Insolvenz) – oder später zahlen.
@@ -12,7 +12,7 @@ import { usd } from './events.js';
 import { FACILITY } from './world.js';
 
 export const BILL_GRACE = 7; // Tage Frist je Mahnstufe
-export const BILL_STAGE = ['Zahlungserinnerung', '2. Mahnung', 'Letzte Mahnung', 'Strom gesperrt'];
+export const BILL_STAGE = ['Miete und Strom sind offen', '2. Mahnung', 'Letzte Mahnung', 'Strom gesperrt'];
 const MONTH = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
 export const monthName = (m) => { const [y, mm] = String(m).split('-'); return `${MONTH[(+mm || 1) - 1]} ${y}`; }; // '2010-10' → „Oktober 2010“
 export const dd = (day) => new Date(day * 864e5).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'UTC' });
@@ -59,7 +59,7 @@ export const BILL_EVENTS = [
         label: 'Coins verkaufen und alles bezahlen',
         hint: (g) => `Verkauft nur so viel wie nötig, erst von der Börse, dann aus der Cold-Wallet · ${usd(g.owed())}`,
         need: (s, h, g) => g.billCoinOk(), needText: 'Dafür reichen deine Coins nicht',
-        fx: (g) => ({ do: () => g.payBills(true), log: 'Offene Rechnung mit Coins bezahlt', autoText: 'mit Coins bezahlt' }),
+        fx: (g) => ({ do: () => g.payBills(true), log: 'Offene Rechnung mit Coins bezahlt' }),
         reply: (g) => `<b>${cap(g.s.bills?.lastWho || 'Herr Krause')}:</b> Na also, geht doch. Danke!`,
       },
       {

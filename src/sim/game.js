@@ -34,6 +34,7 @@ export const SAVE_KEY = 'hashwerk-save-v1';
 export const PHONE = { name: 'Nexo T2', price: 149, desc: 'Touchscreen, Kamera, Messenger. Ziemlich schick.' }; // Handy aus dem Shop (Anlernen ohne Handy, Game.orderPhone)
 const DEFAULT_AUTOSELL = 0.8;
 const LESSON_DAYS = 5; // Anlernen: so viele Spieltage hat eine Lektion, ehe die nächste kommt
+const CALENDAR_EVENT_DELAY = 14; // Spieltage ab dem Vormerken
 const monthDays = (day) => { const d = new Date(day * 864e5); return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate(); }; // Tage im Monat des Tages
 const round2 = (v) => Math.round(v * 100) / 100;
 const isoPlus = (iso, n) => (n && typeof iso === 'string' ? new Date((toDay(iso) + n) * 864e5).toISOString().slice(0, 10) : iso); // Datum (JJJJ-MM-TT) + n Tage
@@ -1914,7 +1915,14 @@ export class Game {
     }
   }
   // ---------- Ereignisse mit Entscheidungen ----------
-  evText(e, k = 'text') { const v = e[k]; return typeof v === 'function' ? v(this.s, this.helpers(), this) : v || ''; }
+  evText(e, k = 'text') {
+    const v = e[k]; if (typeof v !== 'function') return v || '';
+    const s = this.s, o = s.ev?.open;
+    // Ein nachgereichtes Jahresereignis erzählt auch nach Silvester noch vom ursprünglichen Jahr.
+    const scheduledDay = e.when?.yearly && o?.id === e.id ? s.ev.done[o.key] : undefined;
+    const state = Number.isFinite(scheduledDay) ? { ...s, day: scheduledDay } : s;
+    return v(state, this.helpers(), this);
+  }
   // hide: Antwort gibt es erst mit einer späteren Funktion (show) – die Oberfläche blendet sie aus statt sie auszugrauen
   evChoices(e) { const s = this.s, h = this.helpers(); return (e.choices || []).map((c, i) => { const cost = typeof c.cost === 'function' ? c.cost(this) : c.cost || 0; const needOk = !c.need || c.need(s, h, this), ok = (!cost || this.canAfford(cost)) && needOk; return { hide: !!c.show && !c.show(s, h, this), needFail: !needOk, needText: typeof c.needText === 'function' ? c.needText(this) : c.needText, i, label: typeof c.label === 'function' ? c.label(this) : c.label, hint: typeof c.hint === 'function' ? c.hint(this) : c.hint || '', cost, ok }; }); }
   evDue(e, day) {
@@ -1934,24 +1942,42 @@ export class Game {
   checkEvents() {
     const s = this.s; if (!s.ev || !s.flags.miningStarted) return;
     const day = s.day, h = this.helpers();
-    if (s.ev.open) { if (day > s.ev.open.until) { const e = EVENT[s.ev.open.id], fb = typeof e?.fallback === 'function' ? e.fallback(this) : e?.fallback; this.chooseEvent(fb ?? (e?.choices?.length || 1) - 1, true); } return; }
+    s.ev.later = s.ev.later.filter((l) => !l.key || day - l.day <= CALENDAR_EVENT_DELAY);
     // fällige Folge-Ereignisse zuerst
-    const li = s.ev.later.findIndex((l) => l.day <= day);
-    if (li >= 0) { const l = s.ev.later.splice(li, 1)[0]; const e = EVENT[l.id]; if (e && (!e.cond || e.cond(s, h, this))) return this.openEvent(e, l.id + ':' + l.day); }
+    let next;
+    if (!s.ev.open) {
+      const li = s.ev.later.findIndex((l) => l.day <= day);
+      if (li >= 0) {
+        const [l] = s.ev.later.splice(li, 1), e = EVENT[l.id];
+        // Für vorgemerkte Kalendereinträge wurde die Bedingung bereits am Fälligkeitstag geprüft.
+        if (e && (l.key || !e.cond || e.cond(s, h, this))) next = { e, key: l.key || `${l.id}:${l.day}`, scheduledDay: l.key ? l.day : undefined };
+      }
+    }
     for (const e of EVENTS) {
       if (e.chain) continue; // nur als Folge-Ereignis
+      const waiting = Boolean(s.ev.open || next);
+      if (waiting && !(e.when?.date || e.when?.yearly)) continue;
       if (s.ev.done[e.id] && !(e.when?.yearly || e.when?.repeat)) continue;
       const key = this.evDue(e, day); if (!key) continue;
-      if (key === 'skip') { s.ev.done[e.id] = 'skip'; continue; }
+      if (key === 'skip') { if (!waiting) s.ev.done[e.id] = 'skip'; continue; }
       if (s.ev.done[key]) continue;
       const random = e.when?.chance != null;
       if (random && day - (s.ev.last || 0) < 21) continue;
       if (e.cond && !e.cond(s, h, this)) continue; // Datums-Ereignisse warten im Zeitfenster auf ihre Bedingung
-      return this.openEvent(e, key);
+      if (!waiting) next = { e, key };
+      else {
+        s.ev.done[key] = day;
+        s.ev.later.push({ id: e.id, day, key });
+      }
     }
+    if (s.ev.open && day > s.ev.open.until) {
+      const e = EVENT[s.ev.open.id], fb = typeof e?.fallback === 'function' ? e.fallback(this) : e?.fallback;
+      this.chooseEvent(fb ?? (e?.choices?.length || 1) - 1, true);
+    }
+    if (next) this.openEvent(next.e, next.key, next.scheduledDay);
   }
-  openEvent(e, key) {
-    const s = this.s; s.ev.done[key] = s.day; s.ev.last = s.day;
+  openEvent(e, key, scheduledDay) {
+    const s = this.s; s.ev.done[key] = scheduledDay ?? s.day; s.ev.last = s.day;
     s.ev.open = { id: e.id, key, day: s.day, until: s.day + (e.expire ?? 21) };
     this.emit('event', e);
   }
@@ -1962,13 +1988,17 @@ export class Game {
     if (!auto && cost && !this.canAfford(cost)) return null;
     if (!auto && ch.need && !ch.need(s, this.helpers(), this)) return null;
     if (cost) { if (this.canAfford(cost)) s.cash -= cost; else return this.chooseEvent((e.choices.length || 1) - 1, true); }
+    const title = this.evText(e, 'title'); // Die Mahnstufe kann sich beim Bezahlen ändern.
     s.ev.open = null;
     if (e.id === 'mahnung' && !auto && i === e.choices.length - 1 && s.bills?.open && this.billCoinOk()) s.bills.open.later = s.day || 1; // „Später zahlen“ gewählt, obwohl die Coins gereicht hätten: bis zur nächsten Erinnerung nicht automatisch mit Coins zahlen (billsDay)
-    const title = this.evText(e, 'title'); // vor der Wirkung: die Mahnung heißt nach dem Bezahlen sonst „Zahlungserinnerung“
     const fx = typeof ch.fx === 'function' ? ch.fx(this, s) : ch.fx || {};
     this.applyFx(fx);
     if (!ch.noLog) { s.ev.log.push({ d: s.day, id: e.logId || e.id, i, t: fx.log || `${title}: ${typeof ch.label === 'function' ? ch.label(this) : ch.label}` }); if (s.ev.log.length > 300) s.ev.log.shift(); } // noLog: z. B. „Keine Zeit“ bei Aufträgen; logId: Aufträge als „job:…“ (keine Story-Entscheidung)
-    if (auto) this.toast(`${title}: ohne Antwort – ${fx.autoText || (typeof ch.label === 'function' ? ch.label(this) : ch.label)}`, 'info', 6000);
+    if (auto) {
+      const suffix = ': Die Frist ist um.', maxTitle = 44 - suffix.length;
+      const subject = title.length > maxTitle ? `${title.slice(0, maxTitle - 1).trimEnd()}…` : title;
+      this.toast(subject + suffix, 'info', 6000);
+    }
     this.dayUpdate(true);
     return typeof ch.reply === 'function' ? ch.reply(this) : ch.reply || null;
   }
@@ -2453,7 +2483,7 @@ export class Game {
     bill.st = 'open'; o.ask = 1; s.stats.billsOpen = (s.stats.billsOpen || 0) + 1;
     if (o.stage >= 3) o.due = s.day + 30; // gesperrt: diese Erinnerung ersetzt die Monats-Erinnerung aus billsDay (eine pro Monat reicht)
     if (cutNew.length) { this.toast(`Strom abgestellt: ${cutNew.map((id) => FACILITY[id].short).join(', ')}`, 'bad', 9000); this.dayUpdate(true); for (const id of cutNew) this.emit('objects', id); }
-    this.toast(`Abrechnung ${monthName(bill.m)}: ${fmtUSD(amt)} offen – Konto reicht nicht`, 'bad', 7000);
+    this.toast('Miete und Strom sind offen', 'bad', 7000);
     return false;
   }
   // Täglich: offene Rechnung bezahlen, sobald das Konto reicht – sonst nach jeder Frist die nächste Mahnstufe (Gebühr), zuletzt Strom aus
@@ -2465,7 +2495,7 @@ export class Game {
       if (o.stage < 3) {
         o.stage++; o.fee = round2(o.fee + Math.max(o.stage === 3 ? 30 : 5, Math.round(o.amt * 0.02))); o.due = day + (o.stage >= 3 ? 30 : BILL_GRACE); o.ask = 1;
         if (o.stage === 3) { for (const id of o.sites) if (s.fac[id]) s.fac[id].cut = day; s.stats.cuts = (s.stats.cuts || 0) + 1; this.toast(`Strom abgestellt: ${o.sites.map((id) => FACILITY[id].short).join(', ')}`, 'bad', 9000); this.dayUpdate(true); for (const id of o.sites) this.emit('objects', id); }
-        else this.toast(`${o.stage === 1 ? '2. Mahnung' : 'Letzte Mahnung'}: ${fmtUSD(o.amt + o.fee)} offen, Frist bis ${fmtDate(o.due)}.`, 'bad', 8000);
+        else this.toast(`${o.stage === 1 ? 'Bitte bis' : 'Letzte Chance: bis'} ${fmtDate(o.due)} zahlen`, 'bad', 8000);
       } else { o.due = day + 30; o.ask = 1; } // gesperrt: einmal im Monat erinnern
     }
     if (o.ask && s.ev) { // Mahnung zeigen: läuft schon eine, gilt sie weiter (Text zeigt die neue Stufe), sonst sobald keine andere Entscheidung offen ist
