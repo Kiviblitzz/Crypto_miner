@@ -46,9 +46,11 @@ test('Leertaste löst im Pausenmenü keinen nativen Knopfdruck aus', () => {
   assert.match(ui, /\$\('#pause'\)\.addEventListener\('keydown', e => \{\s*if \(e\.key === ' '\) e\.preventDefault\(\);\s*\}\)/);
 });
 
-test('Fensterreiter haben den Tastaturfokus innen und nach Mausklick keinen Umriss', () => {
+test('Fenster starten mit stillem Rahmenfokus, Bedienelemente erhalten einen schmalen Außenring', () => {
   assert.match(style, /button:focus:not\(:focus-visible\)\s*\{\s*outline: none/);
-  assert.match(style, /\.mkb-tabs, \[role="tablist"\]\s*\{\s*--focus: inset/);
+  assert.match(read('src/ui/ui.js'), /if \(!previous \|\| !card.contains\(document.activeElement\)\) card.focus\(/);
+  assert.match(style, /outline: 2px solid var\(--acc\); outline-offset: 2px/);
+  assert.doesNotMatch(root.get('--focus'), /#fff/);
 });
 
 test('Alle vereinbarten Tokens und alle benutzten CSS-Variablen sind definiert', () => {

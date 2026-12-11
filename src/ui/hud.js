@@ -17,6 +17,8 @@ import { updateBetriebHUD, circuitLoad, powerOutText, siteTemperatureText } from
 import { T } from '../i18n/index.js';
 import { uiSkala } from './skala.js';
 import { PNAME, partSvg } from './inspektor.js';
+import { Vector3 } from 'three';
+import { pcScreen } from '../world/monitor.js';
 
 const $ = (s) => document.querySelector(s);
 const h = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; };
@@ -28,11 +30,22 @@ export const FAC_ACC = { kinder: 'die Wohnung', keller: 'den Keller', werkstatt:
 const LESSON_LINE = { letter: 'Brief lesen', walk: 'Runter in den Keller', take: 'Teile nehmen', pcbuild: 'Teile einbauen', phone: 'Handy ansehen', bills: 'Kontoauszug ansehen', market: 'Börse ansehen', build: 'Shop ansehen', sleep: 'Abends ins Bett', parcel: 'Paket holen', install: 'Grafikkarte einbauen', skills: 'Fähigkeiten ansehen', speed2: 'Zeit vorspulen', speed3: 'Zeit vorspulen', heat: 'Wärmebild ansehen', rigs: 'Rigs im Shop ansehen', autosell: 'Auto-Verkauf ansehen', company: 'Meine Bude ansehen', coins: 'Coin am Rechner einstellen', cold: 'Cold-Wallet ansehen', map: 'Karte ansehen', ranking: 'Logbuch ansehen', loan: 'Bankkredit ansehen', buycoins: 'Börse ansehen' };
 const potSvg = (k, size = 22) => `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${POT_SVG[k] || POT_SVG.w}</svg>`; // Erfahrungstöpfe (Werkstatt, Rechner, Geschäft)
 
+function monitorEdge(world, prop) {
+  const mesh = prop.label === 'PC-Monitor' && pcScreen(world)?.mesh;
+  // Das Gehäuse ist 32 cm hoch, die Bildfläche 28,5 cm (furniture.js, rooms.js).
+  if (mesh) return mesh.localToWorld(new Vector3(0, mesh.geometry.parameters.height / 2 + .0175, 0)).toArray();
+  return [prop.c[0], prop.c[1] + (prop.s?.[1] ?? .4) / 2, prop.c[2]];
+}
+
 export const HUD_METHODS = {
   // ---------- Topbar ----------
   speedBar() {
     const el = $('#speed'); el.innerHTML = '';
-    SPEEDS.forEach((s) => { const b = h(`<button type="button" title="${esc(`${s.t} (Taste ${K(s.v ? 'sp' + s.v : 'halt')})`)}">${s.v < 2 ? `<span class="speed-symbol">${icon(s.v ? 'play' : 'pause', 16)}<span>${s.l}</span></span>` : s.l}</button>`); b.onclick = () => this.setSpeed(s.v); if (!this.speedOk(s.v)) b.style.display = 'none'; el.append(b); });
+    SPEEDS.forEach((s) => {
+      const label = s.v === 0 ? icon('pause', 16) : s.v === 1 ? `<span class="speed-symbol">${icon('play', 16)}<span>${s.l}</span></span>` : s.l;
+      const b = h(`<button type="button" title="${esc(`${s.t} (Taste ${K(s.v ? 'sp' + s.v : 'halt')})`)}">${label}</button>`);
+      b.onclick = () => this.setSpeed(s.v); if (!this.speedOk(s.v)) b.style.display = 'none'; el.append(b);
+    });
     el.style.display = this.g.s.flags?.tutor && !this.g.has('speed2') ? 'none' : ''; // Anlernen: Tempo-Knöpfe erst mit dem Zeitraffer
     this.setSpeed(this.g.s.speed ?? 0);
   },
@@ -101,7 +114,7 @@ export const HUD_METHODS = {
     const play = w.mode === 'play' && !this.paused && !w.cine, where = w.houseWhere?.() || null; // Haus: 'apt' | 'up' | 'low' | 'kel'
     const route = (t, lab, k = 'walk') => { const p = w.houseRoute(t); if (p) { pos = p; label = lab; kind = k; final = (t === 'haustuer' || t === 'parcels') && where === 'up'; } };
     const lying = Object.keys(s.loose || {});
-    const monPos = (pr) => [pr.c[0], pr.c[1] + (pr.s?.[1] || 0.4) / 2 + 0.14, pr.c[2]]; // über dem Monitor, nicht mitten auf dem Bildschirm (Kurs, Shop)
+    const monPos = pr => monitorEdge(w, pr);
     const blk = g.blocker?.() || null, home = where === 'apt' || (!where && w.facId === 'kinder'); // Hindernis der Ziel-Zeile: Marker zeigt dorthin
     const ls = w.room?.letterSpots?.deniz; // Start ohne Handy: erst Deniz' Brief auf dem Schreibtisch
     if (s.letters && !s.letters.deniz && !s.flags.idea && play && (where === 'apt' || (!where && w.facId === 'kinder')) && ls) { pos = [ls[0], ls[1] + 0.06, ls[2]]; label = 'Brief'; kind = 'letter'; aimed = w.aim?.letter === 'deniz'; }
@@ -130,6 +143,10 @@ export const HUD_METHODS = {
     if (!pos && play && (home || where) && (gl === 'Grafikkarte einbauen' || gl === 'Stärkeres Netzteil einbauen') && !(home || where === 'up')) route('kinder', 'Wohnung'); // Paket im Treppenhaus/Keller ausgepackt: erst zurück in die Wohnung
     if (!pos && play && (home || where === 'up') && (gl === 'Grafikkarte einbauen' || gl === 'Stärkeres Netzteil einbauen')) { const pc = g.facObjects('kinder').find((o) => o.type === 'tower' && o.parts); if (pc) { pos = [pc.x, 0.78, pc.z]; label = 'Dein PC'; kind = 'pc'; aimed = w.aim?.uid === pc.uid; } }
     const msgMain = !this.shownGoal && !this.goalLesson; // ungelesene Nachricht als Hauptmarker nur, wenn die Ziel-Zeile auf sie wartet (nicht bei „Karte ansehen“ & Co.) – sonst kleines Symbol am Monitor (msgMark)
+    if (!pos && play && gl === LESSON_LINE.market) {
+      const pr = w.room?.props?.find(p => p.label === 'PC-Monitor');
+      if (pr) { pos = monPos(pr); label = 'Börse'; kind = 'monitor'; aimed = w.aim?.prop === pr; }
+    }
     if (!pos && play && !where && w.facId === 'werkstatt') { // Werkstatt: Umzugskisten, Papas Miner, Papa selbst (Quest), ohne Handy der PC in Papas Ecke
       const fitsHere = (sid) => { const e = g.stockFind(sid), d = e && PLACEABLE[e.type]; return !!d && g.placeableAllowed(d, 'werkstatt') && g.slotOk('werkstatt', d); }; // volle Werkstatt: kein Dauer-Marker auf Kisten
       const cr = Object.entries(w.papaCrates || {}).filter(([sid]) => fitsHere(sid)), cp = w.camera.position, st = g.papaSt();
@@ -164,14 +181,15 @@ export const HUD_METHODS = {
     const edgeX = Math.min(150 * scale, innerWidth / 2);
     const ex = sp.side < 0 ? edgeX : innerWidth - edgeX;
     const ey = Math.min(innerHeight - 140 * scale, fcTop, Math.max(200 * scale, sp.front ? sp.y : innerHeight * 0.55));
-    el.style.transform = sp.on ? `translate(${Math.round(sp.x)}px, ${Math.round(Math.min(sp.y, innerHeight - 120 * scale))}px)` : `translate(${ex}px, ${Math.round(ey)}px)`;
+    const y = kind === 'monitor' ? sp.y : Math.min(sp.y, innerHeight - 120 * scale);
+    el.style.transform = sp.on ? `translate(${Math.round(sp.x)}px, ${Math.round(y)}px)` : `translate(${ex}px, ${Math.round(ey)}px)`;
     // nicht mit Meldungen und Lektionskarten überlappen (der Marker scheint sonst durch die Handy-Karte)
     const mr = el.querySelector('.om-in').getBoundingClientRect(); let hit = false; for (const t of document.querySelectorAll('#alarm:not(.hidden), #toasts .toast, #featcards .featcard, .hcard:not(.wait), #tipcard')) { const r = t.getBoundingClientRect(); if (mr.right > r.left - 12 && mr.left < r.right + 12 && mr.bottom > r.top - 12 && mr.top < r.bottom + 12) { hit = true; break; } } el.style.visibility = hit ? 'hidden' : '';
   },
   // Kleines Brief-Symbol über dem PC-Monitor: Ungelesenes wartet, ist aber gerade nicht das Ziel (kein Pfeil am Rand)
   msgMark(on) {
     let el = document.getElementById('msgmark'); const w = this.w, pr = on && w.room?.props?.find((p) => p.label === 'PC-Monitor' && (w.facId === 'kinder' || p.home));
-    const sp = pr && w.toScreen(pr.c[0], pr.c[1] + (pr.s?.[1] || 0.4) / 2 + 0.12, pr.c[2]);
+    const sp = pr && w.toScreen(...monitorEdge(w, pr));
     if (!sp || !sp.on || sp.dist > 9 || w.aim?.prop === pr) { el?.classList.add('hidden'); return; }
     if (!el) { el = h(`<div id="msgmark" class="hidden" title="${esc(T`Neue Nachricht am PC`)}"><span class="om-in">${icon('nachrichten', 16)}<span class="om-count"></span></span></div>`); document.body.append(el); }
     const count = el.querySelector('.om-count'), unread = String(unreadChats(this.g.s));
@@ -406,6 +424,7 @@ export const HUD_METHODS = {
     // Hindernis (offene Rechnung, Strom gesperrt, Papas Umschlag): ersetzt die Zeile, statt angehängt zu werden
     const blk = g.blocker?.();
     if (blk?.text) {
+      if (blk.kind === 'bill' && blk.text !== 'Papa um Hilfe bitten' && this.evWaiting()?.e.id === 'mahnung') { fin(); return; }
       const fac = blk.kind === 'trip' && s.unlocked.find((id) => !s.fac[id].mothball && g.summary[id]?.tripped);
       const sm = fac && g.summary[fac];
       const txt = sm ? `${powerOutText(sm)} (${FACILITY[fac].short}) · ${sm.mainTrip ? 'Gerät ausschalten' : 'Kasten öffnen'}` : blk.text;
@@ -578,6 +597,11 @@ export const HUD_METHODS = {
   toast(html, kind = 'info', ms = 4500, who) {
     html = String(html).replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{26FF}\u{2B50}\u{23E9}-\u{23FA}\u{2705}\u{2728}\u{2744}\u{274C}]\u{FE0F}?\s?/gu, '');
     const type = kind.split(/\s+/)[0];
+    if (type === 'bad' || (type === 'msg' && who)) {
+      const bill = this.g?.s?.bills?.open && this.evWaiting();
+      if (bill?.e.id === 'mahnung' && (html === 'Miete und Strom sind offen' ||
+          (who === bill.who && html.startsWith(esc(T`${who}: ${this.g.evText(bill.e, 'title')}`))))) return;
+    }
     if (type === 'bad') this.audio?.bad(); else if (type === 'msg' && !who) this.audio?.message();
     const art = who && type === 'msg' && typeof this.chatAvatar === 'function' ? this.chatAvatar(who, 24) : '';
     const symbol = art || icon({ good: 'ok', bad: 'fehler', msg: 'nachrichten', warn: 'warnung' }[type] || 'info', type === 'msg' ? 24 : 20);

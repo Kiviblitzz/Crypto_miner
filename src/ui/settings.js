@@ -23,39 +23,47 @@ const SENS_BASE = 0.0022;
 const bedienbar = 'button, a[href], input, summary, [tabindex]';
 const sichtbar = (el) => el?.isConnected && el.checkVisibility({ visibilityProperty: true });
 
-export function auswahlHoehe(knopf, oben, unten, abstand, bedarf) {
+export function auswahlHoehe(knopf, oben, unten, abstand, zeilenhoehe, anzahl) {
+  const bedarf = Math.min(6, anzahl) * zeilenhoehe;
   const davor = knopf.top - oben - abstand, danach = unten - knopf.bottom - abstand;
   const nachOben = danach < bedarf && davor > danach;
-  return { oben: nachOben, hoehe: Math.max(0, nachOben ? davor : danach) };
+  return { oben: nachOben, hoehe: Math.max(0, Math.min(bedarf, nachOben ? davor : danach)) };
 }
 
 function auswahlPlatzieren(details) {
-  const root = details.closest('#settings'), pane = details.closest('.set-body');
+  const pane = details.closest('.set-body');
   const summary = details.querySelector('summary'), list = details.querySelector('.set-options');
   const knopf = summary.getBoundingClientRect(), inhalt = pane.getBoundingClientRect();
-  if (knopf.top < inhalt.top - 1 || knopf.bottom > inhalt.bottom + 1) {
+  const stil = getComputedStyle(pane);
+  const zoom = Number(stil.getPropertyValue('--ui-skala')) || 1;
+  const abstand = parseFloat(stil.getPropertyValue('--sp-2')) * zoom;
+  const { oben, hoehe } = auswahlHoehe(knopf, inhalt.top, inhalt.bottom, abstand, knopf.height, list.childElementCount);
+  if (!hoehe || knopf.top < inhalt.top - 1 || knopf.bottom > inhalt.bottom + 1) {
     if (list.contains(document.activeElement)) summary.focus({ preventScroll: true });
     details.open = false;
     return false;
   }
-  const rahmen = root.getBoundingClientRect(), stil = getComputedStyle(root);
-  const zoom = Number(stil.getPropertyValue('--ui-skala')) || 1;
-  const abstand = parseFloat(stil.getPropertyValue('--sp-2')) * zoom;
-  const oberkante = rahmen.top + parseFloat(stil.getPropertyValue('--edge-gap')) * zoom;
-  const unterkante = root.querySelector('.set-foot').getBoundingClientRect().top;
+  const y = oben ? knopf.top - abstand - hoehe : knopf.bottom + abstand;
   list.style.width = `${knopf.width / zoom}px`;
-  const { oben, hoehe } = auswahlHoehe(knopf, oberkante, unterkante, abstand, list.scrollHeight * zoom);
-  list.style.maxHeight = `${hoehe / zoom}px`;
-  list.style.left = `${(knopf.left - rahmen.left) / zoom}px`;
-  list.style.top = oben ? 'auto' : `${(knopf.bottom + abstand - rahmen.top) / zoom}px`;
-  list.style.bottom = oben ? `${(rahmen.bottom - knopf.top + abstand) / zoom}px` : 'auto';
+  list.style.height = `${hoehe / zoom}px`;
+  list.style.left = `${(knopf.left - inhalt.left) / zoom + pane.scrollLeft}px`;
+  list.style.top = `${(y - inhalt.top) / zoom + pane.scrollTop}px`;
   return true;
 }
 
 function auswahlOeffnen(details) {
   details.querySelector('summary').scrollIntoView({ block: 'nearest' });
   details.open = true;
-  return auswahlPlatzieren(details);
+  if (!auswahlPlatzieren(details)) return false;
+  const list = details.querySelector('.set-options');
+  list.scrollTop = 0;
+  const wahl = list.querySelector('[aria-pressed="true"]')?.getBoundingClientRect();
+  const fenster = list.getBoundingClientRect();
+  if (wahl && wahl.bottom > fenster.bottom) {
+    const zoom = Number(getComputedStyle(list).getPropertyValue('--ui-skala')) || 1;
+    list.scrollTop = (wahl.top - fenster.top) / zoom;
+  }
+  return true;
 }
 
 export function menueFokus(el) {

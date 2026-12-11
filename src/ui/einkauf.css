@@ -33,7 +33,7 @@
 #build .ek-grade.cC { background: var(--money-minus); }
 #build .ek-cond { font-variant-numeric: tabular-nums; }
 #build .ek-facts { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-2); font-variant-numeric: tabular-nums; }
-#build .ek-facts > span { display: inline-flex; align-items: baseline; gap: var(--sp-1); }
+#build .ek-facts > span { display: inline-flex; align-items: baseline; gap: var(--sp-1); white-space: nowrap; }
 #build .ek-facts .ic { color: var(--dim); }
 #build .ek-seller {
   display: flex;

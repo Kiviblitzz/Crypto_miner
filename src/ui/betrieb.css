@@ -78,8 +78,19 @@ body.mk-win:has(#alarm:not(.hidden)) #mkwin .mkw-card {
   body[data-mode="play"] #sites .site.betrieb-vorfall:not(.on) :is(.m, .caps) { display: none; }
 }
 
-#modal .breakerbox { display: block; }
-.breakerbox > :is(.breaker-list, .breaker-notes) { margin-top: var(--sp-3); }
+#modal .modal-card.breaker-card { display: grid; padding: 0; overflow: hidden; }
+#modal .breaker-card .modal-body, #modal .breakerbox { min-height: 0; display: grid; }
+#modal .breakerbox { grid-template-rows: auto minmax(0, 1fr); }
+#modal .breakerbox > .modal-head { position: static; margin: 0; }
+#modal .modal-card.breaker-card > .modal-x {
+  position: absolute;
+  inset: 0 var(--sp-4) auto auto;
+  height: 56px;
+  margin: 0;
+  align-items: center;
+}
+.breaker-content { overflow: auto; padding: var(--sp-4); }
+.breaker-content > :is(.breaker-list, .breaker-notes) { margin-top: var(--sp-3); }
 .breaker-main, .breaker-data { display: grid; gap: var(--sp-1); }
 .breaker-list { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
 #modal .breakerbox .breaker {
@@ -102,9 +113,26 @@ body.mk-win:has(#alarm:not(.hidden)) #mkwin .mkw-card {
 .breaker-state { display: flex; align-items: center; gap: var(--sp-1); color: var(--text); font-size: var(--fs-sm); }
 .breaker-state > i { flex: none; width: var(--sp-2); height: var(--sp-2); border-radius: var(--r-pill); background: var(--breaker-state); }
 .breakerbox .breaker.tripped { --breaker-state: var(--status-bad); }
-.breaker-switch { display: grid; padding: var(--sp-1); width: 24px; height: 36px; border-radius: var(--r-sm); background: var(--well); box-shadow: var(--hl); }
-.breaker-switch > i { height: var(--sp-3); align-self: end; border-radius: var(--r-sm); background: var(--breaker-state); box-shadow: var(--sh-1); }
+.breaker-switch {
+  display: grid; padding: var(--sp-1); width: 40px; height: 56px;
+  border-radius: var(--r-sm); background: var(--well); box-shadow: inset 0 0 0 2px var(--line-strong);
+}
+.breaker-switch > i {
+  align-self: end; display: grid; place-items: center; height: var(--sp-5);
+  border-radius: var(--r-sm); background: var(--breaker-state);
+  box-shadow: inset 0 -4px 0 var(--line-strong), var(--sh-1);
+}
+.breaker-switch > i::after { content: ''; width: 55%; height: var(--sp-1); border-block: 1px solid var(--ink); }
+.breaker.tripped .breaker-switch > i { align-self: center; }
 .breaker.on .breaker-switch > i { align-self: start; }
+#modal .breaker-list:not(.single):not(:has(.breaker:nth-child(4))) .breaker {
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  align-content: center;
+  min-height: 0;
+  padding: var(--sp-3);
+}
+.breaker-list:not(.single):not(:has(.breaker:nth-child(4))) [data-reset] { grid-column: 2; }
 .breakerbox .breaker [data-reset] { padding-inline: var(--sp-1); white-space: normal; }
 #modal .breakerbox .load { height: var(--sp-2); border-radius: var(--r-sm); background: var(--well); }
 .breaker-notes:empty { display: none; }

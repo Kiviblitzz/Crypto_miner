@@ -209,6 +209,7 @@ body[data-modal="config"] #mkwin, body[data-modal="config"] #mon3d .mkb-bar { vi
 .mkp-opt label { display: flex; align-items: center; gap: var(--sp-2); cursor: pointer; }
 .mkp-opt input { accent-color: var(--accent); margin: 0; }
 .mkp-opt input[type="range"] { width: 120px; }
+.mkp:has(.mkp-act .mkp-ok.buy) .mkp-autosell { display: none; }
 .mkp-history h3 { margin: var(--sp-3) var(--sp-4) 0; }
 .mkp-trade { grid-template-columns: 90px minmax(80px, auto) minmax(0, 1fr) auto minmax(110px, auto); }
 .mkp-trade time { font-size: var(--fs-xs); color: var(--dim); }

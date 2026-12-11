@@ -40,31 +40,91 @@ test('Baum und Gerätekarten verwenden die gemeinsamen Komponenten', () => {
 
 test('Start, mittlerer Stand und voller Baum füllen die freie Zeichenfläche', () => {
   const g = new Game(), L = skills.skLayout();
-  const scale = skalaFaktor(1080);
   for (const stand of ['Start', 'Mitte', 'Alle']) {
     if (stand !== 'Start') {
-      g.s.day = toDay('2016-07-02');
+      g.s.day = toDay('2017-03-06');
       g.s.unlocked = ['kinder', 'keller', 'werkstatt', 'halle'];
       const ids = stand === 'Alle' ? SKILLS.map(k => k.id) : ['windows', 'gpuminer', 'boerse', 'gebraucht', 'druckluft', 'robo_usb'];
       for (const id of ids) g.s.sk.known[id] = g.s.day;
     }
     const fog = skills.skFog(g, L, {}), nodes = [...fog.vis].map(id => L.N[id]);
     if (stand === 'Alle') assert.equal(nodes.length, Object.keys(L.N).length);
-    for (const [w, h] of [[1340, 756], [1810, 1010], [2400, 1340], [1338, 570]]) {
-      const { k, tx, ty } = skills.skFit(nodes, w, h, fog.S);
-      const clear = nodes.filter(n => fog.known.has(n.id) || fog.S[n.id].st === 'open');
-      const bounds = clear.map(n => {
-        const r = n.id === 'start' ? 36 : 30;
-        return [(n.x - r) * k + tx, (n.x + r) * k + tx, (n.y - r) * k + ty, (n.y + r) * k + ty];
+    for (const [screenW, screenH] of [[1366, 768], [1920, 1080], [2560, 1440]]) {
+      const scale = skalaFaktor(screenH);
+      const w = Math.floor(screenW / scale) - 32, h = Math.floor(screenH / scale) - 198;
+      const camera = skills.skFit(nodes, w, h), { k, tx, ty } = camera;
+      const lanes = Object.entries({ sof: 93, tun: 68, kst: 148, sch: 100, ges: 88, betrieb: 73, rep: 96 })
+        .map(([cat, width]) => ({ branch: nodes.filter(n => n.cat === cat && !n.group).sort((a, b) => b.r - a.r),
+          w: width, h: 25, el: { style: {} }, x: 0, y: 0 }));
+      skills.skPlaceLanes({ skView: camera, skTree: { view: { clientWidth: w, clientHeight: h }, nodes, lanes } });
+      const bounds = nodes.map(n => {
+        const r = (n.id === 'start' ? 36 : 30) * k;
+        return { l: tx + n.x * k - r, r: tx + n.x * k + r, t: ty + n.y * k - r, b: ty + n.y * k + r };
       });
-      const left = Math.min(...bounds.map(b => b[0])), right = Math.max(...bounds.map(b => b[1]));
-      const top = Math.min(...bounds.map(b => b[2])), bottom = Math.max(...bounds.map(b => b[3]));
-      assert.ok(left >= 0 && right <= w && top >= 0 && bottom <= h);
-      assert.ok(Math.abs((left + right) / 2 - w / 2) < .01);
-      assert.ok(Math.abs((top + bottom) / 2 - h / 2) < .01);
-      assert.ok(Math.max((right - left) / w, (bottom - top) / h) >= .7);
-      if (w === 1338) assert.ok(60 * k * scale >= 56, stand + ': Durchmesser bei 1920 × 1080');
+      const left = Math.min(...bounds.map(b => b.l)), right = Math.max(...bounds.map(b => b.r));
+      const top = Math.min(...bounds.map(b => b.t)), bottom = Math.max(...bounds.map(b => b.b));
+      assert.ok(Math.abs(left + right - w) < .01 && Math.abs(top + bottom - h) < .01, stand);
+      assert.ok(Math.max((right - left) / w, (bottom - top) / h) >= .7, stand);
+      for (const box of [...bounds, ...lanes.map(lane => lane.box)]) {
+        assert.ok(box && Math.min(box.l, box.t, w - box.r, h - box.b) >= 30 * k - .001, stand + ' ' + screenW);
+      }
     }
+  }
+});
+
+test('Druckluft deckt den fernen Betriebsknoten auf und passt den Ausschnitt einmal an', () => {
+  const g = new Game(), L = skills.skLayout(), w = 850, h = 570;
+  g.s.day = toDay('2017-03-06');
+  g.s.unlocked = ['kinder', 'keller', 'werkstatt', 'halle'];
+  const before = skills.skFog(g, L, {}).vis;
+  const camera = skills.skFit([...before].map(id => L.N[id]), w, h);
+  g.s.sk.known.druckluft = g.s.day;
+  const nodes = [...skills.skFog(g, L, {}).vis].map(id => L.N[id]);
+  const added = nodes.filter(n => !before.has(n.id));
+  assert.deepEqual(added.map(n => n.id), ['robo_putzt']);
+  const next = skills.skRevealFit(nodes, added, w, h, camera);
+  assert.ok(camera.tx + added[0].x * camera.k < 0);
+  assert.ok(next && next.k < camera.k);
+  const x = next.tx + added[0].x * next.k;
+  assert.ok(x >= 60 * next.k && x <= w - 60 * next.k);
+  const lane = { branch: [added[0]], w: 73, h: 25, el: { style: {} } };
+  skills.skPlaceLanes({ skView: next, skTree: { view: { clientWidth: w, clientHeight: h }, nodes, lanes: [lane] } });
+  const y = next.ty + added[0].y * next.k, box = lane.box;
+  assert.ok(Math.min(box.l, box.t, w - box.r, h - box.b) >= 30 * next.k - .001);
+  assert.ok(Math.hypot(Math.max(box.l - x, x - box.r, 0), Math.max(box.t - y, y - box.b, 0)) <= 55 * next.k);
+  assert.equal(skills.skRevealFit(nodes, added, w, h, next), null);
+});
+
+test('Die Lernfahrt endet nach 240 ms, bei lowfx und reduzierter Bewegung sofort', t => {
+  const nodes = [0, -600].map((x, i) => ({ id: String(i), x, y: 0 }));
+  const view = { clientWidth: 700, clientHeight: 450, isConnected: true };
+  const initial = { k: 1.5, tx: 300, ty: 225 };
+  const target = skills.skRevealFit(nodes, [nodes[1]], 700, 450, initial);
+  let frame, lowfx, reduce;
+  const globals = {
+    requestAnimationFrame: callback => { frame = callback; return 1; },
+    cancelAnimationFrame: () => { frame = null; },
+    document: { body: { classList: { contains: name => lowfx && name === 'lowfx' } } },
+    window: { matchMedia: query => ({ matches: reduce && query === '(prefers-reduced-motion: reduce)' }) }
+  };
+  for (const [key, value] of Object.entries(globals)) {
+    const old = Object.getOwnPropertyDescriptor(globalThis, key);
+    Object.defineProperty(globalThis, key, { configurable: true, value });
+    t.after(() => old ? Object.defineProperty(globalThis, key, old) : delete globalThis[key]);
+  }
+  t.mock.method(performance, 'now', () => 1000);
+  for ([lowfx, reduce] of [[false, false], [true, false], [false, true]]) {
+    const camera = { ...initial };
+    skills.skRevealCamera({ skTree: { view, nodes, apply() {} }, skView: camera }, [nodes[1]]);
+    if (!lowfx && !reduce) {
+      frame(1120);
+      assert.ok(camera.k < initial.k && camera.k > target.k);
+      const finish = frame;
+      frame = null;
+      finish(1240);
+    }
+    assert.equal(frame, null);
+    for (const key of ['k', 'tx', 'ty']) assert.ok(Math.abs(camera[key] - target[key]) < .001);
   }
 });
 

@@ -5,11 +5,55 @@ import test from 'node:test';
 import { parseAst } from 'rollup/parseAst';
 import { DOMParser } from '@xmldom/xmldom';
 import { Game } from '../src/sim/game.js';
+import { Group, Mesh, PerspectiveCamera, PlaneGeometry, Vector3 } from 'three';
+import { monitorPose } from '../src/world/monitor.js';
+import { skalaFaktor } from '../src/ui/skala.js';
 
 const read = (file) => readFileSync(new URL('../' + file, import.meta.url), 'utf8');
 const hud = read('src/ui/hud.js');
 const css = read('src/ui/hud.css');
 const jobs = read('src/ui/jobs.js');
+
+test('Die vier HUD-Spalten enden vor der projizierten Monitorfläche', t => {
+  const style = read('src/style.css');
+  const token = name => Number(style.match(new RegExp(name + ':\\s*(\\d+)px'))[1]);
+  const strip = token('--sp-6'), pad = token('--sp-1');
+  assert.match(css, /--pc-band-h: var\(--sp-6\)/);
+  assert.match(css, /--pc-lane: calc\(var\(--ui-breite\) \/ 4\)/);
+  assert.match(css, /body\.at-monitor #hud #top \{ top: var\(--sp-1\)/);
+  assert.match(css, /body\.at-monitor #hud #top \.stats \{[^}]*max-height: var\(--pc-band-h\)/);
+  assert.match(css, /body\.at-monitor #hud #notices \{[^}]*left: calc\(var\(--pc-lane\) \+ var\(--sp-2\)\)/);
+  assert.match(css, /body\.at-monitor #hud #toasts \{[^}]*--top-h: calc\(var\(--sp-1\) \+ var\(--pc-band-h\)\);[^}]*margin-left: calc\(var\(--pc-lane\) \/ 2\)/);
+  assert.match(css, /body\.at-monitor #xpbox \{[^}]*inset: calc\(var\(--sp-4\) \+ var\(--sp-1\)\) var\(--edge-gap\)/);
+  assert.match(css, /#xpbox \.xp:not\(:last-child\) \{ display: none/);
+  const mesh = new Mesh(new PlaneGeometry(.49, .285));
+  const restore = ['innerWidth', 'innerHeight'].map(name => Object.getOwnPropertyDescriptor(globalThis, name));
+  t.after(() => ['innerWidth', 'innerHeight'].forEach((name, i) => {
+    if (restore[i]) Object.defineProperty(globalThis, name, restore[i]); else delete globalThis[name];
+  }));
+  for (const [width, height] of [[1366, 768], [1920, 1080], [2560, 1440]]) {
+    Object.assign(globalThis, { innerWidth: width, innerHeight: height });
+    const scale = skalaFaktor(height), camera = new PerspectiveCamera(65, width / height, .01, 100);
+    const pose = monitorPose({ camera, room: { screens: [{ mesh, kind: 'pc' }] } }, token('--top-h') * scale);
+    camera.position.copy(pose.pos); camera.quaternion.copy(pose.q); camera.updateMatrixWorld();
+    // Außenkante des 52 × 32 cm großen Monitorrahmens, vor seiner Rundung.
+    const corner = new Vector3(-.26, .16, 0).project(camera);
+    assert.ok((pad + strip + 2) * scale < (1 - corner.y) * height / 2, width + ' px');
+    assert.ok(width / scale / 4 - 2 * token('--sp-2') >= 320);
+  }
+});
+
+test('Inspektor, Baum und Lernkarte halten benachbarte Hinweise frei', () => {
+  assert.match(css, /#inspector:not\(\.hidden\)[^{}]*#hud #toasts\s*\{[^}]*--notice-height/);
+  assert.match(css, /body\[data-modal="skills"\] #hud #toasts\s*\{[^}]*inset: var\(--edge-gap\) auto auto var\(--edge-gap\);[^}]*width: var\(--hud-money-width\)/);
+  assert.match(css, /\.toast:has\(~ \.toast:not\(\.location-toast\)\) \{ display: none/);
+  assert.match(css, /:has\(#lvup\) #clickhint\s*\{[^}]*display: none/);
+  assert.match(css, /#hud #prompt kbd\s*\{[^}]*margin-inline-end: var\(--sp-2\)/);
+});
+
+test('Wallet pulsiert auf dem sichtbaren Betrag nur bei erlaubter Bewegung', () => {
+  assert.match(css, /@media \(prefers-reduced-motion: no-preference\)\s*\{\s*body:not\(\.lowfx\) #st-wallet\.rise \.wv\s*\{[^}]*animation: cashflash/);
+});
 const methods = parseAst(hud).body.find((node) => node.declaration?.declarations?.[0]?.id.name === 'HUD_METHODS')
   .declaration.declarations[0].init.properties;
 
@@ -21,6 +65,66 @@ async function loadUi() {
   });
   try { return (await import('../src/ui/ui.js')).UI.prototype; } finally { hook.deregister(); }
 }
+
+function withDocument(t, doc) {
+  const previous = globalThis.document;
+  t.after(() => { if (previous === undefined) delete globalThis.document; else globalThis.document = previous; });
+  globalThis.document = doc;
+}
+
+test('Pause hat ein Symbol und nur die gewählte Stufe ist gedrückt', async t => {
+  const ui = Object.assign(Object.create(await loadUi()), { g: { s: { speed: 0, flags: {} } }, speedOk: () => true });
+  const bar = { children: [], style: {}, append(button) { this.children.push(button); } };
+  withDocument(t, {
+    querySelector: () => bar,
+    createElement() {
+      const b = { style: {}, classList: { toggle: (_, on) => on }, setAttribute(name, val) { this[name] = val; } };
+      return { set innerHTML(html) { b.html = html; }, content: { firstElementChild: b } };
+    },
+  });
+  ui.speedBar();
+  assert.equal(bar.children[0].html.match(/<svg\b/g)?.length, 1);
+  assert.doesNotMatch(bar.children[0].html, />II</);
+  assert.match(bar.children[0].html, /title="Pause/);
+  assert.equal(bar.children[0]['aria-pressed'], true);
+  ui.setSpeed(1);
+  assert.deepEqual(bar.children.map(b => b['aria-pressed']), [false, true, false, false, false, false, false]);
+});
+
+test('Chat und Börsenziel sitzen auf der Oberkante des gedrehten Werkstattmonitors', async t => {
+  const proto = await loadUi(), mesh = new Mesh(new PlaneGeometry(.49, .285)), desk = new Group();
+  desk.position.set(2, 1, 7); desk.rotation.y = Math.PI; desk.add(mesh); mesh.position.set(.1, .32, .2);
+  const prop = { label: 'PC-Monitor', home: true, c: [91, 92, 93], s: [.55, .4, .12] };
+  const projections = [], label = {}, distance = {};
+  const badge = { classList: { add() {}, toggle() {}, remove() {} }, style: {}, querySelector: s => s === '.om-t' ? label : distance };
+  const doc = { querySelector: () => badge, getElementById: () => badge, querySelectorAll: () => [] };
+  const ui = Object.assign(Object.create(proto), {
+    g: { s: { flags: { miningStarted: true }, chapter: 2, messages: [] }, has: () => true },
+    w: { mode: 'play', facId: 'werkstatt', room: { screens: [{ mesh, kind: 'pc' }], props: [{ action: 'market', label: 'Alter Fernseher' }, prop] },
+      toScreen(...point) { projections.push(point); return { on: false, dist: 1.5, side: -1, front: true, y: 200 }; } },
+    goalLine: 'Börse ansehen',
+  });
+  withDocument(t, doc);
+  // Ein anvisierter Monitor braucht keinen sichtbaren Zielpfeil.
+  ui.w.aim = { prop };
+  ui.objMarker(); ui.msgMark(true);
+  assert.equal(ui.objTarget.label, 'Börse');
+  assert.equal(projections.length, 2);
+  for (const point of projections) assert.ok(new Vector3(...point).distanceTo(new Vector3(1.9, 1.48, 6.8)) < 1e-8);
+});
+
+test('Die wartende Mahnung ersetzt Zahlungsziel und doppelte Meldungen', async t => {
+  const waiting = { who: 'Herr Krause', e: { id: 'mahnung' } };
+  const g = { s: { chapter: 0, bills: { open: {} } }, blocker: () => ({ kind: 'bill', text: 'Miete und Strom bezahlen' }),
+    evText: () => 'Miete und Strom sind offen', jobs: () => [] };
+  const ui = Object.assign(Object.create(await loadUi()), { g, evWaiting: () => waiting, evPill(el) { el.append('Wartezeile'); } });
+  const rows = [], el = { append: s => rows.push(s), querySelector: () => null, classList: { toggle() {} } };
+  withDocument(t, { querySelector: () => el });
+  ui.goals();
+  assert.deepEqual(rows, ['Wartezeile']);
+  assert.equal(ui.toast('Miete und Strom sind offen', 'bad'), undefined);
+  assert.equal(ui.toast('Herr Krause: Miete und Strom sind offen <kbd>G</kbd>', 'msg', 6000, 'Herr Krause'), undefined);
+});
 
 test('HUD nutzt Symbole und bleibt innerhalb der Monitor- und Knopfvorgaben', () => {
   assert.doesNotMatch(hud + jobs, /[\p{Emoji_Presentation}\uFE0F]/u);

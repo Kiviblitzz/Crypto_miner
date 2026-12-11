@@ -72,7 +72,8 @@ export function ekUsedView(ui, list, fac) {
     const d = PLACEABLE[x.type]; if (!d) continue;
     const rig = !!x.parts, n = x.parts?.gpus?.length || 0, gpu = x.parts?.gpus?.[0], name = rig ? rigName(x.type, gpu, n) : d.name;
     const net = rig ? g.buildStats({ type: x.type, mobo: x.parts.mobo, cpu: x.parts.cpu, psu: x.parts.psu, gpu, n }, fac, false, g.s.day, g.elecPrice(fac)).net : g.devOffer(d, fac).net;
-    const yrs = g.usedRunYears(x), runtime = yrs ? tn(yrs, '1 Jahr gelaufen', '{n} Jahre gelaufen') : T`unter 1 Jahr gelaufen`;
+    const yrs = g.usedRunYears(x), runtime = yrs ? tn(yrs, '1 Jahr', '{n} Jahre') : T`< 1 Jahr`;
+    const laufzeit = yrs ? T`${runtime} gelaufen` : T`unter 1 Jahr gelaufen`;
     const dust = x.dust < 0.2 ? T`wenig` : x.dust < 0.4 ? T`mittel` : T`viel`;
     const cond = x.cond === 'A' ? T`frisch gewartet` : x.cond === 'B' ? T`läuft, Gebrauchsspuren` : T`defekt`;
     const fan = g.canReplaceFan(x) ? `<div class="ek-why shop-hint">${icon('warnung', 16)}<span>${T`Lüfter schleift`}</span></div>` : '';
@@ -83,7 +84,7 @@ export function ekUsedView(ui, list, fac) {
       <div class="t"><span>${esc(name)}</span><span class="p">${ui.money(x.price)}</span></div>
       <div class="s">
         <div class="ek-grade c${x.cond}" title="${esc(condTxt(g, x))}"><b class="ek-cond c${x.cond}">${x.cond}</b> ${cond}</div>
-        <div class="ek-facts"><span>${icon('zustand', 16)}${T`Zustand ${x.hp} %`}</span><span>${icon('staub', 16)}${T`Staub: ${dust}`}</span><span>${icon('uhr', 16)}${runtime}</span></div>
+        <div class="ek-facts"><span title="${esc(T`Zustand ${x.hp} %`)}">${icon('zustand', 16)}${x.hp}\u00a0%</span><span title="${esc(T`Staub: ${dust}`)}">${icon('staub', 16)}${dust}</span><span title="${esc(laufzeit)}">${icon('uhr', 16)}${esc(runtime)}</span></div>
         <div class="shop-stat">${icon('geld', 16)}<span>${T`${pct} % vom Neupreis`}${x.cond === 'C' ? '' : ` · ${perDay(net)}${T`/Tag hier`}`}</span></div>
         ${fan}
         <div class="ek-seller">${x.seller ? `<span>${esc(T`von ${x.seller}`)}</span>` : ''}</div>

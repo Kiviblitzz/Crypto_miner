@@ -48,8 +48,18 @@ function focusTarget(el) {
 }
 
 function tabKeys(e) {
-  if (e.defaultPrevented || !['ArrowLeft', 'ArrowRight'].includes(e.key) || e.altKey || e.ctrlKey || e.metaKey) return;
+  if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
   const selector = '[role="tablist"], .tabs, .mkb-tabs';
+  if (e.target.matches?.('.modal-card, .mkb') && (e.key === 'Tab' || e.key.startsWith('Arrow'))) {
+    const items = controls(e.target);
+    const selected = e.key !== 'Tab' && items.find(el => el.matches('.skt-view') ||
+      (el.closest(selector) && el.matches('.on, [aria-selected="true"]')));
+    const first = selected || (e.shiftKey && e.key === 'Tab' ? items.at(-1) : items[0]);
+    e.preventDefault(); e.stopPropagation();
+    first?.focus({ preventScroll: true });
+    return;
+  }
+  if (!['ArrowLeft', 'ArrowRight'].includes(e.key)) return;
   const tabs = e.target.closest?.(selector);
   if (!tabs) return;
   const buttonsOf = list => [...list.querySelectorAll('button, [role="tab"]')].filter(el =>
@@ -152,7 +162,7 @@ export class UI {
     $('#modal').addEventListener('keydown', e => {
       if (e.key !== 'Tab') return;
       const items = controls(e.currentTarget), first = items[0], last = items.at(-1);
-      if (e.shiftKey ? document.activeElement === first : document.activeElement === last) {
+      if (first && (e.shiftKey ? document.activeElement === first : document.activeElement === last)) {
         e.preventDefault();
         (e.shiftKey ? last : first).focus();
       }
@@ -236,7 +246,7 @@ export class UI {
     if (!this.speedOk(v)) return;
     this.g.s.speed = v; if (v) this.lastSpeed = v; this.g.s.paused = v === 0;
     if (v >= 2) this.g.learned?.('speed2'); if (v >= 5) this.g.learned?.('speed3');
-    [...$('#speed').children].forEach((b, i) => b.classList.toggle('on', SPEEDS[i].v === this.g.s.speed));
+    [...$('#speed').children].forEach((b, i) => b.setAttribute('aria-pressed', b.classList.toggle('on', SPEEDS[i].v === this.g.s.speed)));
     if (v > 3) updateBetriebAlarm(this); // Vor dem ersten stationären Wärmeschritt prüfen.
   }
   // Bitcoin-Bestand im HUD: zählt zwischen den Tagesabrechnungen live mit. gross: was alle Geräte schürfen (wie Monitor und Inspektor) –
@@ -643,7 +653,7 @@ export class UI {
     this.dock();
     this.fitModal();
     previous?.();
-    if (!previous || !card.contains(document.activeElement)) (controls(node)[0] || controls(card)[0] || card).focus({ preventScroll: true });
+    if (!previous || !card.contains(document.activeElement)) card.focus({ preventScroll: true });
   }
   // Großes Fenster und Kontostand oben links nie übereinander (1366×768: „Meine Bude“ unter der BTC-Zeile): das Fenster rutscht unter die Anzeige
   // und scrollt dann; reicht der Platz dafür nicht, tritt die Anzeige zurück. Gilt für jedes Fenster in #modal, nicht nur für eins.

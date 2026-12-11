@@ -246,7 +246,7 @@ const watts = (watt, cap) => esc(T`${num(watt)} / ${num(cap)} W`);
 export function openBreakerBox(ui, facId) {
   const g = ui.g;
   if (!g.s.unlocked.includes(facId)) return;
-  const body = h(`<section class="breakerbox"><h2 class="modal-head">${icon('kasten')}${esc(boxLabel(facId))}</h2><div class="breaker-main"></div><div class="breaker-list"></div><div class="breaker-notes" aria-live="polite"></div></section>`);
+  const body = h(`<section class="breakerbox"><h2 class="modal-head">${icon('kasten')}${esc(boxLabel(facId))}</h2><div class="breaker-content"><div class="breaker-main"></div><div class="breaker-list"></div><div class="breaker-notes" aria-live="polite"></div></div></section>`);
   const main = body.querySelector('.breaker-main'), list = body.querySelector('.breaker-list');
   const notes = body.querySelector('.breaker-notes');
   let mainHtml, listHtml, notesHtml;

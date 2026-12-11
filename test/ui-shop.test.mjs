@@ -46,9 +46,27 @@ test('Esc behandelt die Teileliste vor der Rückkehr zur aktiven Shoprubrik', ()
 
 test('Gebrauchtkarten gruppieren die Kennwerte und zeigen den Verkäufer ohne führenden Trenner', () => {
   const facts = einkauf.match(/class="ek-facts">(.*)<\/div>/)?.[1];
-  assert.equal((facts?.match(/<span>/g) || []).length, 3);
+  assert.equal((facts?.match(/<span title=/g) || []).length, 3);
   assert.doesNotMatch(facts, /·/);
+  assert.match(facts, /\$\{icon\('zustand', 16\)\}\$\{x\.hp\}\\u00a0%/);
+  assert.match(facts, /\$\{icon\('staub', 16\)\}\$\{dust\}/);
+  assert.match(facts, /\$\{icon\('uhr', 16\)\}\$\{esc\(runtime\)\}/);
   assert.match(einkauf, /class="ek-seller">\$\{x\.seller \? `<span>\$\{esc\(T`von/);
+});
+
+test('Kühlkarten halten Angaben zusammen, Prozessorkarten zeigen Watt und Hashrate ohne Klammer', () => {
+  assert.match(shop, /const value = esc\(part\).*\\u00a0/);
+  assert.match(shop, /class="shop-fact">\$\{prefix\}\$\{value\}/);
+  assert.match(css, /\.shop-fact\s*\{[^}]*white-space:\s*nowrap/);
+  const cpu = shop.match(/if \(active === 'cpu'\) spec = .*$/m)?.[0];
+  assert.match(cpu, /it\.watt\}\\u00a0W/);
+  assert.match(cpu, / · \$\{fmtHash\(it\.hash\.sha256, 'sha256'\)/);
+  assert.doesNotMatch(cpu, /schürft mit|\(\$\{fmtHash/);
+});
+
+test('Vier Teilekarten füllen zwei Reihen mit gleich hohen Karten', () => {
+  assert.match(shop, /parts\.length === 4 \? h\('<div class="shop-grid shop-grid-parts"/);
+  assert.match(css, /\.shop-grid\.shop-grid-parts\s*\{[^}]*grid-template-columns:[^;]*50%[^;]*;[^}]*grid-auto-rows:\s*1fr/);
 });
 
 test('Katalog hat eine feste Zone, deutsche Trennung und schlichte Kategorien', () => {

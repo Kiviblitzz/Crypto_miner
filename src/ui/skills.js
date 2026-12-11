@@ -84,14 +84,52 @@ export function skFog(g, L, v) {
 
 const nodeRadius = n => n.id === 'start' ? 36 : NR;
 
-export function skFit(nodes, width, height, states, selected) {
-  const clear = nodes.filter(n => !states || n.id === selected || ['known', 'open'].includes(states[n.id].st));
-  const left = Math.min(...clear.map(n => n.x - nodeRadius(n)));
-  const right = Math.max(...clear.map(n => n.x + nodeRadius(n)));
-  const top = Math.min(...clear.map(n => n.y - nodeRadius(n)));
-  const bottom = Math.max(...clear.map(n => n.y + nodeRadius(n)));
-  const k = .96 * Math.min(width / (right - left), height / (bottom - top));
-  return { k, tx: (width - (left + right) * k) / 2, ty: (height - (top + bottom) * k) / 2 };
+export function skFit(nodes, width, height, { maxZoom = Infinity } = {}) {
+  const left = Math.min(...nodes.map(n => n.x - nodeRadius(n)));
+  const right = Math.max(...nodes.map(n => n.x + nodeRadius(n)));
+  const top = Math.min(...nodes.map(n => n.y - nodeRadius(n)));
+  const bottom = Math.max(...nodes.map(n => n.y + nodeRadius(n)));
+  const cx = (left + right) / 2, cy = (top + bottom) / 2;
+  let k = maxZoom;
+  for (const n of nodes) {
+    const box = nodeBox(n, { k: 1, tx: 0, ty: 0 });
+    const radius = nodeRadius(n);
+    k = Math.min(k, width / (2 * (Math.max(cx - box.l, box.r - cx) + radius)),
+      height / (2 * (Math.max(cy - box.t, box.b - cy) + radius)));
+  }
+  return { k, tx: width / 2 - cx * k, ty: height / 2 - cy * k };
+}
+
+export function skRevealFit(nodes, added, width, height, camera) {
+  const outside = added.some(n => {
+    const box = nodeBox(n, camera), gap = nodeRadius(n) * camera.k;
+    return Math.min(box.l, width - box.r, box.t, height - box.b) < gap - 1e-6;
+  });
+  return outside ? skFit(nodes, width, height, { maxZoom: camera.k }) : null;
+}
+
+export function skRevealCamera(ui, added) {
+  const tree = ui.skTree, { view, apply } = tree, v = ui.skView;
+  const target = skRevealFit(tree.nodes, added, view.clientWidth, view.clientHeight, v);
+  if (!target) return;
+  cancelAnimationFrame(tree.frame);
+  v.fitK = target.k;
+  if (document.body.classList.contains('lowfx') || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    Object.assign(v, target);
+    apply();
+    return;
+  }
+  const { k, tx, ty } = v, start = performance.now();
+  const step = now => {
+    if (!view.isConnected || ui.skTree !== tree) return;
+    const t = Math.max(0, Math.min(1, (now - start) / 240)), f = 1 - (1 - t) ** 3;
+    v.k = k + (target.k - k) * f;
+    v.tx = tx + (target.tx - tx) * f;
+    v.ty = ty + (target.ty - ty) * f;
+    apply();
+    if (t < 1) tree.frame = requestAnimationFrame(step);
+  };
+  tree.frame = requestAnimationFrame(step);
 }
 
 export function skillsMenu(ui, sel = undefined) {
@@ -108,11 +146,12 @@ export function skillsMenu(ui, sel = undefined) {
   const vw = () => view.clientWidth || 900, vh = () => view.clientHeight || 500;
   const clamp = () => { const k = v.k; v.tx = Math.min(vw() / 2 - L.minX * k, Math.max(vw() / 2 - L.maxX * k, v.tx)); v.ty = Math.min(vh() / 2 - L.minY * k, Math.max(vh() / 2 - L.maxY * k, v.ty)); };
   const apply = () => { clamp(); root.setAttribute('transform', `translate(${v.tx},${v.ty}) scale(${v.k})`); skPlaceLanes(ui); placeTip(ui); };
-  const zoomAt = (px, py, f) => { v.navigated = true; const k1 = Math.max(Math.min(.35, v.fitK), Math.min(Math.max(2.2, v.fitK), v.k * f)); v.tx = px - ((px - v.tx) * k1) / v.k; v.ty = py - ((py - v.ty) * k1) / v.k; v.k = k1; apply(); };
+  const stop = () => cancelAnimationFrame(ui.skTree.frame);
+  const zoomAt = (px, py, f) => { stop(); v.navigated = true; const k1 = Math.max(Math.min(.35, v.fitK), Math.min(Math.max(2.2, v.fitK), v.k * f)); v.tx = px - ((px - v.tx) * k1) / v.k; v.ty = py - ((py - v.ty) * k1) / v.k; v.k = k1; apply(); };
   ui.skTree = { body, root, view, tip, apply, L };
   renderHead(ui); drawTree(ui);
   const fit = () => {
-    Object.assign(v, skFit(ui.skTree.nodes, vw(), vh(), v.fog.S, v.reveal));
+    Object.assign(v, skFit(ui.skTree.nodes, vw(), vh()));
     v.fitK = v.k;
     apply();
   };
@@ -127,7 +166,7 @@ export function skillsMenu(ui, sel = undefined) {
   view.addEventListener('pointerdown', (e) => { view.setPointerCapture?.(e.pointerId); pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); moved = 0; if (pts.size === 2) { const [a, b] = [...pts.values()]; pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), k: v.k }; } });
   view.addEventListener('pointermove', (e) => {
     const p = pts.get(e.pointerId); if (!p) return; const dx = e.clientX - p.x, dy = e.clientY - p.y; p.x = e.clientX; p.y = e.clientY; moved += Math.abs(dx) + Math.abs(dy);
-    if (pts.size === 1) { v.navigated = true; v.tx += dx / uiSkala(); v.ty += dy / uiSkala(); apply(); }
+    if (pts.size === 1) { stop(); v.navigated = true; v.tx += dx / uiSkala(); v.ty += dy / uiSkala(); apply(); }
     else if (pts.size === 2 && pinch) { const [a, b] = [...pts.values()], d = Math.hypot(a.x - b.x, a.y - b.y); zoomAmZeiger((a.x + b.x) / 2, (a.y + b.y) / 2, (pinch.k * (d / pinch.d)) / v.k); }
   });
   const up = (e) => {
@@ -136,7 +175,7 @@ export function skillsMenu(ui, sel = undefined) {
   };
   view.addEventListener('pointerup', up); view.addEventListener('pointercancel', (e) => { pts.delete(e.pointerId); pinch = null; });
   view.addEventListener('wheel', (e) => { e.preventDefault(); zoomAmZeiger(e.clientX, e.clientY, e.deltaY < 0 ? 1.12 : 1 / 1.12); }, { passive: false });
-  view.addEventListener('keydown', (e) => { const st = { ArrowLeft: [60, 0], ArrowRight: [-60, 0], ArrowUp: [0, 60], ArrowDown: [0, -60] }[e.key]; if (st) { v.navigated = true; v.tx += st[0]; v.ty += st[1]; apply(); e.preventDefault(); } if (e.key === '+' || e.key === '-') zoomAt(vw() / 2, vh() / 2, e.key === '+' ? 1.15 : 1 / 1.15); const n = e.target.closest?.('[data-sk]'); if (n && (e.key === 'Enter' || e.key === ' ')) { v.just = null; v.userPin = true; showTip(ui, n.dataset.sk, true); (tip.querySelector('.tp-act button:not(:disabled)') || tip.querySelector('.tp-x'))?.focus({ preventScroll: true }); e.preventDefault(); } });
+  view.addEventListener('keydown', (e) => { const st = { ArrowLeft: [60, 0], ArrowRight: [-60, 0], ArrowUp: [0, 60], ArrowDown: [0, -60] }[e.key]; if (st) { stop(); v.navigated = true; v.tx += st[0]; v.ty += st[1]; apply(); e.preventDefault(); } if (e.key === '+' || e.key === '-') zoomAt(vw() / 2, vh() / 2, e.key === '+' ? 1.15 : 1 / 1.15); const n = e.target.closest?.('[data-sk]'); if (n && (e.key === 'Enter' || e.key === ' ')) { v.just = null; v.userPin = true; showTip(ui, n.dataset.sk, true); (tip.querySelector('.tp-act button:not(:disabled)') || tip.querySelector('.tp-x'))?.focus({ preventScroll: true }); e.preventDefault(); } });
   body.addEventListener('pointerdown', e => {
     if (!view.contains(e.target) && !tip.contains(e.target)) hideTip(ui);
   });
@@ -145,6 +184,7 @@ export function skillsMenu(ui, sel = undefined) {
     if (!body.isConnected || ui.modalKind !== 'skills' || ui.skTree?.body !== body) resize.disconnect();
     else if (width !== vw() || height !== vh()) {
       width = vw(); height = vh();
+      stop();
       if (!v.navigated) fit(); else apply();
     }
   });
@@ -178,10 +218,10 @@ function nodeBox(n, { k, tx, ty }) {
 }
 
 // An jeder Hinderniskante den nächsten freien Abschnitt in der Höhe prüfen.
-function freeSpot(width, height, w, h, x, y, obstacles) {
-  const maxX = width - w - 1, maxY = height - h - 1;
-  if (maxX < 1 || maxY < 1) return null;
-  const clampX = value => Math.max(1, Math.min(value, maxX));
+function freeSpot(width, height, w, h, x, y, obstacles, inset = 1) {
+  const maxX = width - w - inset, maxY = height - h - inset;
+  if (maxX < inset || maxY < inset) return null;
+  const clampX = value => Math.max(inset, Math.min(value, maxX));
   const boxes = obstacles.filter(b => b.r > 0 && b.b > 0 && b.l < width && b.t < height)
     .sort((a, b) => a.t - b.t);
   const xs = new Set([clampX(x), ...boxes.flatMap(b => [clampX(b.l - w), clampX(b.r)])]);
@@ -189,7 +229,7 @@ function freeSpot(width, height, w, h, x, y, obstacles) {
   for (const left of xs) {
     const dx = (left - x) ** 2;
     if (dx >= distance) continue;
-    let low = 1;
+    let low = inset;
     const consider = high => {
       if (low > high) return;
       const top = Math.max(low, Math.min(high, y)), d = dx + (top - y) ** 2;
@@ -218,7 +258,7 @@ export function skPlaceLanes(ui) {
     const length = Math.hypot(anchor.x, anchor.y) || 1;
     const left = tx + anchor.x * k - w / 2 + anchor.x / length * (NR * k + w / 2);
     const top = ty + anchor.y * k - h / 2 + anchor.y / length * (NR * k + h / 2);
-    const spot = freeSpot(width, height, w, h, left, top, occupied);
+    const spot = freeSpot(width, height, w, h, left, top, occupied, NR * k);
     el.style.visibility = spot ? '' : 'hidden';
     lane.box = null;
     if (!spot) continue;
@@ -324,6 +364,7 @@ function drawTree(ui) {
     root.append(grp);
   }
   if (Number.isFinite(v.tx)) skPlaceLanes(ui);
+  if (added.length) skRevealCamera(ui, added.map(id => N[id]));
   if (focused) root.querySelector(`[data-sk="${focused}"]`)?.focus({ preventScroll: true });
   if (learned.length) ui.audio?.fanfare?.(); else if (added.length) ui.audio?.install?.();
   const animated = root.querySelectorAll('.draw, .pop, .reveal, .skn-burst');

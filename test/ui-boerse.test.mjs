@@ -44,6 +44,16 @@ test('Aufträge und Handel stehen hinter Verlauf und der Chart nutzt die Tokens'
   for (const token of ['--coin', '--line', '--well', '--money-plus', '--money-minus']) assert.ok(chart.includes(token), token);
 });
 
+test('Der Chartzeitraum Gesamt hat einen stabilen Selektor und die Kaufansicht blendet Auto-Verkauf aus', () => {
+  const render = method('render', 'renderAct');
+  assert.match(render, /\[ALL, T`Gesamt`\]/);
+  assert.match(render, /data-range="\$\{d === ALL \? 'all' : d\}"/);
+  const more = method('renderMore', 'limitOk');
+  assert.equal((more.match(/classList\.add\('mkp-autosell'\)/g) || []).length, 2);
+  const hidden = css.nodes.find(r => r.selector === '.mkp:has(.mkp-act .mkp-ok.buy) .mkp-autosell');
+  assert.equal(hidden?.nodes.find(d => d.prop === 'display')?.value, 'none');
+});
+
 test('PC und Spiegelbild behalten ihre Schnittstellen und teilen den Rahmen und das Konto', () => {
   for (const signature of ['browser(where)', 'mirror(opt = {})', 'mirrorDom()', 'renderChat()', 'renderBank()', 'renderAct()', 'renderMore()', 'chart()', 'esc()']) {
     assert.ok(js.includes(`\n  ${signature} {`), signature);

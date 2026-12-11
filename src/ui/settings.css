@@ -85,12 +85,12 @@ body.settings-open :is(#pause .pause-card, #splash .splash-inner) { visibility: 
 }
 
 #settings .set-card {
-  /* Die Auswahlliste richtet sich am Fensterrahmen aus. */
   --menue-ein: fadeIn;
   height: min(680px, 100%);
   display: grid;
   grid-template: auto minmax(0, 1fr) auto / 184px minmax(0, 1fr);
 }
+#settings .set-body { position: relative; }
 #settings :is(.set-head, .set-foot) { grid-column: 1 / -1; }
 #settings .set-tabs {
   flex-direction: column;
@@ -128,7 +128,8 @@ body.settings-open :is(#pause .pause-card, #splash .splash-inner) { visibility: 
 .set-sl input::-webkit-slider-thumb { appearance: none; width: 20px; height: 20px; border-radius: var(--r-pill); background: var(--paper); box-shadow: var(--sh-1); }
 .set-sl input::-moz-range-thumb { width: 20px; height: 20px; border: 0; border-radius: var(--r-pill); background: var(--paper); box-shadow: var(--sh-1); }
 .set-sl b { min-width: 56px; text-align: right; font: 600 var(--fs-md)/1.1 var(--font-num); font-variant-numeric: tabular-nums; }
-.set-select { width: 200px; max-width: 100%; }
+.set-select { --set-auswahl-zeile: 44px; width: 200px; max-width: 100%; }
+#settings :is(.set-sel, .set-option) { min-height: var(--set-auswahl-zeile); }
 .set-sel { display: flex; justify-content: space-between; }
 .set-sel > .ic { rotate: 90deg; }
 .set-select[open] .set-sel > .ic { rotate: -90deg; }
@@ -137,16 +138,16 @@ body.settings-open :is(#pause .pause-card, #splash .splash-inner) { visibility: 
   z-index: 1;
   display: grid;
   align-content: start;
-  gap: var(--sp-1);
+  grid-template-columns: minmax(0, 1fr);
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: var(--sp-1);
+  padding-inline: var(--sp-1);
   border-radius: var(--r-md);
   background: var(--well);
   box-shadow: var(--hl), var(--sh-2);
 }
 .set-select:not([open]) .set-options { display: none; }
-.set-option { grid-template-columns: minmax(0, 1fr) auto; min-height: 56px; color: var(--text2); border-radius: var(--r-sm); cursor: pointer; }
+.set-option { grid-template-columns: minmax(0, 1fr) auto; height: var(--set-auswahl-zeile); color: var(--text2); border-radius: var(--r-sm); cursor: pointer; }
 .set-option[aria-pressed="true"] { background: var(--surface-2); color: var(--text); }
 .set-option[aria-pressed="true"] .row-line { display: block; }
 .set-option:not([aria-pressed="true"]) > .ic { visibility: hidden; }

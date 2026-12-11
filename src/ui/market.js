@@ -398,10 +398,10 @@ export class Market {
       </div>`));
     }
     this.renderAct(); this.renderMore();
-    // Zeiträume: 30 Tage, Alles – ab einem Jahr Spielzeit auch 1 Jahr
-    const rng = el.querySelector('.mkp-rng'), opts = [[MONTH, '30 Tage'], ...(s.day - START_DAY > YEAR ? [[YEAR, '1 Jahr']] : []), [ALL, 'Alles']];
+    // Ab einem Jahr Spielzeit ist auch der Jahreszeitraum verfügbar.
+    const rng = el.querySelector('.mkp-rng'), opts = [[MONTH, '30 Tage'], ...(s.day - START_DAY > YEAR ? [[YEAR, '1 Jahr']] : []), [ALL, T`Gesamt`]];
     if (!opts.some(([d]) => d === ui.range)) ui.range = MONTH;
-    rng.innerHTML = ''; for (const [d, l] of opts) { const b = h(`<button class="${ui.range === d ? 'on' : ''}" aria-pressed="${ui.range === d}">${l}</button>`); b.onclick = () => { ui.range = d; this.hov = null; this.render(); rng.querySelector('.on')?.focus({ preventScroll: true }); }; rng.append(b); }
+    rng.innerHTML = ''; for (const [d, l] of opts) { const b = h(`<button class="${ui.range === d ? 'on' : ''}" data-range="${d === ALL ? 'all' : d}" aria-pressed="${ui.range === d}">${l}</button>`); b.onclick = () => { ui.range = d; this.hov = null; this.render(); rng.querySelector('.on')?.focus({ preventScroll: true }); }; rng.append(b); }
     this.chart();
   }
   // Handelsknöpfe und Betragsauswahl teilen sich die feste Aktionszeile.
@@ -484,12 +484,14 @@ export class Market {
     if (g.has('autosell')) {
       const v = Math.round((s.autoSell[c.id] || 0) * 100);
       const row = opt(`<span>Vom Geschürften gleich verkaufen: <b class="v">${v} %</b></span><input type="range" min="0" max="100" step="5" value="${v}"/>${this.coins().length > 1 ? '<button>Für alle Coins</button>' : ''}`, `So viel von jedem frisch geschürften Coin wird sofort zu Geld (${this.feePct()} Gebühr). Der Rest bleibt liegen.`);
+      row.classList.add('mkp-autosell');
       const rg = row.querySelector('input');
       rg.oninput = (e) => { s.autoSell[c.id] = e.target.value / 100; row.querySelector('.v').textContent = `${e.target.value} %`; ui.rate = 0; };
       rg.onchange = () => { if ((v > 0) !== (s.autoSell[c.id] > 0)) this.renderMore(); }; // Schalter „nur über dem 7-Tage-Schnitt“ erst, wenn auch verkauft wird
       const all = row.querySelector('button'); if (all) { all.title = 'Diesen Anteil für alle Coins übernehmen'; all.onclick = () => { for (const k of COINS) s.autoSell[k.id] = s.autoSell[c.id]; ui.toast('Für alle Coins übernommen', 'good', 1500); }; }
       if (this.limitOk() && !s.payoutCold && v > 0) { // mit „Neue Coins gleich in die Cold-Wallet“ wirkt der Schalter nicht (Game.limitMode) – dann gar nicht zeigen
         const lc = opt(`<label><input type="checkbox" ${s.autoLimit ? 'checked' : ''}/>Nur über dem 7-Tage-Schnitt verkaufen</label>`, 'Der Auto-Verkauf wartet, bis der Kurs über dem Schnitt der letzten 7 Tage liegt.');
+        lc.classList.add('mkp-autosell');
         lc.querySelector('input').onchange = (e) => { s.autoLimit = e.target.checked; ui.toast(s.autoLimit ? 'Auto-Verkauf wartet jetzt auf gute Kurse.' : 'Auto-Verkauf verkauft wieder sofort.', 'info', 2500); };
       }
     }
@@ -580,7 +582,7 @@ export class Market {
   }
 
   // ---------- Chart: echte Tageskurse bis heute ----------
-  // Pro Pixelspalte alle Tage: Eröffnung, Tief, Hoch, Schluss – so gehen echte Spitzen nicht verloren (Dez. 2017: 19.190 $), auch bei „Alles“
+  // Pro Pixelspalte alle Tage: Eröffnung, Tief, Hoch, Schluss – so gehen echte Spitzen auch bei „Gesamt“ nicht verloren.
   chart() {
     const cv = this.pg?.querySelector('canvas'); if (!cv || !cv.isConnected) return;
     const W = cv.clientWidth, H = cv.clientHeight; if (!W || !H) return;

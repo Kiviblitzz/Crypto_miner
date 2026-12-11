@@ -71,9 +71,13 @@ test('Schürft steht als flache Abschnittsmarke dicht unter den Messwerten', () 
   assert.match(read('inspektor.css'), /\.insp-coin\s*\{[^}]*margin-top:\s*var\(--sp-2\)[^}]*padding-top:\s*var\(--sp-2\)/);
 });
 
-test('Der Sicherungskasten verwendet den gemeinsamen Fenstertitel im Blockfluss', () => {
+test('Sicherungskasten hat bündigen Kopf, scrollenden Inhalt und drei Hebelstellungen', () => {
   assert.match(read('betrieb.js'), /class="breakerbox"><h2 class="modal-head">/);
-  assert.match(read('betrieb.css'), /#modal \.breakerbox\s*\{\s*display:\s*block/);
+  const css = read('betrieb.css');
+  assert.match(css, /#modal \.modal-card\.breaker-card\s*\{[^}]*padding: 0/);
+  assert.match(css, /\.breaker-content\s*\{[^}]*overflow: auto/);
+  assert.match(css, /\.breaker-switch\s*\{[^}]*width: 40px;[^}]*height: 56px/);
+  for (const state of ['end', 'center', 'start']) assert.match(css, new RegExp('breaker-switch > i\\s*\\{[^}]*align-self: ' + state));
 });
 
 test('Bude und Logbuch teilen sich die Höhe des Fensterrahmens', () => {

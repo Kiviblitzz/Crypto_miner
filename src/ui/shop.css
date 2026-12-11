@@ -125,6 +125,10 @@ body.show-build #build:not(.mkb-shop > #build) {
   gap: var(--sp-4);
 }
 #build .shop-grid > :not(.item) { grid-column: 1 / -1; }
+#build .shop-grid.shop-grid-parts {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, max(var(--shop-card-min), calc((50% - var(--sp-4) / 2)))), 1fr));
+  grid-auto-rows: 1fr;
+}
 
 #build .shop-grid .item {
   display: flex;
@@ -192,6 +196,7 @@ body.show-build #build:not(.mkb-shop > #build) {
 #build .item .s .number { font-size: var(--fs-sm); }
 .shop-stat, .shop-hint { display: flex; align-items: baseline; gap: var(--sp-2); overflow-wrap: anywhere; }
 .shop-stat > .ic, .shop-hint > .ic { align-self: flex-start; }
+.shop-fact { display: inline-block; white-space: nowrap; }
 #build .shop-grid .item .rc-warn, #build .unpack .rc-warn {
   color: var(--status-warn);
   font-size: var(--fs-sm);

@@ -116,7 +116,15 @@ export const SHOP_METHODS = {
         if (rack) hints += `<div class="shop-hint">${icon('info', 16)}<span>${rack}</span></div>`;
         if (hy.tag) hints += warning(hy.tag.trim().replace(/^·\s*/, ''));
       }
-      if (it.kind === 'cooling') s = stat('kuehlung', esc(stromCool(g, it, fac)) || T`Kühlt ${fmtWatt(it.cool)} · verbraucht ${fmtWatt(it.watt)}`);
+      if (it.kind === 'cooling') {
+        const text = stromCool(g, it, fac) || T`Kühlt ${fmtWatt(it.cool)} · verbraucht ${fmtWatt(it.watt)}`;
+        const facts = text.split(' · ').map((part, i) => {
+          const value = esc(part).replace(/(\d) ([kM]?W)\b/g, '$1\u00a0$2');
+          const prefix = i ? '·\u00a0' : '';
+          return !it.hydroSlots && i < 2 ? `<span class="shop-fact">${prefix}${value}</span>` : prefix + value;
+        });
+        s = stat('kuehlung', facts.join(' '));
+      }
       if (it.kind === 'holder') s += stat('platz', `${g.slotUnits(it, fac) > 1 ? g.slotUnits(it, fac) + ' Plätze' : '1 Stellplatz'} für ${it.slots} Geräte`);
       const left = g.stockLeft(it), sold = left === 0;
       if (left !== Infinity) hints += `<div class="stock ${sold ? 'neg' : ''}">${sold ? 'Kontingent: ' + esc(g.stockText(it)) : `Kontingent: noch ${left} Stück diesen Monat`}</div>`;
@@ -569,6 +577,8 @@ export const SHOP_METHODS = {
     if (active === 'gpu') parts = [...parts].sort((a, b) => val(b).net / g.itemPrice(b) - val(a).net / g.itemPrice(a));
     if (active === 'psu') parts = [...parts].sort((a, b) => a.cap - b.cap);
     const bestId = active === 'gpu' && parts.length > 1 && val(parts[0]).net > 0 ? parts[0].id : null;
+    const cards = parts.length === 4 ? h('<div class="shop-grid shop-grid-parts"></div>') : list;
+    if (cards !== list) list.append(cards);
     for (const it of parts) {
       const price = g.itemPrice(it), n = g.bagN(it.id), isNew = g.s.day - it.releaseDay < 120;
       let spec = '', hint = '';
@@ -582,7 +592,7 @@ export const SHOP_METHODS = {
           hint = `<div class="shop-hint rc-warn">${icon('warnung', 16)}<span>${T`Netzteil zu schwach (ab ${need} W)`}${more ? '' : ` <span class="pv-psu">${T`Ein stärkeres gibt’s beim Einbau dazu`}</span>`}</span></div>`;
         }
       }
-      if (active === 'cpu') spec = stat('strom', `${it.watt} W${it.hash.sha256 ? ` · schürft mit (${fmtHash(it.hash.sha256, 'sha256')})` : ''}`);
+      if (active === 'cpu') spec = stat('strom', `${it.watt}\u00a0W${it.hash.sha256 ? ` · ${fmtHash(it.hash.sha256, 'sha256').replace(' ', '\u00a0')}` : ''}`);
       if (active === 'mobo') spec = stat('platz', T`${it.slots} Grafikkarten-Plätze · ${it.watt} W`);
       if (active === 'psu') {
         const details = [it.name.includes(`${it.cap} W`) ? '' : `${it.cap} W`, it.cap >= 1600 ? T`Große Rahmen brauchen zwei` : ''].filter(Boolean).join(' · ');
@@ -595,7 +605,7 @@ export const SHOP_METHODS = {
       const b1 = card.querySelector('.place');
       const buy = (k) => (e) => { e.stopPropagation(); if (g.parcelMode()) { const got = g.orderPart(it.id, k); if (!got) { this.toast('Nicht genug Geld.', 'bad'); return; } this.ordered(`${got}× ${it.name}`); return; } const got = g.buyPart(it.id, k); if (!got) { this.toast('Nicht genug Geld.', 'bad'); return; } this.audio?.buy?.(); this.toast(`${got}× ${esc(it.name)} im Lager`, 'good', 3000); };
       b1.onclick = buy(1); card.onclick = buy(1);
-      list.append(card);
+      cards.append(card);
     }
   },
 };

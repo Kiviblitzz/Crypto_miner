@@ -64,11 +64,14 @@ test('Einstiegspunkte und Laufzeit-API der Menüs bleiben erreichbar', async (t)
   try {
     const { initSettings, auswahlHoehe } = await import('../src/ui/settings.js');
     assert.equal(initSettings.length, 1);
-    await t.test('Auswahlliste nutzt unten Platz oder weicht nach oben aus', () => {
-      assert.deepEqual(auswahlHoehe({ top: 300, bottom: 340 }, 16, 500, 8, 100), { oben: false, hoehe: 152 });
-      assert.deepEqual(auswahlHoehe({ top: 310, bottom: 350 }, 16, 400, 8, 200), { oben: true, hoehe: 286 });
-      assert.deepEqual(auswahlHoehe({ top: 170, bottom: 210 }, 16, 400, 8, 840), { oben: false, hoehe: 182 });
-      assert.deepEqual(auswahlHoehe({ top: 240, bottom: 280 }, 16, 400, 8, 840), { oben: true, hoehe: 216 });
+    await t.test('Auswahlliste bleibt zwischen Kopf und Fuß und fasst höchstens sechs Zeilen', () => {
+      // 1366 × 768: Karte y=92–752, Kopf 56 px, Fuß 64 px, Anzeige 100 %.
+      assert.deepEqual(auswahlHoehe({ top: 477, bottom: 521 }, 148, 688, 8, 44, 14), { oben: true, hoehe: 264 });
+      // 200 %: Karte y=184–736, nach dem Scrollen steht der Knopf am unteren Rand.
+      assert.deepEqual(auswahlHoehe({ top: 520, bottom: 608 }, 296, 608, 16, 88, 14), { oben: true, hoehe: 208 });
+      assert.deepEqual(auswahlHoehe({ top: 300, bottom: 344 }, 148, 688, 8, 44, 2), { oben: false, hoehe: 88 });
+      assert.deepEqual(auswahlHoehe({ top: 296, bottom: 384 }, 296, 608, 16, 88, 14), { oben: false, hoehe: 208 });
+      assert.deepEqual(auswahlHoehe({ top: 0, bottom: 44 }, 0, 44, 8, 44, 14), { oben: false, hoehe: 0 });
     });
     for (const [file, name, methods] of [
       ['saves', 'SavesUI', { list: 1, reloadInto: 1, closeTop: 0, initTitle: 0, initPause: 0 }],
@@ -90,6 +93,9 @@ test('Auswahlliste scrollt außerhalb des Inhaltsflusses, Speicherhinweis bleibt
   settings.walkRules('.set-options', (rule) => rule.walkDecls((decl) => { props[decl.prop] = decl.value; }));
   assert.equal(props.position, 'absolute');
   assert.equal(props['overflow-y'], 'auto');
+  assert.match(read('src/ui/settings.css'), /--set-auswahl-zeile: 44px/);
+  assert.match(read('src/ui/settings.css'), /:is\(\.set-sel, \.set-option\) \{ min-height: var\(--set-auswahl-zeile\);/);
+  assert.match(read('src/ui/settings.js'), /list\.scrollTop = \(wahl\.top - fenster\.top\) \/ zoom/);
   const saves = read('src/ui/saves.js');
   assert.match(saves, /class="sv-body"><\/div><div class="sv-foot" hidden/);
   const savesCss = read('src/ui/saves.css');

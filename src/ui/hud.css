@@ -1,6 +1,7 @@
 /* Geld, Dock und Datum teilen sich die obere Zone. */
 :root { --hud-site-height: 64px; }
 #hud {
+  --hud-money-width: min(252px, max(184px, calc(var(--ui-breite) * .25)));
   --hud-toast-width: min(360px, calc(var(--ui-breite) * .44));
   --hud-line-top: max(calc(var(--top-h) + var(--sp-5)), calc(var(--notice-top) / var(--ui-skala) + var(--sp-1)));
 }
@@ -34,7 +35,7 @@ body #top {
   grid-area: geld;
   justify-content: stretch;
   gap: var(--sp-1);
-  width: min(252px, max(184px, calc(var(--ui-breite) * .25)));
+  width: var(--hud-money-width);
   margin: 0;
 }
 #top .stat, #top #st-cash {
@@ -167,6 +168,50 @@ body:not([data-mode="ui"]) #top #speed,
 body.at-monitor #top :is(#speed, #st-btc, #pausetag, .tod, .hw-ic) { display: none; }
 body.at-monitor #top #date { grid-column: 1 / -1; }
 body.at-monitor #top #rbox { gap: 0; }
+/* Vier Spalten im freien Streifen über der Sitzansicht (monitorPose). */
+body.at-monitor {
+  --pc-lane: calc(var(--ui-breite) / 4);
+  --pc-band-h: var(--sp-6);
+}
+body.at-monitor #hud #top { top: var(--sp-1); }
+body.at-monitor #hud #top .stats {
+  grid-template-columns: auto minmax(0, 1fr);
+  width: calc(var(--pc-lane) - 2 * var(--edge-gap));
+  max-height: var(--pc-band-h);
+  padding-block: 0;
+  align-content: center;
+  overflow: hidden;
+}
+body.at-monitor #top #st-cash { grid-area: 1 / 1; }
+body.at-monitor #st-cash .cv { font-size: var(--fs-md); }
+body.at-monitor #hud #top :is(#st-profit, #st-wallet) { block-size: var(--sp-4); }
+body.at-monitor #top #st-profit { grid-area: 1 / 2; }
+body.at-monitor #top #st-wallet { grid-area: 2 / 1 / auto / -1; }
+body.at-monitor #hud #notices {
+  top: var(--sp-1);
+  left: calc(var(--pc-lane) + var(--sp-2));
+  width: calc(var(--pc-lane) - 2 * var(--sp-2));
+  transform: none;
+}
+body.at-monitor #alarm, body.at-monitor #alarm .alarm-info { max-width: 100%; }
+body.at-monitor #alarm .alarm-info { min-height: var(--sp-6); padding-block: 0; }
+body.at-monitor #hud #toasts {
+  --top-h: calc(var(--sp-1) + var(--pc-band-h));
+  margin-left: calc(var(--pc-lane) / 2);
+  width: calc(var(--pc-lane) - 2 * var(--sp-2));
+}
+body.at-monitor[data-mode] #hud #toasts .toast { block-size: var(--sp-6); }
+body.at-monitor #hud #top #rbox { max-width: calc(var(--pc-lane) - 2 * var(--edge-gap)); padding-block: 0; }
+body.at-monitor #top #date { font-size: var(--fs-sm); }
+body.at-monitor #date .date-day { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+body.at-monitor #xpbox {
+  inset: calc(var(--sp-4) + var(--sp-1)) var(--edge-gap) auto auto;
+  align-items: flex-end;
+  width: calc(var(--pc-lane) - 2 * var(--edge-gap));
+  transform: none;
+}
+body.at-monitor #xpbox .xp { padding: 0 var(--sp-2); height: var(--sp-4); max-width: 100%; font-size: var(--fs-sm); }
+body.at-monitor #xpbox .xp:not(:last-child) { display: none; }
 body.tut-nobtc #top #st-btc { display: none; }
 
 .dock-slot {
@@ -455,6 +500,7 @@ body #hud #prompt {
   text-shadow: none;
 }
 #hud #prompt :is(span, .st, .ln) { color: var(--text2); font-size: var(--fs-sm); }
+#hud #prompt kbd { margin-inline-end: var(--sp-2); }
 #prompt .st svg { margin-right: var(--sp-1); }
 #crosshair { background-color: var(--text); box-shadow: 0 0 0 1px var(--well); }
 body.aiming #crosshair { background-color: var(--accent); box-shadow: 0 0 0 2px var(--well); }
@@ -497,6 +543,7 @@ body[data-modal="intro"] #top { visibility: hidden; }
   animation: none;
 }
 #msgmark .om-in { zoom: var(--ui-skala); }
+:root[data-ui-skaliert] #msgmark .om-in svg { zoom: 1; }
 #msgmark .om-in svg {
   position: static;
   width: 16px;
@@ -506,7 +553,6 @@ body[data-modal="intro"] #top { visibility: hidden; }
   color: var(--paper-ink);
   box-shadow: none;
   animation: none;
-  zoom: 1;
 }
 #objmark .om-in::before {
   content: "";
@@ -580,14 +626,14 @@ body[data-mode] #hud #toasts .toast {
 @keyframes toast-in { from { opacity: 0; translate: var(--sp-3) 0; } }
 
 body:has(#modal:not(.hidden)) #hud #toasts { z-index: 35; }
-body:is(:not(.hud-toast-side), .mk-win, .at-monitor):has(#modal:not(.hidden)) #hud #toasts {
+body:is(:not(.hud-toast-side), .mk-win, .at-monitor):not([data-modal="skills"]):has(#modal:not(.hidden)) #hud #toasts {
   top: auto;
   bottom: var(--edge-gap);
 }
 body:has(#toasts .toast) { --hud-toast-space: 40px; }
 body:has(#toasts .toast:nth-child(2)) { --hud-toast-space: calc(80px + var(--sp-2)); }
 body:has(#toasts .toast:nth-child(3)) { --hud-toast-space: calc(120px + 2 * var(--sp-2)); }
-body:is(:not(.hud-toast-side), .mk-win, .at-monitor):has(#toasts .toast) #modal:not(.hidden) {
+body:is(:not(.hud-toast-side), .mk-win, .at-monitor):not([data-modal="skills"]):has(#toasts .toast) #modal:not(.hidden) {
   padding-bottom: calc(var(--edge-gap) + var(--sp-2) + var(--hud-toast-space));
 }
 body #modal:not(.hidden) .modal-card {
@@ -603,8 +649,16 @@ body.mk-win:not(.at-monitor):has(#toasts .toast) #mkwin .mkw-card {
   bottom: calc(var(--edge-gap) + var(--sp-2) + var(--hud-toast-space));
 }
 body:has(#inspector:not(.hidden)):not(:has(#modal:not(.hidden))) #hud #toasts {
+  top: calc(var(--hud-line-top) + var(--notice-height) + var(--sp-2));
   right: min(calc(340px + 2 * var(--edge-gap)), 50%);
 }
+/* Über dem Baum ist der Platz der Geldtafel frei. */
+body[data-modal="skills"] #hud #toasts {
+  inset: var(--edge-gap) auto auto var(--edge-gap);
+  width: var(--hud-money-width);
+  align-items: flex-start;
+}
+body[data-modal="skills"] #hud #toasts .toast:has(~ .toast:not(.location-toast)) { display: none; }
 body:is([data-modal="skills"], [data-modal="market"], .mk-win, .at-monitor, .show-build, .settings-open) #hud #toasts .toast.location-toast { display: none; }
 
 /* Karten und Beträge mit einmaliger Bewegung. */
@@ -669,7 +723,9 @@ body:has(#notice-cards :is(#milestone, #lvup)) #xpbox { display: none; }
 #st-cash.flash { --cash-flash: var(--money-plus); }
 #st-cash.flash.loss { --cash-flash: var(--money-minus); }
 #top #st-cash.flash .cv { animation: cashflash 600ms var(--ease); }
-#st-wallet.rise .wrate { animation: cashflash 600ms var(--ease); --cash-flash: var(--money-plus); }
+@media (prefers-reduced-motion: no-preference) {
+  body:not(.lowfx) #st-wallet.rise .wv { animation: cashflash 600ms var(--ease); --cash-flash: var(--money-plus); }
+}
 .cashfly, .jumpfly {
   min-width: 0;
   overflow: hidden;
@@ -773,6 +829,7 @@ body #hudtip .ht-h { color: var(--text); font: 600 var(--fs-lg)/1.1 var(--font-n
 body[data-mode="ui"] #tut { bottom: var(--edge-gap); }
 body:is([data-mode="title"], [data-mode="map"]) #tut { display: none; }
 #clickhint { top: calc(50% - var(--sp-6)); transform: translate(-50%, -100%); background: var(--glass); }
+body:has(#lvup) #clickhint { display: none; }
 
 .alarm {
   position: fixed;
@@ -809,7 +866,7 @@ body:is([data-mode="title"], [data-mode="map"]) #tut { display: none; }
 .chip.bad { background: var(--bad-soft); color: var(--bad-text); }
 
 @media (max-width: 720px) {
-  #top .stats { min-width: 0; width: min(184px, calc(var(--ui-breite) * .36)); }
+  #hud { --hud-money-width: min(184px, calc(var(--ui-breite) * .36)); }
   #top #rbox { max-width: calc(var(--ui-breite) * .42); }
   #top #date { font-size: var(--fs-sm); }
   #top #speed { flex-wrap: wrap; }
