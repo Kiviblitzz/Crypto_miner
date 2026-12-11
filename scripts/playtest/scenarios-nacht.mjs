@@ -87,23 +87,40 @@ export const SCENARIOS_NACHT = [
       });
       t.note('Volles GPU-Sortiment freigeschaltet, vier laufende A6 als Vorlast in den Keller gestellt; Standortwechsel per window.__hw.');
       const config = page.locator('#modal .cfgr');
-      const select = label => config.locator('label.cf-r').filter({ has: page.locator(`span:text-is("${label}")`) }).locator('select');
-      const options = field => field.locator('option:not(:disabled)').evaluateAll(els => els.map(el => el.value));
+      const field = key => config.locator(`[data-cf-part="${key}"]`);
+      const pick = async (key, id) => {
+        const row = field(key);
+        await row.locator('.cf-choice').click();
+        await row.locator(`.cf-option[data-value="${id}"]`).click();
+      };
       const openConfig = async () => {
         await t.press('KeyB');
         await button(page.locator('#build .cats'), /Rigs$/).click();
         await button(page.locator('#build .rigc[data-id="tower"]'), 'Selbst bauen').click();
-        await select('Mainboard').selectOption('p67');
-        await select('Prozessor').selectOption('s72600');
-        const gpu = select('Grafikkarte'), cards = await options(gpu);
+        await pick('mobo', 'p67');
+        await pick('cpu', 's72600');
+
+        const gpu = field('gpu');
+        await gpu.locator('.cf-choice').click();
+        const cards = await gpu.locator('.cf-option').evaluateAll(els => els.map(el => el.dataset.value));
         expect(cards.length > 0, 'Grafikkarten im Konfigurator auswählbar', cards);
         cards.sort((a, b) => PART[b].watt - PART[a].watt);
-        await gpu.selectOption(cards[0]);
-        const count = select('Anzahl'), counts = await options(count);
-        expect(counts.length > 0, 'Grafikkartenanzahl im Konfigurator auswählbar', counts);
-        await count.selectOption(String(Math.max(...counts.map(Number))));
+        await gpu.locator(`.cf-option[data-value="${cards[0]}"]`).click();
+
+        const count = config.locator('.cf-count');
+        const current = Number(await count.locator('output').innerText());
+        const max = Number(await count.getAttribute('data-max'));
+        expect(Number.isInteger(current) && current >= 1 && Number.isInteger(max) && max >= current,
+          'Grafikkartenanzahl im Konfigurator auswählbar', { current, max });
+        for (let n = current; n < max; n++) await count.locator('.cf-more').click();
+        expect(Number(await count.locator('output').innerText()) === max, 'Maximale Grafikkartenanzahl gewählt', max);
+
+        const heat = config.locator('#cf-heat');
+        await config.locator('[aria-describedby="cf-heat"]').hover();
+        await heat.waitFor({ state: 'visible' });
+        const forecast = await heat.innerText();
+        expect(/Abwärme:\s+[\d.,]+\s*(?:kW|W)\s*· Raum danach ≈ \d+ °C/.test(forecast), 'Tooltip zeigt Abwärme und Raumtemperatur', forecast);
         const txt = await config.innerText();
-        expect(/Abwärme\s+[\d.,]+\s*(?:kW|W)\s*· Raum danach ≈ \d+ °C/.test(txt), 'Konfigurator zeigt Abwärme und Raumtemperatur', txt);
         expect(txt.includes('Geld wieder drin') && !/Amortisation/i.test(txt), 'Konfigurator nennt „Geld wieder drin“', txt);
       };
       await openConfig();
@@ -230,13 +247,16 @@ export const SCENARIOS_NACHT = [
       const hint = shop.locator('.ek-usedbar');
       const hintText = 'Handeln geht einmal. Bei Mängeln klappt’s immer.';
       const details = await cards.evaluateAll(els => els.map(el => ({
-        oid: +el.dataset.oid, text: el.querySelector('.s').innerText,
+        oid: +el.dataset.oid,
+        facts: [...el.querySelectorAll('.ek-facts > span')].map(e => e.innerText.trim()),
+        seller: el.querySelector('.ek-seller').innerText.trim(),
       })));
       expect(details.length > 0 && details.length === offers.length, 'Alle Gebrauchtangebote haben eine Karte', details);
-      for (const { oid, text } of details) {
+      for (const { oid, facts, seller } of details) {
         const x = offers.find(item => item.oid === oid);
-        expect(x && text.includes(`Zustand ${x.hp} %`) && /Staub: (wenig|mittel|viel) ·/.test(text) &&
-          text.includes(` · von ${x.seller}`), `Angebot ${oid} zeigt Zustand, Staub und Verkäufer`, text);
+        const dust = x && (x.dust < 0.2 ? 'wenig' : x.dust < 0.4 ? 'mittel' : 'viel');
+        expect(x && facts.includes(`Zustand ${x.hp} %`) && facts.includes(`Staub: ${dust}`) &&
+          seller === `von ${x.seller}`, `Angebot ${oid} zeigt Zustand, Staub und Verkäufer`, { facts, seller });
       }
       const before = { buttons: await button(shop, 'Handeln').count(), hint: await hint.innerText() };
       expect(before.buttons === 0 && !before.hint.includes('Handeln geht einmal'), 'Ohne Feilschen fehlen Handelsknöpfe und Hinweis', before);
@@ -251,7 +271,7 @@ export const SCENARIOS_NACHT = [
       const device = offers.find(x => x.cond === 'B' && x.dust >= 0.4);
       expect(device, 'Testwoche enthält ein B-Gerät mit viel Staub', offers);
       const card = cards.and(page.locator(`[data-oid="${device.oid}"]`));
-      const detail = await card.locator('.s').innerText();
+      const detail = await card.locator('.ek-facts').innerText();
       expect(detail.includes('Staub: viel'), 'Das ausgewählte B-Gerät zeigt „Staub: viel“', detail);
       const priceBefore = await card.locator('.p').innerText();
       const haggle = button(card, 'Handeln');
@@ -286,7 +306,7 @@ export const SCENARIOS_NACHT = [
       const { page } = t;
       await quickStart(t, '2013-12-04', 1000, ['market', 'buycoins', 'coins']);
       await t.press('KeyM');
-      const market = page.locator('#mkwin .mkp-win');
+      const market = page.locator('#mkwin .mkb-mk .mkp');
       const actions = market.locator('.mkp-act'), limit = button(actions, 'Limit-Kauf');
       const before = { buy: await button(actions, 'Kaufen').isVisible(), limit: await limit.count() };
       expect(before.buy && before.limit === 0, 'Bei Kaufberechtigung ohne Fähigkeit fehlt „Limit-Kauf“', before);
@@ -375,7 +395,7 @@ export const SCENARIOS_NACHT = [
       await offer();
       await t.press('KeyG');
       const accept = button(dialog, /^Machen\b/);
-      const hint = await accept.locator('small').textContent();
+      const hint = (await accept.locator('small').innerText()).replace(/\s+/g, ' ');
       expect(hint === 'Belohnung: 1 Punkt · Opa +1 · Geplatzt: 2 Monate Funkstille', 'Unter „Machen“ stehen Belohnung und Funkstille', hint);
       await t.shot('machen-mit-hinweis');
       await accept.click();

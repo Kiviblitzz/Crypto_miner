@@ -189,10 +189,13 @@ export const SCENARIOS_DATEN = [
       t.check(r.jun.ch === 1 && r.jun.rig2 === 'date' && r.jun.papa1 === 'date', `1. Juni 2011: weiter zu Kapitel 2 (${JSON.stringify(r.jun)})`);
       t.check(!r.krause, 'Kein „zwei Rechner“-Text von Herrn Krause, wenn rig2 per Datum fiel');
       t.check(r.open === 'papakeller', `Papa meldet sich (${r.open})`);
-      await t.advance(400); await t.shot('papa-regelt-das');
+      await t.page.locator('#evwait').filter({ hasText: 'Papa wartet' }).waitFor({ state: 'visible' });
+      await t.press('KeyG');
+      const answer = t.page.locator('#modal .ch-thread[data-ev="papakeller"] .ev-c').filter({ hasText: 'Danke, Papa' });
+      await answer.waitFor({ state: 'visible' });
+      await t.shot('papa-regelt-das');
       const left0 = await t.hw(() => window.__hw.game.s.papaLoan?.left || 0);
-      const btn = t.page.locator('button', { hasText: 'Danke, Papa' }).first();
-      if (await btn.isVisible().catch(() => false)) { await btn.click(); await t.advance(300); } else { t.note('Knopf „Danke, Papa“ nicht sichtbar – Antwort per window.__hw'); await t.hw(() => window.__hw.game.chooseEvent(1)); }
+      await answer.click(); await t.advance(300);
       const r2 = await t.hw((left) => {
         const { game: g, ui } = window.__hw; const s = g.s; for (let i = 0; i < 3; i++) g.checkMessages();
         ui.goals(); return { dl: (s.papaLoan?.left || 0) - left, flag: !!s.flags.papaKeller, papa1: !!s.flags.papa1, respekt: s.messages.some((m) => m.id === 'm5' || m.id === 'm5w'), keller: g.canUnlock('keller'), line: document.querySelector('#goals')?.textContent.trim() || '', log: s.ev.log.slice(-2).map((e) => e.t) };
@@ -201,7 +204,7 @@ export const SCENARIOS_DATEN = [
       t.check(r2.dl === 2000 && r2.flag && !r2.papa1, `„Danke, Papa“: 2.000 $ mehr auf Papas Darlehen (+${r2.dl})`);
       t.check(!r2.respekt, 'Kein „Respekt“ von Herrn Krause, wenn Papa zahlt');
       t.check(r2.keller && /Keller/.test(r2.line), `Keller frei, Ziel-Zeile führt hin („${r2.line}“)`);
-      await t.shot('keller-frei');
+      await t.press('Escape'); await t.shot('keller-frei');
     },
   },
   {
@@ -336,7 +339,7 @@ export const SCENARIOS_DATEN = [
         t.check(!s.flags.gmbh && !s.loan && again >= 90 && again <= 125, `Ablehnen: keine Schulden, Angebot nach ${again} Tagen wieder`); }
       { const { g, s } = setup('normal', '2015-06-01', 30000); t.check(!offer(g, s), 'Mit 30.000 $: kein Angebot (selbst gründen)'); }
       { const { g, s } = setup('hard'); const a = offer(g, s, 25); s.day = toDay('2015-07-01'); t.check(!a && offer(g, s), 'Schwer: erst ab Juli 2015 (Umzug 30 Tage später)'); }
-      // im Spiel: das Angebot im Ereignis-Fenster ansehen
+      // im Spiel: das Angebot in der Wartezeile und im Gespräch ansehen
       await t.newGame('normal');
       t.note('Werkstatt Juni 2015, 3.000 $, 20 ASICs per window.__hw; andere Ereignisse als erledigt markiert.');
       const others = Object.keys(EVENT).filter((id) => id !== 'gruenderkredit');
@@ -351,7 +354,10 @@ export const SCENARIOS_DATEN = [
         return s.ev.open?.id || null;
       }, [others, toDay('2015-06-01')]);
       t.check(open === 'gruenderkredit', `Im Spiel: Angebot offen (${open})`);
-      await t.advance(400); await t.shot('gruenderkredit');
+      await t.page.locator('#evwait').filter({ hasText: 'Lindentaler Bank wartet' }).waitFor({ state: 'visible' });
+      await t.press('KeyG');
+      await t.page.locator('#modal .ch-thread[data-ev="gruenderkredit"] .ev-c').first().waitFor({ state: 'visible' });
+      await t.shot('gruenderkredit');
       // Nebenbei (UI-Wunsch): Deniz' Einbau-Nachricht stimmt auch, wenn man sie erst nach dem Einbau liest
       const im = FEATURES.install.msg(); t.check(!/Karte da\?/.test(im) && /goldenen Kontakte/.test(im), `Einbau-Nachricht als Anleitung („${im}“)`);
     },
@@ -525,8 +531,13 @@ export const SCENARIOS_DATEN = [
         g.jobsDay(s.day); return { open: s.ev.open?.id || null, quiet: g.jobQuiet(), offer: g.jobOffer()?.id || null }; });
       await t.advance(1500);
       t.check(/^auftrag_/.test(r.open || ''), `Angebot offen im Spiel (${r.open}, ruhig: ${r.quiet}, nächstes: ${r.offer})`);
+      await t.page.locator('#evwait').waitFor({ state: 'visible' });
+      await t.press('KeyG');
+      const accept = t.page.locator(`#modal .ch-thread[data-ev="${r.open}"] .ev-c[data-choice="0"]`);
+      await accept.waitFor({ state: 'visible' });
       await t.shot('angebot');
-      const r2 = await t.hw(() => { const g = window.__hw.game; g.chooseEvent(0); return g.jobs(); });
+      await accept.click();
+      const r2 = await t.hw(() => window.__hw.game.jobs());
       t.check(r2.length === 1 && r2[0].progressText, `Angenommen: ${r2[0]?.title} · ${r2[0]?.progressText} · noch ${r2[0]?.daysLeft} Tage · ${r2[0]?.reward}`);
     },
   },

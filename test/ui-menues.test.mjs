@@ -55,15 +55,21 @@ test('Die Einstiegsknöpfe für Titel und Pause behalten ihre IDs', () => {
   ]) assert.ok(source.includes(`id="${id}"`), id);
 });
 
-test('Einstiegspunkte und Laufzeit-API der Menüs bleiben erreichbar', async () => {
+test('Einstiegspunkte und Laufzeit-API der Menüs bleiben erreichbar', async (t) => {
   const hook = registerHooks({
     load(url, context, next) {
       return url.endsWith('.css') ? { format: 'module', source: '', shortCircuit: true } : next(url, context);
     },
   });
   try {
-    const { initSettings } = await import('../src/ui/settings.js');
+    const { initSettings, auswahlHoehe } = await import('../src/ui/settings.js');
     assert.equal(initSettings.length, 1);
+    await t.test('Auswahlliste nutzt unten Platz oder weicht nach oben aus', () => {
+      assert.deepEqual(auswahlHoehe({ top: 300, bottom: 340 }, 16, 500, 8, 100), { oben: false, hoehe: 152 });
+      assert.deepEqual(auswahlHoehe({ top: 310, bottom: 350 }, 16, 400, 8, 200), { oben: true, hoehe: 286 });
+      assert.deepEqual(auswahlHoehe({ top: 170, bottom: 210 }, 16, 400, 8, 840), { oben: false, hoehe: 182 });
+      assert.deepEqual(auswahlHoehe({ top: 240, bottom: 280 }, 16, 400, 8, 840), { oben: true, hoehe: 216 });
+    });
     for (const [file, name, methods] of [
       ['saves', 'SavesUI', { list: 1, reloadInto: 1, closeTop: 0, initTitle: 0, initPause: 0 }],
       ['tipps', 'Tipps', { show: 1, setOn: 1, escSoft: 0, openHelp: 0, helpOff: 0 }],
@@ -76,4 +82,32 @@ test('Einstiegspunkte und Laufzeit-API der Menüs bleiben erreichbar', async () 
   } finally {
     hook.deregister();
   }
+});
+
+test('Auswahlliste scrollt außerhalb des Inhaltsflusses, Speicherhinweis bleibt am Kartenfuß', () => {
+  const settings = postcss.parse(read('src/ui/settings.css'));
+  const props = {};
+  settings.walkRules('.set-options', (rule) => rule.walkDecls((decl) => { props[decl.prop] = decl.value; }));
+  assert.equal(props.position, 'absolute');
+  assert.equal(props['overflow-y'], 'auto');
+  const saves = read('src/ui/saves.js');
+  assert.match(saves, /class="sv-body"><\/div><div class="sv-foot" hidden/);
+  const savesCss = read('src/ui/saves.css');
+  assert.match(savesCss, /\.sv-card > \.sv-foot\s*\{[^}]*flex:\s*none/);
+  assert.match(savesCss, /\.sv-row\.sv-free\s*\{[^}]*border:\s*1px dashed var\(--dim\)/);
+});
+
+test('Die echte Esc-Kappe im Pausenknopf steht am rechten Rand', () => {
+  assert.match(read('src/ui/menue.css'), /#pause #pause-resume > :is\(kbd, \.key\)\s*\{[^}]*margin-left:\s*auto/);
+});
+
+test('Esc-Kappe und Kursquellen stehen jeweils einmal im Menü-Markup', () => {
+  const html = read('index.html');
+  const resume = html.match(/<button id="pause-resume".*?<\/button>/s)?.[0];
+  const disclaimer = html.match(/<div class="disclaimer">.*?<\/div>/s)?.[0];
+  assert.equal(resume?.match(/<kbd>Esc<\/kbd>/g)?.length, 1);
+  assert.match(html, /<div class="pause-note">Dein Spielstand wird automatisch gespeichert\.<\/div>/);
+  assert.match(disclaimer, /Alle Namen fiktiv · Spiel, keine Anlageberatung\./);
+  assert.equal(disclaimer?.match(/Kurse: Mt\.Gox \(bis 2011\), Bitstamp \(ab 2012\) · Hashrate: aus der Blockchain/g)?.length, 1);
+  assert.doesNotMatch(read('src/ui/menue.css'), /#pause-resume[^\n{]*::after|\.disclaimer[^\n{]*::after|\.pause-card[^\n{]*::before/);
 });

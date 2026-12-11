@@ -76,19 +76,36 @@ export const SCENARIOS_MENUE_C = [
       await t.newGame('normal');
       t.note('Abkürzung: PC läuft, Bude und Bankkredit freigeschaltet per window.__hw; Sicherheiten (Cold-Wallet) per window.__hw.');
       await startPc(t); await toPlay(t);
-      const bude = () => t.hw(() => { const sec = [...document.querySelectorAll('#modal .sec')].find((x) => x.querySelector('h4')?.textContent === 'Bankkredit'), bs = sec ? [...sec.querySelectorAll('button')] : []; const hs = [...document.querySelectorAll('#modal .sec h4')].map((e) => e.textContent); const pd = [...document.querySelectorAll('#modal .sec')].find((x) => x.querySelector('h4')?.textContent === 'Bilanz pro Tag'), bi = [...document.querySelectorAll('#modal .sec')].find((x) => x.querySelector('h4')?.textContent === 'Bisher'); return { kind: window.__hw.ui.modalKind, btns: bs.map((b) => `${b.textContent}${b.disabled ? ' (aus)' : ''}`), none: sec?.querySelector('.kr-none')?.textContent || '', hs, perDay: pd?.innerText.replace(/\s+/g, ' ') || '', sofar: bi?.innerText.replace(/\s+/g, ' ') || '', lim: window.__hw.game.loanLimit() }; });
+      const tab = (name) => t.page.locator('#modal .bude-tabs').getByRole('tab', { name, exact: true });
+      const section = (name) => t.page.locator('#modal .bude-pane:visible .sec').filter({
+        has: t.page.getByRole('heading', { name, exact: true }),
+      });
+      const credit = section('Bankkredit');
+      const bude = async () => ({
+        kind: await t.hw(() => window.__hw.ui.modalKind),
+        btns: await credit.locator('button').evaluateAll(bs => bs.map(b => b.textContent + (b.disabled ? ' (aus)' : ''))),
+        none: await credit.locator('.kr-none:visible').allTextContents().then(xs => xs.join(' ')),
+        lim: await t.hw(() => window.__hw.game.loanLimit()),
+      });
       await t.hw(() => { const { game: g, ui } = window.__hw, s = g.s; for (const f of ['company', 'loan', 'market', 'build']) s.feat[f] ||= s.day || 1; s.loan = 0; s.wallet.BTC.cold = 0; g.dayUpdate(true); ui.company(); });
       await t.advance(300);
-      const a = await bude(); await t.shot('ohne-rahmen');
+      await tab('Kosten').click();
+      const a = await bude();
+      const sofar = (await section('Bisher').innerText()).replace(/\s+/g, ' ');
+      await t.shot('ohne-rahmen');
       t.check(a.kind === 'company', `Bude offen (${a.kind})`);
       t.check(a.lim === 0 && !a.btns.length && !!a.none, `Ohne Rahmen: kein Knopf, eine Zeile („${a.none}“, Knöpfe ${JSON.stringify(a.btns)})`);
       t.check(!a.btns.some((x) => /\(aus\)/.test(x)), 'Kein ausgegrauter Knopf im Bankkredit');
-      t.check(a.hs.includes('Bisher') && /Mining-Ertrag/.test(a.perDay) && !/Gesamt|bisher|investiert/i.test(a.perDay) && /Geschürft/.test(a.sofar) && /investiert/.test(a.sofar), `„Bilanz pro Tag“ nur pro Tag („${a.perDay}“), Summen unter „Bisher“ („${a.sofar}“)`);
+      await tab('Überblick').click();
+      const perDay = (await section('Bilanz pro Tag').innerText()).replace(/\s+/g, ' ');
+      t.check(/Mining-Ertrag/.test(perDay) && !/Gesamt|bisher|investiert/i.test(perDay) && /Geschürft/.test(sofar) && /investiert/.test(sofar),
+        `„Bilanz pro Tag“ nur pro Tag („${perDay}“), Summen unter „Bisher“ („${sofar}“)`);
+      await tab('Kosten').click();
       await t.hw(() => { const { game: g, ui } = window.__hw; g.s.wallet.BTC.cold = 200000; g.dayUpdate(true); ui.reCompany(); });
       await t.advance(200);
       const b = await bude();
       t.check(b.lim > 0 && b.btns.length >= 1 && b.btns.every((x) => /leihen$/.test(x)) && !b.none, `Mit Rahmen ${b.lim} $: nur „… leihen“, kein Tilgen (${JSON.stringify(b.btns)})`);
-      await t.hw(() => { const sec = [...document.querySelectorAll('#modal .sec')].find((x) => x.querySelector('h4')?.textContent === 'Bankkredit'); [...sec.querySelectorAll('button')].pop().click(); });
+      await credit.getByRole('button', { name: /leihen$/ }).last().click();
       await t.advance(200);
       const c = await bude(); await t.shot('mit-kredit');
       t.check(c.btns.some((x) => /^Tilgen \([\d.]+ \$\)$/.test(x)) && !c.btns.some((x) => /\(aus\)/.test(x)), `Kredit offen: „Tilgen (… $)“ da, nichts ausgegraut (${JSON.stringify(c.btns)})`);
@@ -102,13 +119,19 @@ export const SCENARIOS_MENUE_C = [
     async run(t) {
       await t.newGame('normal');
       t.note('Abkürzung: PC läuft, Handy, Bude und Konto (erste Abrechnung) per window.__hw; sonst echte Tasten und Klicks.');
-      // ✕ steht jetzt im Fluss (sticky) – beim Brief wie vorher oben rechts, nicht auf dem Papier
-      const lx = await t.hw(async () => { const { ui } = window.__hw; ui.letterCard('deniz'); await new Promise((r) => setTimeout(r, 350)); const c = document.querySelector('#modal .modal-card'), xb = c.querySelector(':scope > .modal-x'), pa = c.querySelector('.lt-paper'), cr = c.getBoundingClientRect(), r = xb.getBoundingClientRect(), pr = pa?.getBoundingClientRect(); return { kind: ui.modalKind, top: Math.round(r.top - cr.top), right: Math.round(cr.right - r.right), paperGap: pr ? Math.round(pr.top - r.bottom) : null }; });
-      if (lx.kind === 'letter') { await t.shot('brief-x'); t.check(Math.abs(lx.top - 16) <= 3 && Math.abs(lx.right - 16) <= 3 && (lx.paperGap == null || lx.paperGap >= -2), `Brief: ✕ oben rechts wie bisher (${lx.top} px von oben, ${lx.right} px von rechts, ${lx.paperGap} px bis zum Papier)`); await t.hw(() => window.__hw.ui.closeModal()); }
+      // ✕ steht jetzt im Fluss (sticky) – beim Brief oben rechts und oberhalb des Papiers
+      const lx = await t.hw(async () => { const { ui } = window.__hw; ui.letterCard('deniz'); await new Promise((r) => setTimeout(r, 350)); const c = document.querySelector('#modal .modal-card'), xb = c.querySelector(':scope > .modal-x'), pa = c.querySelector('.lt-paper'), cr = c.getBoundingClientRect(), r = xb.getBoundingClientRect(), pr = pa?.getBoundingClientRect(); return { kind: ui.modalKind, top: Math.round(r.top - cr.top), right: Math.round(cr.right - r.right), paperGap: pr ? Math.round(pr.top - r.bottom) : null, padding: parseFloat(getComputedStyle(c).paddingTop) * cr.width / c.offsetWidth }; });
+      if (lx.kind === 'letter') { await t.shot('brief-x'); t.check(lx.top >= 0 && lx.top <= lx.padding && lx.right >= 0 && lx.right <= lx.padding && lx.paperGap !== null && lx.paperGap >= -2, `Brief: ✕ oben rechts oberhalb des Papiers (${lx.top} px von oben, ${lx.right} px von rechts, ${lx.paperGap} px bis zum Papier)`); await t.hw(() => window.__hw.ui.closeModal()); }
       else t.note(`Brief nicht offen (${lx.kind}) – ✕-Prüfung am Brief übersprungen`);
       await startPc(t); await toPlay(t);
       await t.hw(() => { const { game: g, ui } = window.__hw, s = g.s; for (const f of ['company', 'phone', 'loan', 'market', 'build']) s.feat[f] ||= s.day || 1; s.bills.hist.unshift({ m: '2010-11', day: s.day, items: [{ fac: 'kinder', rent: 320, elec: 0, kwh: 60, pausch: 1 }], other: {}, total: 320, st: 'ok' }); s.stats.bills = 1; ui.company(); });
       await t.advance(300); await t.wait(400);
+      const costs = t.page.locator('#modal .bude-tabs').getByRole('tab', { name: 'Kosten', exact: true });
+      const openBills = async () => {
+        await costs.click();
+        await t.page.locator('#bude-pane-costs').getByRole('button', { name: 'Abrechnungen im Handy', exact: true }).click();
+      };
+      await costs.click();
       // ✕ beim Scrollen (niedriges Fenster, damit die Bude wirklich scrollt)
       await t.page.setViewportSize({ width: 1366, height: 600 }); await t.wait(300);
       const x = await t.hw(async () => { const c = document.querySelector('#modal .modal-card'), xb = c.querySelector(':scope > .modal-x'), rel = () => { const cr = c.getBoundingClientRect(), r = xb.getBoundingClientRect(); return { top: Math.round(r.top - cr.top), right: Math.round(cr.right - r.right), inside: r.top >= cr.top && r.bottom <= cr.bottom }; }; const a = rel(); c.scrollTop = c.scrollHeight; await new Promise((r) => requestAnimationFrame(r)); const b = rel(); return { scroll: c.scrollTop, top0: a.top, top1: b.top, right1: b.right, inside: b.inside }; });
@@ -116,7 +139,7 @@ export const SCENARIOS_MENUE_C = [
       if (x.scroll > 0) t.check(x.inside && Math.abs(x.top1 - x.top0) <= 2, `✕ bleibt beim Scrollen oben rechts stehen (${x.scroll} px gescrollt; vorher ${x.top0} px, gescrollt ${x.top1} px vom oberen Rand, ${x.right1} px rechts)`);
       else t.note('Bude passt ohne Scrollen ins Fenster – ✕-Prüfung übersprungen');
       await t.page.setViewportSize({ width: 1366, height: 768 }); await t.wait(300);
-      await t.hw(() => { document.querySelector('#modal .modal-card').scrollTop = 0; [...document.querySelectorAll('#modal button')].find((b) => b.textContent === 'Abrechnungen im Handy')?.click(); });
+      await openBills();
       await t.advance(200);
       let s = await modalState(t);
       t.check(s.kind === 'phone' && s.tab === 'konto', `Knopf öffnet das Handy auf „Konto“ (${JSON.stringify(s)})`);
@@ -125,8 +148,8 @@ export const SCENARIOS_MENUE_C = [
       s = await modalState(t);
       t.check(s.kind === 'company' && !s.paused, `Esc im Handy: zurück in die Bude (${JSON.stringify(s)})`);
       // Reiterwechsel im Handy ist dieselbe Ebene
-      await t.hw(() => [...document.querySelectorAll('#modal button')].find((b) => b.textContent === 'Abrechnungen im Handy')?.click()); await t.advance(200);
-      await t.hw(() => document.querySelector('#modal .ph-tabs [data-t="msgs"]')?.click()); await t.advance(200);
+      await openBills(); await t.advance(200);
+      await t.page.locator('#modal .ph-tabs [data-t="msgs"]').click(); await t.advance(200);
       s = await modalState(t); const tabOk = s.kind === 'phone' && s.tab === 'msgs';
       await t.press('Escape'); await t.wait(400); await t.advance(100);
       s = await modalState(t);
@@ -210,7 +233,7 @@ export const SCENARIOS_MENUE_C = [
       // Dock oben (Fensterleiste): jede Taste sichtbar, kein Knopf bricht um oder wird gestaucht, nichts unter dem Datumskasten
       const dockAt = async (W) => {
         await t.page.setViewportSize({ width: W, height: 768 }); await t.wait(300);
-        return t.hw(() => { window.__hw.ui.dockFit(); const bs = [...document.querySelectorAll('#dock button')], d = document.getElementById('dock'), rb = document.getElementById('rbox'), r = d.getBoundingClientRect(); return { n: bs.length, keys: bs.filter((b) => getComputedStyle(b.querySelector('.key')).display !== 'none').length, noKey: bs.filter((b) => getComputedStyle(b.querySelector('.key')).display === 'none').map((b) => b.childNodes[0].textContent), hs: [...new Set(bs.map((b) => Math.round(b.getBoundingClientRect().height)))], over: d.scrollWidth > d.clientWidth + 1, clip: bs.filter((b) => b.scrollWidth > b.clientWidth + 1).map((b) => b.childNodes[0].textContent), l: Math.round(r.left), r: Math.round(r.right), date: getComputedStyle(rb).visibility === 'hidden' ? null : Math.round(rb.getBoundingClientRect().left) }; });
+        return t.hw(() => { window.__hw.ui.dockFit(); const bs = [...document.querySelectorAll('#dock button')], d = document.getElementById('dock'), rb = document.getElementById('rbox'), r = d.getBoundingClientRect(); return { n: bs.length, keys: bs.filter((b) => getComputedStyle(b.querySelector('.key')).display !== 'none').length, noKey: bs.filter((b) => getComputedStyle(b.querySelector('.key')).display === 'none').map((b) => b.dataset.name), hs: [...new Set(bs.map((b) => Math.round(b.getBoundingClientRect().height)))], over: d.scrollWidth > d.clientWidth + 1, clip: bs.filter((b) => b.scrollWidth > b.clientWidth + 1).map((b) => b.dataset.name), l: Math.round(r.left), r: Math.round(r.right), date: getComputedStyle(rb).visibility === 'hidden' ? null : Math.round(rb.getBoundingClientRect().left) }; });
       };
       const dockCheck = (where, W, n, strict, keysNeeded) => {
         const ok = n.hs.length === 1 && !n.over && !n.clip.length && n.l >= 0 && (n.date == null || n.r <= n.date) && (!keysNeeded || n.keys === n.n);

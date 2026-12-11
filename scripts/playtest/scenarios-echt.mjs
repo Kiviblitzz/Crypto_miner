@@ -169,10 +169,22 @@ export const SCENARIOS_ECHT = [
       // Gewinn/Tag (HUD, Bude) und „+x BTC/Tag“ × Kurs: dieselbe Quelle
       const e = await t.hw(() => { const { game: g, ui } = window.__hw, pc = g.facObjects('kinder').find((o) => o.type === 'tower'); pc.parts.gpus = ['rhd5870']; g.dayUpdate(true); const cr = Object.entries(g.coinRates()).reduce((x, [k, n]) => x + n * (g.price(k) || 0), 0), rev = g.dailyProfit().rev;
         // Ungelesen: Dock ↔ Handy/PC (unreadChats) – auch mit offener Entscheidung
-        g.s.messages.forEach((m) => { m.read = false; }); g.s.ev.open ||= { id: 'test', day: g.s.day, until: g.s.day + 14 }; ui.dock(); const db = [...document.querySelectorAll('#dock *')].find((b) => /Handy/.test(b.textContent) && b.children.length); const dn = +(db?.textContent.match(/\d+(?!.*\d)/)?.[0] || 0); g.s.ev.open = null;
-        const w = window.__hw.world; return { cr, rev, dock: dn, unread: w.pcUnread ? w.pcUnread() : null, dockFound: !!db }; });
+        const s = g.s;
+        if (s.feat) s.feat.phone = s.day || 1;
+        s.messages.forEach(m => { m.read = false; });
+        const old = s.ev.open;
+        s.ev.open = { id: 'kemal', key: 'kemal', day: s.day, until: s.day + 14 };
+        ui.dock();
+        const phone = document.querySelector('#dock [data-name="Handy"]');
+        const dock = Number(phone?.querySelector('.bdg')?.textContent || 0);
+        const unread = window.__hw.world.pcUnread();
+        s.ev.open = old;
+        ui.dock();
+        return { cr, rev, dock, unread, dockFound: !!phone?.checkVisibility({ visibilityProperty: true }) };
+      });
       t.check(Math.abs(e.cr - e.rev) <= 0.001 * Math.max(1, e.cr), `Gewinn-Zeile nimmt denselben Ertrag wie „BTC/Tag“ × Kurs (${e.rev.toFixed(4)} = ${e.cr.toFixed(4)} $)`);
-      if (e.dockFound && e.unread != null) t.check(e.dock === e.unread, `Ungelesen: Dock „Handy ${e.dock}“ = Handy/PC ${e.unread} (auch mit offener Entscheidung)`); else t.warn(false, `Ungelesen nicht verglichen (Dock gefunden: ${e.dockFound}, PC-Zähler: ${e.unread})`);
+      t.check(e.dockFound && e.unread > 0 && e.dock === e.unread,
+        `Ungelesen: Dock „Handy ${e.dock}“ = Handy/PC ${e.unread} (auch mit offener Entscheidung)`);
       for (const x of r) {
         if (x.miss) { t.note(`${x.id} gibt es heute nicht im Shop – übersprungen`); continue; }
         const rel = Math.abs(x.shop - x.insp) / Math.max(1e-9, x.insp);

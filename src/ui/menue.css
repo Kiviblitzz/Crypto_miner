@@ -30,10 +30,6 @@
 #splash .diff-pick .dp-back { align-self: flex-start; width: auto; min-height: 44px; }
 .dp-h { font: 600 var(--fs-xl)/1.1 var(--font-num); }
 #splash .disclaimer { max-width: 330px; margin: 0; color: var(--dim); font: 600 var(--fs-sm)/1.35 var(--font-ui); }
-#splash .disclaimer::after {
-  content: "Kurse: Mt.Gox (bis 2011), Bitstamp (ab 2012) · Hashrate: aus der Blockchain";
-  display: block;
-}
 #btn-feedback { border: 0; background: none; padding: 0; color: var(--accent-hover); text-decoration: underline; cursor: pointer; }
 #btn-feedback:hover { color: var(--text); }
 #ver { font-variant-numeric: tabular-nums; }
@@ -49,16 +45,6 @@
   border-radius: var(--r-lg);
   box-shadow: inset 0 0 0 1px var(--line-strong), var(--sh-2);
   animation: fenster-ein var(--normal) var(--ease);
-}
-/* Deckt die alte Tönung der Pausenkarte aus style.css ab. */
-#pause .pause-card::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  background: var(--glass-raised);
-  box-shadow: inset 0 0 0 1px var(--line-strong);
-  border-radius: inherit;
 }
 #pause .pause-brand { justify-content: flex-start; gap: var(--sp-2); margin: 0 0 var(--sp-2); font-size: var(--fs-3xl); }
 #pause .pause-coin { width: 40px; height: 40px; }
@@ -78,10 +64,10 @@
   background: none;
   color: inherit;
 }
-#pause-resume::after {
-  content: "Esc";
+#pause #pause-resume > :is(kbd, .key) {
   display: grid;
   place-items: center;
+  flex: none;
   min-height: 22px;
   min-width: 22px;
   padding-inline: var(--sp-1);
@@ -114,7 +100,6 @@
 #pause .ps-t[aria-pressed="true"]::after { --ps-punkt: 26px; background-color: var(--accent-edge); }
 #pause .ps-t:hover { box-shadow: inset 0 0 0 1px var(--line-strong); }
 #pause .pause-note { margin: 0; color: var(--dim); text-align: left; font: 600 var(--fs-sm)/1.35 var(--font-ui); }
-#pause .pause-note small { display: none; }
 
 :is(#splash, #pause) .btn:focus-visible { box-shadow: var(--focus); }
 body.lowfx #pause .pause-card { animation: none; }
