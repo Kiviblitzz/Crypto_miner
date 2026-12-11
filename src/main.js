@@ -20,6 +20,18 @@ import { initSettings } from './ui/settings.js';
 import { ladeSkala, aktualisiereSkala } from './ui/skala.js';
 import { installTestHooks } from './testhooks.js';
 
+// Dieselbe Münze und Wortmarke in Pause und HUD (hier statt inline in index.html: die Desktop-Version sperrt Inline-Skripte per CSP).
+{
+  const wortmarke = document.querySelector('#splash .hw-logo');
+  for (const ziel of document.querySelectorAll('.pause-brand.hw-logo, .brand.hw-logo')) {
+    const [muenze, wort] = Array.from(wortmarke.children, teil => teil.cloneNode(true));
+    muenze.setAttribute('class', 'pause-coin');
+    wort.classList.replace('logo-svg', 'pause-logo');
+    ziel.append(muenze, wort);
+    ziel.querySelectorAll('[id]').forEach(teil => teil.removeAttribute('id'));
+  }
+}
+
 const SEC_PER_DAY = [Infinity, 86400, 1440, 24, 4, 0.5, 0.12]; // 1 = Echtzeit, 2 = 1 Min/s, 3 = 1 Std/s, 4 = 6 Std/s, 5 = 2 Tage/s, 6 = 8 Tage/s
 
 // Absturzschutz zuerst (src/ui/crash.js): Fehler werden protokolliert; bis window.__hwBoot zeigt index.html die Startmeldung

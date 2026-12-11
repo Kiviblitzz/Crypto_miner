@@ -9,6 +9,17 @@ Start 11:37 Uhr, Ende 20:00 Uhr. Branch `umbau`, nichts gepusht. Der Stand vor d
 3. **Vier Fragen zum Umfang** stehen am Ende unter „Offene Fragen“. Ich habe für jede die empfohlene Antwort gebaut.
 4. **Bildzeit sauber messen (Nacht 10./11.12.):** Mit offenem Chrome schwankt die Messung um 2 bis 4 ms, das ist mehr als der gesuchte Unterschied. Sag mir Bescheid, wenn Chrome und andere Grafik-Programme zu sind, dann messe ich Halle und Rechenzentrum bei 2560×1440 auf Ultra noch einmal. Liegt das Rechenzentrum dann über 16,7 ms, nehme ich dort Licht oder Effekte zurück.
 
+## Spiel als eigenes Programm (11.12., 23:10 Uhr)
+
+Du wolltest das Spiel nicht im Browser, sondern als eigenes Programm wie bei Steam. Das gibt es jetzt:
+
+- **Starten:** Verknüpfung „HASHWERK“ auf dem Desktop. Sie zeigt auf `release/HASHWERK-win32-x64/HASHWERK.exe` (Electron, 377 MB, startet im Vollbild, F11 wechselt ins Fenster).
+- **Neu bauen nach Änderungen:** `npm run desktop:build:win`. Die Verknüpfung bleibt gültig.
+- **Spielstände:** liegen in `%APPDATA%\HASHWERK`, getrennt von denen im Browser.
+- **Geprüft:** Programm gestartet, Titelmenü mit „Neues Spiel | Einstellungen | Beenden“, keine Fehler im Protokoll, WebGL läuft auf der RX 6800. Bildzeit im Titelmenü bei 1600×900: 17,5 ms (Median). Ein Spiel habe ich darin nicht durchgespielt.
+- **Dabei behoben:** In der Programm-Version fehlte das Logo in Pause und HUD, weil ein Inline-Skript in `index.html` dort gesperrt ist. Der Code steht jetzt in `src/main.js`.
+- **Offen:** Das Startprotokoll meldet „Compositing disabled_software“, obwohl WebGL auf der Grafikkarte läuft. Vermutlich wird der Status zu früh abgefragt; nicht geklärt. Das ZIP neben dem Ordner entsteht unter Git Bash nicht (`tar` versteht `C:` nicht), der Ordner reicht.
+
 ## Nacht vom 10. auf den 11.12. (22:45 bis 03:50 Uhr)
 
 Dein Auftrag: weiter bis morgen, alles komplett überarbeiten – auch die Chats, die ganze Ansicht und alle Grafiken. Steht wörtlich in `docs/wunschprofil.md`, Paket 27. „Grafiken“ habe ich als beides gelesen: die 3D-Welt und die Bilder der Oberfläche (Symbole, Fensterrahmen, Karten).

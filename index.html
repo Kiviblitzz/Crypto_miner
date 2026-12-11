@@ -103,17 +103,6 @@
       <div class="disclaimer"><span id="ver"></span> · <button id="btn-feedback" type="button">Feedback</button><br>Alle Namen fiktiv · Spiel, keine Anlageberatung.<br><span class="kursquellen">Kurse: Mt.Gox (bis 2011), Bitstamp (ab 2012) · Hashrate: aus der Blockchain</span></div>
     </div>
   </div>
-  <script>
-    // Dieselbe Münze und Wortmarke in Pause und HUD.
-    const wortmarke = document.querySelector('#splash .hw-logo');
-    for (const ziel of document.querySelectorAll('.pause-brand.hw-logo, .brand.hw-logo')) {
-      const [muenze, wort] = Array.from(wortmarke.children, teil => teil.cloneNode(true));
-      muenze.setAttribute('class', 'pause-coin');
-      wort.classList.replace('logo-svg', 'pause-logo');
-      ziel.append(muenze, wort);
-      ziel.querySelectorAll('[id]').forEach(teil => teil.removeAttribute('id'));
-    }
-  </script>
   <script type="module" src="/src/main.js"></script>
 </body>
 </html>
