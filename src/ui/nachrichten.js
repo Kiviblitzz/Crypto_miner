@@ -1,10 +1,9 @@
 import { FACILITY } from '../data/world.js';
 import { fmtUSD, fmtNum, fmtDate } from '../sim/game.js';
-import { EVENT } from '../data/events.js';
 import { CONTACTS, FEE_TIERS, FAMILY_CONTACTS } from '../data/contacts.js';
-import { BILL_STAGE, billText, monthName, PAPA_HELP, siteIn } from '../data/bills.js';
-import { ChatView, unreadChats, chatAvatar, deadline, logEventChat } from './chat.js';
-import { keyHtml as KH, kbd } from '../keys.js';
+import { BILL_STAGE, billText, monthName } from '../data/bills.js';
+import { ChatView, unreadChats, chatAvatar, deadline, logEventChat, rememberBill, chatEvent, waitingChat } from './chat.js';
+import { keyHtml as KH, keyLabel, kbd } from '../keys.js';
 
 import { T } from '../i18n/index.js';
 import { icon } from './icons.js';
@@ -12,8 +11,12 @@ import { icon } from './icons.js';
 const $ = (s) => document.querySelector(s);
 const h = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; };
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-// Toasts kurz halten: erster Satz, höchstens ~80 Zeichen (die ganze Nachricht steht im Handy)
-const brief = (t, n = 80) => { t = String(t || '').replace(/\s+/g, ' ').trim(); const m = t.match(/^.{12,}?[.!?…](?=\s|$)/); if (m && m[0].length <= n) return m[0]; if (t.length <= n) return t; const c = t.slice(0, n); return c.slice(0, Math.max(30, c.lastIndexOf(' '))).replace(/[\s,–-]+$/, '') + ' …'; };
+function brief(text, limit = 44) {
+  const line = String(text || '').replace(/\s+/g, ' ').trim();
+  if (line.length <= limit) return line;
+  const cut = line.slice(0, Math.max(0, limit - 1));
+  return (cut.replace(/\s+\S*$/, '') || cut).trimEnd() + '…';
+}
 export const LOCK_SVG = icon('schloss', 14, 'lock-ic');
 export const PHONE_SVG = icon('handy', 15, 'ph-ic');
 export { faceSvg } from './chat.js';
@@ -23,20 +26,27 @@ export const NACHRICHTEN_METHODS = {
   showMsg(m) {
     const s = this.g.s;
     if (m.open && (s.ev?.open !== m.open || m.open.seen)) return;
-    if (!m.open && m.id && !s.messages.some(x => x.id === m.id && !x.read)) return;
+    const message = !m.open && m.id ? s.messages.find(x => x.id === m.id && !x.read) : m;
+    if (!message) return;
     if (this.anyPanelOpen() || this.w.focus || this.w.empire || this.mk?.where || this.paused || this.sleeping || this.mg || this.morningOff ||
         this.lvBusy || $('#lvup, #featcards .featcard:not(.lesson)') || (m.pc && $('#toasts .good'))) {
       if (!(this.msgQ ||= []).includes(m)) this.msgQ.push(m);
       return;
     }
-    const label = m.pc ? T`Neue Nachricht am PC` : `<b>${esc(m.from)}:</b> ${esc(brief(m.text))} ${kbd(m.open ? 'goal' : 'phone')}`;
+    const action = m.open ? 'goal' : 'phone';
+    const preview = brief(T`${message.from}: ${message.text}`, 43 - keyLabel(action).length);
+    const label = m.pc ? T`Neue Nachricht am PC` : `${esc(preview)} ${kbd(action)}`;
     if (m.pc) {
       const now = performance.now();
       if (this.pcMsgAt && now - this.pcMsgAt < 8000) return;
       this.pcMsgAt = now;
     }
     this.audio?.uhoh?.();
-    this.toast(label, 'msg', 6000, m.from);
+    const toast = this.toast(label, 'msg', 6000, m.from);
+    if (toast) {
+      toast.dataset.chatFrom = m.from;
+      if (m.open) this.eventToast = { o: m.open, el: toast };
+    }
   },
   flushMsgs(base = 3000) {
     const q = this.msgQ || [], state = this.g.s;
@@ -91,7 +101,7 @@ export const NACHRICHTEN_METHODS = {
     if (tab === 'contacts') this.phoneContacts(ph);
     if (tab === 'konto') { g.learned?.('konto'); this.phoneKonto(ph); }
     if (tab === 'msgs') {
-      this.phoneChat ||= new ChatView(g, { money: v => this.money(v), bill: () => this.billMsg(),
+      this.phoneChat ||= new ChatView(g, { money: v => this.money(v), onBank: () => this.phone('konto'),
         onRead: () => this.chatRead(), onCall: id => this.callContact(id), eventChat: (...args) => this.eventChat(...args), onCash: () => this.audio?.cash?.() });
       if (prev !== 'msgs') this.phoneChat.who = null;
       ph.append(this.phoneChat.el);
@@ -100,21 +110,8 @@ export const NACHRICHTEN_METHODS = {
     if (tab === 'msgs') this.phoneChat.render();
     this.dock();
   },
-  // Mahnung im Handy: wie viel, bis wann, was sonst passiert – mit „Jetzt zahlen“ bzw. „Coins verkaufen“
   billMsg() {
-    const g = this.g, s = g.s, o = s.bills?.open; if (!o) return null;
-    const amt = g.owed(), st = Math.min(3, o.stage), where = siteIn(o.sites || []);
-    const next = o.stage >= 3 ? `${where.charAt(0).toUpperCase() + where.slice(1)} bleibt der Strom aus, bis alles bezahlt ist.` : o.stage === 2 ? `Sonst wird ${where} der Strom abgestellt.` : `Sonst kommt die ${o.stage === 0 ? '2. Mahnung' : 'letzte Mahnung'} mit Gebühr.`;
-    const card = h(`<div class="msg decide bill st${st}"><div class="fr">${esc((o.who || [])[0] || 'Rechnung')}<span>${esc(BILL_STAGE[st])}</span></div><div class="bl-amt"><b>${fmtUSD(amt)}</b> offen${o.stage >= 3 ? ' · Strom abgestellt' : ` · zahlen bis <b>${fmtDate(o.due)}</b>`}</div><div class="bl-next">${esc(next)}</div><div class="row"></div></div>`);
-    const row = card.querySelector('.row'), done = () => { this.audio?.cash?.(); this.phone('msgs', null); };
-    if (g.billPayable(amt)) { const b = h(`<button class="btn small primary">Jetzt zahlen · ${fmtUSD(amt)}</button>`); b.onclick = () => { if (g.payBills(false)) done(); }; row.append(b); }
-    else if (g.billCoinOk()) { const base = Math.max(0, s.cash) + (g.exchangeValue?.() || 0), fk = 1 - (g.tradeFee?.() || 0), lim = (s.limits || []).reduce((v, l) => v + l.n * (g.price(l.coin) || 0) * fk, 0), useLim = lim > 0 && base < amt - 1e-6, cold = base + lim < amt - 1e-6; const b = h(`<button class="btn small primary">Coins verkaufen und zahlen${useLim && cold ? ' (Limit-Orders und Cold-Wallet)' : useLim ? ' (löst Limit-Orders auf)' : cold ? ' (auch aus der Cold-Wallet)' : ''}</button>`); b.onclick = () => { if (g.payBills(true)) done(); }; row.append(b); }
-    if (g.papaHelpOk() && !g.billPayable(amt)) { const b = h('<button class="btn small">Papa um Hilfe bitten</button>'); b.onclick = () => { if (g.papaHelp()) { this.toast(`<b>Papa:</b> ${esc(PAPA_HELP[Math.min(PAPA_HELP.length - 1, (s.papaLoan?.help || 1) - 1)])}`, 'msg', 8000); done(); } }; row.append(b); }
-    if (s.ev?.open?.id === 'mahnung' && g.has('loan') && s.chapter >= 2) { const b = h('<button class="btn small">Mit der Bank reden</button>'); b.onclick = () => { this.eventCard(); }; row.append(b); }
-    if (this.kontoOk()) { const b = h('<button class="btn small">Details</button>'); b.onclick = () => this.phone('konto'); row.append(b); }
-    const gs = g.papaHelpOk() ? null : this.gpuSale();
-    if (!g.billPayable(amt) && !g.billCoinOk()) row.before(h(`<div class="bl-next">Auf dem Konto: ${fmtUSD(s.cash)}. ${gs ? `Notfalls die Grafikkarte aus dem PC verkaufen: +${this.money(gs.v)}.` : g.papaHelpOk() ? 'Verkauf Teile oder Geräte, die du nicht brauchst – oder frag Papa.' : 'Verkauf Geräte, die du nicht brauchst, oder lass weiter schürfen.'}</div>`));
-    return card;
+    return (this.phoneChat || this.mk.chat).billMsg();
   },
   // Reiter Kontakte: ab Papas Nachricht (Umzugsdarlehen zurückzahlen), dann mit jedem Kennenlernen bzw. ersten Gespräch
   contactsOk() { const s = this.g.s; return s.papaLoan?.total > 0 || CONTACTS.some((c) => this.g.contactMet(c.id)) || FAMILY_CONTACTS.some((f) => s.talk?.last?.[f.id] != null); },
@@ -156,7 +153,7 @@ export const NACHRICHTEN_METHODS = {
     const pc = Math.round(Math.max(0, Math.min(1, 1 - L.left / L.total)) * 100), rate = Math.min(L.left, Math.max(50, Math.round(L.total / 10 / 50) * 50));
     const el = h(`<div class="ct-loan"><div>Umzugsdarlehen: noch <b>${this.money(L.left)}</b> von ${this.money(L.total)} · ohne Zinsen, ohne Frist</div><div class="bar"><div style="width:${pc}%"></div></div><div class="ct-act"></div></div>`);
     const act = el.querySelector('.ct-act');
-    const pay = (v) => { const r = g.repayPapa(v); if (r) { this.audio?.cash?.(); this.toast(g.papaLeft() > 0 ? `${this.money(r)} an Papa überwiesen – noch ${this.money(g.papaLeft())}` : `${this.money(r)} an Papa überwiesen – alles zurückgezahlt!`, 'good', 4000); } re(); };
+    const pay = (v) => { const r = g.repayPapa(v); if (r) { this.audio?.cash?.(); this.toast(esc(brief(g.papaLeft() > 0 ? T`Papa: noch ${this.money(g.papaLeft())} offen` : T`Alles an Papa zurückgezahlt!`)), 'good', 4000); } re(); };
     if (L.left > rate && g.canAfford(rate)) { const b = h(`<button class="btn small">${T`${this.money(rate)} zurückzahlen`}</button>`); b.onclick = () => pay(rate); act.append(b); }
     if (g.canAfford(L.left)) { const b = h(`<button class="btn small primary">${T`Alles zurückzahlen · ${this.money(L.left)}`}</button>`); b.onclick = () => pay(L.left); act.append(b); }
     if (!g.canAfford(rate)) act.append(h('<span class="ct-hint">Dafür reicht dein Konto gerade nicht.</span>'));
@@ -169,12 +166,12 @@ export const NACHRICHTEN_METHODS = {
     ph.classList.add('ph-contacts', 'ph-konto');
     ph.append(h(`<div class="kt-head"><div><span>Kontostand</span><b class="${s.cash < 0 ? 'neg' : ''}">${fmtUSD(s.cash)}</b></div><div><span>Nächste Abrechnung</span><b>${fmtDate(nb)}</b><small>etwa ${fmtUSD(g.billEstimate())} · bisher ${fmtUSD(g.billAccrued())}</small></div></div>`));
     if (o) {
-      const box = h(`<div class="kt-open st${o.stage}"><div class="kt-oh"><b>${esc(BILL_STAGE[Math.min(3, o.stage)])}</b><span>${fmtUSD(g.owed())} offen</span></div><div class="kt-ot">${billText(s, g)}</div><div class="ct-act"></div></div>`);
+      const box = h(`<div class="kt-open st${o.stage}"><div class="kt-oh"><b>${esc(o.stage ? BILL_STAGE[Math.min(3, o.stage)] : T`Miete und Strom sind offen`)}</b><span>${fmtUSD(g.owed())} offen</span></div><div class="kt-ot">${billText(s, g)}</div><div class="ct-act"></div></div>`);
       const act = box.querySelector('.ct-act');
       if (g.billPayable(g.owed())) { const b = h(`<button class="btn small">Jetzt zahlen · ${fmtUSD(g.owed())}</button>`); b.onclick = () => { if (g.payBills(false)) this.audio?.cash?.(); re(); }; act.append(b); }
       else if (g.billCoinOk()) { const b = h('<button class="btn small">Coins verkaufen und bezahlen</button>'); b.onclick = () => { if (g.payBills(true)) this.audio?.cash?.(); re(); }; act.append(b); }
       if (g.has('market')) { const b = h('<button class="btn small">Zur Börse</button>'); b.onclick = () => toMarket(); act.append(b); }
-      if (g.papaHelpOk()) { const b = h('<button class="btn small">Papa um Hilfe bitten</button>'); b.onclick = () => { if (g.papaHelp()) { this.audio?.cash?.(); this.toast(`<b>Papa:</b> ${esc(PAPA_HELP[Math.min(PAPA_HELP.length - 1, (s.papaLoan?.help || 1) - 1)])}`, 'msg', 8000); } re(); }; act.append(b); }
+      if (g.papaHelpOk()) { const b = h('<button class="btn small">Papa um Hilfe bitten</button>'); b.onclick = () => { if (g.papaHelp()) { this.audio?.cash?.(); this.toast(T`Papa hat die Rechnung bezahlt.`, 'msg', 8000); } re(); }; act.append(b); }
       else if (!g.billPayable(g.owed()) && !g.billCoinOk()) { const gs = this.gpuSale(); if (gs) act.before(h(`<div class="kt-ot">Papa kann nicht mehr helfen. Notfalls die Grafikkarte aus dem PC verkaufen: +${this.money(gs.v)}.</div>`)); } // Notausgang (Rig-Fenster: „Grafikkarte verkaufen“)
       ph.append(box);
     }
@@ -211,21 +208,27 @@ export const NACHRICHTEN_METHODS = {
     return h(`<details class="kt-bill kt-card" ${open ? 'open' : ''}><summary><span class="kt-m">${esc(monthName(b.m))}</span><span class="kt-st ${ST[1]}">${ST[0]}</span><b class="kt-sum">${tot}</b></summary><div class="kv">${L.map(([k, v]) => `<div class="k">${k}</div><div class="v">${v}</div>`).join('')}<div class="k"><b>Summe</b></div><div class="v"><b>${tot}</b></div></div></details>`);
   },
   tryEvent() {
-    const s = this.g.s, o = s.ev?.open, e = o && EVENT[o.id];
+    const s = this.g.s, o = s.ev?.open, e = chatEvent(s);
     this.evPill();
     if (!e || this.notifiedEvent === o) return;
     this.notifiedEvent = o;
+    if (o.id === 'mahnung' && s.messages.some(m => m.id === s.bills?.open?.chatNotice && m.read)) o.seen = true;
     if (!o.seen) this.showMsg({ open: o, from: e.from, text: this.g.evText(e, 'title') });
     this.dock(); this.w.screensDirty = true;
   },
   evWaiting() {
-    const o = this.g.s.ev?.open, e = o && EVENT[o.id];
-    return e && !(this.modalKind === 'event' && this.eventView?.who === e.from) ? { e, o } : null;
+    const w = waitingChat(this.g.s);
+    if (!w || (this.modalKind === 'event' && this.eventView?.who === w.who)) return null;
+    return w;
   },
   evKeyFree() { return !!this.evWaiting(); },
   evPill(el = $('#goals')) {
     if (!el) return;
-    const g = this.g, s = g.s, o = s.ev?.open, e = o && EVENT[o.id], old = this.pendingChat;
+    const g = this.g, s = g.s, o = s.ev?.open, e = chatEvent(s), old = this.pendingChat;
+    rememberBill(s);
+    if (this.eventToast && this.eventToast.o !== o) {
+      this.eventToast.el.remove(); this.eventToast = null;
+    }
     if (old?.o !== o || old?.state !== s) {
       this.pendingChat = e ? { state: s, o, e, intro: g.evText(e) } : null;
       if (old?.state === s && s.day > old.o.until) logEventChat(g, old.e, old.intro, null, null, old.o.day);
@@ -234,8 +237,8 @@ export const NACHRICHTEN_METHODS = {
       this.mk.chat.opt.eventChat = (...args) => this.eventChat(...args);
       this.mk.chat.opt.onCash = () => this.audio?.cash?.();
     }
-    if (this.chatDay !== s.day || this.chatEvent !== o) {
-      this.chatDay = s.day; this.chatEvent = o;
+    if (this.chatDay !== s.day || this.chatEvent !== o || this.chatBill !== s.bills?.open?.chatNotice) {
+      this.chatDay = s.day; this.chatEvent = o; this.chatBill = s.bills?.open?.chatNotice;
       if (this.modalKind === 'event') this.eventView?.render();
       if (this.modalKind === 'phone' && this.phoneTab === 'msgs') this.phoneChat?.render();
       if (this.modalKind === 'phone') this.phoneBadge();
@@ -246,13 +249,13 @@ export const NACHRICHTEN_METHODS = {
     el.classList.toggle('ch-waiting-key', !!w && (!!this.shownGoal?.action || this.goalLine === 'Gehäuse aufstellen'));
     if (!w) { this.waitPill?.remove(); el.classList.toggle('empty', !el.childElementCount); return; }
     const p = this.waitPill ||= h(`<button type="button" id="evwait" class="goal evwait" title="${T`Gespräch öffnen`}"></button>`);
-    const left = o.until - s.day;
-    const subject = g.evText(e, 'title');
-    const html = `${chatAvatar(e.from, 24)}<span class="ch-wait-who">${esc(T`${e.from} wartet`)}${s.chapter <= 1 ? `<small>${esc(subject)}</small>` : ''}</span>${deadline(left)}${kbd('goal')}`;
-    p.title = T`${e.from}: ${subject}`;
+    const left = w.until - s.day;
+    const subject = g.evText(w.e, 'title');
+    const html = `${chatAvatar(w.who, 24)}<span class="ch-wait-who">${esc(T`${w.who} wartet`)}${s.chapter <= 1 ? `<small>${esc(subject)}</small>` : ''}</span>${deadline(left)}${kbd('goal')}`;
+    p.title = T`${w.who}: ${subject}`;
     if (p._html !== html) { p.innerHTML = html; p._html = html; }
-    if (p._event !== o || p._urgent !== (left < 3)) {
-      p._event = o; p._urgent = left < 3;
+    if (p._event !== w.o || p._urgent !== (left < 3)) {
+      p._event = w.o; p._urgent = left < 3;
       this.waitPulse?.cancel();
       if (!matchMedia('(prefers-reduced-motion: reduce)').matches && !document.body.classList.contains('lowfx')) {
         this.waitPulse = p.animate([{ opacity: 1 }, { opacity: .55 }, { opacity: 1 }], { duration: 600, iterations: 3 });
@@ -263,18 +266,19 @@ export const NACHRICHTEN_METHODS = {
     el.classList.remove('empty');
   },
   evReopen() {
-    if (!this.evWaiting() || this.stickyModal() || this.mg || this.sleeping || this.paused) return false;
+    const waiting = this.evWaiting();
+    if (!waiting || this.stickyModal() || this.mg || this.sleeping || this.paused) return false;
     if (this.w.empire) this.toggleMap();
-    this.eventCard(); return true;
+    this.eventCard(waiting.e); return true;
   },
-  eventCard() {
-    const g = this.g, e = EVENT[g.s.ev?.open?.id];
+  eventCard(e = chatEvent(this.g.s) || waitingChat(this.g.s)?.e) {
+    const g = this.g;
     if (!e) return;
     if (this.mk?.where) this.resume();
     this.evPill();
     const phone = g.has('phone');
     const body = h(`<div class="ph-device">${phone ? '<i class="ph-speaker"></i>' : ''}<h2>${phone ? T`Nachrichten` : T`Nachricht`}</h2><div class="ph-conversation"></div></div>`);
-    const view = new ChatView(g, { only: e.from, money: v => this.money(v), onRead: () => this.chatRead(),
+    const view = new ChatView(g, { only: e.from, money: v => this.money(v), onBank: () => this.phone('konto'), onRead: () => this.chatRead(),
       eventChat: (...args) => this.eventChat(...args), onCash: () => this.audio?.cash?.() });
     this.eventView = view;
     body.lastElementChild.append(view.el);
@@ -283,12 +287,19 @@ export const NACHRICHTEN_METHODS = {
   },
   // Monatsabrechnung gebucht: kurze Meldung (im Zeitraffer nur die ersten, offene und Dispo-Abbuchungen), Details im Handy → Konto
   onBill(b) {
-    this.dock(); this.mk?.onBill?.(); if (this.modalKind === 'phone' && this.phoneTab === 'konto') this.phone('konto');
-    if (!b || b.st === 'open') return; // offen: chargeBill meldet sich selbst, die Mahnung kommt als Ereignis
-    const s = this.g.s, first = (s.stats.bills || 0) <= 2;
-    if (!first && (s.speed || 0) >= 5 && b.st !== 'dispo') return;
-    const papa = (s.stats.bills || 0) === 1 && this.g.papaLeft() > 0 ? ` · Papa: ${fmtUSD(this.g.papaLeft())} offen` : ''; // erste Abrechnung: Papas Darlehen nicht vergessen
-    this.toast(`<b>Abrechnung ${esc(monthName(b.m))}:</b> ${b.total < 0 ? `<span class="pos">+${fmtUSD(-b.total)}</span>` : `<span class="neg">−${fmtUSD(b.total)}</span>`}${b.st === 'dispo' ? ' – Konto im Minus' : ''}${papa}`, b.st === 'dispo' ? 'bad' : 'info', first ? 6000 : 4000); // Details im Handy → Konto
+    const g = this.g, s = g.s;
+    // Die erste Abbuchung hat die Simulation bereits als Nachricht angelegt.
+    if (b && b.st !== 'open' && s.stats.bills > 1) {
+      const text = b.total < 0 ? T`Du bekommst ${fmtUSD(-b.total)} für ${monthName(b.m)} zurück.` : T`Die ${fmtUSD(b.total)} für ${monthName(b.m)} sind abgebucht.`;
+      g.pushMsg({ from: 'Herr Krause', text, quiet: true });
+    }
+    rememberBill(s);
+    this.dock(); this.mk?.onBill?.(); this.evPill();
+    if (this.modalKind === 'phone' && this.phoneTab === 'konto') this.phone('konto');
+    if (!b || b.st === 'open' || (s.stats.bills > 2 && s.speed >= 5 && b.st !== 'dispo')) return;
+    const amount = fmtUSD(Math.abs(b.total));
+    const text = b.st === 'dispo' ? T`Konto im Minus · ${amount} abgebucht` : b.total < 0 ? T`${amount} gutgeschrieben` : T`${amount} abgebucht`;
+    this.toast(esc(brief(text)), b.st === 'dispo' ? 'bad' : 'info', s.stats.bills <= 2 ? 6000 : 4000);
   },
   // Anlernen: nach Papas Nachricht schreibt Deniz – nach ein paar Schritten oder spätestens 40 Sekunden (liest man das Handy nicht: nach 90 Sekunden)
   ideaTick() {

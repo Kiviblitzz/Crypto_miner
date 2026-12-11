@@ -63,6 +63,3 @@ body[data-modal="event"] #modal .modal-card.ch-frame { width: 440px; border-radi
 .ph-konto .kv > div { min-height: 36px; display: grid; align-content: center; overflow-wrap: anywhere; }
 .ph-contacts .ct-loan { margin-top: var(--sp-2); }
 .ph-contacts .ct-loan .bar { margin-top: var(--sp-2); background: var(--well); }
-.msg.bill { max-width: none; margin: var(--sp-2); padding: var(--sp-3); border-radius: var(--r-md); }
-.msg.bill .bl-next { margin-top: var(--sp-1); color: var(--text2); font-size: var(--fs-sm); }
-.msg.bill .row { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-top: var(--sp-3); }

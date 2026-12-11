@@ -4,6 +4,7 @@ import { CONTACTS, FAMILY_CONTACTS } from '../data/contacts.js';
 import { PEOPLE } from '../data/story.js';
 import { EVENT } from '../data/events.js';
 import { JOB } from '../data/auftraege.js';
+import { siteIn, BILL_GRACE } from '../data/bills.js';
 import { dayToDate } from '../data/history.js';
 import { fmtDate, fmtUSD } from '../sim/game.js';
 import { T, LOC } from '../i18n/index.js';
@@ -69,6 +70,53 @@ export function bubbles(text) {
   return out;
 }
 
+const LANDLORD = 'Herr Krause';
+// Ältere Spielstände haben Mahnungen unter „Briefkasten“ und die erste Abbuchung unter „Bank“.
+const billContact = who => who === 'Briefkasten' ? LANDLORD : who;
+const senderOf = m => m.from === 'Lindentaler Bank' && m.text?.startsWith('Monatsabrechnung ') ? LANDLORD : billContact(m.from);
+const billTitle = () => T`Miete und Strom sind offen`;
+const billKey = o => `bill:${o.since}:${o.due}:${o.stage}:${o.amt}:${o.fee}`;
+function billNotice(s) {
+  const o = s.bills.open, amount = fmtUSD(o.amt + o.fee), due = fmtDate(o.due);
+  const fees = o.fee ? T` Davon sind ${fmtUSD(o.fee)} Gebühren.` : '';
+  const where = siteIn(o.sites || []);
+  const next = o.stage >= 3 ? T`Der Strom bleibt ${where} aus, bis du zahlst.`
+    : o.stage === 2 ? T`Zahl bitte bis ${due}, sonst geht ${where} der Strom aus.`
+    : T`Zahl bitte bis ${due}, sonst kommt eine Gebühr dazu.`;
+  return { id: billKey(o), from: LANDLORD, read: false,
+    day: Math.max(o.since ?? s.day, s.bills.hist?.find(b => b.st === 'open')?.day ?? 0, o.due - (o.stage >= 3 ? 30 : BILL_GRACE)),
+    text: T`${billTitle()}. Es fehlen ${amount}.${fees} ${next}` };
+}
+
+// Eine Mahnstufe bleibt auch nach dem Bezahlen im Verlauf.
+export function rememberBill(s) {
+  const o = s.bills?.open;
+  if (!o || o.chatNotice === billKey(o)) return;
+  const m = billNotice(s);
+  s.messages.push(m); o.chatNotice = m.id;
+  return m;
+}
+
+const reminder = { ...EVENT.mahnung, from: LANDLORD, title: billTitle, text: s => billNotice(s).text };
+export function chatEvent(s) {
+  const id = s.ev?.open?.id;
+  return id === 'mahnung' && s.bills?.open ? reminder : EVENT[id];
+}
+export function waitingChat(s) {
+  const o = s.ev?.open, bill = s.bills?.open, e = chatEvent(s);
+  const notice = bill && billKey(bill);
+  if (bill && (!e || e === reminder || !s.messages?.findLast(m => m.id === notice)?.read)) {
+    return { e: reminder, o: e === reminder ? o : bill, who: LANDLORD, until: bill.due };
+  }
+  return e ? { e, o, who: e.from, until: o.until } : null;
+}
+
+function dismissChatToasts(who) {
+  for (const el of globalThis.document?.querySelectorAll('#toasts [data-chat-from]') || []) {
+    if (el.dataset.chatFrom === who) el.remove();
+  }
+}
+
 export function chatThreads(s) {
   const map = new Map();
   function at(who) {
@@ -83,22 +131,30 @@ export function chatThreads(s) {
   }
   (s.messages || []).forEach((m, i) => {
     if (!m.from || m.old || SYSTEM.has(m.from)) return;
-    add(m.from, m, i);
-    if (m.replyTo && m.replyTo !== m.from) add(m.replyTo, m, i);
+    const who = senderOf(m), replyTo = billContact(m.replyTo);
+    add(who, m, i);
+    if (replyTo && replyTo !== who) add(replyTo, m, i);
   });
   const o = s.ev?.open, e = o && EVENT[o.id];
-  if (e?.from) {
+  if (e?.from && !(e.id === 'mahnung' && s.bills?.open)) {
     const t = at(e.from);
     t.pending = { e, o }; t.ev = e;
     if (!o.seen) t.unread++;
     t.day = Math.max(t.day, o.day);
   }
+  const bill = s.bills?.open;
+  if (bill) {
+    const t = at(LANDLORD);
+    if (bill.chatNotice !== billKey(bill)) add(LANDLORD, billNotice(s), s.messages?.length || 0);
+    t.bill = bill;
+  }
   for (const t of map.values()) t.msgs.sort((a, b) => a.day - b.day);
-  return [...map.values()].sort((a, b) => Number(!!b.pending) - Number(!!a.pending) || b.day - a.day || b.i - a.i);
+  return [...map.values()].sort((a, b) => Number(!!(b.pending || b.bill)) - Number(!!(a.pending || a.bill)) || b.day - a.day || b.i - a.i);
 }
 
 export const unreadChats = s => (s.messages || []).filter(m => !m.read && !m.me && !m.old && !SYSTEM.has(m.from)).length
-  + Number(!!EVENT[s.ev?.open?.id]?.from && !s.ev.open.seen);
+  + Number(!!EVENT[s.ev?.open?.id]?.from && !s.ev.open.seen && !(s.ev.open.id === 'mahnung' && s.bills?.open))
+  + Number(!!s.bills?.open && s.bills.open.chatNotice !== billKey(s.bills.open));
 
 function dayText(day, today, list) {
   const days = today - day;
@@ -129,15 +185,47 @@ export function logEventChat(g, e, intro, label, reply, day = g.s.day, start = g
   const messages = g.s.messages;
   const existing = text && messages.findIndex((m, i) => i >= start && m.from === who && !m.me && m.text === text);
   const reaction = Number.isInteger(existing) && existing >= 0 ? messages.splice(existing, 1)[0] : null;
-  logLine(g, e.from, plain(JOB[e.job]?.ask || intro), { day, ...(e.job && { job: e.job }) });
+  if (e !== reminder) logLine(g, e.from, plain(JOB[e.job]?.ask || intro), { day, ...(e.job && { job: e.job }) });
   if (label == null) {
-    logLine(g, e.from, T`Keine Antwort – Angebot verfallen.`, { expired: true });
+    logLine(g, e.from, e === reminder ? T`Die Frist ist um.` : T`Das Angebot hat sich erledigt.`, { expired: true });
     return;
   }
   logLine(g, e.from, plain(label), { me: true });
   const routing = who === e.from ? {} : { replyTo: e.from };
   if (reaction) messages.push(Object.assign(reaction, routing, { read: true }));
   else if (text) logLine(g, who, text, routing);
+}
+
+function answerHtml(choices, days, money = fmtUSD) {
+  const head = `<div class="ch-answer-head"><b class="eyebrow">${T`Deine Antwort`}</b>${deadline(days)}</div>`;
+  const primary = choices.find(c => c.ok && c.i !== 'details');
+  return head + choices.map((c, i) => {
+    const reason = c.needFail ? c.needText || T`Gerade nicht möglich.` : !c.ok && c.cost ? T`Dafür reicht dein Geld nicht.` : '';
+    return `<button class="btn ev-c${c === primary ? ' primary' : ''}" data-choice="${c.i}" ${c.ok ? '' : 'disabled'}>
+      ${i < 3 ? `<kbd aria-hidden="true">${i + 1}</kbd>` : ''}<span class="ev-l">${esc(c.label)}</span>${c.cost ? `<small class="ev-cost">−${esc(money(c.cost))}</small>` : ''}
+      ${c.hint ? `<small>${esc(c.hint).replace(/ ([-+−]\d+)(?=\s|$|,)/g, ' $1')}</small>` : ''}${reason ? `<small>${esc(reason)}</small>` : ''}</button>`;
+  }).join('');
+}
+
+function billChoices(g) {
+  const s = g.s, amount = g.owed(), choices = [];
+  const add = (i, label, hint) => choices.push({ i, label, hint, ok: true });
+  if (g.billPayable(amount)) add('cash', T`Jetzt zahlen · ${fmtUSD(amount)}`);
+  else {
+    if (g.billCoinOk()) {
+      const base = Math.max(0, s.cash) + g.exchangeValue(), fee = 1 - g.tradeFee();
+      const limits = (s.limits || []).reduce((v, l) => v + l.n * (g.price(l.coin) || 0) * fee, 0);
+      const orders = limits > 0 && base < amount - 1e-6, cold = base + limits < amount - 1e-6;
+      add('coins', T`Coins verkaufen und zahlen`, orders && cold ? T`Limit-Orders und Cold-Wallet` : orders ? T`löst Limit-Orders auf` : cold ? T`auch aus der Cold-Wallet` : '');
+    }
+    if (g.papaHelpOk()) add('papa', T`Papa um Hilfe bitten`, T`Kommt zu Papas Darlehen dazu.`);
+  }
+  if (s.ev?.open?.id === 'mahnung') {
+    if (g.has('loan') && s.chapter >= 2) add('bank', T`Mit der Bank reden`);
+    add('later', T`Später zahlen`);
+  }
+  add('details', T`Details`);
+  return choices;
 }
 
 export class ChatView {
@@ -153,6 +241,31 @@ export class ChatView {
       });
       this.resize.observe(this.el);
     }
+  }
+  billMsg() {
+    const { g, opt } = this, s = g.s, bill = s.bills?.open;
+    if (!bill) return null;
+    const choices = billChoices(g), event = s.ev?.open, notice = billKey(bill);
+    const box = h(`<div>${answerHtml(choices, bill.due - s.day)}</div>`);
+    for (const button of box.querySelectorAll('button')) button.onclick = () => {
+      const action = button.dataset.choice;
+      if (action === 'details') { opt.onBank?.(); return; }
+      if (s.bills.open !== bill || billKey(bill) !== notice || event !== s.ev?.open || !billChoices(g).some(c => c.i === action)) {
+        this.render(); return;
+      }
+      if (event?.id === 'mahnung' && action !== 'cash') {
+        this.choose({ coins: 0, papa: 1, bank: 2, later: 3 }[action]); return;
+      }
+      rememberBill(s);
+      const paid = action === 'papa' ? g.papaHelp() : g.payBills(action === 'coins');
+      if (paid) {
+        const reply = action === 'papa' ? EVENT.mahnung.choices[1].reply(g) : T`Danke, jetzt ist alles bezahlt.`;
+        logEventChat(g, reminder, '', choices.find(c => c.i === action).label, reply);
+        opt.onCash?.(); opt.onRead?.();
+      }
+      this.render();
+    };
+    return box;
   }
   avatar(who, size) { return chatAvatar(who, size); }
   open(who) { this.who = who; this.render(); }
@@ -173,37 +286,44 @@ export class ChatView {
     this.who = chosen?.who || this.opt.only || null;
     el.className = `ch chat ${chosen ? 'chat-thread' : 'chat-list'}${this.wide ? ' ch-wide' : ''}`;
     el.replaceChildren();
-    if (this.wide || (!chosen && !this.opt.only)) this.list(ts);
-    if (chosen) this.thread(chosen, newLines);
-    if (!this.mirror && !this.wide && !chosen) el.querySelector('button')?.focus({ preventScroll: true });
+    if (chosen) {
+      this.thread(chosen, newLines);
+      if (!this.mirror) {
+        if (chosen.bill) {
+          const saved = rememberBill(this.g.s);
+          if (saved) saved.read = true;
+          if (this.g.s.ev?.open?.id === 'mahnung') this.g.s.ev.open.seen = true;
+        }
+        for (const m of chosen.msgs) m.read = true;
+        if (chosen.pending) chosen.pending.o.seen = true;
+        dismissChatToasts(chosen.who);
+      }
+    }
+    const read = chosen?.unread && !this.mirror;
+    if (this.wide || (!chosen && !this.opt.only)) this.list(read ? chatThreads(this.g.s) : ts);
+    if (read) this.opt.onRead?.();
   }
   list(ts) {
     const g = this.g, s = g.s, list = h(`<div class="ch-list" aria-label="${T`Nachrichten`}"></div>`);
-    this.el.append(list);
-    const bill = this.opt.bill?.(), ob = s.bills?.open;
-    if (bill) list.append(bill);
-    else if (ob && this.opt.onBank) {
-      const row = h(`<button class="ch-bill"><b>${T`Rechnung offen`}</b><span>${esc(this.opt.money(g.owed()))} · ${ob.stage >= 3 ? T`Strom abgestellt` : T`Frist bis ${fmtDate(ob.due)}`}</span></button>`);
-      row.onclick = this.opt.onBank; list.append(row);
-    }
+    this.el.prepend(list);
     if (!ts.length) list.append(h(`<div class="ch-empty">${icon('nachrichten', 40)}${T`Noch keine Nachrichten.`}</div>`));
     for (const t of ts) {
       const last = t.msgs.at(-1), selected = this.wide && t.who === this.who;
-      const prev = t.ev ? g.evText(t.ev, 'title') : last?.me ? T`Du: ${last.text}` : last?.text || '';
+      const prev = t.bill ? billTitle() : t.ev ? g.evText(t.ev, 'title') : last?.me ? T`Du: ${last.text}` : last?.text || '';
       const chip = t.pending ? deadline(t.pending.o.until - s.day, true) : t.unread ? `<span class="ch-n">${t.unread}</span>` : '';
       const row = h(`<button class="ch-row${t.unread ? ' unread' : ''}${t.ev ? ' ev' : ''}${selected ? ' sel' : ''}" data-who="${esc(t.who)}">
         ${selected ? '<i class="ch-selected"></i>' : ''}${this.avatar(t.who, 40)}
         <span class="ch-mid"><b class="ch-name">${esc(t.who)}</b><span class="ch-prev">${esc(prev)}</span></span>
-        <span class="ch-side"><span class="ch-date">${esc(dayText(t.day, s.day, true))}</span>${chip}</span></button>`);
+        <span class="ch-side"><span class="ch-date">${esc(dayText(t.day, s.day, true))}</span>${chip}${t.bill && t.unread ? `<small class="eyebrow tag">${T`Neu`}</small>` : ''}</span></button>`);
       row.onclick = () => this.open(t.who); list.append(row);
     }
   }
   thread(t, newLines) {
     const g = this.g, s = g.s, ct = CONTACTS.find(c => c.name === t.who), o = t.pending?.o;
-    this.pending = o;
+    this.pending = t.bill && s.ev?.open?.id === 'mahnung' ? s.ev.open : o;
     const role = PEOPLE[FACE.get(t.who)]?.role(s) || FAMILY_CONTACTS.find(c => c.name === t.who)?.role(s) || ct?.role || '';
     const back = !this.wide && !this.opt.only;
-    const section = h(`<section class="ch-thread"${o ? ` data-ev="${esc(o.id)}"` : ''} aria-label="${esc(t.who)}">
+    const section = h(`<section class="ch-thread"${this.pending ? ` data-ev="${esc(this.pending.id)}"` : ''} aria-label="${esc(t.who)}">
       <div class="ch-head">${back ? `<button class="btn icon ch-back" title="${T`Zurück (Esc)`}">${icon('zurueck')}</button>` : ''}
       ${this.avatar(t.who, 32)}<div class="ch-mid"><b class="ch-name">${esc(t.who)}</b>${role ? `<small>${esc(role)}</small>` : ''}</div></div></section>`);
     this.el.append(section);
@@ -217,16 +337,19 @@ export class ChatView {
       section.append(h(`<div class="ch-job">${icon('ziel', 18)}<span>${esc(T`Auftrag läuft: ${job.goal}`)} · ${esc(job.daysLeft === 1 ? T`noch 1 Tag` : T`noch ${job.daysLeft} Tage`)}</span>
         ${meter ? `<div class="ch-meter"><small>${esc(job.progressText)}</small><div class="bar"><i style="width:${Math.round(job.progress * 100)}%"></i></div></div>` : ''}</div>`));
     }
-    const log = this.history(t, newLines, section);
+    this.history(t, newLines, section);
     const foot = h('<div class="ch-foot"></div>');
-    if (o) {
+    if (t.bill) {
+      foot.append(...this.billMsg().childNodes);
+    } else if (o) {
       foot.innerHTML = this.answers(t.ev, o);
       foot.querySelectorAll('.ev-c').forEach(b => { b.onclick = () => this.choose(Number(b.dataset.choice)); });
     }
     section.append(foot);
     if (!this.mirror) {
       const answer = foot.querySelector('button:enabled'), pc = section.closest('.mkb');
-      (answer || (!this.wide && section.querySelector('.ch-back')) || log).focus({ preventScroll: true });
+      const back = this.wide ? null : section.querySelector('.ch-back') || section.closest('.modal-card')?.querySelector('.modal-x');
+      (answer || back)?.focus({ preventScroll: true });
       // Nach dem Hinsetzen setzt der PC den Fokus noch einmal auf den Programmreiter.
       if (answer && pc) queueMicrotask(() => {
         if (answer.isConnected && pc.querySelector('.mkb-tab.on') === document.activeElement) answer.focus({ preventScroll: true });
@@ -239,27 +362,29 @@ export class ChatView {
     const messages = [...t.msgs];
     if (o) messages.push({ day: o.day, from: t.who, text: question(g, t.ev), job: t.ev.job, read: !!o.seen });
     messages.sort((a, b) => a.day - b.day);
-    let day, previous, firstNew;
+    let day, previous, firstNew, anchor;
     const typed = [];
     for (const m of messages) {
       const fresh = !m.read && !m.me;
-      if (m.day !== day) {
+      const startsDay = m.day !== day;
+      if (startsDay) {
         day = m.day; previous = null;
         log.append(h(`<div class="ch-day"><i></i><span>${esc(dayText(day, s.day, false))}</span><i></i></div>`));
       }
       if (!firstNew && fresh) {
-        firstNew = h(`<div class="ch-day ch-new"><i></i><span class="eyebrow tag">${T`Neu`}</span><i></i></div>`);
+        firstNew = h(`<div class="ch-day ch-new"><i></i>${startsDay ? '' : `<span>${esc(dayText(day, s.day, false))}</span>`}<span class="eyebrow tag">${T`Neu`}</span><i></i></div>`);
+        anchor = startsDay ? log.lastElementChild : firstNew;
         log.append(firstNew); previous = null;
       }
       if (m.expired) { log.append(h(`<div class="ch-expired">${esc(m.text)}</div>`)); previous = null; continue; }
-      const office = !m.me && OFFICES.has(m.from);
+      const sender = m.me ? null : senderOf(m);
+      const office = OFFICES.has(sender);
       const paragraphs = office ? [m.text] : bubbles(m.text);
       const missed = !m.me && MISSED_JOBS.get(m.text);
       if (missed && missed.from === m.from && s.jobs?.done?.[missed.id] === 'miss' && s.jobs.mute?.[missed.who || missed.contact] > m.day) {
         paragraphs.push(T`Ich meld mich in zwei Monaten wieder.`);
       }
       for (const [i, text] of paragraphs.entries()) {
-        const sender = m.me ? null : m.from;
         if (previous?.sender && previous.sender === sender && !office) previous.row.querySelector('.ch-av')?.remove();
         const tip = !i && TIP_IDS.has(m.id);
         const row = h(`<div class="ch-line ${m.me ? 'own' : 'incoming'}${previous && previous.sender !== sender ? ' swap' : ''}">
@@ -274,14 +399,21 @@ export class ChatView {
         previous = null;
       }
     }
-    if (!this.mirror) {
-      for (const m of t.msgs) m.read = true;
-      if (o) o.seen = true;
-      if (t.unread) this.opt.onRead?.();
-    }
     if (!this.mirror && !ChatView.instant && !globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches && !document.body.classList.contains('lowfx')) this.type(log, typed.slice(-3));
+    if (this.wide && !this.mirror && firstNew) {
+      const clearNew = () => {
+        if (anchor === firstNew) {
+          firstNew.querySelector('.tag').remove();
+          firstNew.classList.remove('ch-new');
+        } else firstNew.remove();
+      };
+      if (this.finish) {
+        const finish = this.finish;
+        this.finish = () => { finish(); clearNew(); };
+      } else clearNew();
+    }
     const scroll = () => {
-      if (firstNew) log.scrollTop += (firstNew.getBoundingClientRect().top - log.getBoundingClientRect().top) / (log.getBoundingClientRect().height / log.offsetHeight || 1);
+      if (anchor) log.scrollTop += (anchor.getBoundingClientRect().top - log.getBoundingClientRect().top) / (log.getBoundingClientRect().height / log.offsetHeight || 1);
       else log.scrollTop = log.scrollHeight;
     };
     scroll();
@@ -290,13 +422,8 @@ export class ChatView {
   }
   answers(e, o) {
     const choices = this.g.evChoices(e).filter(c => !c.hide);
-    const head = `<div class="ch-answer-head"><b class="eyebrow">${T`Deine Antwort`}</b>${deadline(o.until - this.g.s.day)}</div>`;
-    return head + choices.map((c, i) => {
-      const reason = c.needFail ? c.needText || T`Gerade nicht möglich.` : !c.ok && c.cost ? T`Dafür reicht dein Geld nicht.` : '';
-      return `<button class="btn ev-c${i === 0 ? ' primary' : ''}" data-choice="${c.i}" ${c.ok ? '' : 'disabled'} aria-label="${esc(c.label)}">
-        ${i < 3 ? `<kbd aria-hidden="true">${i + 1}</kbd>` : ''}<span class="ev-l">${esc(c.label)}</span>${c.cost ? `<span class="ev-cost">−${esc((this.opt.money || fmtUSD)(c.cost))}</span>` : ''}
-        ${c.hint ? `<small>${esc(c.hint)}</small>` : ''}${reason ? `<small>${esc(reason)}</small>` : ''}</button>`;
-    }).join('');
+    if (e.id === 'xmas' && choices[0]?.i === 0) choices[0].hint = T`Beziehung unter Stufe 2: +1`;
+    return answerHtml(choices, o.until - this.g.s.day, this.opt.money || fmtUSD);
   }
   type(log, items) {
     if (!items.length) return;
@@ -317,8 +444,8 @@ export class ChatView {
   }
   finishTyping() { this.finish?.(); }
   choose(i) {
-    const g = this.g, o = g.s.ev?.open, e = o && EVENT[o.id];
-    if (this.choosing || !e || o !== this.pending || e.from !== this.who) return;
+    const g = this.g, o = g.s.ev?.open, e = chatEvent(g.s);
+    if (this.choosing || !o || !e || o !== this.pending || e.from !== this.who) return;
     const c = g.evChoices(e).find(c => c.i === i && c.ok && !c.hide);
     if (!c) return;
     const intro = question(g, e), cash = g.s.cash, begin = g.s.messages.length;
@@ -331,6 +458,7 @@ export class ChatView {
       else logEventChat(g, e, intro, c.label, reply, o.day, begin);
       if (g.s.cash !== cash) this.opt.onCash?.();
     } finally { this.choosing = false; }
+    dismissChatToasts(this.who);
     const lines = g.s.messages.slice(begin);
     this.render(lines.slice(Math.max(0, lines.findIndex(m => m.me))));
     const foot = this.el?.querySelector('.ch-foot:empty');
