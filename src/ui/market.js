@@ -3,34 +3,25 @@
 import { COINS, COIN } from '../data/coins.js';
 import { START_DAY } from '../data/world.js';
 import { HALVINGS, toDay } from '../data/history.js';
+import { T } from '../i18n/index.js';
 import { fmtUSD, fmtCoin, fmtDate, PHONE } from '../sim/game.js';
 import { ChatView, unreadChats } from './chat.js';
+import { icon } from './icons.js';
 import './market.css';
 import { keyHtml as KH, kbd } from '../keys.js';
 
 const DATA0 = toDay('2010-07-17'); // erste echte Bitcoin-Tageskurse
 const MONTH = 30, YEAR = 365, ALL = 99999;
-const LINE = '#f0b54a'; // Chart: ruhiges Gold, keine grelle Linie
 const h = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; };
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const MON = ['Jan.', 'Feb.', 'März', 'Apr.', 'Mai', 'Juni', 'Juli', 'Aug.', 'Sep.', 'Okt.', 'Nov.', 'Dez.'];
 const dDate = (d) => new Date(d * 86400000);
 const axisDate = (d, long) => { const t = dDate(d); return long ? `${MON[t.getUTCMonth()]} ${t.getUTCFullYear()}` : `${t.getUTCDate()}. ${MON[t.getUTCMonth()]}`; };
 const pct = (x) => `${x >= 0 ? '▲' : '▼'} ${Math.abs(x).toLocaleString('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} %`;
-const SYM = { BTC: '₿' };
 const isBuy = (side) => side === 'buy' || side === 'limitbuy';
-const ICON = {
-  sell: '<svg viewBox="0 0 24 24" width="1.15em" height="1.15em" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="6" width="19" height="12" rx="2"/><circle cx="12" cy="12" r="2.6"/><path d="M6 9.5v.01M18 14.5v.01"/></svg>', // Geldschein: Coins zu Geld machen
-  buy: '<svg viewBox="0 0 24 24" width="1.1em" height="1.1em" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20V7M6.5 12.5 12 7l5.5 5.5"/><path d="M5 3.5h14"/></svg>',
-  limit: '<svg viewBox="0 0 24 24" width="1.1em" height="1.1em" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 17.5 9 12l4 3.5 7.5-8"/><path d="M3.5 6.5h17" stroke-dasharray="2.2 2.6"/></svg>',
-  shop: '<svg viewBox="0 0 24 24" width="1.15em" height="1.15em" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4h2.4l2.3 10.6a1.6 1.6 0 0 0 1.6 1.3h7.6a1.6 1.6 0 0 0 1.6-1.2L20.4 8H6.4"/><circle cx="10" cy="19.6" r="1.4" fill="currentColor"/><circle cx="17" cy="19.6" r="1.4" fill="currentColor"/></svg>',
-  msgs: '<svg viewBox="0 0 24 24" width="1.15em" height="1.15em" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.5h16v10.5H9.5L5 20v-4H4z"/><path d="M8 9.5h8M8 12.5h5"/></svg>',
-  bank: '<svg viewBox="0 0 24 24" width="1.15em" height="1.15em" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 9 12 4l8.5 5z"/><path d="M5.5 10.5v6M10 10.5v6M14 10.5v6M18.5 10.5v6M3.5 19.5h17"/></svg>',
-  phone: '<svg viewBox="0 0 64 64" width="64" height="64" fill="none"><rect x="18" y="5" width="28" height="54" rx="6" fill="#1d1f24" stroke="#3a3e47" stroke-width="2"/><rect x="21.5" y="12" width="21" height="36" rx="1.5" fill="#2e5f8a"/><path d="M21.5 40l7-8 5 5 4-4 5 6v9h-21z" fill="#4f8f6a"/><circle cx="37" cy="20" r="3" fill="#f0d27a"/><circle cx="32" cy="53.5" r="2.4" stroke="#555b66" stroke-width="1.4"/><path d="M28.5 8.5h7" stroke="#555b66" stroke-width="1.6" stroke-linecap="round"/></svg>',
-  chart: '<svg viewBox="0 0 24 24" width="1.15em" height="1.15em" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 19.5h17"/><path d="M5 15.5 9.5 10l3.5 3 6-7.5"/><path d="M15.5 5.5H19v3.5"/></svg>',
-  back: '<svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M18 6 6 18"/></svg>',
-  wait: '<svg viewBox="0 0 24 24" width="1.4em" height="1.4em" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>',
-};
+const PROGRAMME = { shop: 'shop', market: 'boerse', msgs: 'nachrichten', bank: 'konto' };
+const controls = root => [...root.querySelectorAll('button, input, summary, a[href], [tabindex]')]
+  .filter(el => !el.matches(':disabled, [tabindex="-1"]') && !el.closest('[inert]') && el.checkVisibility({ visibilityProperty: true }));
 
 // Geldbeträge auf der Börse: keine Mikro-Cent-Zahlen („≈ 0,0000506 $“)
 export function money(v) {
@@ -112,6 +103,7 @@ export class Market {
     const win = this.winEl(); win.querySelector('.mkw-card').replaceChildren(this.el); win.classList.remove('hidden');
     document.body.classList.add('mk-win'); this.place();
     ui.openUI(); this.loop(); this.setTab(this.tabs().includes(tab) ? tab : this.tabs()[0]);
+    this.el.querySelector('.mkb-tab.on')?.focus({ preventScroll: true });
   }
   // E am Monitor (UI.useProp, mon: 'both' | 'shop' | 'market'): am PC in der Wohnung fährt die Kamera an den Bildschirm, sonst das Fenster
   atPc(prop, mon) {
@@ -120,19 +112,37 @@ export class Market {
     const first = this.firstTab(mon);
     const P = this.canZoom() && prop?.label === 'PC-Monitor' ? this.w.focusMonitor?.({ page: true, top: this.topEdge() }) : null; // nur der PC-Monitor hat einen Bildschirm zum Heranfahren (der alte Fernseher nicht)
     if (!P) { if (this.where) return; this.pcWin = true; this.openWindow(first); return; } // kleiner Bildschirm: als Fenster, aber mit Nachrichten und Konto
+    this.browser('pc');
     this.ui.openUI();
     this.where = 'pc'; this.openedAt = performance.now();
-    this.browser('pc'); this.size(P);
+    this.size(P);
     this.w.monitorPage?.(this.el, () => this.tick());
     document.body.classList.add('at-monitor'); this.ui.prompt?.(null);
     this.loop();
     this.setTab(first);
+    this.el.querySelector('.mkb-tab.on')?.focus({ preventScroll: true });
   }
   // erster Reiter am PC: Ungelesenes, sonst was gerade dran ist (Anlernen), sonst der zuletzt benutzte – auch für den Monitor aus dem Zimmer (mirror)
   firstTab(mon) { const s = this.g.s, les = this.g.lesson?.(); return mon === 'msgs' || unreadChats(s) ? 'msgs' : les === 'market' ? 'market' : les === 'build' || (s.flags.cpuStart && !s.flags.gpuOrdered && !s.flags.boughtGpu) ? 'shop' : this.pcTab || 'market'; }
+  browserFrame(where) {
+    const close = T`Schließen (Esc)`;
+    return h(`<div class="mkb mkb-${where}"><div class="mkb-bar"><div class="mkb-tabs" role="group" aria-label="${esc(T`Programme`)}"></div><button class="btn icon mkb-x" title="${esc(close)}" aria-label="${esc(close)}">${icon('x', 18)}<kbd>Esc</kbd></button></div><div class="mkb-body"><div class="mkb-pane mkb-shop"></div><div class="mkb-pane mkb-mk"></div><div class="mkb-pane mkb-msgs"></div><div class="mkb-pane mkb-bank"></div></div></div>`);
+  }
   browser(where) {
-    this.el = h(`<div class="mkb mkb-${where}"><div class="mkb-bar"><div class="mkb-tabs"></div><button class="mkb-x" title="Zurück (Esc)">${ICON.back}</button></div><div class="mkb-body"><div class="mkb-pane mkb-shop"></div><div class="mkb-pane mkb-mk"></div><div class="mkb-pane mkb-msgs"></div><div class="mkb-pane mkb-bank"></div></div></div>`);
-    this.el.querySelector('.mkb-x').onclick = () => this.ui.resume();
+    this.returnFocus = document.activeElement;
+    this.el = this.browserFrame(where);
+    this.el.querySelector('.mkb-x').onclick = () => { if (!this.esc()) this.ui.resume(); };
+    this.el.addEventListener('keydown', e => {
+      if (e.key === 'Tab') {
+        const items = controls(this.el), edge = e.shiftKey ? items[0] : items.at(-1);
+        if (e.target === edge) { e.preventDefault(); (e.shiftKey ? items.at(-1) : items[0]).focus(); }
+      }
+      // Das ausgeblendete Fenster kann noch vor dem Monitor im DOM stehen.
+      if (where === 'pc' && /^[123]$/.test(e.key) && !e.repeat && !e.altKey && !e.ctrlKey && !e.metaKey && !e.target.closest('input, textarea, [contenteditable="true"]')) {
+        const button = this.open && this.pg.querySelectorAll('.mkp-chips[data-g="k"] button')[Number(e.key) - 1];
+        if (button) { e.preventDefault(); e.stopPropagation(); button.click(); }
+      }
+    });
     this.pg = this.page(where); this.el.querySelector('.mkb-mk').append(this.pg);
     this.hov = null; if (this.ui.trade) this.ui.trade.open = false;
     { const mc = COIN[this.ui.marketCoin]; if (!mc || !this.coins().includes(mc)) this.ui.marketCoin = 'BTC'; }
@@ -140,6 +150,7 @@ export class Market {
   setTab(tab) {
     const tabs = this.tabs(); if (!tabs.includes(tab)) tab = tabs[0]; if (!tab || !this.el) return;
     const ui = this.ui, g = this.g, was = this.el.dataset.tab;
+    const hadFocus = this.el.contains(document.activeElement);
     this.tab = tab; if (this.where === 'pc') this.pcTab = tab; this.el.dataset.tab = tab;
     this.renderTabs();
     if (tab === 'shop') {
@@ -150,16 +161,25 @@ export class Market {
     else if (tab === 'bank') { document.body.classList.remove('show-build'); g.learned?.('konto'); this.renderBank(); }
     else { document.body.classList.remove('show-build'); g.learned?.('market'); this.render(); requestAnimationFrame(() => this.chart()); }
     ui.dock?.(); this.renderTabs(); // benutzt → evtl. kommt gerade der nächste Reiter dazu (Anlernen: erst Börse, dann Shop)
+    if (hadFocus && (!this.el.contains(document.activeElement) || !document.activeElement?.checkVisibility({ visibilityProperty: true }))) {
+      this.el.querySelector('.mkb-tab.on')?.focus({ preventScroll: true });
+    }
   }
   // Shop-Reiter frisch geöffnet: erste Grafikkarte gleich bei den Grafikkarten; „Mehr PCs“ und „Zweiten PC bauen“ bei den Rigs (auch fürs Spiegelbild auf dem Monitor)
   shopCat() { const g = this.g, ui = this.ui, s = g.s; if (s.flags.cpuStart && !s.goals.gpuorder) { ui.cat = 'parts'; ui.partTab = 'gpu'; } else if (g.has('rigs') && (g.lesson?.() === 'rigs' || ui.shownGoal?.id === 'rig2')) ui.cat = 'rigs'; }
   renderTabs() {
-    const bar = this.el?.querySelector('.mkb-tabs'); if (!bar) return; const tabs = this.tabs(); this.tabKey = this.tabSig(); bar.innerHTML = '';
+    const bar = this.el?.querySelector('.mkb-tabs'); if (!bar) return;
+    const focused = bar.contains(document.activeElement) && document.activeElement.dataset.program;
+    const tabs = this.tabs(); this.tabKey = this.tabSig(); bar.innerHTML = '';
     this.tabHtml(tabs, this.tab).forEach((html, i) => { const b = h(html), t = tabs[i]; b.onclick = () => this.setTab(t); bar.append(b); });
+    if (focused) (bar.querySelector(`[data-program="${focused}"]`) || bar.querySelector('.on'))?.focus({ preventScroll: true });
   }
   tabHtml(tabs, on) {
     const L = { shop: 'Shop', market: 'Börse', msgs: 'Nachrichten', bank: 'Konto' }, K = { shop: KH('build'), market: KH('market') }, un = unreadChats(this.g.s), owe = !!this.g.s.bills?.open;
-    return tabs.map((t) => { const n = t === 'msgs' && un ? `<i class="mkb-n">${un}</i>` : t === 'bank' && owe ? '<i class="mkb-n warn">!</i>' : ''; return `<button class="mkb-tab ${t === on ? 'on' : ''}">${ICON[t === 'market' ? 'chart' : t]}<span>${L[t]}</span>${K[t] ? `<kbd>${K[t]}</kbd>` : ''}${n}</button>`; });
+    return tabs.map(t => {
+      const n = t === 'msgs' && un ? `<i class="mkb-n tab-count">${un}</i>` : t === 'bank' && owe ? `<i class="mkb-n tab-count warn" title="${esc(T`Offene Rechnung`)}" aria-label="${esc(T`Offene Rechnung`)}">${icon('uhr', 14)}</i>` : '';
+      return `<button class="mkb-tab tab ${t === on ? 'on' : ''}" data-program="${t}" aria-pressed="${t === on}">${icon(PROGRAMME[t], 18)}<span>${L[t]}</span>${K[t] ? `<kbd>${K[t]}</kbd>` : ''}${n}<i class="tab-line" aria-hidden="true"></i></button>`;
+    });
   }
   // ---------- Monitor aus dem Zimmer (monitor.js, drawPcScreen): dieselbe Seite wie beim Hinsetzen ----------
   // Unsichtbar neben dem Bild gebaut, mit denselben Funktionen (render, ChatView, phoneKonto, Katalog), in der Größe wie im Sitzen; monitor.js malt sie auf die Textur.
@@ -170,7 +190,7 @@ export class Market {
     const tabs = this.tabs('pc', prop); let tab = this.where === 'pc' ? this.tab : this.firstTab(ui.monitorUse(prop)); if (!tabs.includes(tab)) tab = tabs[0];
     if (!tab) return null;
     const M = this.mir ||= this.mirrorDom(), el = M.el, P = opt.size?.(this.topEdge()), W = Math.max(480, Math.round(P?.W || 1000)), H = Math.max(280, Math.round(P?.H || 580));
-    el.style.width = `${W}px`; el.style.height = `${H}px`; el.style.fontSize = `${Math.max(11, Math.min(24, H / 41)).toFixed(2)}px`; el.dataset.tab = tab; // wie size(P)
+    el.style.width = `${W}px`; el.style.height = `${H}px`; el.dataset.tab = tab;
     el.querySelector('.mkb-tabs').innerHTML = this.tabHtml(tabs, tab).join('');
     let done = null;
     if (tab === 'msgs') M.chat.render();
@@ -182,8 +202,7 @@ export class Market {
       const b = document.getElementById('build'); if (!b) return null;
       M.shop.replaceChildren(b.cloneNode(true)); done = () => M.shop.replaceChildren();
     } else if (tab === 'bank') {
-      const box = h('<div class="mkb-bankin"><h2>Konto</h2><div class="phone"></div></div>');
-      ui.phoneKonto(box.querySelector('.phone'), { re: () => {}, toMarket: () => {}, inline: true }); M.bank.replaceChildren(box); // wie renderBank (angeklickt wird hier nichts)
+      M.bank.replaceChildren(this.bankPage({ re: () => {}, toMarket: () => {} }));
     } else {
       const K = ['pg', 'layout', 'hov', 'hovY', 'colKey', 'colS', 'cols', 'step'], keep = K.map((k) => this[k]);
       { const mc = COIN[ui.marketCoin]; if (!mc || !this.coins().includes(mc)) ui.marketCoin = 'BTC'; }
@@ -194,11 +213,11 @@ export class Market {
       } finally { M.cache = { colKey: this.colKey, colS: this.colS, cols: this.cols, step: this.step }; K.forEach((k, i) => { this[k] = keep[i]; }); }
     }
     const q = (sel, i = 0) => el.querySelectorAll(sel)[i]?.textContent || '', mk = tab === 'market';
-    return { el, tab, done, sig: `${tab}|${W}x${H}|${g.s.day}|${ui.range}|${el.textContent}`, drawn: { tab: q('.mkb-tab.on span'), tabs: [...el.querySelectorAll('.mkb-tab')].map((b) => b.querySelector('span').textContent + (b.querySelector('.mkb-n') ? ` (${b.querySelector('.mkb-n').textContent})` : '')).join(' | '), px: mk ? q('.mkp-px') : '', have: mk ? q('.mkp-fact b') : '', rate: mk ? q('.mkp-fact b', 1) : '', chats: tab === 'msgs' ? el.querySelectorAll('.ch-row').length : 0, items: tab === 'shop' ? el.querySelectorAll('.mkb-shop .item').length : 0, item: tab === 'shop' ? q('.mkb-shop .item .t span') : '', cash: tab === 'bank' ? q('.mkb-bank .kt-head b') : '' } };
+    return { el, tab, done, sig: `${tab}|${W}x${H}|${g.s.day}|${ui.range}|${!!g.s.bills?.open}|${el.textContent}`, drawn: { tab: q('.mkb-tab.on span'), tabs: [...el.querySelectorAll('.mkb-tab')].map((b) => b.querySelector('span').textContent + (b.querySelector('.mkb-n') ? ` (${b.querySelector('.mkb-n').textContent})` : '')).join(' | '), px: mk ? q('.mkp-px') : '', have: mk ? q('.mkp-fact b') : '', rate: mk ? q('.mkp-fact b', 1) : '', chats: tab === 'msgs' ? el.querySelectorAll('.ch-row').length : 0, items: tab === 'shop' ? el.querySelectorAll('.mkb-shop .item').length : 0, item: tab === 'shop' ? q('.mkb-shop .item .t span') : '', cash: tab === 'bank' ? q('.mkb-bank .kt-head b') : '' } };
   }
   mirrorDom() {
     const box = h('<div class="mk-mirror" aria-hidden="true" inert style="position:fixed;left:-40000px;top:0;pointer-events:none"></div>');
-    const el = h(`<div class="mkb mkb-pc"><div class="mkb-bar"><div class="mkb-tabs"></div><button class="mkb-x" tabindex="-1">${ICON.back}</button></div><div class="mkb-body"><div class="mkb-pane mkb-shop"></div><div class="mkb-pane mkb-mk"></div><div class="mkb-pane mkb-msgs"></div><div class="mkb-pane mkb-bank"></div></div></div>`);
+    const el = this.browserFrame('pc');
     const pg = this.page('pc'), chat = new ChatView(this.g, { face: (k) => this.ui.face(k), money: (v) => this.ui.money(v), onBank: () => {} }); // onBank: die Zeile „Rechnung offen“ wie am PC (angeklickt wird hier nichts)
     el.querySelector('.mkb-mk').append(pg); el.querySelector('.mkb-msgs').append(chat.el); box.append(el); document.body.append(box);
     return { box, el, pg, chat, shop: el.querySelector('.mkb-shop'), bank: el.querySelector('.mkb-bank'), cache: {} };
@@ -210,12 +229,20 @@ export class Market {
     if (!this.win) { this.win = h('<div id="mkwin" class="hidden"><div class="mkw-card"></div></div>'); this.win.addEventListener('pointerdown', (e) => { if (e.target === this.win) this.ui.resume(); }); document.body.append(this.win); }
     return this.win;
   }
-  place() { const v = `${Math.round(Math.max(56, Math.min(this.topEdge() + 12, innerHeight * 0.3)))}px`; this.win?.style.setProperty('--mk-top', v); document.documentElement.style.setProperty('--mk-top', v); } // Fenster unter Kontostand und Datum (auch für die Meldungen oben in der Reiterleiste)
+  place() {
+    if (!this.win) return;
+    const root = document.documentElement, style = getComputedStyle(root);
+    const gap = parseFloat(style.getPropertyValue('--edge-gap')) * (parseFloat(style.getPropertyValue('--ui-skala')) || 1);
+    root.style.setProperty('--mk-top', `${this.topEdge() + gap}px`);
+  }
   canZoom() { return !!this.w.focusMonitor && innerWidth >= 700 && innerHeight >= 420; }
   // Unterkante der HUD-Anzeigen oben (Kontostand links, Datum rechts): die Seite beginnt darunter, damit nichts überlappt
-  topEdge() { let b = 0; for (const e of document.querySelectorAll('#top, #top > *, #top .stat, #rbox > *')) { const r = e.getBoundingClientRect(); if (r.width && r.height && r.top < innerHeight * 0.25 && r.bottom > b && getComputedStyle(e).visibility !== 'hidden') b = r.bottom; } return Math.min(b, innerHeight * 0.2); }
+  topEdge() {
+    const root = getComputedStyle(document.documentElement);
+    return parseFloat(root.getPropertyValue('--top-h')) * (parseFloat(root.getPropertyValue('--ui-skala')) || 1);
+  }
   // Browser genau so groß wie der Bildschirm nach der Kamerafahrt (dann ist er gestochen scharf, Maßstab 1)
-  size(P) { const el = this.el; el.style.width = `${P.W}px`; el.style.height = `${P.H}px`; el.style.fontSize = `${Math.max(11, Math.min(24, P.H / 41)).toFixed(2)}px`; }
+  size(P) { const el = this.el; el.style.width = `${P.W}px`; el.style.height = `${P.H}px`; }
   relayout() { const P = this.w.focusMonitor?.({ page: true, top: this.topEdge(), keep: true }); if (P && this.el) { this.size(P); this.chart(); } }
   loop() { if (this.looping) return; this.looping = true; const f = () => { if (!this.where) { this.looping = false; return; } this.tick(); requestAnimationFrame(f); }; requestAnimationFrame(f); }
   // jeden Frame, solange der Browser offen ist: zu, sobald etwas anderes aufgeht (nur der PC-Konfigurator darf darüber)
@@ -231,9 +258,33 @@ export class Market {
   renderChat() { const pane = this.el?.querySelector('.mkb-msgs'); if (!pane) return; if (this.chat.el.parentNode !== pane) pane.replaceChildren(this.chat.el); this.chat.render(); }
   renderBank() {
     const pane = this.el?.querySelector('.mkb-bank'); if (!pane) return; const top = pane.scrollTop;
-    const box = h('<div class="mkb-bankin"><h2>Konto</h2><div class="phone"></div></div>');
-    this.ui.phoneKonto(box.querySelector('.phone'), { re: () => this.renderBank(), toMarket: () => this.setTab('market'), inline: true });
+    const focused = pane.contains(document.activeElement);
+    const box = this.bankPage({ re: () => this.renderBank(), toMarket: () => this.setTab('market') });
     pane.replaceChildren(box); pane.scrollTop = top;
+    if (focused) (box.querySelector('.btn.primary') || this.el.querySelector('.mkb-tab.on'))?.focus({ preventScroll: true });
+  }
+  bankPage(opt) {
+    const box = h('<div class="mkb-bankin"><div class="phone"></div></div>'), phone = box.firstElementChild;
+    this.ui.phoneKonto(phone, { ...opt, inline: true });
+    for (const tile of phone.querySelectorAll('.kt-head > div')) {
+      tile.classList.add('card', 'value-tile');
+      tile.firstElementChild.classList.add('eyebrow');
+    }
+    for (const card of phone.querySelectorAll('.ct-loan, .kt-card, .kt-open')) card.classList.add('card');
+    const sections = [...phone.querySelectorAll(':scope > .ct-sec')];
+    sections.at(-2).textContent = T`Monatskosten`;
+    sections.at(-1).textContent = T`Abrechnungen`;
+    const empty = phone.querySelector('.kt-empty');
+    if (empty) {
+      empty.classList.add('empty-state');
+      empty.replaceChildren(h(icon('logbuch', 40)), T`Noch keine Abrechnung.`);
+    }
+    for (const summary of phone.querySelectorAll('.kt-bill > summary')) if (!summary.querySelector('.ic')) summary.prepend(h(icon('brief', 18)));
+    const primary = phone.querySelector('.ct-loan .primary:not(:disabled)') || phone.querySelector('.kt-open .primary:not(:disabled)');
+    // Bei zwei fälligen Zahlungen bleibt die vollständige Rückzahlung die Hauptaktion.
+    for (const button of phone.querySelectorAll('.btn.primary')) if (button !== primary) button.classList.remove('primary');
+    primary?.classList.remove('small');
+    return box;
   }
   // neue Nachricht (UI, game 'message'): offene Chats auffrischen, sonst nur den Zähler am Reiter
   onMessage() { if (!this.where) return; if (this.tab === 'msgs') this.renderChat(); else this.renderTabs(); }
@@ -246,7 +297,7 @@ export class Market {
   // Shop: das Handy (Anlernen ohne Handy, nach Deniz' Tipp) – kommt als Paket, mit dem Aufheben gilt H
   shopExtra(list) {
     const g = this.g, ui = this.ui; if (!g.phoneOffer?.()) return; const p = PHONE.price;
-    const c = h(`<div class="item mk-phone" data-price="${p}"><div class="thumb">${ICON.phone}</div><div class="t"><span>Handy ${esc(PHONE.name)}<span class="new">NEU</span></span><span class="p">${ui.money(p)}</span></div><div class="s">${esc(PHONE.desc)}</div><div class="miss">${ui.missText(p)}</div><button class="btn small primary place" ${p > g.s.cash ? 'disabled' : ''}>${ui.buyLabel(p)}</button></div>`);
+    const c = h(`<div class="item mk-phone" data-price="${p}"><div class="thumb">${icon('handy', 64)}</div><div class="t"><span>Handy ${esc(PHONE.name)}<span class="new">NEU</span></span><span class="p">${ui.money(p)}</span></div><div class="s">${esc(PHONE.desc)}</div><div class="miss">${ui.missText(p)}</div><button class="btn small primary place" ${p > g.s.cash ? 'disabled' : ''}>${ui.buyLabel(p)}</button></div>`);
     c.onclick = () => { if (!g.orderPhone()) { ui.toast(g.canAfford(p) ? 'Bestellen ging nicht.' : 'Nicht genug Geld.', 'bad'); return; } if (g.parcelMode()) ui.ordered(`Handy ${PHONE.name}`); else { ui.audio?.buy?.(); ui.toast(`Handy ${esc(PHONE.name)} gekauft – ${kbd('phone')}`, 'good', 4000); } ui.build(true); ui.dock?.(); };
     list.append(c);
   }
@@ -257,6 +308,12 @@ export class Market {
     if (was === 'win') this.win?.classList.add('hidden');
     if (this.w.focus?.page) this.w.focusObject?.(null); // Kamera fährt zurück
     this.ui.dock?.();
+    const focus = this.returnFocus; this.returnFocus = null;
+    if (focus && focus !== document.body) queueMicrotask(() => {
+      const target = focus.isConnected ? focus : focus.id ? document.getElementById(focus.id) :
+        [...document.querySelectorAll('#dock button')].find(button => focus.title && button.title === focus.title);
+      if (target?.checkVisibility({ visibilityProperty: true })) target.focus({ preventScroll: true });
+    });
   }
   // Esc (main.js): erst der Konfigurator bzw. die Betragsauswahl (true = erledigt), dann wie gewohnt der Browser, dann die Pause
   esc() {
@@ -287,11 +344,13 @@ export class Market {
   // ---------- Seite ----------
   page(where) {
     const el = h(`<div class="mkp mkp-in mkp-${where}">
-      <div class="mkp-bar"><div class="mkp-coins"></div></div>
-      <div class="mkp-top"><div class="mkp-head"><div class="mkp-px"></div><div class="mkp-ch"></div></div><div class="mkp-facts"></div></div>
-      <div class="mkp-chart"><div class="mkp-rng"></div><canvas></canvas><div class="mkp-tip hidden"></div></div>
+      <div class="mkp-content">
+        <div class="mkp-bar"><div class="mkp-coins"></div></div>
+        <div class="mkp-top"><div class="mkp-head"><div class="mkp-px"></div><div class="mkp-ch"></div></div><div class="mkp-facts"></div></div>
+        <div class="mkp-chart"><canvas></canvas><div class="mkp-rng seg"></div><div class="mkp-tip hidden"></div></div>
+        <div class="mkp-more"></div>
+      </div>
       <div class="mkp-act"></div>
-      <div class="mkp-more"></div>
     </div>`);
     const cv = el.querySelector('canvas');
     const hover = (e) => { const r = cv.getBoundingClientRect(), L = this.layout; if (!L || !r.width) return; const x = (e.clientX - r.left) * (L.W / r.width); this.hovY = (e.clientY - r.top) * (L.H / r.height); this.hov = Math.max(0, Math.min(L.n, Math.round((x - L.padL) / (L.W - L.padL - L.padR) * L.n))); this.chart(); };
@@ -304,10 +363,15 @@ export class Market {
   render() {
     const el = this.pg; if (!el) return;
     const g = this.g, s = g.s, ui = this.ui, c = this.coin(), p = g.price(c.id), p7 = g.price(c.id, s.day - 7);
-    // Coins: nur, wenn es mehr als Bitcoin gibt – dann als Reiter-Pillen
+    // Bei Bitcoin allein bleibt der ausgeschriebene Name sichtbar.
     const list = this.coins(), cbox = el.querySelector('.mkp-coins'); cbox.innerHTML = '';
-    if (list.length > 1) for (const k of list) { const b = h(`<button class="mkp-pill ${k.id === c.id ? 'on' : ''}"><i style="--c:${k.color}">${SYM[k.id] || k.id.slice(0, 1)}</i>${esc(k.id)}</button>`); b.onclick = () => { ui.marketCoin = k.id; if (ui.trade) ui.trade.open = false; this.hov = null; this.render(); this.chart(); }; cbox.append(b); }
-    else cbox.append(h(`<div class="mkp-name"><i style="--c:${c.color}">${SYM[c.id] || c.id.slice(0, 1)}</i>${esc(c.name)}</div>`));
+    const badge = k => k.id === 'BTC' ? `<i aria-hidden="true">${icon('btc', 16)}</i>` :
+      `<i style="--coin-mark:${k.color}" aria-hidden="true">${esc(k.id[0])}</i>`;
+    if (list.length > 1) for (const k of list) {
+      const b = h(`<button class="mkp-pill ${k.id === c.id ? 'on' : ''}" aria-pressed="${k.id === c.id}">${badge(k)}${esc(k.id)}</button>`);
+      b.onclick = () => { ui.marketCoin = k.id; if (ui.trade) ui.trade.open = false; this.hov = null; this.render(); cbox.querySelector('.on')?.focus({ preventScroll: true }); };
+      cbox.append(b);
+    } else cbox.append(h(`<div class="mkp-name">${badge(c)}${esc(c.name)}</div>`));
     // Kurs
     el.querySelector('.mkp-px').textContent = fmtUSD(p);
     const ch = p7 > 0 ? (p / p7 - 1) * 100 : null, che = el.querySelector('.mkp-ch');
@@ -316,16 +380,17 @@ export class Market {
     const hd = this.hold(c.id), r = coinRate(g, c.id), who = r.devices > 1 ? 'Deine Rechner schürfen' : 'Dein PC schürft';
     const coldTxt = hd.cold > 0 ? ` · ${fmtCoin(hd.cold)} in der Cold-Wallet` : ''; // auch ohne freigeschaltete Cold-Wallet (alte Stände): sonst fehlen die Coins scheinbar
     const limTxt = hd.lim > 0 ? ` · davon ${fmtCoin(hd.lim)} in Limit-Order` : '', hasTxt = `${approx(hd.total * p)}${coldTxt}${limTxt}`;
-    el.querySelector('.mkp-facts').innerHTML = `<div class="mkp-fact" title="${esc(hasTxt)}"><span>Du hast</span><b>${fmtCoin(hd.total)} ${c.id}</b><small>${hasTxt}</small></div>`
-      + `<div class="mkp-fact"><span>${who}</span><b>${r.perDay > 0 ? `≈ ${fmtCoin(r.perDay)} ${c.id}/Tag` : 'gerade nichts'}</b><small>${r.perDay > 0 ? `(${approx(r.perDay * p)})` : c.id === 'BTC' ? 'Läuft er? Schau mal nach.' : `Kein Gerät rechnet an ${esc(c.id)}`}</small></div>`;
+    const coinIcon = c.id === 'BTC' ? icon('btc', 18) : '';
+    el.querySelector('.mkp-facts').innerHTML = `<div class="mkp-fact card value-tile" title="${esc(hasTxt)}"><span class="eyebrow">Du hast</span><b class="number coin-value">${coinIcon}${fmtCoin(hd.total)} ${c.id}</b><small>${hasTxt}</small></div>`
+      + `<div class="mkp-fact card value-tile"><span class="eyebrow">${who}</span><b class="number${r.perDay > 0 ? ' coin-value' : ''}">${r.perDay > 0 ? `${coinIcon}≈ ${fmtCoin(r.perDay)} ${c.id}/Tag` : 'gerade nichts'}</b><small>${r.perDay > 0 ? `(${approx(r.perDay * p)})` : c.id === 'BTC' ? 'Läuft er? Schau mal nach.' : `Kein Gerät rechnet an ${esc(c.id)}`}</small></div>`;
     if (this.bankOk()) {
       const owed = g.owed(), amount = owed > 0 ? owed : g.billEstimate(), missing = amount - s.cash;
       const days = g.nextBillDay() - s.day;
       const when = days <= 0 ? 'heute' : days === 1 ? 'morgen' : `in ${days} Tagen`;
       const shortage = missing > 0 ? `<em class="mkp-loss">fehlen ~${money(missing)}</em>` : '';
-      el.querySelector('.mkp-facts').append(h(`<div class="mkp-fact mkp-bill${owed > 0 ? ' mkp-loss' : ''}">
-        <span>${owed > 0 ? 'Offene Rechnung' : 'Nächste Abrechnung'}</span>
-        <b>${owed > 0 ? '' : '~'}${fmtUSD(amount)}</b>
+      el.querySelector('.mkp-facts').append(h(`<div class="mkp-fact card value-tile mkp-bill${owed > 0 ? ' mkp-loss' : ''}">
+        <span class="eyebrow">${owed > 0 ? 'Offene Rechnung' : 'Nächste Abrechnung'}</span>
+        <b class="number">${owed > 0 ? '' : '~'}${fmtUSD(amount)}</b>
         <small>${owed > 0 ? '' : when} ${shortage}</small>
       </div>`));
     }
@@ -333,19 +398,19 @@ export class Market {
     // Zeiträume: 30 Tage, Alles – ab einem Jahr Spielzeit auch 1 Jahr
     const rng = el.querySelector('.mkp-rng'), opts = [[MONTH, '30 Tage'], ...(s.day - START_DAY > YEAR ? [[YEAR, '1 Jahr']] : []), [ALL, 'Alles']];
     if (!opts.some(([d]) => d === ui.range)) ui.range = MONTH;
-    rng.innerHTML = ''; for (const [d, l] of opts) { const b = h(`<button class="${ui.range === d ? 'on' : ''}">${l}</button>`); b.onclick = () => { ui.range = d; this.hov = null; this.render(); this.chart(); }; rng.append(b); }
+    rng.innerHTML = ''; for (const [d, l] of opts) { const b = h(`<button class="${ui.range === d ? 'on' : ''}" aria-pressed="${ui.range === d}">${l}</button>`); b.onclick = () => { ui.range = d; this.hov = null; this.render(); rng.querySelector('.on')?.focus({ preventScroll: true }); }; rng.append(b); }
     this.chart();
   }
-  // Knöpfe, Betragsauswahl oder Hinweis – alles im selben Kasten (gleiche Höhe, nichts springt)
+  // Handelsknöpfe und Betragsauswahl teilen sich die feste Aktionszeile.
   renderAct() {
     const el = this.pg; if (!el) return;
     const g = this.g, s = g.s, ui = this.ui, c = this.coin(), p = g.price(c.id), box = el.querySelector('.mkp-act');
     const hd = this.hold(c.id), sellV = hd.ex * p * (1 - this.fee()), canSell = sellV >= 0.01 && (c.id !== 'BTC' || ui.sellWorth?.() !== false), canBuy = g.has('buycoins') && s.cash >= 0.01 && p > 0, canLim = canSell && this.limitOk();
     const canLimitBuy = canBuy && g.knows('limitkauf');
-    const ok = { sell: canSell, buy: canBuy, limit: canLim, limitbuy: canLimitBuy }, T = ui.trade && ui.trade.open && ok[ui.trade.mode] ? ui.trade : null;
+    const ok = { sell: canSell, buy: canBuy, limit: canLim, limitbuy: canLimitBuy }, trade = ui.trade?.open && ok[ui.trade.mode] ? ui.trade : null;
     box.innerHTML = ''; box.className = 'mkp-act';
-    if (T) { // Betragsauswahl: 25 % · 50 % · Alles (bei Limit-Orders dazu der Kurs), Vorschau nach Gebühr, Bestätigen
-      const mode = T.mode, k = this.k[mode], chips = (key, list, cur) => `<div class="mkp-chips" data-g="${key}">${list.map(([v, l]) => `<button data-v="${v}" class="${v === cur ? 'on' : ''}">${l}</button>`).join('')}</div>`;
+    if (trade) {
+      const mode = trade.mode, k = this.k[mode], chips = (key, list, cur) => `<div class="mkp-chips" data-g="${key}">${list.map(([v, l]) => `<button data-v="${v}" class="chip ${v === cur ? 'on' : ''}" aria-pressed="${v === cur}">${l}</button>`).join('')}</div>`;
       const AM = [[0.25, '25 %'], [0.5, '50 %'], [1, 'Alles']];
       let q, prev, go;
       if (mode === 'buy') { const usd = Math.max(0, s.cash) * k, got = (usd * (1 - this.fee())) / p; q = `<span>Wie viel kaufen?</span>${chips('k', AM, k)}`; prev = `<b>≈ ${fmtCoin(got)} ${c.id} <i>nach Gebühr</i></b><small>für ${money(usd)} · ${this.feeTxt(false, usd)}</small>`; go = 'Kaufen'; }
@@ -361,39 +426,52 @@ export class Market {
       }
       else { const n = hd.ex * k, usd = n * p * (1 - this.fee()); q = `<span>Wie viel verkaufen?</span>${chips('k', AM, k)}`; prev = `<b>${approx(usd)} <i>nach Gebühr</i></b><small>für ${fmtCoin(n)} ${c.id} · ${this.feeTxt(false, n * p)}</small>`; go = 'Verkaufen'; }
       box.classList.add('mkp-pick');
-      box.innerHTML = `<div class="mkp-q">${q}</div><div class="mkp-prev">${prev}</div><div class="mkp-go"><button class="mkp-ok ${isBuy(mode) ? 'buy' : 'sell'}">${go}</button><button class="mkp-no">Zurück</button></div>`;
+      box.innerHTML = `<div class="mkp-q">${q}</div><div class="mkp-prev">${prev}</div><div class="mkp-go"><button class="btn mkp-no">Zurück</button><button class="btn primary mkp-ok ${isBuy(mode) ? 'buy' : 'sell'}">${go}</button></div>`;
       box.querySelectorAll('.mkp-chips button').forEach((b) => (b.onclick = () => {
         const value = +b.dataset.v;
-        if (b.parentNode.dataset.g === 'k') this.k[mode] = value;
+        const group = b.parentNode.dataset.g;
+        if (group === 'k') this.k[mode] = value;
         else if (mode === 'limitbuy') this.down = value;
         else this.up = value;
         this.renderAct();
+        box.querySelector(`[data-g="${group}"] .on`)?.focus({ preventScroll: true });
       }));
       box.querySelector('.mkp-ok').onclick = () => this.confirm();
       box.querySelector('.mkp-no').onclick = () => this.closePicker();
       return;
     }
     if (!canSell && hd.ex * p < 0.01 && hd.cold * p >= 0.01) { // Coins nur in der Cold-Wallet: Hinweis mit dem einen Knopf, der weiterhilft (Kaufen bleibt daneben)
-      box.classList.add('mkp-msg'); box.innerHTML = `${ICON.wait}<p>Deine Coins liegen in der Cold-Wallet.</p>`;
-      const b = h('<button class="mkp-big sell mkp-fetch">Auf die Börse holen</button>'); b.onclick = () => { g.transfer(c.id, false); this.render(); }; box.append(b);
+      box.classList.add('mkp-msg'); box.innerHTML = `${icon('uhr')}<p>Deine Coins liegen in der Cold-Wallet.</p>`;
+      const b = h('<button class="btn mkp-big sell mkp-fetch">Auf die Börse holen</button>'); b.onclick = () => { g.transfer(c.id, false); this.render(); }; box.append(b);
     } else if (!canSell && !canBuy) { // nichts zu verkaufen: Hinweis statt grauer Knöpfe (vor dem ersten Verkauf auch, solange es sich nicht lohnt)
       const cr = coinRate(g, c.id), r = cr.perDay, cold = hd.cold * p >= 0.01, who = cr.devices > 1 ? 'Deine Rechner schürfen' : 'Dein PC schürft';
       const t = cold ? 'Deine Coins liegen in der Cold-Wallet. Hol sie auf die Börse, dann kannst du verkaufen.'
         : hd.lim * p >= 0.01 ? 'Deine Coins stecken in der Limit-Order. Streichen kannst du sie unten.'
         : r > 0 ? (s.stats.sold > 0 ? `Alles verkauft. ${who} weiter.` : 'Dein PC schürft gerade. Komm in ein paar Tagen wieder, dann lohnt sich das Verkaufen.')
           : c.id === 'BTC' ? 'Noch keine Bitcoin da. Sobald dein PC schürft, landen sie hier.' : `Noch kein ${esc(c.name)} da.`;
-      box.classList.add('mkp-msg'); box.innerHTML = `${ICON.wait}<p>${t}</p>`; return;
+      box.classList.add('mkp-msg'); box.innerHTML = `${icon('uhr')}<p>${t}</p>`; return;
     }
-    if (canSell) { const b = h(`<button class="mkp-big sell">${ICON.sell}<span>Verkaufen</span></button>`); b.onclick = () => this.openPicker('sell'); box.append(b); }
-    if (canLim) { const b = h(`<button class="mkp-big lim">${ICON.limit}<span>Limit-Order</span></button>`); b.onclick = () => this.openPicker('limit'); box.append(b); } // nur mit der Fähigkeit „Limit-Orders“
-    if (canBuy) { const b = h(`<button class="mkp-big buy">${ICON.buy}<span>Kaufen</span></button>`); b.onclick = () => this.openPicker('buy'); box.append(b); }
-    if (canLimitBuy) { const b = h(`<button class="mkp-big buy limitbuy">${ICON.limit}<span>Limit-Kauf</span></button>`); b.onclick = () => this.openPicker('limitbuy'); box.append(b); }
+    if (canSell) { const b = h(`<button class="btn mkp-big sell">${icon('verkauf')}<span>Verkaufen</span></button>`); b.onclick = () => this.openPicker('sell'); box.append(b); }
+    if (canBuy) { const b = h(`<button class="btn mkp-big buy">${icon('kauf')}<span>Kaufen</span></button>`); b.onclick = () => this.openPicker('buy'); box.append(b); }
+    if (canLim || canLimitBuy) {
+      const limits = h('<div class="mkp-limit-actions"></div>');
+      if (canLim) { const b = h(`<button class="btn small mkp-big lim">${icon('uhr', 16)}<span>Limit-Order</span></button>`); b.onclick = () => this.openPicker('limit'); limits.append(b); }
+      if (canLimitBuy) { const b = h(`<button class="btn small mkp-big buy limitbuy">${icon('uhr', 16)}<span>Limit-Kauf</span></button>`); b.onclick = () => this.openPicker('limitbuy'); limits.append(b); }
+      box.append(limits);
+    }
   }
   // Freigeschaltete Extras: Cold-Wallet, Auto-Verkauf, Limit-Orders – je eine kurze Zeile mit Tooltip, zwei nebeneinander (market.css)
   renderMore() {
-    const el = this.pg, g = this.g, s = g.s, ui = this.ui, c = this.coin(), box = el.querySelector('.mkp-more'); box.innerHTML = '';
+    const el = this.pg, g = this.g, s = g.s, ui = this.ui, c = this.coin(), box = el.querySelector('.mkp-more');
+    const oldLog = box.querySelector('.mkp-log'), open = oldLog?.open && oldLog.dataset.coin === c.id;
+    const focused = box.contains(document.activeElement);
+    box.innerHTML = '';
     const cw = s.wallet[c.id] || { ex: 0, cold: 0 }, coldOn = g.has('cold'), onlyCold = cw.cold > 0 && this.hold(c.id).ex * (g.price(c.id) || 0) < 0.01; // nur in der Cold-Wallet: den Knopf zeigt schon der Hinweis oben (renderAct)
-    const opt = (html, tip) => { const row = h(`<div class="mkp-opt" title="${esc(tip)}">${html}</div>`); box.append(row); return row; };
+    const opt = (html, tip, parent = box) => {
+      const row = h(`<div class="mkp-opt" title="${esc(tip)}">${html}</div>`);
+      row.querySelector('button')?.classList.add('btn', 'small');
+      parent.append(row); return row;
+    };
     if (coldOn || (cw.cold > 0 && !onlyCold)) { // vor dem Freischalten nur, wenn dort schon Coins liegen – dann nur zum Zurückholen
       const w = cw, toEx = !coldOn || (w.cold > 0 && w.ex <= 0);
       const row = opt(`<span>Cold-Wallet: <b>${fmtCoin(w.cold)} ${c.id}</b></span>${onlyCold ? '' : `<button>${toEx ? 'Auf die Börse holen' : 'Einlagern'}</button>`}`, 'Offline gelagert: Da kommt keine Börsenpleite ran. Zum Verkaufen erst zurück auf die Börse holen.');
@@ -412,44 +490,60 @@ export class Market {
         lc.querySelector('input').onchange = (e) => { s.autoLimit = e.target.checked; ui.toast(s.autoLimit ? 'Auto-Verkauf wartet jetzt auf gute Kurse.' : 'Auto-Verkauf verkauft wieder sofort.', 'info', 2500); };
       }
     }
-    // offene Limit-Orders (Fähigkeit „Limit-Orders“): reservierte Coins, jederzeit streichbar
+    const log = h(`<details class="mkp-log" data-coin="${c.id}" ${open ? 'open' : ''}><summary class="list-row">${icon('logbuch', 18)}<span>${T`Verlauf`}</span></summary></details>`);
     for (const l of this.limitOk() ? (s.limits || []).filter((x) => x.coin === c.id) : []) {
-      const row = opt(`<span>Limit-Order: <b>${fmtCoin(l.n)} ${c.id} ab ${fmtUSD(l.p)}</b></span><button>Streichen</button>`, `Wird von selbst verkauft, sobald der Kurs ${fmtUSD(l.p)} erreicht (${this.feePct(true)} Gebühr). Bis dahin liegen die Coins reserviert auf der Börse.`);
+      const row = opt(`<span>Limit-Order: <b>${fmtCoin(l.n)} ${c.id} ab ${fmtUSD(l.p)}</b></span><button>Streichen</button>`, `Wird von selbst verkauft, sobald der Kurs ${fmtUSD(l.p)} erreicht (${this.feePct(true)} Gebühr). Bis dahin liegen die Coins reserviert auf der Börse.`, log);
       row.querySelector('button').onclick = () => { g.limitCancel(l.id); this.render(); };
     }
     const order = g.knows('limitkauf') && s.limitBuys?.[c.id];
     if (order) {
-      const row = opt(`<span>Limit-Kauf: <b>${money(order.usd)} in ${c.id} ab ${fmtUSD(order.p)}</b></span><button>Streichen</button>`, 'Das Geld bleibt verfügbar. Ein neuer Limit-Kauf für diesen Coin ersetzt den offenen Auftrag.');
+      const row = opt(`<span>Limit-Kauf: <b>${money(order.usd)} in ${c.id} ab ${fmtUSD(order.p)}</b></span><button>Streichen</button>`, 'Das Geld bleibt verfügbar. Ein neuer Limit-Kauf für diesen Coin ersetzt den offenen Auftrag.', log);
       row.querySelector('button').onclick = () => { g.limitBuyCancel(c.id); this.render(); };
     }
     const recent = (s.trades || []).filter(t => t.coin === c.id).slice(-5).reverse();
     if (recent.length) {
-      const history = h('<section class="mkp-history"><h3>Letzte Trades</h3></section>');
+      const history = h('<section class="mkp-history"><h3 class="eyebrow">Letzte Trades</h3></section>');
       const price = g.price(c.id);
       for (const t of recent) {
         const buy = isBuy(t.side), label = t.side === 'limitbuy' ? 'Limit-Kauf' : buy ? 'Gekauft' : t.side === 'limit' ? 'Limit' : 'Verkauft';
         const change = t.p > 0 ? (price / t.p - 1) * 100 : null;
         const benefit = buy ? change : -change;
         const trend = change == null ? '–' : change === 0 ? '0 %' : pct(change);
-        history.append(h(`<div class="mkp-trade">
+        history.append(h(`<div class="mkp-trade list-row">
           <time>${fmtDate(t.d)}</time><strong>${label}</strong>
           <span>${fmtCoin(t.n)} ${c.id} zu ${fmtUSD(t.p)}</span>
           <b class="${buy ? 'mkp-loss' : 'mkp-gain'}">${buy ? '−' : '+'}${money(t.usd)}</b>
           <span class="mkp-trend ${benefit > 0 ? 'mkp-gain' : benefit < 0 ? 'mkp-loss' : ''}">seitdem ${trend}</span>
         </div>`));
       }
-      box.append(history);
+      log.append(history);
     }
+    if (log.childElementCount > 1) box.prepend(log);
     box.classList.toggle('hidden', !box.children.length);
+    if (focused) (box.querySelector('summary, input, button') || this.el?.querySelector('.mkb-tab.on'))?.focus({ preventScroll: true });
   }
   // Limit-Orders gibt es nur mit der Fähigkeit (sim/skills.js); Zielkurs = heutiger Kurs + 5/10/25 %, gerundet
   limitOk() { return !!this.g.knows?.('limit') && typeof this.g.limitAdd === 'function'; }
   limitPrice(p, offset = this.up) { const v = p * (1 + offset), e = Math.pow(10, Math.floor(Math.log10(v)) - 2); return (offset < 0 ? Math.floor(v / e) : Math.ceil(v / e)) * e; }
-  openPicker(mode) { this.ui.trade = { mode, open: true }; this.renderAct(); }
-  closePicker(silent = false) { if (this.ui.trade) this.ui.trade.open = false; if (!silent) this.renderAct(); }
+  openPicker(mode) {
+    this.ui.trade = { mode, open: true }; this.renderAct();
+    this.pg?.querySelector('.mkp-chips[data-g="k"] .on')?.focus({ preventScroll: true });
+  }
+  closePicker(silent = false) {
+    const trade = this.ui.trade;
+    if (trade) trade.open = false;
+    if (silent) return;
+    this.renderAct();
+    this.focusTrade(trade?.mode);
+  }
+  focusTrade(mode) {
+    const cls = { buy: '.buy:not(.limitbuy)', sell: '.sell', limit: '.lim', limitbuy: '.limitbuy' }[mode];
+    const target = cls && this.pg?.querySelector(`.mkp-big${cls}`);
+    (target || this.el?.querySelector('.mkb-tab.on'))?.focus({ preventScroll: true });
+  }
   confirm() {
     const g = this.g, s = g.s, ui = this.ui, T = ui.trade, c = this.coin(); if (!T) return;
-    const k = this.k[T.mode];
+    const k = this.k[T.mode], before = this.hold(c.id).total;
     if (T.mode === 'sell' || T.mode === 'limit') {
       const pd = this.hold(c.id).pend; if (c.id === 'BTC' && pd > 0 && !s.payoutCold) g.creditPending('BTC', pd); // heute Geschürftes mitverkaufen
       const n = s.wallet[c.id].ex * k;
@@ -461,10 +555,25 @@ export class Market {
       ui.toast(`Limit-Kauf: ${money(usd)} in ${c.id} ab ${fmtUSD(lp)}`, 'good', 3600);
     } else {
       const fee = this.fee(), usd = Math.max(0, s.cash) * k, u = g.buy(c.id, k >= 1 ? s.cash : usd); if (!u) { ui.toast('Kauf ging nicht.', 'bad'); return; }
-      ui.audio?.cash?.(); ui.toast(`${fmtCoin((u * (1 - fee)) / g.price(c.id))} ${c.id} gekauft · −${money(u)}`, 'good', 3200);
+      ui.audio?.cash?.(); ui.flashCash?.(-u); ui.toast(`${fmtCoin((u * (1 - fee)) / g.price(c.id))} ${c.id} gekauft · −${money(u)}`, 'good', 3200);
     }
     T.open = false; ui.top?.(); ui.liveWallet?.(); this.render();
-    const f = this.pg?.querySelector('.mkp-facts'); if (f) { f.classList.remove('flash'); void f.offsetWidth; f.classList.add('flash'); }
+    if (T.mode === 'limit' || T.mode === 'limitbuy') {
+      const log = this.pg.querySelector('.mkp-log');
+      if (log) { log.open = true; log.scrollIntoView({ block: 'nearest' }); }
+    } else if (!document.body.classList.contains('lowfx') && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      const value = this.pg.querySelector('.mkp-fact b'), after = this.hold(c.id).total;
+      value.classList.add(T.mode === 'buy' ? 'mkp-count-up' : 'mkp-count-down');
+      const start = performance.now();
+      const step = now => {
+        if (!this.open || !value.isConnected) return;
+        const progress = Math.min(1, (now - start) / 300);
+        value.lastChild.nodeValue = `${fmtCoin(before + (after - before) * progress)} ${c.id}`;
+        if (progress < 1) requestAnimationFrame(step);
+      };
+      step(start);
+    }
+    this.focusTrade(T.mode);
   }
 
   // ---------- Chart: echte Tageskurse bis heute ----------
@@ -475,10 +584,13 @@ export class Market {
     const g = this.g, s = g.s, c = this.coin(), range = this.ui.range || MONTH, dpr = Math.min(2, window.devicePixelRatio || 1);
     if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
     const ctx = cv.getContext('2d'); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
-    const fs = parseFloat(getComputedStyle(cv).fontSize) || 16, small = Math.round(fs * 0.78);
+    const style = getComputedStyle(cv), token = name => style.getPropertyValue(name).trim();
+    const coin = token('--coin'), line = token('--line'), well = token('--well'), dim = token('--dim');
+    const up = token('--money-plus'), down = token('--money-minus');
+    const fs = parseFloat(style.fontSize), small = fs, font = token('--font-ui');
     const d1 = s.day, d0 = Math.max(c.start, DATA0, range >= ALL ? 0 : d1 - range);
     const tip = this.pg.querySelector('.mkp-tip');
-    if (d1 - d0 < 2) { this.layout = null; tip.classList.add('hidden'); ctx.fillStyle = 'rgba(255,255,255,.45)'; ctx.font = `600 ${fs}px Nunito, sans-serif`; ctx.textAlign = 'center'; ctx.fillText('Noch keine Kursdaten', W / 2, H / 2); return; }
+    if (d1 - d0 < 2) { this.layout = null; tip.classList.add('hidden'); ctx.fillStyle = dim; ctx.font = `600 ${fs}px ${font}`; ctx.textAlign = 'center'; ctx.fillText('Noch keine Kursdaten', W / 2, H / 2); return; }
     const N = d1 - d0, n = Math.max(2, Math.min(N, Math.round(W / 2)));
     const ck = `${c.id}|${d0}|${d1}|${n}`, same = this.colKey === ck && this.colS === s, cols = same ? this.cols : []; let a = d0; // Spalten nur neu, wenn sich Spielstand, Coin, Zeitraum oder Breite ändern (Hover zeichnet oft)
     if (!same) for (let i = 0; i <= n; i++) {
@@ -496,8 +608,8 @@ export class Market {
     let lo = tf(vmin), hi = tf(vmax), ticks = [];
     if (log) { for (let e = Math.ceil(lo - 1e-9); e <= Math.floor(hi + 1e-9); e++) ticks.push(e); if (ticks.length < 3) for (let e = Math.floor(lo); e <= Math.ceil(hi); e++) for (const m of [2, 5]) { const t = e + Math.log10(m); if (t > lo && t < hi) ticks.push(t); } ticks.sort((x, y) => x - y); const pad = (hi - lo) * 0.08 || 0.1; lo -= pad; hi += pad; }
     else { const span = hi - lo || hi * 0.1 || 1, raw = span / 4, mag = Math.pow(10, Math.floor(Math.log10(raw))), st = [1, 2, 2.5, 5, 10].map((q) => q * mag).find((q) => q >= raw); lo = Math.max(0, lo - span * 0.08); hi += span * 0.08; for (let i = Math.ceil(lo / st); i * st <= hi; i++) ticks.push(+(i * st).toPrecision(12)); this.step = st; }
-    ctx.font = `600 ${small}px Nunito, sans-serif`;
-    const padT = Math.round(fs * 2.9), padB = Math.round(fs * 1.9), padL = 2;
+    ctx.font = `600 ${small}px ${font}`;
+    const padT = Math.round(fs * 3.8), padB = Math.round(fs * 1.9), padL = parseFloat(token('--sp-3'));
     const yT = (t) => padT + (1 - (t - lo) / (hi - lo || 1)) * (H - padT - padB);
     { // Beschriftungen nie übereinander (log. Skala, z. B. DOGE: 0,1 $ und 0,05 $): Zehnerpotenzen zuerst, Zwischenwerte nur mit Abstand
       const gap = small * 1.5, pri = (t) => (log && Math.abs(t - Math.round(t)) > 1e-9 ? 1 : 0), keep = [];
@@ -514,7 +626,7 @@ export class Market {
     const halvings = c.id === 'BTC' ? HALVINGS.filter(d => d >= d0 && d <= d1).map(d => ({ x: XD(d), d })) : [];
     this.layout = { n, W, H, padL, padR, cols, marks: trades, halvings };
     // Raster und Achsen
-    ctx.lineWidth = 1; ctx.strokeStyle = 'rgba(255,255,255,.055)'; ctx.fillStyle = 'rgba(232,224,214,.55)'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    ctx.lineWidth = 1; ctx.strokeStyle = line; ctx.fillStyle = dim; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
     for (const t of ticks) { const y = Math.round(yT(t)) + 0.5; ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(W - padR + fs * 0.3, y); ctx.stroke(); ctx.fillText(lab(t), W - padR + fs * 0.6, y); }
     ctx.textBaseline = 'alphabetic'; const by = H - fs * 0.45, hw = ctx.measureText('heute').width, right = X(n) - hw - fs * 0.7;
     // Zeitachse: über ein Jahr Jahresstriche („2011 · 2012 …“), bei 1 Jahr Monate, sonst Anfang und „heute“
@@ -530,41 +642,41 @@ export class Market {
       let lastR = -Infinity; ctx.textAlign = 'center';
       for (const [d, l] of marks) {
         const x = Math.round(XD(d)) + 0.5; if (x < padL || x > X(n)) continue;
-        ctx.strokeStyle = l ? 'rgba(255,255,255,.07)' : 'rgba(255,255,255,.035)'; ctx.beginPath(); ctx.moveTo(x, padT - fs * 0.2); ctx.lineTo(x, H - padB + (l ? fs * 0.3 : 0)); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(x, padT - fs * 0.2); ctx.lineTo(x, H - padB + (l ? fs * 0.3 : 0)); ctx.stroke();
         if (!l) continue; const w = ctx.measureText(l).width; if (x - w / 2 < padL || x + w / 2 > right || x - w / 2 < lastR + fs * 0.4) continue;
-        ctx.fillStyle = 'rgba(232,224,214,.55)'; ctx.fillText(l, x, by); lastR = x + w / 2;
+        ctx.fillText(l, x, by); lastR = x + w / 2;
       }
-    } else { ctx.textAlign = 'left'; ctx.fillStyle = 'rgba(232,224,214,.55)'; ctx.fillText(axisDate(d0, N > 200), padL, by); }
-    ctx.textAlign = 'right'; ctx.fillStyle = 'rgba(240,181,74,.85)'; ctx.fillText('heute', X(n), by);
-    if (log) { ctx.fillStyle = 'rgba(232,224,214,.35)'; ctx.textAlign = 'right'; ctx.fillText('log. Skala', W - padR - fs * 0.4, padT - fs * 0.5); }
+    } else { ctx.textAlign = 'left'; ctx.fillText(axisDate(d0, N > 200), padL, by); }
+    ctx.textAlign = 'right'; ctx.fillText('heute', X(n), by);
+    if (log) ctx.fillText('log. Skala', W - padR - fs * 0.4, padT - fs * 0.5);
     for (const { x } of halvings) {
-      ctx.strokeStyle = '#a99f93'; ctx.setLineDash([2, 5]); ctx.beginPath();
+      ctx.strokeStyle = dim; ctx.setLineDash([2, 5]); ctx.beginPath();
       ctx.moveTo(x, padT + small + 3); ctx.lineTo(x, H - padB); ctx.stroke(); ctx.setLineDash([]);
-      ctx.textAlign = 'left'; ctx.fillStyle = '#a99f93';
+      ctx.textAlign = 'left'; ctx.fillStyle = dim;
       ctx.fillText('Halving', Math.max(padL, Math.min(x + 3, X(n) - ctx.measureText('Halving').width)), padT + small);
     }
     // Fläche und Linie: je Spalte Eröffnung → Tief/Hoch (in der Reihenfolge der Tage) → Schluss
     const seq = (k) => { const q = [k.o, ...(k.lo[0] <= k.hi[0] ? [k.lo, k.hi] : [k.hi, k.lo]), k.c], out = []; for (const p of q) if (!out.length || out[out.length - 1][0] !== p[0]) out.push(p); return out; };
     const path = () => { ctx.beginPath(); let st = false; cols.forEach((k, i) => { if (!k) return; const x = X(i); for (const [, v] of seq(k)) { const y = Y(v); if (st) ctx.lineTo(x, y); else { ctx.moveTo(x, y); st = true; } } }); };
     const first = cols.findIndex((k) => k);
-    const grad = ctx.createLinearGradient(0, padT, 0, H - padB); grad.addColorStop(0, 'rgba(240,181,74,.20)'); grad.addColorStop(1, 'rgba(240,181,74,0)');
-    path(); ctx.lineTo(X(n), H - padB); ctx.lineTo(X(first), H - padB); ctx.closePath(); ctx.fillStyle = grad; ctx.fill();
-    path(); ctx.lineJoin = 'round'; ctx.lineCap = 'round'; ctx.lineWidth = Math.max(1.5, fs * 0.11); ctx.strokeStyle = LINE; ctx.stroke();
+    path(); ctx.lineTo(X(n), H - padB); ctx.lineTo(X(first), H - padB); ctx.closePath();
+    ctx.fillStyle = coin; ctx.globalAlpha = 0.08; ctx.fill(); ctx.globalAlpha = 1;
+    path(); ctx.lineJoin = 'round'; ctx.lineCap = 'round'; ctx.lineWidth = 2; ctx.strokeStyle = coin; ctx.stroke();
     // eigene Limit-Orders: gestrichelte Linie mit kleinem Etikett
     for (const l of lims) {
       const y = Math.round(Y(l.p)) + 0.5; if (y < padT - fs || y > H - padB) continue;
-      const color = l === buyOrder && getComputedStyle(cv).getPropertyValue('--mk-up').trim();
-      ctx.strokeStyle = color || 'rgba(132,206,235,.8)'; ctx.lineWidth = 1.3; ctx.setLineDash([6, 4]); ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(W - padR + fs * 0.3, y); ctx.stroke(); ctx.setLineDash([]);
-      ctx.fillStyle = color || 'rgba(132,206,235,.95)'; ctx.textAlign = 'right'; ctx.textBaseline = y - fs * 1.1 < padT ? 'top' : 'bottom'; ctx.fillText(`${l === buyOrder ? 'Limit-Kauf' : 'Limit'} ${fmtUSD(l.p)}`, W - padR - fs * 0.4, y + (ctx.textBaseline === 'top' ? 3 : -3)); ctx.textBaseline = 'alphabetic';
+      const color = token('--text2');
+      ctx.strokeStyle = color; ctx.lineWidth = 1; ctx.setLineDash([6, 4]); ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(W - padR + fs * 0.3, y); ctx.stroke(); ctx.setLineDash([]);
+      ctx.fillStyle = color; ctx.textAlign = 'right'; ctx.textBaseline = y - fs * 1.1 < padT ? 'top' : 'bottom'; ctx.fillText(`${l === buyOrder ? 'Limit-Kauf' : 'Limit'} ${fmtUSD(l.p)}`, W - padR - fs * 0.4, y + (ctx.textBaseline === 'top' ? 3 : -3)); ctx.textBaseline = 'alphabetic';
     }
     // Marke „heute“
-    const lv = cols[n]?.c[1] ?? g.price(c.id, d1); ctx.beginPath(); ctx.arc(X(n), Y(lv), fs * 0.62, 0, 7); ctx.fillStyle = 'rgba(240,181,74,.18)'; ctx.fill();
-    ctx.beginPath(); ctx.arc(X(n), Y(lv), fs * 0.28, 0, 7); ctx.fillStyle = LINE; ctx.fill();
+    const lv = cols[n]?.c[1] ?? g.price(c.id, d1);
+    ctx.beginPath(); ctx.arc(X(n), Y(lv), 4, 0, Math.PI * 2); ctx.fillStyle = coin; ctx.fill();
     for (const { x, y, side } of trades) {
       const buy = isBuy(side), r = fs * 0.34, base = y + (buy ? 1 : -1) * r * 1.8;
       ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(Math.max(0, x - r), base); ctx.lineTo(x + r, base); ctx.closePath();
-      ctx.fillStyle = buy ? '#84ceeb' : '#73d99f'; ctx.fill();
-      ctx.strokeStyle = '#16130f'; ctx.lineWidth = 1; ctx.stroke();
+      ctx.fillStyle = buy ? down : up; ctx.fill();
+      ctx.strokeStyle = well; ctx.lineWidth = 1; ctx.stroke();
     }
     // Hover / Touch: echter Tageswert – in breiten Spalten der Tag, dessen Kurs dem Zeiger am nächsten ist (oben das Hoch, unten das Tief)
     const i = this.hov, k = i == null ? null : cols[i];
@@ -572,8 +684,8 @@ export class Market {
     const hy = this.hovY, cand = seq(k);
     const [d, v] = hy == null ? k.hi : cand.reduce((best, p) => (Math.abs(Y(p[1]) - hy) < Math.abs(Y(best[1]) - hy) ? p : best), cand[0]);
     const x = X(i), y = Y(v);
-    ctx.strokeStyle = 'rgba(255,255,255,.22)'; ctx.lineWidth = 1; ctx.setLineDash([3, 4]); ctx.beginPath(); ctx.moveTo(Math.round(x) + 0.5, padT - fs * 0.4); ctx.lineTo(Math.round(x) + 0.5, H - padB); ctx.stroke(); ctx.setLineDash([]);
-    ctx.beginPath(); ctx.arc(x, y, fs * 0.34, 0, 7); ctx.fillStyle = '#16130f'; ctx.fill(); ctx.lineWidth = Math.max(1.5, fs * 0.12); ctx.strokeStyle = LINE; ctx.stroke();
+    ctx.strokeStyle = token('--line-strong'); ctx.lineWidth = 1; ctx.setLineDash([3, 4]); ctx.beginPath(); ctx.moveTo(Math.round(x) + 0.5, padT - fs * 0.4); ctx.lineTo(Math.round(x) + 0.5, H - padB); ctx.stroke(); ctx.setLineDash([]);
+    ctx.beginPath(); ctx.arc(x, y, 4, 0, Math.PI * 2); ctx.fillStyle = well; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = coin; ctx.stroke();
     tip.innerHTML = `<b>${fmtUSD(v)}</b><span>${d === s.day ? 'heute' : fmtDate(d)}</span>`; tip.classList.remove('hidden');
     const tw = tip.offsetWidth, th = tip.offsetHeight, sx = cv.offsetLeft + x * (cv.offsetWidth / W), sy = cv.offsetTop + y * (cv.offsetHeight / H);
     tip.style.left = `${Math.round(Math.max(cv.offsetLeft, Math.min(cv.offsetLeft + cv.offsetWidth - padR * (cv.offsetWidth / W) - tw, sx - tw / 2)))}px`;

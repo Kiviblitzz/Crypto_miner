@@ -35,6 +35,7 @@ export const SCENARIOS_BOERSE = [
         g.dayUpdate(true);
       });
       await openMarket(t, 'BTC', 99999);
+      await t.wait(250);
       const before = await t.hw(() => {
         const { game: g, ui: { mk } } = window.__hw;
         return { bill: !!mk.pg.querySelector('.mkp-bill'), history: !!mk.pg.querySelector('.mkp-history'), cash: g.s.cash };
@@ -60,6 +61,10 @@ export const SCENARIOS_BOERSE = [
       t.check(Math.abs(r.buttons - buttonsBefore) < 1, 'Die Handelsknöpfe stehen nach dem ersten Trade auf gleicher Höhe');
       t.check(Number.isFinite(r.mark?.x) && Number.isFinite(r.mark?.y), 'Dreieck am Verkaufstag im sichtbaren Chart');
       t.check(r.halvings.some(h => h.d === toDay('2012-11-28')), '„Alles“ zeigt das BTC-Halving vom 28.11.2012');
+      const log = t.page.locator('#mkwin .mkp-log');
+      t.check(!await log.locator('.mkp-history').isVisible(), 'Der Verlauf ist nach dem Verkauf eingeklappt');
+      await log.locator('summary').click();
+      t.check(await log.locator('.mkp-trade').isVisible(), '„Verlauf“ klappt die Verkaufszeile auf');
       const next = await t.hw(() => {
         const { game: g, ui: { mk } } = window.__hw;
         g.s.day++; g.dayUpdate(true); mk.render();
@@ -79,10 +84,19 @@ export const SCENARIOS_BOERSE = [
         for (const msg of g.s.messages) msg.read = true;
         g.learned('build'); ui.mk.pcTab = 'market';
         const screen = world.room.screens.find(sc => sc.kind === 'pc' && sc.mesh);
-        screen.sig = ''; world.drawScreens();
-        return screen.drawn?.texts?.join(' ') || '';
+        const ctx = screen.canvas.getContext('2d'), draw = ctx.drawImage;
+        let chart = false;
+        ctx.drawImage = function (source, ...args) {
+          if (source === ui.mk.mir?.pg.querySelector('canvas')) chart = true;
+          return draw.call(this, source, ...args);
+        };
+        try { screen.sig = ''; world.drawScreens(); } finally { delete ctx.drawImage; }
+        return { chart, tab: screen.drawn?.tab, px: screen.drawn?.px, expected: ui.mk.pg.querySelector('.mkp-px').textContent,
+          line: ui.mk.mir?.el.querySelector('.mkb-tab.on .tab-line')?.offsetHeight, texts: screen.drawn?.texts?.join(' ') || '' };
       });
-      t.check(/Nächste Abrechnung/i.test(painted) && /Verkauft/.test(painted), 'Der 3D-Monitor malt Abrechnung und Verkaufszeile');
+      t.check(painted.tab === 'Börse' && painted.line === 3 && painted.px === painted.expected && painted.chart,
+        `Der 3D-Monitor übernimmt Reiter, Kurs und Chart (${JSON.stringify(painted)})`);
+      t.check(/Nächste Abrechnung/i.test(painted.texts) && /Verlauf/.test(painted.texts) && !/Verkauft/.test(painted.texts), 'Der 3D-Monitor zeigt Abrechnung und eingeklappten Verlauf');
       const open = await t.hw(() => {
         const { game: g, ui: { mk } } = window.__hw;
         g.s.bills.open = { amt: 1500, fee: 5 }; mk.render();
@@ -96,6 +110,60 @@ export const SCENARIOS_BOERSE = [
       });
       t.check(alt, 'Bei Litecoin fehlen der BTC-Verlauf und die BTC-Marken');
       t.note('Kontostand, Bestand, Rechnungen und Datum über window.__hw gesetzt. Verkauf über die drei Börsenknöpfe.');
+    },
+  },
+  {
+    name: 'boerse-pc-rahmen', title: 'PC-Rahmen: volle Zone, gleich gewichteter Handel, Menge per Taste und Esc in zwei Schritten',
+    async run(t) {
+      await quickStart(t); await unlockTrading(t, toDay('2013-12-30'));
+      await t.hw(() => {
+        const { game: g, ui } = window.__hw;
+        g.s.cash = 1000; g.s.wallet.BTC.ex = 2; g.s.stats.sold = 1;
+        ui.mk.openTab('market');
+      });
+      await t.wait(250);
+      const r = await t.hw(() => {
+        const root = getComputedStyle(document.documentElement), scale = parseFloat(root.getPropertyValue('--ui-skala'));
+        const frame = document.querySelector('#mkwin .mkw-card'), rect = frame.getBoundingClientRect();
+        const { mk } = window.__hw.ui, sell = mk.pg.querySelector('.mkp-big.sell'), buy = mk.pg.querySelector('.mkp-big.buy');
+        const topGap = rect.top / scale - parseFloat(root.getPropertyValue('--top-h'));
+        const bottomGap = (innerHeight - rect.bottom) / scale;
+        return { topGap, bottomGap, height: sell.offsetHeight, same: Math.abs(sell.offsetWidth - buy.offsetWidth) <= 1 &&
+          getComputedStyle(sell).backgroundColor === getComputedStyle(buy).backgroundColor,
+          primary: mk.pg.querySelectorAll('.btn.primary').length, close: frame.querySelector('.mkb-x kbd')?.textContent };
+      });
+      t.check(r.topGap >= 0 && r.topGap <= 24 && Math.abs(r.topGap - r.bottomGap) < 1, `PC-Rahmen mittig unter der HUD-Zone (${JSON.stringify(r)})`);
+      t.check(r.same && r.height === 56 && r.primary === 0 && r.close === 'Esc', 'Kaufen und Verkaufen sind gleich große Zweitknöpfe, der Kopf zeigt Esc');
+      const market = t.page.locator('#mkwin .mkp-win');
+      await market.locator('.mkp-big.sell').click();
+      await t.press('Digit2');
+      t.check(await market.locator('.mkp-chips[data-g="k"] button.on').innerText() === '50 %', 'Taste 2 wählt 50 %');
+      t.check(await market.locator('.btn.primary.mkp-ok').count() === 1, 'Die Mengenwahl hat genau einen Hauptknopf');
+      await t.shot('mengenwahl');
+      await t.page.keyboard.down('Escape');
+      await t.page.keyboard.down('Escape');
+      await t.page.keyboard.up('Escape');
+      t.check(await market.isVisible() && !await market.locator('.mkp-pick').count(), 'Gehaltenes Esc schließt nur die Mengenwahl');
+      await t.press('Escape');
+      t.check(!await market.isVisible(), 'Ein weiterer Druck schließt die Börse');
+
+      await t.hw(() => {
+        const { game: g, ui } = window.__hw;
+        g.s.stats.bills = 1;
+        g.s.papaLoan = { total: 1000, left: 1000, paid: 0, since: g.s.day };
+        g.s.cash = 2000;
+        ui.mk.atPc({ label: 'Fernseher' }, 'both');
+      });
+      const pc = t.page.locator('#mkwin .mkb');
+      await pc.locator('.mkb-tab[data-program="bank"]').click();
+      const bank = pc.locator('.mkb-bank');
+      t.check(await bank.locator('.kt-head .value-tile').count() === 2, 'Das Konto zeigt Kontostand und nächste Abrechnung in zwei Kacheln');
+      const primary = bank.locator('.btn.primary');
+      t.check(await primary.count() === 1 && (await primary.innerText()).includes('Alles zurückzahlen'), 'Die vollständige Rückzahlung ist die Hauptaktion');
+      const rate = bank.locator('.ct-loan .btn:not(.primary)');
+      await rate.click();
+      t.check(await t.hw(() => window.__hw.game.papaLeft()) === 900, 'Der Zweitknopf tilgt eine Rate von 100 $');
+      await t.shot('konto');
     },
   },
   {
