@@ -10,7 +10,8 @@ import { PLACEABLE, PART } from '../data/hardware.js';
 import { SKILL } from '../data/skills.js';
 import { FACILITY, UPGRADES } from '../data/world.js';
 import { SERIE, FKIT, PRE } from '../data/einkauf.js';
-import { fmtUSD, fmtHash, fmtWatt } from '../sim/game.js';
+import { fmtUSD } from '../sim/game.js';
+import { icon } from './icons.js';
 import { keyLabel as K } from '../keys.js';
 import { T, tn, dateShort } from '../i18n/index.js';
 import { playMinigame } from './minigame.js';
@@ -19,12 +20,7 @@ import './einkauf.css';
 const h = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; };
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const dateOf = (day) => dateShort(new Date(day * 864e5));
-const perDay = (v) => `<b class="${v >= 0 ? 'pos' : 'neg'}">${v >= 0 ? '+' : ''}${fmtUSD(v)}</b>`;
-const SVG = {
-  box: '<svg class="ek-ic" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9h18v11H3zM5 9V5h14v4M9 13h6"/></svg>',
-  cal: '<svg class="ek-ic" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>',
-  used: '<svg class="ek-ic" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7.5 12 4l5 3.5M12 4v6M4.5 13l3 5.5h9l3-5.5M8 13h8"/></svg>',
-};
+const perDay = v => `<b class="number ${v >= 0 ? 'pos' : 'neg'}">${v >= 0 ? '+' : '−'}${fmtUSD(Math.abs(v))}</b>`;
 const skillBtn = (ui, id) => { const b = h(`<button class="btn small ek-sk">${T`Ansehen`}</button>`); b.onclick = (e) => { e.stopPropagation(); ui.resume(); ui.skills(id); }; return b; };
 const lockRow = (ui, id, what) => { const r = h(`<div class="sk-lock ek-lock"><span>${what} ${esc(T`Erst „${SKILL[id].name}“ lernen (${K('skills')})`)}</span></div>`); r.append(skillBtn(ui, id)); return r; };
 const NO_MONEY = () => T`Nicht genug Geld`;
@@ -44,7 +40,7 @@ export function ekTop(ui, list) {
   const pre = [...(s.ek?.pre || [])].sort((a, b) => a.due - b.due);
   if (pre.length) bits.push(T`<b>Vorbestellt:</b> ${pre.map((p) => `${p.n}× ${esc(PLACEABLE[p.id]?.name || p.id)} – ${dateOf(p.due)}${p.late ? ` ${T`(verschoben)`}` : ''}`).join(' · ')}`);
   if (!bits.length) return null;
-  const el = h(`<div class="ekbar">${pre.length && !g.knows('lager') ? SVG.cal : SVG.box}<span>${bits.join('<br/>')}</span></div>`);
+  const el = h(`<div class="ekbar">${pre.length && !g.knows('lager') ? icon('uhr', 18, 'ek-ic') : icon('lager', 18, 'ek-ic')}<span>${bits.join('<br/>')}</span></div>`);
   list.append(el); return el;
 }
 
@@ -52,7 +48,8 @@ export function ekTop(ui, list) {
 export function ekUsedOk(g) { return g.knows('gebraucht'); }
 export function ekCat(ui, cats) {
   if (!ekUsedOk(ui.g)) return;
-  const b = h(`<button class="${ui.cat === 'used' ? 'on' : ''}" data-cat="used"><span class="ic">♻️</span>${T`Gebraucht`}</button>`);
+  const on = ui.cat === 'used';
+  const b = h(`<button class="list-row${on ? ' on' : ''}" data-cat="used" aria-pressed="${on}"><i class="row-line" aria-hidden="true"></i>${icon('gebraucht', 18)}<span>${T`Gebraucht`}</span></button>`);
   b.onclick = () => { ui.cat = ui.catPick = 'used'; ui.build(true); }; cats.append(b);
 }
 const condTxt = (g, x) => {
@@ -66,20 +63,34 @@ const condTxt = (g, x) => {
 export function ekUsedView(ui, list, fac) {
   const g = ui.g, pm = g.parcelMode(), gl = g.glutNow(), offers = g.usedOffers(), haggle = g.knows('feilschen');
   const hint = haggle ? `<br/>${T`Handeln geht einmal. Bei Mängeln klappt’s immer.`}` : '';
-  list.append(h(`<div class="ekbar ek-usedbar">${SVG.used}<span>${T`<b>Gebrauchtmarkt:</b> neue Angebote am ${dateOf(g.usedNext())}`}${gl ? ` · ${T`<b>Schwemme</b> – mehr Angebote, kleine Preise`}` : ''}<br/>${T`A: frisch gewartet · B: läuft · C: defekt – lohnt sich nur, wenn du selbst lötest oder Hashboards reparierst. Das Alter zählt beim Verschleiß mit.`}${hint}</span></div>`));
-  if (!offers.length) { list.append(h(`<div class="empty">${T`Diese Woche bietet keiner was an.`}</div>`)); return; }
+  list.append(h(`<div class="ekbar ek-usedbar">${icon('info', 18, 'ek-ic')}<span>${T`<b>Gebrauchtmarkt:</b> neue Angebote am ${dateOf(g.usedNext())}`}${gl ? ` · ${T`<b>Schwemme</b> – mehr Angebote, kleine Preise`}` : ''}${hint}</span></div>`));
+  if (!offers.length) {
+    list.append(h(`<div class="empty empty-state">${icon('gebraucht', 40)}<span>${T`Diese Woche bietet keiner was an.`}</span></div>`));
+    return;
+  }
   for (const x of offers) {
     const d = PLACEABLE[x.type]; if (!d) continue;
     const rig = !!x.parts, n = x.parts?.gpus?.length || 0, gpu = x.parts?.gpus?.[0], name = rig ? rigName(x.type, gpu, n) : d.name;
     const net = rig ? g.buildStats({ type: x.type, mobo: x.parts.mobo, cpu: x.parts.cpu, psu: x.parts.psu, gpu, n }, fac, false, g.s.day, g.elecPrice(fac)).net : g.devOffer(d, fac).net;
     const yrs = g.usedRunYears(x), runtime = yrs ? tn(yrs, '1 Jahr gelaufen', '{n} Jahre gelaufen') : T`unter 1 Jahr gelaufen`;
     const dust = x.dust < 0.2 ? T`wenig` : x.dust < 0.4 ? T`mittel` : T`viel`;
-    const details = T`Zustand ${x.hp} % · Staub: ${dust} · ${runtime} · von ${x.seller}`;
-    const fan = g.canReplaceFan(x) ? ` · <span class="ek-why">${T`Lüfter schleift`}</span>` : '';
-    const pct = Math.round((x.price / Math.max(1, x.np)) * 100), full = !x.sold && !g.orderRoomOk(d), why = full ? g.usedWhy(x) : '';
-    const spec = rig ? T`${n}× ${PART[gpu]?.name || ''} · ${fmtWatt(g.buildStats({ type: x.type, mobo: x.parts.mobo, cpu: x.parts.cpu, psu: x.parts.psu, gpu, n }, fac, false).watt)}` : `${fmtHash(d.hash, d.algo)} · ${fmtWatt(d.watt)}`;
-    const act = x.sold ? `<div class="ek-sold">${T`Verkauft`}</div>` : full ? `<div class="ek-why">${esc(why)}</div>` : `<button class="btn small primary place" ${x.price > g.s.cash ? 'disabled' : ''}>${pm ? ui.buyLabel(x.price) : `${T`Kaufen`} · ${ui.money(x.price)}`}</button>`; // verkauft oder kein Platz: kein Knopf, sondern der Grund
-    const card = h(`<div class="item ek-used ${x.sold || x.price > g.s.cash ? 'dis' : ''}" data-price="${x.price}" data-oid="${x.oid}" ${x.sold ? 'data-sold="1"' : ''}><div class="t"><span>${esc(name)}<span class="ek-cond c${x.cond}">${x.cond}</span></span><span class="p">${ui.money(x.price)}</span></div><div class="s">${esc(condTxt(g, x))}<br/>${esc(details)}${fan}<br/>${T`${pct} % vom Neupreis (${ui.money(x.np)})`}<br/><span class="rc-dim">${spec}</span>${x.cond === 'C' ? '' : `<br/>≈ ${perDay(net)}${T`/Tag hier`}`}</div><div class="miss"></div>${act}</div>`);
+    const cond = x.cond === 'A' ? T`frisch gewartet` : x.cond === 'B' ? T`läuft, Gebrauchsspuren` : T`defekt`;
+    const fan = g.canReplaceFan(x) ? `<div class="ek-why shop-hint">${icon('warnung', 16)}<span>${T`Lüfter schleift`}</span></div>` : '';
+    const pct = Math.round((x.price / Math.max(1, x.np)) * 100), full = !x.sold && !g.orderRoomOk(d);
+    const act = x.sold ? `<div class="ek-sold">${T`Verkauft`}</div>` : full ? `<div class="ek-why">${esc(g.usedWhy(x))}</div>`
+      : `<button class="btn place" ${x.price > g.s.cash ? 'disabled' : ''}>${pm ? ui.buyLabel(x.price) : `${T`Kaufen`} · ${ui.money(x.price)}`}</button>`;
+    const card = h(`<div class="item ek-used ${x.sold || full || x.price > g.s.cash ? 'dis' : ''}" data-price="${x.price}" data-oid="${x.oid}" ${x.sold ? 'data-sold="1"' : ''} ${full ? 'data-full="1"' : ''}>
+      <div class="t"><span>${esc(name)}</span><span class="p">${ui.money(x.price)}</span></div>
+      <div class="s">
+        <div class="ek-grade c${x.cond}" title="${esc(condTxt(g, x))}"><b class="ek-cond c${x.cond}">${x.cond}</b> ${cond}</div>
+        <div class="ek-facts">${icon('zustand', 16)}${T`Zustand ${x.hp} %`} · ${icon('staub', 16)}${T`Staub: ${dust}`} · ${icon('uhr', 16)}${runtime}</div>
+        <div class="shop-stat">${icon('geld', 16)}<span>${T`${pct} % vom Neupreis`}${x.cond === 'C' ? '' : ` · ${perDay(net)}${T`/Tag hier`}`}</span></div>
+        ${fan}
+        <div class="ek-seller"><span> · ${esc(T`von ${x.seller}`)}</span></div>
+      </div>
+      <div class="miss">${!x.sold && !full ? ui.missText(x.price) : ''}</div>
+      <div class="shop-actions">${act}</div>
+    </div>`);
     if (haggle && !x.sold && !x.haggled) {
       const b = h(`<button class="btn small ek-haggle">${T`Handeln`}</button>`);
       b.onclick = (ev) => {
@@ -88,9 +99,9 @@ export function ekUsedView(ui, list, fac) {
         if (reply) ui.toast(esc(reply), x.price < price ? 'good' : 'info');
         ui.build(true);
       };
-      card.lastElementChild.before(b);
+      card.querySelector('.ek-seller').append(b);
     }
-    try { const url = ui.w.thumbnail(x.type); if (url) card.prepend(h(`<div class="thumb"><img alt="" src="${url}"/></div>`)); } catch (e) { /* ohne Vorschau */ }
+    ui.shopPicture(card, x.type, 'gebraucht');
     card.onclick = () => {
       if (x.sold || full) return; // der Grund steht schon auf der Karte
       const w = g.usedWhy(g.usedFind(x.oid)); if (w) { ui.toast(`${esc(w)}.`, 'bad'); return; }
@@ -139,7 +150,7 @@ export function ekDevRow(ui, card, it, fac, noSlot) {
     } else if (learnable(g, 'lager')) rows.push(lockRow(ui, 'lager', T`Trotzdem kaufen und später aufstellen:`));
   }
   if (!rows.length) return;
-  const at = card.querySelector('.place'); for (const r of rows) (at ? at.before(r) : card.append(r));
+  const at = card.querySelector('.shop-actions'); for (const r of rows) (at ? at.before(r) : card.append(r));
 }
 
 // ---------- Vorlagen und Serie (Nr. 26) ----------
@@ -153,7 +164,7 @@ export function ekTplBox(ui, fac) {
     const el = h(`<div class="ek-tpl"><div class="ek-tt"><b>${esc(name)}</b><span>${blk ? esc(T`${blk} gibt es nicht mehr`) : T`Bausatz ${ui.money(st.price)} · ≈ ${perDay(st.net)}/Tag`}</span></div><div class="ek-tb"></div></div>`), bb = el.querySelector('.ek-tb');
     for (const n of SERIE.n) {
       const why = g.tplWhy(c, n); if (why && why !== NO_MONEY()) continue; // geht gerade nicht (Platz, Fähigkeit, Teil weg): kein Knopf, der Grund steht unter dem Namen; ohne Geld nur grau, bis es reicht (buildAfford)
-      const b = h(`<button class="btn small ${n === 1 ? '' : 'primary'} ek-b" data-p="${st.price * n}" ${st.price * n > g.s.cash ? 'disabled' : ''}>×${n} · ${ui.money(st.price * n)}</button>`);
+      const b = h(`<button class="btn small ek-b" data-p="${st.price * n}" ${st.price * n > g.s.cash ? 'disabled' : ''}>×${n} · ${ui.money(st.price * n)}</button>`);
       b.onclick = (e) => {
         e.stopPropagation(); const r = g.tplOrder(i, n); if (!r) { ui.toast(`${esc(g.tplWhy(c, n) || T`Bestellen ging nicht`)}.`, 'bad'); return; }
         ui.audio?.buy?.();
@@ -161,7 +172,7 @@ export function ekTplBox(ui, fac) {
       };
       bb.append(b);
     }
-    const x = h(`<button class="btn small ek-del" title="${esc(T`Vorlage löschen`)}">✕</button>`); x.onclick = (e) => { e.stopPropagation(); g.tplDel(i); }; bb.append(x);
+    const x = h(`<button class="btn icon ek-del" title="${esc(T`Vorlage löschen`)}">${icon('x', 16)}</button>`); x.onclick = (e) => { e.stopPropagation(); g.tplDel(i); }; bb.append(x);
     const whyN = why1 && why1 !== NO_MONEY() ? why1 : SERIE.n.map((n) => g.tplWhy(c, n)).find((w) => w && w !== NO_MONEY()); // z. B. „Nur noch 3 Plätze frei“ für ×5
     if (whyN && !blk) el.querySelector('.ek-tt').append(h(`<span class="rc-warn">${esc(whyN)}</span>`));
     row.append(el);
@@ -173,7 +184,7 @@ const note = (txt) => h(`<span class="ek-note">${esc(txt)}</span>`);
 export function ekCfgSave(ui, goEl, cfg) {
   const g = ui.g; if (!g.knows('serie')) return;
   const why = g.tplWhySave(cfg); if (why) { goEl.append(note(why)); return; } // doppelt oder schon fünf: kein Knopf, nur der Grund
-  const b = h(`<button class="btn big ek-save" title="${esc(T`Für die Serie: im Shop unter Rigs → Vorlagen`)}">${T`Als Vorlage speichern`}</button>`);
+  const b = h(`<button class="btn ek-save" title="${esc(T`Für die Serie: im Shop unter Rigs → Vorlagen`)}">${T`Als Vorlage speichern`}</button>`);
   b.onclick = () => { const w = g.tplSave(cfg); ui.toast(w ? `${esc(w)}.` : T`Vorlage gespeichert – im Shop unter Rigs → Vorlagen.`, w ? 'bad' : 'good', 3000); b.replaceWith(note(w || T`Als Vorlage gespeichert`)); };
   goEl.append(b);
 }
@@ -192,7 +203,7 @@ export function ekStockCard(ui, c, gr) {
   const g = ui.g, e = gr.e; if (!e.fkit) return;
   const cost = g.fkitPayCost(e.fkit), sub = c.querySelector('.up-t span'), old = c.querySelector('.btn');
   c.classList.remove('dis'); if (sub) sub.textContent = T`Bausatz – erst löten, dann aufstellen`;
-  const self = h(`<button class="btn small primary ek-solder">${T`Löten`}</button>`), pay = h(`<button class="btn small ek-pay" data-p="${cost}" ${cost > g.s.cash ? 'disabled' : ''} title="${esc(T`Ein Bekannter lötet – kostet die Ersparnis`)}">${T`Löten lassen`} · ${ui.money(cost)}</button>`);
+  const self = h(`<button class="btn small ek-solder">${T`Löten`}</button>`), pay = h(`<button class="btn small ek-pay" data-p="${cost}" ${cost > g.s.cash ? 'disabled' : ''} title="${esc(T`Ein Bekannter lötet – kostet die Ersparnis`)}">${T`Löten lassen`} · ${ui.money(cost)}</button>`);
   self.onclick = (ev) => { ev.stopPropagation(); ekSolder(ui, e.fkit); };
   pay.onclick = (ev) => { ev.stopPropagation(); if (!g.fkitDone(e.fkit, 'pay')) { ui.toast(T`Nicht genug Geld.`, 'bad'); return; } ui.audio?.install?.(); ui.toast(T`<b>Gelötet</b> (lassen) – die Boards sind fertig zum Aufstellen.`, 'good', 3500); };
   const wrap = h('<div class="ek-up-b"></div>'); wrap.append(self, pay); if (old) old.replaceWith(wrap); else c.append(wrap);

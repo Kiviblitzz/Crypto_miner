@@ -37,8 +37,15 @@ const setup = (t, o) => t.hw(({ day, sites, cur, known, fillCur }) => {
 // Shop öffnen, Rubrik wählen
 const shop = (t, cat) => t.hw((c) => { const { ui } = window.__hw; if (!document.body.classList.contains('show-build')) ui.toggleBuild(); ui.cat = ui.catPick = c; ui.build(true); return document.body.classList.contains('show-build'); }, cat);
 const shopState = (t) => t.hw(() => { const { ui } = window.__hw; return { build: document.body.classList.contains('show-build'), where: ui.mk?.where || '', modal: ui.modalKind || '', paused: !!ui.paused, mg: !!ui.mg }; });
-// Esc wie ein Mensch (120 ms gehalten)
-const escKey = async (t) => { await t.page.keyboard.down('Escape'); await t.wait(120); await t.page.keyboard.up('Escape'); await t.wait(350); await t.advance(100); };
+// Der zweite keydown kommt mit repeat, bevor Esc losgelassen wird.
+const escKey = async (t) => {
+  await t.page.keyboard.down('Escape');
+  await t.wait(120);
+  await t.page.keyboard.down('Escape');
+  await t.page.keyboard.up('Escape');
+  await t.wait(350);
+  await t.advance(100);
+};
 const esc1 = async (t, what) => {
   await escKey(t); const r = await shopState(t);
   t.check(!r.build && !r.where && !r.modal && !r.paused, `${what}: erstes Esc schließt den Shop, keine Pause (${JSON.stringify(r)})`);
@@ -246,15 +253,82 @@ export const SCENARIOS_EINKAUF = [
       await shop(t, 'asic'); await t.advance(100);
       t.check(!(await t.hw(() => !!document.querySelector('#build [data-cat="used"]'))), 'Ohne Fähigkeit: kein Reiter „Gebraucht“');
       await t.hw(() => { const { game: g, ui } = window.__hw; g.s.sk.known.gebraucht = g.s.day; ui.build(true); });
-      t.check(await click(t, '#build [data-cat="used"]'), 'Reiter „Gebraucht“ da und angeklickt');
-      const v = await t.hw(() => ({ cards: document.querySelectorAll('#build .item.ek-used').length, bar: document.querySelector('#build .ek-usedbar')?.innerText || '', cond: [...document.querySelectorAll('#build .ek-cond')].map((x) => x.textContent).join(''), first: document.querySelector('#build .item.ek-used:not(.dis) .place')?.innerText || '' }));
-      t.check(v.cards >= 4 && /Gebrauchtmarkt/.test(v.bar) && v.cond.length === v.cards, `${v.cards} Angebote (Zustand ${v.cond}) · „${v.bar.replace(/\s+/g, ' ').slice(0, 80)}…“`);
+      t.check(await click(t, '#build .cats button[data-cat="used"]'), 'Reiter „Gebraucht“ da und angeklickt');
+      const v = await t.hw(() => {
+        const cards = [...document.querySelectorAll('#build .item.ek-used')];
+        return {
+          cards: cards.length, bar: document.querySelector('#build .ek-usedbar')?.innerText || '',
+          grades: cards.map(c => c.querySelector('.ek-grade')?.innerText || ''),
+          first: document.querySelector('#build .item.ek-used:not(.dis) .place')?.innerText || '',
+        };
+      });
+      t.check(v.cards >= 4 && /Gebrauchtmarkt/.test(v.bar) && v.grades.every(grade => /^[ABC]\s+\S/.test(grade)),
+        `${v.cards} Angebote mit Zustandsbuchstabe und Text (${v.grades.join(' · ')})`);
       await t.shot('gebraucht');
       const n0 = await t.hw(() => window.__hw.game.s.unpacked.length);
       await click(t, '#build .item.ek-used:not(.dis) .place');
       const a = await t.hw(() => { const c = document.querySelector('#build .item.ek-used[data-sold]'); return { n: window.__hw.game.s.unpacked.length, used: window.__hw.game.s.unpacked.filter((e) => e.used).length, sold: document.querySelectorAll('#build .item.ek-used[data-sold]').length, lbl: c?.querySelector('.ek-sold')?.innerText || '', btn: !!c?.querySelector('button') }; });
       t.check(a.n === n0 + 1 && a.used === 1 && a.sold === 1 && a.lbl === 'Verkauft' && !a.btn, `Klick „${v.first}“: im Bestand (${n0} → ${a.n}), Karte „${a.lbl}“ ohne Knopf`);
       await esc1(t, 'Shop (Gebraucht)');
+    },
+  },
+  {
+    name: 'einkauf-konfigurator', title: 'Teilewahl, GPU-Menge, Esc und leerer Grafikkartenhandel',
+    async run(t) {
+      await t.newGame('normal');
+      await setup(t, { day: toDay('2017-07-01'), sites: ['keller'], cur: 'keller', known: [] });
+      await t.hw(() => { window.__hw.game.s.flags.gpuMore = true; });
+      await shop(t, 'rigs');
+      const layout = await t.page.locator('#build .items').evaluate(list => {
+        const cards = [...list.querySelectorAll('.shop-grid .item')];
+        const actions = [...list.querySelectorAll('.shop-actions > .shop-action:enabled')];
+        return {
+          scroll: getComputedStyle(list).overflowY === 'auto',
+          horizontal: list.scrollWidth > list.clientWidth,
+          rows: Math.max(...cards.map(card => card.querySelectorAll('.shop-stat').length)),
+          gap: Math.min(...actions.map(button => button.getBoundingClientRect().top - button.parentElement.getBoundingClientRect().top)),
+          primary: list.querySelectorAll('.btn.primary').length,
+        };
+      });
+      t.check(layout.scroll && !layout.horizontal && layout.rows <= 3 && layout.gap >= 12 && layout.primary === 1,
+        `Shop scrollt innen, drei Kennzeilen, 12 px Abstand und eine Hauptaktion (${JSON.stringify(layout)})`);
+      await click(t, '#build .rigc[data-id="tower"] .rc-cfg');
+      const config = t.page.locator('#modal .cfgr');
+      const gpu = config.locator('[data-cf-part="gpu"]');
+      const choice = gpu.locator('.cf-choice');
+      const before = await choice.getAttribute('data-value');
+      await choice.click();
+      const next = gpu.locator('.cf-option:not(.on)').first();
+      const id = await next.getAttribute('data-value');
+      await next.click();
+      t.check(id !== before && await choice.getAttribute('data-value') === id && await choice.getAttribute('aria-expanded') === 'false',
+        `Anderes GPU-Modell ausgewählt (${before} → ${id})`);
+      const board = config.locator('[data-cf-part="mobo"]');
+      await board.locator('.cf-choice').click();
+      await board.locator('.cf-option[data-value="p67"]').click();
+      const count = config.locator('.cf-count'), output = count.locator('output');
+      const start = Number(await output.innerText()), max = Number(await count.getAttribute('data-max'));
+      const step = start < max ? '.cf-more' : '.cf-less';
+      await count.locator(step).click();
+      t.check(max > 1 && Number(await output.innerText()) === start + (step === '.cf-more' ? 1 : -1), 'Mengenknopf passt die Anzahl an');
+      t.check(await config.locator('.btn.primary').count() === 1 && await config.locator('select').count() === 0,
+        'Konfigurator mit einem Hauptknopf und eigener Auswahl');
+      await choice.click();
+      await escKey(t);
+      t.check(await config.isVisible() && await choice.getAttribute('aria-expanded') === 'false', 'Erstes Esc schließt nur die Teileliste');
+      await escKey(t);
+      const back = await shopState(t);
+      t.check(back.build && !back.modal && !back.paused, 'Zweites Esc führt zum Shop zurück');
+      await esc1(t, 'Shop nach dem Konfigurator');
+
+      await setup(t, { day: toDay('2033-06-01'), sites: ['keller'], cur: 'keller', known: [] });
+      await shop(t, 'rigs');
+      await click(t, '#build .rigc[data-id="tower"] .rc-cfg');
+      t.check(await gpu.locator('.cf-none').innerText() === 'Keine Grafikkarte im Handel' && await count.count() === 0,
+        'Ohne Karten im Handel stehen Hinweis und keine Anzahl im Konfigurator');
+      await t.shot('ohne-grafikkarte');
+      await escKey(t);
+      await esc1(t, 'Shop ohne Grafikkarten');
     },
   },
   {

@@ -1,4 +1,7 @@
 import { loadRatio } from '../sim/stromkreis.js';
+import { T } from '../i18n/index.js';
+
+export const circuitWarning = circuit => T`Kreis ${circuit.name} wäre überlastet. Anderer Platz oder Strom ausbauen.`;
 
 export function shopForecast(g, fac, def, watt) {
   const sm = g.summary?.[fac]; if (!sm) return null;
