@@ -1,39 +1,33 @@
-from lib import box, build_levels, empty, slats, tube
-from lib.technik_b import panels
+"""Bodenkonsole mit separater Ansaugkassette und schwenkbarer Ausblaswalze."""
+from lib import build_levels, cylinder, empty, tube
+from lib.neu_technik import casing, panel, vanes
+
+BEVEL = 0
 
 
 def detail(lod):
-    case = panels(lod, "kunststoff_weiss", .006)
-    trim = panels(lod, "kunststoff_grau", 0)
-    case("Standfuß", (0, 0, .023), (.97, .470, .046), "gummi")
-    case("Truhensockel", (0, .021, .162), (.862, .368, .256), "blech_weiss")
-    if lod < 2:
-        for x in (-.353, .353):
-            trim("Sockelfalz", (x, -.162, .153), (.024, .015, .222))
-    case("Split-Gehäuse", (0, .014, .476), (.956, .374, .329))
-    case("Frontblende", (0, -.183, .541), (.929, .061, .196))
-    trim("Fuge der Frontblende", (0, -.197, .440), (.912, .026, .007))
-    trim("Luftkanal", (0, -.178, .388), (.830, .065, .069), "kunststoff_schwarz")
-    for x in (-.445, .445):
-        case("Auslasswange", (x, -.188, .388), (.055, .061, .080))
-    case("Ansaugbett", (0, -.012, .640), (.850, .306, .018), "kunststoff_grau")
-    slats("Ansauglamellen", (0, -.014, .650), (.835, .008, .010), "kunststoff_weiss",
-          (21, 10, 4)[lod], (.013, .028, .077)[lod], axis=1)
-    if lod < 2:
-        trim("Anzeigerahmen", (.340, -.212, .498), (.112, .009, .032), "kunststoff_schwarz")
-        trim("Anzeigefenster", (.340, -.217, .498), (.089, .003, .021), "bildschirm")
-        for x in (-.285, 0, .285):
-            trim("Luftleitsteg", (x, -.192, .393), (.006, .034, .065))
-
-    # Der Drehpunkt liegt an der unteren Kante des Luftkanals.
+    panel("Aufstellwanne", (0, 0, .020), (.97, .47, .040), "lack_grau")
+    casing("Sockelwärmetauscher", (0, .016, 0), [(.040, .863, .356, .025), (.294, .885, .36, .025)],
+           "lack_grau", 1)
+    panel("Register", (0, -.166, .174), (.765, .01, .17), "blech_schwarz")
+    vanes("Registerfalten", (0, -.175, .174), .748, .164, (12, 6, 3)[lod], .014, "alu")
+    casing("Kassettenmantel", (0, .006, 0), [(.285, .885, .321, .047), (.374, .942, .388, .058),
+           (.522, .954, .405, .073), (.617, .936, .372, .080), (.649, .894, .330, .074)],
+           "kunststoff_weiss", (3, 2, 1)[lod])
+    panel("Luftschacht", (0, -.188, .387), (.841, .030, .091), "kunststoff_schwarz")
     flap = empty("slot_flap", (0, -.196, .360))
     flap.rotation_euler.x = .27
-    box("Schwenkbare Luftklappe", (0, -.012, .008), (.822, .048, .013),
-        "kunststoff_weiss", .003 if lod < 2 else 0).parent = flap
-    for offset, material in ((0, "gummi"), (.023, "kupfer")):
-        tube("Kältemittelleitung", [(-.268 + offset, .190, .325), (-.357 + offset, .200, .326),
-                                   (-.420 + offset, .204, .371), (-.439 + offset, .204, .458),
-                                   (-.439 + offset, .204, .700)], .010, material, (10, 8, 6)[lod])
+    casing("Schwenkbare Luftklappe", (0, -.012, 0), [(.001, .818, .040, .011),
+           (.012, .822, .048, .014)], "kunststoff_beige", 1).parent = flap
+    if lod < 2:
+        for x in (-.405, -.205, 0, .205, .405):
+            panel("Leitschaufel", (x, -.202, .392), (.006, .026, .057), "kunststoff_grau")
+        panel("Empfänger", (.346, -.193, .513), (.101, .025, .024), "bildschirm")
+        for y in (-.074, -.039, -.004, .031, .066, .101):
+            panel("Deckelschlitz", (0, y, .650), (.743, .011, .002), "kunststoff_grau")
+    for x, mat in ((-.396, "gummi"), (-.363, "kupfer")):
+        tube("Serviceleitung", [(x, .173, .178), (x, .209, .204), (x, .209, .676)], .011, mat, (10, 6, 4)[lod])
+        cylinder("Anschlussmutter", (x, .209, .686), .017, .028, "messing", 6)
 
 
 def build():

@@ -1,214 +1,142 @@
-"""Flache Gewerbehofkulisse. Die Fenster- und Torseite liegt vor dem Modell (-Y)."""
+"""Gewerbehof einer Metallwerkstatt mit Sheddach, Kesselhaus und Mittelspannungsleitung."""
 
+from math import cos, sin, tau
 from random import Random
 
-import bpy
-from mathutils import Vector
-
-from lib.ausstattung_c import hof_farbmaterial
-from lib.export import ROOT
-from models.hof_fassade import Hof, linear
-
+from lib.neu_kulisse import Baugruppe, preview_view, suffix
 
 NAME = "gewerbe_panorama"
 
 
-def halle(hof, lod):
-    hof.mauer(-2.70, 1.68, .055, 13.0, 1.34, 5.85, 0x7F8B8D)
-    farbe = linear(0x7F8B8D)
-    hof.farben[-8:-4] = [tuple(c*.82 for c in farbe) + (1,)]*4
-    hof.mauer(-2.70, 1.675, .055, 13.0, 1.35, .76, 0x9E9B8F)
-    # Attika und Dachkante reichen über den Sockelbau hinaus.
-    hof.mauer(-2.70, 1.65, 5.81, 13.13, 1.40, .335, 0x414E55)
-    hof.mauer(-2.70, 1.65, 6.14, 13.16, 1.40, .093, 0x727D7F)
-    hof.mauer(-2.73, 1.76, 6.223, 12.96, 1.17, .087, 0x565E60)
-    if lod < 2:
-        # Flanken der Trapezrippen fangen das seitliche Sonnenlicht.
-        n = (59, 29)[lod]
-        for i in range(n):
-            x = -9.14+i*12.88/n
-            profil = [(x,1.007),(x+.030,.951),(x+.089,.951),(x+.127,1.007)]
-            farbe = (0x899496, 0x849194, 0x8B9696)[i % 3]
-            hof.teil([(a,y,z) for z in (.816,5.812) for a,y in profil],
-                     [(j,j+1,j+5,j+4) for j in range(3)], farbe)
-            hof.farben[-4:] = [tuple(c*.72 for c in linear(farbe)) + (1,)]*4
-        hof.schild(-2.7, .946, .783, 13.00, .057, 0x6C7779)
-
-    for x, w in ((-6.70,2.92),(-2.99,2.92),(.21,1.11)):
-        hof.schild(x, .929, .061, w+.16, (3.53 if w > 2 else 2.26), 0x566367)
-        hof.schild(x, .921, .095, w, (3.43 if w > 2 else 2.15), 0xA3ACA9 if x < -5 else 0x778783)
-        if w > 2:
-            for z in (.32,.85,1.38,1.91,2.44,2.97) if lod == 0 else (.84,1.91,2.97):
-                hof.schild(x, .918, z, w, .025, 0x65746F)
-            for dx in (-.87,0,.87) if lod < 2 else (0,):
-                hof.schild(x+dx, .914, 2.62, .68, .32, 0x52646B)
-                if lod == 0:
-                    hof.schild(x+dx, .912, 2.786, .62, .126, 0x83969A)
-        else:
-            hof.schild(x, .916, 1.49, .63, .48, 0x546970)
-            if lod < 2:
-                hof.schild(x+.35, .912, 1.05, .18, .045, 0x4F5552)
-    for i, x in enumerate((-7.45,-4.43,-1.30,1.78)):
-        hof.schild(x, .921, 4.64, 2.53, .78, 0x586467)
-        hof.schild(x, .913, 4.70, 2.40, .65, (0x4F676F,0x61787E)[i%2])
+def werkhalle(b, lod):
+    x, w, front, back, traufe = -3.60, 10.1, -.02, 2.25, 3.40
+    b.box((x,(front+back)/2,(traufe+.07)/2), (w,back-front,traufe-.07), 0xA49F8D)
+    for i in range(4):
+        left = x-w/2+i*w/4
+        profile = [(left,traufe), (left+w/4-.22,traufe+1.12), (left+w/4,traufe)]
+        pts = [(px,y,z) for y in (front-.07,back+.04) for px,z in profile]
+        b.add(pts, [(0,2,1), (3,4,5)], 0x929185)
+        b.add(pts, [(0,1,4,3)], 0x626E6B)
+        b.add(pts, [(1,2,5,4)], 0xA8BEBC)
         if lod < 2:
-            for dx in (-.40,.40):
-                hof.schild(x+dx, .906, 4.68, .042, .69, 0xA1AAA6)
-            hof.schild(x, .906, 5.13, 2.41, .072, 0x789094)
-    if lod < 2:
-        for x in (-9.05,3.54):
-            hof.rohr((x,.917,.20),(x,.917,5.81),.054,.054,(10,6)[lod],0x526267)
-        for x in (-5.01,-1.25):
-            hof.mauer(x,.695,.058,.11,.11,.55,0xC2A365)
-            hof.mauer(x,.695,.368,.113,.113,.12,0x525452)
-        hof.mauer(1.38,.917,2.84,1.38,.071,.53,0xC1BCAC)
-        for x, w in ((1.38,1.07),(1.17,.65)):
-            hof.schild(x,.877,3.10 if w > 1 else 2.96,w,.051,0x4B635D)
-
-
-def transporter(hof, lod):
-    # Karosserie als durchgehendes Blechprofil mit schräger Windschutzscheibe.
-    x, y = 2.56, -.562
-    sil = [(-2.31,.47),(2.29,.47),(2.39,.65),(2.32,1.06),(1.83,1.36),
-           (1.22,2.06),(.81,2.17),(-2.11,2.17),(-2.31,1.96)]
-    n = len(sil)
-    hof.teil([(x+a,y+d,z) for d in (-.43,.43) for a,z in sil],
-             [tuple(range(n)),tuple(reversed(range(n,2*n)))]+
-             [(i,i+n,(i+1)%n+n,(i+1)%n) for i in range(n)], 0xC6C9BC)
-    hof.mauer(x+.02,y,.441,4.76,.848,.199,0x414A4C)
-    hof.mauer(x-.57,y-.442,.620,3.47,.029,.127,0x535A56)
-    hof.teil([(x+a,y-.433,z) for a,z in ((.61,1.345),(1.69,1.345),(1.16,1.984),(.61,1.984))],
-             [(0,1,2,3)], 0x4F666E)
-    hof.teil([(x+a,y+d,z) for d,a,z in ((-.369,1.792,1.413),(.369,1.792,1.413),
-                                                (.358,1.235,2.059),(-.358,1.235,2.059))],
-             [(0,1,2,3)], 0x526A73)
-    hof.schild(x+2.118,y-.435,.794,.295,.218,0xE2D9B6)
-    hof.schild(x-2.250,y-.434,.772,.100,.317,0x934F43)
-    seiten = (16,10,6)[lod]
-    for v in (-1.38,1.47):
-        for s in (-1,1):
-            hof.rohr((x+v,y+s*.31,.347),(x+v,y+s*.493,.347),.34,.34,seiten,0x282E30)
-            if lod < 2 or s < 0:
-                hof.rohr((x+v,y+s*.493,.347),(x+v,y+s*.496,.347),.184,.184,seiten,0x87908D)
-    if lod < 2:
-        for a,z,h in ((.575,.76,1.24),(-1.73,.76,1.23)):
-            hof.schild(x+a,y-.435,z,.025,h,0x939E96)
-        for a in (.76,-1.54):
-            hof.schild(x+a,y-.442,1.167,.137,.031,0x596562)
-        hof.mauer(x+1.68,y-.49,1.401,.157,.200,.112,0x545F61)
-        hof.schild(x-.61,y-.435,.966,1.60,.113,0xA5AE9E)
-    if lod == 0:
-        for v in (-1.38,1.47):
-            hof.rohr((x+v,y-.496,.347),(x+v,y-.502,.347),.075,.075,10,0x525C5C)
-        hof.schild(x-.72,y-.437,1.098,1.30,.060,0xA5AE9E)
-
-
-def zaun(hof, lod):
-    y = -1.72
-    for x in (-9.88,-7.41,-4.94,-2.47,5.18,7.53,9.88):
-        hof.mauer(x,y,.056,.075,.096,1.44,0x5C6D68)
-    for x,w in ((-6.175,7.41),(7.53,4.70)):
-        for z in (.241,1.369):
-            hof.schild(x,y-.05,z,w,.040,0x626F67)
-    if lod < 2:
-        # Zwei Richtungen je Feld. Offene Rauten lassen die Tore dahinter lesbar.
-        for start, n in ((-9.85,3),(5.21,2)):
-            for feld in range(n):
-                w = 2.47 if start < 0 else 2.35
-                x = start+feld*w
-                for i in range((9,5)[lod]):
-                    for s in (-1,1):
-                        x0 = x+.019+(w-.05)*(i+.5)/(9 if lod == 0 else 5)
-                        x1 = x0+s*.53
-                        x1 = min(x+w-.063,max(x+.013,x1))
-                        if abs(x1-x0) > .035:
-                            h = 1.084*abs(x1-x0)/.53
-                            hof.teil([(x0,y-.045,.281),(x0+.012,y-.045,.281),
-                                      (x1+.012,y-.045,.281+h),(x1,y-.045,.281+h)],
-                                     [(0,1,2,3)],0x85928A)
-
-
-def baeume(hof, lod):
-    for i,(x,y,z,breite,hoehe) in enumerate(((7.27,1.46,6.20,1.57,1.80),
-                                             (5.17,1.65,4.57,1.23,1.36),
-                                             (8.64,.98,4.18,1.00,1.08))):
-        rng = Random(82+i)
-        n = (8,6,4)[lod]
-        hof.rohr((x,y,.052),(x-.11,y,z),.154,.076,n,0x65594A)
-        hof.krone(x,y,z,breite*.83,.54,hoehe,n,0x637D50,rng)
-        if lod < 2:
-            for s in (-1,1):
-                ende = (x+s*breite*.61,y-.11,z-hoehe*(.36 if s < 0 else .19))
-                hof.rohr((x,y,z-2.63),ende,.076,.022,n,0x65594A)
-                hof.krone(*ende,breite*.60,.46,hoehe*.54,n,0x75875A if s < 0 else 0x536E49,rng)
-        if lod == 0:
             for j in range(4):
-                hof.krone(x+(j-1.5)*.49,y-.29,z+(j%2-.75)*hoehe*.82,breite*.57,
-                          .33,hoehe*.42,7,(0x536A48,0x7A8958)[j%2],rng)
-
-
-def szene(lod):
-    hof = Hof()
-    hof.mauer(0,0,0,20,4.70,.055,0x777A74)
-    hof.mauer(6.7,1.65,.054,6.22,1.20,.12,0x7E8669)
-    halle(hof,lod)
-    zaun(hof,lod)
-    transporter(hof,lod)
-    baeume(hof,lod)
-    for x,y in ((-8.68,-.58),(6.78,-1.14)):
-        n = (10,7,4)[lod]
-        hof.rohr((x,y,.055),(x,y,.43),.127,.106,n,0x777E79)
-        hof.rohr((x,y,.42),(x,y,5.33),.066,.045,n,0x687678)
-        hof.rohr((x,y,5.33),(x+.19,y,5.53),.046,.044,n,0x687678)
-        hof.mauer(x+.36,y,5.497,.40,.23,.076,0x55666A)
-        hof.mauer(x+.415,y,5.488,.27,.15,.014,0xCCC5AB)
-    if lod < 2:
-        for x in (-6.77,-4.59,-2.41,1.0,3.2,5.4):
-            hof.mauer(x,-1.01,.055,.064,1.53,.005,0xA99F7E)
+                t = (j+.5)/4
+                b.pipe((left+(w/4-.22)*t,front-.07,traufe+1.12*t),
+                       (left+(w/4-.22)*t,back+.04,traufe+1.12*t), .019,.019,4,0x82908A)
+    for i in range(4):
+        cx = -7.29+2.42*i
+        b.pane(cx,front-.01,2.38,1.98,.70,0x536565)
+        if lod < 2:
+            for k in (-1,0,1):
+                b.pane(cx+k*.49,front-.018,2.38,.034,.70,0xC0BCAD)
+            b.pane(cx,front-.021,2.80,1.98,.032,0xC0BCAD)
+    for cx in (-6.10,-2.36):
+        b.pane(cx,front-.013,.09,2.10,2.05,0x576F72)
+        if lod < 2:
+            for j in range(8):
+                b.pane(cx,front-.024,.18+j*.239,2.05,.021,0x84938C)
+            for s in (-1,1):
+                b.box((cx+s*1.12,front-.05,1.17),(.093,.14,2.2),0xABA995)
     if lod == 0:
-        rng = Random(23)
-        for i in range(16):
-            x, y = rng.uniform(-9.85,9.85), rng.uniform(-2.25,.84)
-            w, d = .08+i%7*.11, .015+i%5*.020
-            links = min(9.98-w, x)
-            hof.teil([(links,y,.057), (links+w,y,.057), (links+w,y+d,.057), (links,y+d,.057)],
-                     [(0,1,2,3)], 0x72756F)
-    return hof
+        for i in range(13):
+            b.pane(-8.37+i*.76,front-.007,3.14,.026,.26,0x7E8275)
+        for cx in (-6.10,-2.36):
+            for s in (-1,1):
+                b.pipe((cx+s*1.22,-.37,.07),(cx+s*1.22,-.37,.81),.072,.072,8,0xBD994D)
+                b.pipe((cx+s*1.22,-.37,.53),(cx+s*1.22,-.37,.62),.074,.074,8,0x554F45)
+
+
+def kesselhaus(b,lod):
+    b.box((4.68,1.21,1.42),(6.85,2.22,2.70),0xAA7F66)
+    b.box((4.68,1.16,2.83),(7.05,2.33,.16),0x747B73)
+    b.pane(3.28,.092,.35,2.55,1.65,0x596760)
+    for i in range(3 if lod < 2 else 1):
+        b.pane(2.46+i*.82,.082,.35,.048,1.65,0xBCB3A1)
+    x,y = 5.79,1.27
+    for z,top,rad,r2,color in ((2.91,3.49,.62,.48,0x9E7361),(3.49,6.78,.48,.318,0xA27057),
+                               (6.78,7.88,.318,.288,0xB1846C),(7.88,8,.325,.325,0x756D62)):
+        b.pipe((x,y,z),(x,y,top),rad,r2,(20,12,6)[lod],color)
+    if lod < 2:
+        for j in range(6):
+            z = 3.8+j*.66
+            r = .48-(z-3.49)*.162/3.29 if z <= 6.78 else .318-(z-6.78)*.03/1.10
+            b.pipe((x,y,z),(x,y,z+.04),r+.010,r+.009,(20,12)[lod],0x6E6860)
+        b.pipe((x,y,7.998),(x,y,8),.252,.252,12,0x4C4D48)
+        b.pane(6.7,.085,.09,1.10,1.97,0x7A8477)
+    if lod == 0:
+        for dx in (-.123,.123):
+            b.pipe((x+dx,y-.57,3.26),(x+dx,y-.432,7.36),.018,.018,6,0x61675F)
+        for j in range(15):
+            b.box((x,y-.57+j*.009,3.34+j*.278),(.246,.031,.023),0x7C8279)
+
+
+def mast(b,x,y,h,lod):
+    def width(t):
+        return .39*(1-t)+.115*t
+    for side in (-1,1):
+        a,bend = (x+side*width(0),y,.065),(x+side*width(1),y,h)
+        b.pipe(a,bend,.049,.028,(6,5,3)[lod],0x75837E)
+    for j in range((5,4,2)[lod]):
+        n = (5,4,2)[lod]
+        t,k = j/n,(j+1)/n
+        for sign in (-1,1):
+            b.pipe((x+sign*width(t),y,.065+(h-.065)*t),
+                   (x-sign*width(k),y,.065+(h-.065)*k),.026,.018,3,0x83908A)
+    b.box((x,y,h-.12),(1.72,.13,.115),0x74817B)
+    if lod < 2:
+        for s in (-1,1):
+            b.pipe((x+s*.76,y,h-.07),(x+s*.76,y,h+.18),.085,.06,8,0xB4BBB0)
+
+
+def baum(b,x,y,h,lod,seed):
+    rng = Random(seed)
+    b.pipe((x,y,.07),(x+.07,y,h*.78),h*.052,.035,(7,5,3)[lod],0x716554)
+    for k in range((6,4,1)[lod]):
+        a = k*2.39
+        spread = .23*h if k else 0
+        cx,cy = x+cos(a)*spread, y+sin(a)*spread*.43
+        cz = h*(1 if k==0 else .70+.12*rng.random())
+        radius = h*(.43 if lod==2 else .275)
+        n = (8,6,5)[lod]
+        rings = [[(cx+radius*factor*cos(i*tau/n+phase),cy+.56*radius*factor*sin(i*tau/n+phase),
+                   cz+radius*(z+.13*rng.uniform(-1,1))) for i in range(n)]
+                 for factor,z,phase in ((.33,-.94,0),(.97,-.33,.25),(.85,.45,0),(.26,.86,.24))]
+        start = b.loft(rings,(0x6F805C,0x75875E,0x687D5B)[k%3])
+        for i in range(start,len(b.points)):
+            base = b.paint[i]
+            bright = .80+.31*((i-start)//n)/3
+            b.paint[i] = tuple(c*bright for c in base)
 
 
 def build():
-    hof_farbmaterial()
-    for lod,suffix in enumerate(("", "_lod1", "_lod2")):
-        szene(lod).objekt(NAME+suffix)
+    for lod in range(3):
+        b = Baugruppe()
+        b.box((0,0,.035),(20,4.7,.07),0x918F81)
+        werkhalle(b,lod)
+        kesselhaus(b,lod)
+        for x,h in ((-8.92,5.23),(2.14,5.83)):
+            mast(b,x,-.56,h,lod)
+        if lod < 2:
+            for offset in (-.76,.76):
+                points = [(-8.92+11.06*t+offset,-.56,5.41+.6*t-.96*t*(1-t)) for t in (0,.25,.5,.75,1)]
+                for a,c in zip(points,points[1:]):
+                    b.pipe(a,c,.013,.013,4,0x555C58)
+        for i,(x,y,h) in enumerate(((-8.68,.68,2.64),(.08,-1.02,2.51),(8.44,.52,3.38))):
+            baum(b,x,y,h,lod,167+i)
+        # Zaunfelder lassen die breite Zufahrt vor dem linken Rolltor frei.
+        for left,right in ((-9.85,-7.49),(-4.76,9.85)):
+            n = round((right-left)/2.3)
+            for i in range(n+1):
+                x = left+(right-left)*i/n
+                b.box((x,-1.89,.681),(.073,.073,1.23),0x62746B)
+            for z in (.37,1.12):
+                b.box(((left+right)/2,-1.88,z),(right-left,.039,.037),0x748279)
+            if lod < 2:
+                for i in range(round((right-left)/(.27 if lod==0 else .54))):
+                    x = left+.17+i*(.27 if lod==0 else .54)
+                    b.box((x,-1.87,.69),(.024,.024,1.07),0x87938A)
+        b.object(NAME+suffix(lod))
 
 
 def preview(engine):
-    scene = bpy.context.scene
-    for obj in scene.objects:
-        obj.hide_render = obj.name.endswith(("_lod1", "_lod2"))
-    for name,energie,richtung,farbe in (
-        ("Sonne",2.4,(-7,-6,9),(1,.88,.74)),
-        ("Himmelslicht",.80,(3,-5,7),(.78,.89,1)),
-    ):
-        lampe = bpy.data.lights.new(name,"SUN")
-        lampe.energy, lampe.angle, lampe.color = energie,.19,farbe
-        licht = bpy.data.objects.new(name,lampe)
-        licht.rotation_euler = (-Vector(richtung)).to_track_quat("-Z","Y").to_euler()
-        scene.collection.objects.link(licht)
-    scene.world = bpy.data.worlds.new("Hofhimmel")
-    scene.world.use_nodes = True
-    scene.world.node_tree.nodes.get("Background").inputs["Color"].default_value = (.20,.26,.33,1)
-    cam = bpy.data.objects.new("Kamera",bpy.data.cameras.new("Kamera"))
-    scene.collection.objects.link(cam)
-    cam.location = (-3.0,-29,7.4)
-    cam.rotation_euler = (Vector((0,0,3.90))-cam.location).to_track_quat("-Z","Y").to_euler()
-    cam.data.type, cam.data.ortho_scale = "ORTHO",22.2
-    scene.camera = cam
-    scene.render.engine = engine
-    scene.display.shading.color_type = "VERTEX"
-    scene.render.resolution_x = 1200
-    scene.render.resolution_y = 600
-    scene.render.resolution_percentage = 100
-    scene.render.image_settings.file_format = "PNG"
-    scene.render.filepath = str(ROOT / "docs/img/umbau/modelle" / (NAME+".png"))
-    bpy.ops.render.render(write_still=True)
+    preview_view(NAME,engine,(-3,-25,8.35),(0,0,3.7),22.2,(1050,510))

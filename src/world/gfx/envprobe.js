@@ -27,37 +27,45 @@ export class RoomProbes {
     return this.#bounce.texture;
   }
   #warmMaterials(w, scene, camera, target) {
-    if (this.#warmed.get(scene) === w.quality) return;
+    const warm = this.#warmed.get(scene), environment = !!scene.environment;
+    if (warm && warm.quality === w.quality && warm.environment === environment) return;
     // compile berücksichtigt jedes Material, auch ohne Dreiecke oder Upload einer Platzhalter-Geometrie.
     this.#sample ??= new THREE.Mesh(new THREE.BufferGeometry(), Object.values(LIB));
     const r = w.renderer, old = r.getRenderTarget();
     try {
       r.setRenderTarget(target); r.compile(this.#sample, camera, scene);
-      this.#warmed.set(scene, w.quality);
+      this.#warmed.set(scene, { quality:w.quality, environment });
     } finally { r.setRenderTarget(old); }
   }
   #useRoom(w, texture) {
     w.scene.environment = texture;
     this.#warmMaterials(w, w.scene, w.camera, w.quality === 'low' ? null : w.composer.readBuffer);
-    if (w.thumbScene) {
-      w.thumbScene.environment = texture;
-      this.#warmMaterials(w, w.thumbScene, w.thumbCam, w.thumbRT);
-    }
+    if (w.thumbScene) this.preparePreview(w);
   }
-  update(w) {
+  preparePreview(w) {
+    w.thumbScene.environment = w.scene.environment;
+    this.#warmMaterials(w, w.thumbScene, w.thumbCam, w.thumbRT);
+  }
+  prime(w) { this.#useRoom(w, this.rooms.get(w.facId)?.target.texture || this.#bounceMap(w.renderer)); }
+  update(w, incremental = false) {
     if (w.empire || !w.room) return;
     const day = w.sunUp, phase = day < 0.06 ? 0 : day < 0.42 ? 1 : 2;
     const key = w.facId, prev = this.rooms.get(key);
     // Bei Stromausfall keine dauerhaft schwarze Reflexion aufnehmen.
-    if (w.pwOff) { w.scene.environment = prev?.target.texture || null; return; }
+    if (w.pwOff) {
+      this.face = 0;
+      this.#useRoom(w, prev?.target.texture || this.#bounceMap(w.renderer)); return false;
+    }
     if (w.buildQueue?.length) {
       w.scene.environment ??= this.#bounceMap(w.renderer);
       return;
     }
     if (prev?.phase === phase && prev.dusty === w.dusty) {
-      this.#useRoom(w, prev.target.texture); return;
+      this.face = 0; this.#useRoom(w, prev.target.texture); return false;
     }
     const { scene, renderer, def } = w;
+    if (this.room !== w.room || this.phase !== phase || !incremental) this.face = 0;
+    this.room = w.room; this.phase = phase;
     // Gleiches Shaderlayout beim ersten und bei späteren Durchläufen. Kein Lesen aus dem Schreibziel.
     const environment = scene.environment, shadowUpdate = renderer.shadowMap.autoUpdate, needsShadow = renderer.shadowMap.needsUpdate;
     const hidden = [w.footprint, w.selBox, w.gridHelper, w.ghost, w.room.shafts].filter(o=>o?.visible);
@@ -70,14 +78,33 @@ export class RoomProbes {
       renderer.shadowMap.autoUpdate = renderer.shadowMap.needsUpdate = false;
       scene.environment = this.#bounceMap(renderer);
       scene.environmentIntensity = 2.4 * w.hemi.intensity;
-      this.camera.position.set(def.w/2, Math.min(1.65,def.h/2), def.d/2);
-      // In großen Hallen sind nur die Leuchten um den Spieler aktiv. Dort das beleuchtete Feld aufnehmen.
-      const fixture = def.tier >= 3 && w.lightSpecs.find(l => l?.shadow && l.kind === 'room');
-      if (fixture) { this.camera.position.x = fixture.pos[0]; this.camera.position.z = fixture.pos[2]; }
-      this.camera.updateMatrixWorld(); this.camera.update(renderer, scene);
+      if (!this.face) {
+        this.camera.position.set(def.w/2, Math.min(1.65,def.h/2), def.d/2);
+        // Alle sechs Flächen vom selben beleuchteten Feld aus aufnehmen.
+        const fixture = def.tier >= 3 && w.lightSpecs.find(l => l?.shadow && l.kind === 'room');
+        if (fixture) { this.camera.position.x = fixture.pos[0]; this.camera.position.z = fixture.pos[2]; }
+        this.camera.updateMatrixWorld();
+      }
+      if (incremental && this.face < 6) {
+        const cam = this.camera;
+        if (cam.coordinateSystem !== renderer.coordinateSystem) {
+          cam.coordinateSystem = renderer.coordinateSystem; cam.updateCoordinateSystem();
+        }
+        const target = renderer.getRenderTarget(), face = renderer.getActiveCubeFace(), level = renderer.getActiveMipmapLevel();
+        try {
+          renderer.setRenderTarget(this.cube, this.face);
+          renderer.render(scene, cam.children[this.face]);
+        } finally { renderer.setRenderTarget(target, face, level); }
+        this.face++;
+        scene.environment = environment;
+        return true;
+      }
+      if (!incremental) this.camera.update(renderer, scene);
+      this.face = 0;
       const target = this.pmrem.fromCubemap(this.cube.texture, prev?.target);
       this.rooms.set(key, { phase, dusty: w.dusty, target });
       this.#useRoom(w, target.texture);
+      this.room = null;
     } catch (error) {
       scene.environment = environment; throw error;
     } finally {
@@ -86,5 +113,6 @@ export class RoomProbes {
       scene.environmentIntensity = strength;
       renderer.shadowMap.autoUpdate = shadowUpdate; renderer.shadowMap.needsUpdate = needsShadow;
     }
+    return true;
   }
 }

@@ -1,22 +1,20 @@
-"""Arbeitsfigur mit verbundenem Körpermesh und gemeinsamem Skelett."""
+"""Arbeitskleidung in A-Pose mit gegliederten Händen, modelliertem Gesicht und Schutzhelm."""
 
 from math import cos, exp, pi, sin, tau
-from pathlib import Path
 
-import bmesh
 import bpy
 from mathutils import Vector
+from mathutils.bvhtree import BVHTree
 
-from lib.figur import action, armature, attach, bind, blend, reset_pose
+from lib.figur import action, armature, attach, bind, blend
 from lib.geometry import empty
 from lib.materials import material
-from lib.preview import render_preview
+from lib.neu_kulisse import Baugruppe, preview_view, suffix
 
 ANIMATED = True
 SIDES = (("l", 1), ("r", -1))
-SKIN, SHIRT, PANTS, SHOES = "haut", "oberteil", "hose", "schuh"
-ROUGHNESS = dict(haut=.60, haar=.82, oberteil=.84, hose=.87,
-                 schuh=.69, weste=.78, helm=.49, streifen=.54)
+SKIN, SHIRT, PANTS, SHOES = ("figur_" + name for name in ("haut", "oberteil", "hose", "schuh"))
+HAIR, TAPE, VEST, HAT = ("figur_" + name for name in ("haar", "streifen", "weste", "helm"))
 
 
 def joints(sign):
@@ -50,564 +48,476 @@ def skeleton():
     return armature(bones)
 
 
-class Surface:
+def winkel(n):
+    return [tau*i/n-pi/2 for i in range(n)]
+
+
+def oval(x,y,z,rx,ry,n):
+    return [(x+rx*cos(a),y+ry*sin(a),z) for a in winkel(n)]
+
+
+class Figur(Baugruppe):
     def __init__(self):
-        self.verts, self.weights, self.faces, self.parts = [], [], [], []
+        super().__init__()
+        self.weights = []
 
-    def row(self, points, weight):
-        start = len(self.verts)
-        self.verts.extend(Vector(p) for p in points)
-        self.weights.extend([weight] * (len(self.verts) - start))
-        return list(range(start, len(self.verts)))
+    def rest(self, bone):
+        self.weights.extend([bone]*(len(self.points)-len(self.weights)))
 
-    def face(self, indices, part):
-        self.faces.append(indices)
-        self.parts.append(part)
+    def stoff(self, rings, bones, mat):
+        self.loft(rings,mat)
+        for row,bone in zip(rings,bones):
+            self.weights.extend([bone]*len(row))
 
-    def bridge(self, a, b, part, omit=()):
-        for i in range(len(a)):
-            if i not in omit:
-                j = (i + 1) % len(a)
-                self.face((a[i], a[j], b[j], b[i]), part)
-
-    def align(self, boundary, row):
-        """Ordnet den ersten Gliedmaßenring entlang der Körperöffnung an."""
-        count = len(row)
-        candidates = [order[i:] + order[:i] for order in (row, row[::-1]) for i in range(count)]
-        return min(candidates, key=lambda order: sum(
-            (self.verts[a] - self.verts[b]).length_squared for a, b in zip(boundary, order)))
-
-    def mesh(self, name, recalc_normals=True):
-        data = bpy.data.meshes.new(name)
-        data.from_pydata(self.verts, [], self.faces)
-        parts = list(dict.fromkeys(self.parts))
-        for part in parts:
-            data.materials.append(material("figur_" + part))
-        for face, part in zip(data.polygons, self.parts):
-            face.material_index = parts.index(part)
-        if recalc_normals:
-            bm = bmesh.new()
-            bm.from_mesh(data)
-            bmesh.ops.recalc_face_normals(bm, faces=list(bm.faces))
-            bm.to_mesh(data)
-            bm.free()
-        uv = data.uv_layers.new(name="Meter")
-        for face in data.polygons:
-            face.use_smooth = True
-            for index in face.loop_indices:
-                vert = data.vertices[data.loops[index].vertex_index].co
-                uv.uv[index].vector = (vert.x + .35 * vert.y, vert.z)
-        obj = bpy.data.objects.new(name, data)
-        bpy.context.collection.objects.link(obj)
+    def haut(self,rig,name):
+        obj = self.object(name)
+        bind(obj,rig,self.weights)
         return obj
 
 
-def angles(count):
-    return [tau * i / count - pi / 2 for i in range(count)]
+def rumpfgewicht(z):
+    if z < 1.08:
+        return blend("hips","spine",min(1,max(0,(z-.95)/.13)))
+    return blend("spine","chest",min(1,max(0,(z-1.11)/.20)))
 
 
-# Höhe, halbe Breite, halbe Tiefe, Mittenversatz nach hinten.
-TORSO = (
-    (.849, .152, .101, .006), (.903, .171, .113, .010),
-    (.966, .163, .110, .006), (1.010, .153, .105, .004),
-    (1.022, .158, .106, .003), (1.099, .155, .101, .004),
-    (1.192, .173, .111, .003), (1.282, .184, .118, .000),
-    (1.424, .179, .093, .007), (1.453, .116, .072, .008),
-    (1.465, .060, .055, .009), (1.477, .055, .050, .010),
-)
-HEAD = (
-    (1.502, .048, .046, .011), (1.532, .061, .061, .002),
-    (1.552, .075, .076, -.002), (1.580, .081, .085, -.003),
-    (1.610, .087, .091, -.002), (1.638, .088, .090, .001),
-    (1.664, .087, .090, .003), (1.690, .083, .089, .006),
-    (1.718, .073, .076, .008), (1.739, .052, .058, .009),
-    (1.750, .018, .020, .010),
-)
-FACE_HEAD = (
-    (1.502, .048, .046, .011), (1.523, .053, .061, .003),
-    (1.539, .064, .071, .000), (1.554, .076, .077, -.002),
-    (1.575, .081, .085, -.003), (1.594, .085, .087, -.001),
-    (1.606, .087, .088, .000), (1.617, .088, .090, .001),
-    (1.631, .088, .091, .002), (1.646, .088, .090, .002),
-    (1.659, .087, .090, .003), (1.673, .086, .091, .004),
-    *HEAD[7:],
-)
+# Ärmelansatz, Brust, Taille und fallender Hemdsaum.
+RUMPF = ((.981,.170,.111,.008),(1.004,.172,.112,.009),(1.022,.162,.106,.007),
+         (1.078,.155,.103,.007),(1.142,.158,.110,.006),(1.245,.185,.125,.003),
+         (1.335,.198,.126,.003),(1.401,.192,.100,.007),(1.446,.134,.069,.014),
+         (1.461,.064,.053,.012))
+KOPF = ((1.514,.039,.047,-.004),(1.531,.052,.065,-.010),(1.547,.067,.080,-.008),
+        (1.565,.075,.088,-.005),(1.583,.079,.090,-.004),(1.605,.085,.097,.001),
+        (1.622,.089,.097,.002),(1.641,.088,.096,.003),(1.654,.087,.095,.004),
+        (1.666,.088,.097,.005),(1.689,.087,.097,.008),(1.713,.080,.088,.009),
+        (1.736,.061,.071,.010),(1.748,.035,.045,.011))
 
 
-def profile_at(profile, z):
-    for a, b in zip(profile, profile[1:]):
+def profil(table,z):
+    for a,b in zip(table,table[1:]):
         if z <= b[0]:
-            t = max(0, (z - a[0]) / (b[0] - a[0]))
-            return tuple(x + (y - x) * t for x, y in zip(a[1:], b[1:]))
-    return profile[-1][1:]
+            t = max(0,(z-a[0])/(b[0]-a[0]))
+            return [x+t*(y-x) for x,y in zip(a[1:],b[1:])]
+    return table[-1][1:]
 
 
-def section(z, width, depth, y, a, face=False):
-    x = width * cos(a)
-    if face:
-        front = max(0, -sin(a))
-        # Nasenrücken, flache Augenhöhlen und Ohrmuscheln bleiben Teil des Meshes.
-        nose = .040 * exp(-((z - 1.627) / .025) ** 2) * front ** 34
-        socket = .005 * exp(-((z - 1.651) / .013) ** 2 - ((abs(x) - .035) / .014) ** 2)
-        ear = .011 * exp(-((z - 1.612) / .032) ** 2) * abs(cos(a)) ** 22
-        x += cos(a) * ear
-        y += front * socket - nose
-    return (x, y + depth * sin(a), z)
+def gesichtspunkt(z,a):
+    w,d,cy = profil(KOPF,z)
+    x = w*cos(a)
+    front = max(0,-sin(a))
+    def relief(cx,cz,rx,rz):
+        return exp(-((abs(x)-cx)/rx)**2-((z-cz)/rz)**2)
+    y = cy+d*sin(a)
+    y += front*(.014*relief(.033,1.647,.023,.013)-.008*relief(.052,1.619,.022,.023)
+                -.014*relief(0,1.548,.043,.012)-.006*relief(.031,1.665,.025,.013)
+                -.008*relief(0,1.578,.026,.015))
+    # Nasenwurzel, Rücken, Flügel und Lippen liegen in der Gesichtshaut.
+    y -= front*(.022*relief(0,1.640,.010,.030)+.023*relief(0,1.617,.014,.012)
+                +.015*relief(.014,1.612,.007,.007)+.004*relief(.009,1.581,.014,.003)
+                +.005*relief(0,1.574,.020,.004)-.003*relief(0,1.578,.020,.002))
+    return (x,y,z)
 
 
-def head_point(z, width, depth, y, a):
-    x, y, z = section(z, width, depth, y, a)
-    front = max(0, -sin(a))
-    nose = (.031 * exp(-((z - 1.617) / .014) ** 2)
-            + .014 * exp(-((z - 1.634) / .025) ** 2)) * front ** 38
-    socket = .009 * exp(-((z - 1.646) / .013) ** 2 - ((abs(x) - .035) / .019) ** 2)
-    cheek = .005 * exp(-((z - 1.612) / .024) ** 2 - ((abs(x) - .052) / .025) ** 2)
-    chin = .008 * exp(-((z - 1.549) / .014) ** 2) * front ** 9
-    return (x, y + front * (socket - cheek) - nose - chin, z)
+FRONT = (0,.115,.22,.33,.47,.64,.85,1.10,1.34,pi/2)
+KOPFWINKEL = [-pi/2+a for a in FRONT] + [i*pi/8 for i in range(1,9)] + [
+    3*pi/2-a for a in reversed(FRONT[1:-1])]
 
 
-def face_depth(x, z):
-    """Tiefe auf den vorderen Profilringen, an denen die Lider anliegen."""
-    for lower, upper in zip(FACE_HEAD, FACE_HEAD[1:]):
-        if z <= upper[0]:
-            break
-    t = (z - lower[0]) / (upper[0] - lower[0])
-    ring = [Vector(head_point(*lower, a)).lerp(Vector(head_point(*upper, a)), t)
-            for a in angles(24)[:7]]
-    for a, b in zip(ring, ring[1:]):
-        if abs(x) <= b.x:
-            return a.y + (b.y - a.y) * (abs(x) - a.x) / (b.x - a.x)
-    return ring[-1].y
+def gesichtstiefe(x,z):
+    # Die Auflagen folgen der facettierten Vorderfläche des Kopfrings.
+    a = [gesichtspunkt(z,t-pi/2) for t in FRONT]
+    for p,q in zip(a,a[1:]):
+        if abs(x) <= q[0]:
+            return p[1]+(q[1]-p[1])*(abs(x)-p[0])/(q[0]-p[0])
+    return a[-1][1]
 
 
-def face_line(surface, points, part):
-    for i, (x, z, width, lift) in enumerate(points):
-        row = surface.row(((x, face_depth(x, z + dz) - lift * depth, z + dz)
-                           for dz, depth in ((-width, .5), (0, 1), (width, .5))), "head")
-        if i:
-            for j in range(2):
-                surface.face((previous[j], row[j], row[j + 1], previous[j + 1]), part)
-        previous = row
+def gesicht(b,lod):
+    n = (24,12,6)[lod]
+    indices = (range(len(KOPF)), (0,2,4,6,8,10,12,13),(0,2,7,10,13))[lod]
+    heights = [KOPF[i][0] for i in indices]
+    if lod==0:
+        heights = sorted(heights+[1.574,1.578,1.612,1.617,1.648])
+    if lod==1:
+        heights = sorted(heights+[1.617,1.648])
+    angles = (KOPFWINKEL,[-pi/2,-1.40,-1.16,-.74,0,pi/4,pi/2,3*pi/4,pi,pi+.74,pi+1.16,pi+1.40],
+              winkel(n))[lod]
+    head = [[gesichtspunkt(z,a) for a in angles] for z in heights]
+    start = len(b.faces)
+    b.loft(head,SKIN)
+    if lod==2:
+        b.rest("head")
+        return
+    skull = BVHTree.FromPolygons(b.points,b.faces[start:])
 
+    def surface_y(x,z):
+        return skull.ray_cast((x,-1,z),(0,1,0))[0].y
 
-def facial_features(surface):
-    def eye_oval(point, scales, part):
-        for i, scale in enumerate(scales):
-            row = surface.row((point(a, scale) for a in angles(12)), "head")
-            if i:
-                surface.bridge(previous, row, part)
-            previous = row
-        surface.face(previous, part)
-
-    for sign in (-1, 1):
-        cx, cz = sign * .035, 1.647
-
-        def eye(a, scale):
-            dx = .020 * cos(a) * scale
-            x = cx + dx
-            z = cz + .09 * sign * dx + (.008 if sin(a) > 0 else .006) * sin(a) * scale
-            return (x, face_depth(x, z) - .0065 * (1 - scale ** 2) + .0013 * scale, z)
-
-        eye_oval(eye, (1, .77, .39), "streifen")
-
-        def iris(a, scale):
-            dx, dz = .007 * cos(a) * scale, .007 * sin(a) * scale
-            x, z = cx + dx, cz + .0007 + dz + .09 * sign * dx
-            # Die Iris sitzt auf der gewölbten Augenvorderseite.
-            r2 = (dx / .020) ** 2 + ((dz + .0007) / (.008 if dz >= -.0007 else .006)) ** 2
-            return (x, face_depth(x, z) - .0076 + .0064 * r2, z)
-
-        rim = surface.row((iris(a, 1) for a in angles(12)), "head")
-        pupil = surface.row((iris(a, .50) for a in angles(12)), "head")
-        surface.bridge(rim, pupil, "haar")
-        surface.face(pupil, SHOES)
-        lid = []
-        for dx in (-.020, -.015, -.008, 0, .008, .015, .020):
-            z = cz + .09 * sign * dx + .008 * (1 - (dx / .020) ** 2) ** .5
-            lid.append((cx + dx, z, .0011, .0019))
-        face_line(surface, lid, "haar")
-
-        brow = sorted((sign * x, z, w, lift) for x, z, w, lift in (
-            (.016, 1.667, .0008, .0014), (.024, 1.671, .0020, .0022),
-            (.037, 1.672, .0020, .0024), (.050, 1.671, .0017, .0020),
-            (.060, 1.667, .0005, .0011)))
-        face_line(surface, brow, "haar")
-
-        # Der Rand steht vor der Ohrmuschel.
-        for i, (scale, x) in enumerate(((1, .081), (.86, .096), (.58, .098), (.30, .091))):
-            row = surface.row(((sign * (x - .003 * sin(a)), -.002 + scale *
-                                (.015 * cos(a) + .007 * sin(a)), 1.615 + .025 * scale * sin(a))
-                               for a in angles(10)), "head")
-            if i:
-                surface.bridge(previous, row, SKIN)
-            previous = row
-        surface.face(previous, SKIN)
-
-    # Zwei schmale Lippen mit leicht angehobenen Mundwinkeln.
-    face_line(surface, (
-        (-.027, 1.575, .0004, .0009), (-.020, 1.571, .0012, .0022),
-        (-.008, 1.570, .0014, .0031), (0, 1.570, .0011, .0032),
-        (.008, 1.570, .0014, .0031), (.020, 1.571, .0012, .0022),
-        (.027, 1.575, .0004, .0009),
-    ), SKIN)
-    face_line(surface, (
-        (-.021, 1.5698, .0006, .0015), (-.011, 1.5673, .0016, .0026),
-        (0, 1.567, .0018, .0030), (.011, 1.5673, .0016, .0026),
-        (.021, 1.5698, .0006, .0015),
-    ), SKIN)
-
-
-def age_lines(rig):
-    surface = Surface()
-    for z, width in ((1.681, .043), (1.690, .037)):
-        face_line(surface, tuple((width * t, z + .003 * (1 - t * t), .0011 - .0006 * abs(t), .0016)
-                                 for t in (-1, -.5, 0, .5, 1)), SKIN)
-    for sign in (-1, 1):
-        for z, fall in ((1.643, .004), (1.637, .006)):
-            face_line(surface, sorted((sign * (.055 + .016 * t), z - fall * t,
-                                       .0008 - .0004 * t, .0016) for t in (0, .5, 1)), SKIN)
-    obj = surface.mesh("hautfalten", recalc_normals=False)
-    attach(obj, rig, "head")
-
-
-def torso_weight(z):
-    if z < 1.07:
-        return blend("hips", "spine", min(1, max(0, (z - .945) / .125)))
-    if z < 1.33:
-        return blend("spine", "chest", min(1, max(0, (z - 1.136) / .194)))
-    return "chest"
-
-
-def body(rig, lod):
-    surface = Surface()
-    count = (24, 12, 8)[lod]
-    half_opening = (3, 2, 1)[lod]
-    side_centers = (count // 4, 3 * count // 4)
-    removed = {i for center in side_centers for i in range(center - half_opening, center + half_opening)}
-    torso_rows = (range(len(TORSO)), (0, 1, 3, 4, 5, 6, 7, 8, 9, 10, 11),
-                  (0, 1, 3, 7, 8, 10))[lod]
-    belt = (
-        (.974, .166, .113, .006),
-        (.992, .162, .111, .005),
-        (.997, .157, .108, .005),
-    )
-    torso = {}
-    for index in torso_rows:
-        z, width, depth, y = TORSO[index]
-        if lod == 0:
-            if index == 3:
-                for height, w, d, offset in belt:
-                    row = surface.row((section(height, w, d, offset, a) for a in angles(count)),
-                                      torso_weight(height))
-                    surface.bridge(previous, row, SHOES)
-                    previous = row
-            if index == 10:
-                z, width, depth = 1.470, .065, .061
-        weight = torso_weight(z) if index < 10 else blend("chest", "neck", .4 if index == 10 else .8)
-        row = surface.row((section(z, width, depth, y, a) for a in angles(count)), weight)
-        if torso:
-            part = PANTS if index <= 3 else SHIRT if index <= 10 else SKIN
-            surface.bridge(previous, row, part, removed if index == 8 else ())
-        if lod == 0 and index == 9:
-            # Schmaler Stehkragen mit umgelegter Oberkante.
-            collar = surface.row((section(1.462, .070, .064, .009, a) for a in angles(count)),
-                                 blend("chest", "neck", .32))
-            surface.bridge(row, collar, PANTS)
-            row = collar
-        torso[index] = previous = row
-
-    if lod == 0:
-        shirt_seams(surface)
-
-    head_profile = FACE_HEAD if lod == 0 else HEAD
-    head_rows = (range(len(FACE_HEAD)), (0, 2, 4, 5, 7, 8, 10), (0, 2, 5, 10))[lod]
-    for index in head_rows:
-        z, width, depth, y = head_profile[index]
-        weight = blend("neck", "head", .4 if index == 0 else .8) if index < 2 else "head"
-        points = (head_point(z, width, depth, y, a) if lod == 0
-                  else section(z, width, depth, y, a, True) for a in angles(count))
-        row = surface.row(points, weight)
-        surface.bridge(previous, row, SKIN)
-        previous = row
-    surface.face(previous, SKIN)
-    if lod == 0:
-        facial_features(surface)
-        # Flache Gürtelschnalle, direkt auf Höhe des Bundes.
-        for half, y, height in ((.018, -.107, .010), (.016, -.1115, .008)):
-            row = surface.row(((x, y, z) for x, z in (
-                (-half, .983 - height), (half, .983 - height),
-                (half, .983 + height), (-half, .983 + height))), torso_weight(.983))
-            if half == .016:
-                surface.bridge(buckle, row, PANTS)
-            buckle = row
-        surface.face(buckle, SHIRT)
-
-    # Beide Hosenbeine teilen sich dieselbe Kante im Schritt.
-    half = count // 2
-    crotch = surface.row(((0, .107 - .202 * i / half, .800 + .049 * abs(1 - 2 * i / half))
-                          for i in range(1, half)), "hips")
-    hems = (torso[0][:half + 1] + crotch, torso[0][half:] + torso[0][:1] + crotch[::-1])
-    for (side, sign), center, hem in zip(SIDES, side_centers, hems):
-        start, end = center - half_opening, center + half_opening + 1
-        opening = torso[7][start:end] + torso[8][start:end][::-1]
-        arm_surface(surface, opening, side, sign, lod)
-        leg_surface(surface, hem, side, sign, lod)
-
-    name = "koerper" if lod == 0 else f"koerper_lod{lod}"
-    obj = surface.mesh(name)
-    bind(obj, rig, surface.weights)
-    if lod == 0:
-        soles = {}
-        for side, _ in SIDES:
-            name = "foot_" + side
-            inverse = rig.data.bones[name].matrix_local.inverted()
-            soles[name] = [inverse @ v for v, weight in zip(surface.verts, surface.weights)
-                           if weight == name and v.z < .048]
-        return soles
-
-
-def shirt_seams(surface):
-    for sign in (-1, 1):
-        for i, (z, a) in enumerate(((1.468, -.80), (1.431, -.66),
-                                   (1.395, -.51), (1.363, -.44), (1.314, -.40))):
-            width, depth, y = profile_at(TORSO, z)
-            row = surface.row(((sign * x, y, z) for x, y, z in (
-                section(z, width + .0007, depth + .0035, y, a + .010),
-                section(z, width + .0013, depth + .0050, y, a),
-                section(z, width + .0007, depth + .0035, y, a - .010))), torso_weight(z))
-            if i:
-                for j in range(2):
-                    surface.face((previous[j], previous[j + 1], row[j + 1], row[j]), PANTS)
-            previous = row
-
-
-def arm_surface(surface, opening, side, sign, lod):
-    shoulder, elbow, wrist, palm = joints(sign)[:4]
-    axis = (wrist - shoulder).normalized()
-    front = Vector((0, -1, 0))
-    across = front.cross(axis).normalized()
-    upper, lower, hand = (part + "_" + side for part in ("upper_arm", "lower_arm", "hand"))
-    # Der Ärmel endet oberhalb des Ellbogens. In den Gelenken liegen je zwei Stützringe.
-    rows = (
-        (shoulder.lerp(elbow, .23), .061, .064, blend("chest", upper, .67), SHIRT, 0),
-        (shoulder.lerp(elbow, .50), .055, .055, upper, SHIRT, 0),
-        (shoulder.lerp(elbow, .67), .054, .052, upper, SHIRT, 0),
-        (shoulder.lerp(elbow, .72), .055, .053, upper, SHIRT, 0),
-        (shoulder.lerp(elbow, .75), .048, .046, upper, SHIRT, 0),
-        (elbow.lerp(shoulder, .13), .044, .044, blend(upper, lower, .17), SKIN, 0),
-        (elbow, .043, .042, blend(upper, lower, .5), SKIN, 0),
-        (elbow.lerp(wrist, .18), .045, .041, blend(upper, lower, .92), SKIN, 0),
-        (elbow.lerp(wrist, .56), .040, .035, lower, SKIN, 0),
-        (elbow.lerp(wrist, .88), .032, .027, blend(lower, hand, .18), SKIN, 0),
-        (wrist, .030, .025, blend(lower, hand, .65), SKIN, .003),
-        (wrist.lerp(palm, .25), .035, .027, hand, SKIN, .028),
-        (wrist.lerp(palm, .53), .037, .025, hand, SKIN, .013),
-        (wrist.lerp(palm, .84), .032, .020, hand, SKIN, 0),
-        (palm, .019, .011, hand, SKIN, 0),
-    )
-    levels = (range(11), (0, 1, 3, 4, 6, 7, 9, 10, 11, 13, 14),
-              (0, 4, 6, 9, 14))
-    previous = opening
-    for index in levels[lod]:
-        point, width, depth, weight, part, thumb = rows[index]
-        if lod == 0:
-            thumb = 0
-            if index == 3:
-                part = PANTS
-        row = surface.row((point + across * (width * cos(a))
-                           + front * (depth * -sin(a) + thumb * max(0, -sin(a)) ** 12)
-                           for a in angles(len(opening))), weight)
-        surface.bridge(previous, surface.align(opening, row) if index == 0 else row, part)
-        previous = row
-    if lod == 0:
-        hand_surface(surface, previous, wrist, palm, across, front, sign, hand)
-    else:
-        surface.face(previous, SKIN)
-
-
-def hand_surface(surface, previous, wrist, palm, across, front, sign, bone):
-    for t, width, depth in ((.22, .030, .022), (.43, .031, .019), (.57, .028, .013)):
-        center = wrist.lerp(palm, t) + across * (sign * .0095 * t)
-        row = surface.row((center + across * (width * cos(a)) - front * (depth * sin(a))
-                           for a in angles(len(previous))), bone)
-        surface.bridge(previous, row, SKIN)
-        previous = row
-    surface.face(previous, SKIN)
-
-    # Vier gekrümmte Finger mit je einer Rille am mittleren Gelenk.
-    for offset, length, radius in ((-.020, .50, .0082), (-.006, .58, .0085),
-                                   (.009, .52, .0078), (.022, .39, .0067)):
-        for i, (t, curl, taper) in enumerate(((0, .001, .73), (.37, .007, .83),
-                                               (.72, .015, .91), (1, .023, .39))):
-            center = wrist.lerp(palm, .40 + (length + .10) * t) + front * curl
-            center += across * (sign * (.006 + offset * (.83 + .31 * t)))
-            row = surface.row((center + radius * taper * (across * cos(a) - front * sin(a))
-                               for a in angles(7)), bone)
-            if i:
-                surface.bridge(previous, row, SKIN)
-            else:
-                surface.face(row, SKIN)
-            previous = row
-        surface.face(previous, SKIN)
-
-    inward = across * -sign
-    for i, (t, offset, curl, radius) in enumerate((
-            (.18, .017, .010, .014), (.32, .033, .019, .013),
-            (.48, .043, .026, .010), (.63, .044, .032, .008),
-            (.72, .038, .034, .004))):
-        center = wrist.lerp(palm, t) + inward * offset + front * curl
-        row = surface.row((center + across * (radius * cos(a)) - front * (.83 * radius * sin(a))
-                           for a in angles(10)), bone)
-        if i:
-            surface.bridge(previous, row, SKIN)
+    for s in (-1,1):
+        # Muschel mit erhöhtem Helixrand und eingezogener Mitte.
+        n = 12 if lod==0 else 6
+        rings = [[(s*(xx+.002*sin(a)), .009+scale*(.016*cos(a)+.006*sin(a)),
+                   1.620+scale*.030*sin(a)) for a in winkel(n)] for xx,scale in
+                 ((.080,.87),(.096,1),(.101,.68),(.094,.34))]
+        if lod==1:
+            rings.pop(2)
+        b.loft([row if s>0 else row[::-1] for row in rings],SKIN)
+        cx,cz = s*.034,1.648
+        angles = winkel(16 if lod==0 else 8)
+        def auge(t,scale,lift):
+            x = cx+.0160*scale*cos(t)
+            z = cz+scale*(.0054*sin(t)*(.73+.27*abs(sin(t)))+.0012*s*cos(t))
+            return (x,surface_y(x,z)-lift,z)
+        # Sklera und Iris sind benachbarte Ringe. Die Pupille kann nicht im Augapfel verschwinden.
+        iris = [(cx+.0051*cos(a),surface_y(cx+.0051*cos(a),cz+.0047*sin(a))-.0068,
+                 cz+.0047*sin(a)) for a in angles]
+        white = [auge(a,1,.0042) for a in angles]
+        b.loft([white,iris],TAPE,caps=False)
+        b.add(iris,[tuple(range(len(iris)))],SHOES)
+        lid = [[auge(a,1.39,-.0006) for a in angles]]
+        if lod==0:
+            lid.append([auge(a,1.10,.0048) for a in angles])
+        b.loft(lid+[white],SKIN,caps=False)
+        if lod==0:
+            # Brauen laufen an der Schläfe spitz aus.
+            brow = []
+            for t,h in ((-1,.0008),(-.50,.0024),(0,.0027),(.50,.0021),(1,.0005)):
+                x = cx+s*.024*t
+                z = 1.663+.003*(1-t*t)-.002*t
+                brow.extend([(x,surface_y(x,z)-.0025,z-h*.64),(x,surface_y(x,z)-.0025,z+h*.67)])
+            b.add(brow,[(i,i+2,i+3,i+1) if s>0 else (i+1,i+3,i+2,i) for i in range(0,8,2)],HAIR)
         else:
-            surface.face(row, SKIN)
-        previous = row
-    surface.face(previous, SKIN)
+            pts = [(s*x,surface_y(s*x,z)-.002,z) for x,z in
+                   ((.014,1.663),(.034,1.668),(.055,1.663),(.034,1.665))]
+            b.add(pts,[(3,2,1,0) if s>0 else (0,1,2,3)],HAIR)
+    if lod==0:
+        lip = []
+        for k in range(9):
+            t = (k-4)/4
+            x,z = t*.023,1.578+.0024*t*t
+            lip.extend([(x,gesichtstiefe(x,z)-.0012,z+dz*(1-.82*t*t)) for dz in (-.00045,.00045)])
+        b.add(lip,[(i,i+2,i+3,i+1) for i in range(0,16,2)],HAIR)
+    b.rest("head")
 
 
-def leg_surface(surface, hem, side, sign, lod):
-    hip, knee, ankle, _ = joints(sign)[4:]
-    upper, lower, foot = (part + "_" + side for part in ("upper_leg", "lower_leg", "foot"))
-    rows = (
-        (hip.lerp(knee, .32), .075, .089, blend("hips", upper, .8), PANTS),
-        (hip.lerp(knee, .49), .071, .083, upper, PANTS),
-        (knee.lerp(hip, .13), .060, .068, blend(upper, lower, .12), PANTS),
-        (knee, .057, .065, blend(upper, lower, .5), PANTS),
-        (knee.lerp(ankle, .16), .060, .065, blend(upper, lower, .92), PANTS),
-        (knee.lerp(ankle, .44), .059, .062, lower, PANTS),
-        (knee.lerp(ankle, .82), .051, .059, lower, PANTS),
-        (Vector((ankle.x, .006, .119)), .052, .062, blend(lower, foot, .4), PANTS),
-        (Vector((ankle.x, .004, .101)), .052, .062, blend(lower, foot, .77), PANTS),
-        (Vector((ankle.x, .005, .094)), .046, .055, blend(lower, foot, .86), PANTS),
-        (Vector((ankle.x, -.017, .079)), .052, .093, foot, SHOES),
-        (Vector((ankle.x, -.045, .047)), .057, .133, foot, SHOES),
-        (Vector((ankle.x, -.047, .020)), .058, .137, foot, SHOES),
-        (Vector((ankle.x, -.046, .006)), .056, .135, foot, SHOES),
-        (Vector((ankle.x, -.045, .000)), .049, .128, foot, SHOES),
-    )
-    levels = ((0, 1, 2, 3, 4, 6, 7, 9, 10, 11, 12, 13, 14), (0, 1, 2, 3, 4, 6, 8, 9, 10, 11, 12, 14),
-              (0, 3, 8, 11, 14))
-    previous = hem
-    for index in levels[lod]:
-        point, width, depth, weight, part = rows[index]
-        row = surface.row((point + Vector((width * cos(a), depth * sin(a), 0))
-                           for a in angles(len(hem))), weight)
-        if lod == 0 and index == 12:
-            part = PANTS
-        surface.bridge(previous, surface.align(hem, row) if index == 0 else row, part)
-        previous = row
-    surface.face(previous, SHOES)
+def kleid(b,lod):
+    n = (20,10,6)[lod]
+    ids = (range(10),(0,2,3,5,7,8,9),(0,3,6,8,9))[lod]
+    rows,bones = [],[]
+    for i in ids:
+        z,w,d,y = RUMPF[i]
+        rows.append([(w*cos(a),y+d*sin(a)*(1+.025*cos(5*a+7*z)),
+                      z+(.007*sin(3*a+.65*i) if i<5 else 0)) for a in winkel(n)])
+        bones.append(rumpfgewicht(z))
+    b.stoff(rows,bones,SHIRT)
+    neck = [(1.434,.064,.055,.013),(1.471,.053,.047,.012),(1.525,.052,.048,.008),(1.551,.059,.055,.006)]
+    if lod==2:
+        neck = [neck[0],neck[-1]]
+    b.stoff([oval(0,y,z,w,d,n) for z,w,d,y in neck],
+            [blend("neck","head",max(0,min(1,(z-1.48)/.065))) for z,*_ in neck],SKIN)
+    if lod < 2:
+        b.loft([oval(0,.012,z,w,d,n) for z,w,d in ((1.448,.077,.064),(1.463,.069,.061),(1.47,.062,.054))],SHIRT)
+        b.rest("neck")
 
 
-def hair(rig, lod, suffix):
-    surface = Surface()
-    rows = ((0, .09, .36, .65, .86, 1), (0, .42, .77, 1), (0, 1))[lod]
-    for i, t in enumerate(rows):
-        points = []
-        for a in angles((20, 10, 6)[lod]):
-            front = max(0, -sin(a))
-            if lod == 0:
-                # Länger am Nacken, über dem Ohr frei und davor kurze Koteletten.
-                side = abs(cos(a))
-                temple = exp(-((front - .36) / .16) ** 2) * side
-                edge = 1.557 + .139 * front ** .85 + .086 * side ** 12 - .054 * temple
-                edge += .011 * front ** 3 * sin(2 * a + .6)
-            else:
-                edge = 1.576 + .118 * front ** 2 + .038 * abs(cos(a)) ** 8
-                edge += .012 * front * sin(2 * a + .6)
-            z = edge + (1.755 - edge) * t
-            if lod == 0 and i >= 2:
-                z = (1.709, 1.728, 1.744, 1.755)[i - 2]
-            width, depth, y = profile_at(FACE_HEAD if lod == 0 else HEAD, z)
-            inset = -.004 if i == 0 else .006 + .004 * cos(3 * a + t * 3)
-            if lod == 0:
-                inset = -.0015 if i == 0 else .013 + .003 * cos(5 * a + 3 * t)
-            points.append(section(z, width + inset, depth + inset, y, a))
-        row = surface.row(points, "head")
-        if i:
-            surface.bridge(previous, row, "haar")
-        previous = row
-    surface.face(previous, "haar")
-    attach(surface.mesh("haare" + suffix), rig, "head")
+def hose(b,lod):
+    n = (12,8,6)[lod]
+    profile = [(.115,.103,.015,.054,.060),(.130,.103,.013,.059,.064),
+               (.154,.103,.014,.054,.059),(.174,.102,.016,.058,.063),
+               (.306,.101,.024,.065,.067),(.423,.098,-.002,.058,.061),
+               (.468,.097,-.015,.064,.070),(.495,.096,-.019,.063,.071),
+               (.523,.096,-.014,.065,.069),(.633,.095,.003,.075,.081),
+               (.791,.089,.009,.088,.097)]
+    ids = (range(len(profile)),(0,2,4,6,8,10),(0,7,10))[lod]
+    angles = [tau*i/n for i in range(n)]
+    halves, seam = [], {}
 
+    def point(p,weight):
+        index = len(b.points)
+        b.points.append(p)
+        b.weights.append(weight)
+        return index
 
-def helmet(rig, lod, suffix):
-    surface = Surface()
-    profile = (
-        (1.653, .099, .109, .006, .010), (1.650, .110, .119, .004, .037),
-        (1.656, .115, .121, .004, .041), (1.664, .114, .121, .004, .039),
-        (1.669, .107, .116, .007, .018), (1.682, .107, .111, .009, .000),
-        (1.717, .101, .103, .012, .000), (1.746, .084, .087, .013, .000),
-        (1.767, .051, .058, .014, .000), (1.775, .019, .022, .014, .000),
-    )
-    if lod == 0:
-        # Flacher Schirm mit umgelegtem Rand und kürzerer Krempe im Nacken.
-        profile = (
-            (1.653, .099, .109, .006, .010), (1.650, .110, .119, .004, .037),
-            (1.653, .115, .121, .004, .041), (1.658, .114, .121, .004, .041),
-            *profile[4:],
-        )
-    rows = (range(len(profile)), (0, 2, 4, 6, 8, 9), (0, 2, 6, 9))[lod]
-    for i, index in enumerate(rows):
-        z, width, depth, y, brim = profile[index]
-        row = surface.row((section(z + .007 * abs(sin(a)) ** 20 * (0 < brim or index > 5),
-                                   width, depth, y - brim * max(0, -sin(a)) ** 5, a)
-                           for a in angles((18, 12, 6)[lod])), "head")
-        if i:
-            surface.bridge(previous, row, "helm")
-        previous = row
-    surface.face(previous, "helm")
-    attach(surface.mesh("helm" + suffix), rig, "head")
+    def strip(lo,hi,reverse=False):
+        for i in range(len(lo)):
+            j = (i+1)%len(lo)
+            face = (lo[i],lo[j],hi[j],hi[i])
+            b.faces.append(face[::-1] if reverse else face)
+            b.surfaces.append(PANTS)
+            b.smooth.append(True)
 
-
-def vest(rig, lod, suffix):
-    surface = Surface()
-    segments = (24, 16, 8)[lod]
-    profile = [(1.011, 0, "weste"), (1.064, 0, "weste"), (1.088, 0, "streifen"),
-               (1.163, 0, "weste"), (1.187, 0, "streifen"), (1.224, 0, "weste")]
-    if lod == 0:
-        profile = [(1.011, 0, "weste"), (1.060, 0, "weste"), (1.083, 0, "streifen"),
-                   (1.142, 0, "weste"), (1.165, 0, "streifen"), (1.190, 0, "weste")]
-    shoulders = ((.17, .34, .51, .68, .80, .90, 1), (.38, .72, 1), (1,))[lod]
-    profile.extend((profile[-1][0], t, "weste") for t in shoulders)
-    # Der V-Ausschnitt wächst zur Schulter. Seitlich fällt die Oberkante zum Armloch ab.
-    for i, (height, top, part) in enumerate(profile):
+    for side,s in SIDES:
+        upper,lower = "upper_leg_"+side,"lower_leg_"+side
+        last = []
+        for i in ids:
+            z,x,y,w,d = profile[i]
+            weight = blend(lower,upper,min(1,max(0,(z-.427)/.13)))
+            row = [point((s*(x+w*sin(a)),y-d*cos(a),
+                          z+(.009*sin(2*a+i) if i in (1,2,3,6,7,8) else 0)),weight) for a in angles]
+            if last:
+                strip(last,row,s<0)
+            last = row
         row = []
-        for j in range(segments + 1):
-            gap = (0 if lod == 0 else .045) + top * .49
-            a = -pi / 2 + gap + (tau - 2 * gap) * j / segments
-            side = abs(cos(a))
-            strap = .056 * exp(-((side - .52) / .12) ** 2)
-            edge = 1.468 + strap - .351 * side ** 2.4 - .021 * max(0, -sin(a)) ** 4
-            band_height = 1.011 + (height - 1.011) * min(1, (edge - 1.011) / .243)
-            if lod == 0:
-                edge = 1.468 + strap - .263 * side ** 2.8 - .021 * max(0, -sin(a)) ** 4
-                band_height = height
-            z = band_height + top * (edge - band_height)
-            width, depth, y = profile_at(TORSO, z)
-            offset_x = .010 + .023 * abs(sin(a)) * top
-            offset_y = .021 + .014 * top
-            row += surface.row([section(z, width + offset_x, depth + offset_y, y, a)], torso_weight(z))
-        if i:
-            surface.bridge(previous, row, part, (segments,))
-        previous = row
-    if lod == 0:
-        # Reißverschlussband folgt dem Stoff, der Schieber sitzt am V-Ausschnitt.
-        for i, z in enumerate((1.012, 1.022, 1.060, 1.083, 1.142, 1.165, 1.190, 1.207, 1.221)):
-            _, depth, y = profile_at(TORSO, z)
-            top = max(0, (z - 1.190) / (1.447 - 1.190))
-            y -= depth + .021 + .014 * top
-            width = .005 if z <= 1.190 else .008
-            row = surface.row(((x, y + offset, z) for x, offset in (
-                (-width, -.0015), (-.0018, -.0035), (.0018, -.0035), (width, -.0015))),
-                torso_weight(z))
-            if i:
-                for j, part in enumerate((SHOES, PANTS, SHOES)):
-                    surface.face((previous[j], previous[j + 1], row[j + 1], row[j]), part)
-            previous = row
-    # Die Weste ist offen. Die Leiste braucht ihre vorgegebene Flächenrichtung.
-    bind(surface.mesh("weste" + suffix, recalc_normals=lod != 0), rig, surface.weights)
+        for i,a in enumerate(angles):
+            inner = i==0 or i>=n//2
+            if inner and i in seam:
+                row.append(seam[i])
+                continue
+            px = 0 if inner else s*.178*sin(a)
+            vertex = point((px,.008-.117*cos(a),.894+.075*min(0,sin(a))),
+                           "hips" if inner else blend(upper,"hips",.55))
+            if inner:
+                seam[i] = vertex
+            row.append(vertex)
+        strip(last,row,s<0)
+        halves.append(row[:n//2+1])
+        if lod==0:
+            # Aufgesetzte Cargotasche mit überstehender Klappe an der äußeren Oberschenkelseite.
+            pouch = [[(s*(x+.010*cos(t)),.009+d*sin(t),z+.003*sin(2*t)) for t in winkel(8)]
+                     for z,x,d in ((.644,.153,.045),(.650,.163,.052),(.740,.163,.058),
+                                   (.748,.168,.061),(.767,.159,.059))]
+            b.loft(pouch if s>0 else [ring[::-1] for ring in pouch],PANTS)
+            b.rest(upper)
+    last = halves[0]+halves[1][-2:0:-1]
+    for z,w,d in ((.943,.174,.119),(1.002,.154,.105)):
+        row = [point((w*sin(a),.008-d*cos(a),z),"hips") for a in angles]
+        strip(last,row)
+        last = row
+
+
+def schuhe(b,side,s,lod):
+    foot = "foot_"+side
+    # Breite Zehenkappe, eingezogene Taille unter dem Spann, abgesetzte Laufsohle.
+    sole = [(-.041,-.165),(-.026,-.184),(.031,-.184),(.054,-.157),(.057,-.090),
+            (.045,-.022),(.050,.047),(.038,.076),(-.032,.076),(-.048,.052),(-.041,-.011),(-.054,-.10)]
+    if lod:
+        sole = [sole[j] for j in ((0,1,2,3,4,7,8,9) if lod==1 else (0,2,4,7,8,9))]
+    rows = [[(s*.103+px*f,py*g+off,z) for px,py in sole] for z,f,g,off in
+            ((0,.95,.98,0),(.012,1,1,0),(.026,1,.998,.001),(.038,.97,.99,.001),
+             (.064,.94,.87,.009),(.097,.82,.59,.017),(.142,.79,.43,.018))]
+    if lod==2:
+        b.loft([rows[j] for j in (0,4,6)],SHOES)
+    else:
+        b.loft(rows[:3],SHOES)
+        b.loft([rows[j] for j in ((2,3,4,5,6) if lod==0 else (2,4,6))],SHOES)
+    if lod==0:
+        for j in range(3):
+            y = -.107+j*.016
+            z = .091+j*.013
+            b.pipe((s*.103-.025,y,z),(s*.103+.025,y+.007,z+.002),.0025,.0025,5,PANTS)
+    b.rest(foot)
+def fingerhand(b,side,s,forearm):
+    hand,lower = "hand_"+side,"lower_arm_"+side
+
+    def point(p,w=hand):
+        i = len(b.points)
+        b.points.append(p)
+        b.weights.append(w)
+        return i
+
+    def face(ids):
+        b.faces.append(ids if s>0 else ids[::-1])
+        b.surfaces.append(SKIN)
+        b.smooth.append(True)
+
+    def strip(lo,hi):
+        for i in range(len(lo)):
+            j = (i+1)%len(lo)
+            face((lo[i],lo[j],hi[j],hi[i]))
+
+    # Die Zwischenfingerfalten teilen sich jeweils einen Punkt mit beiden Nachbarfingern.
+    outside,inside = [],[]
+    span = (-.061,-.040,-.018,.003,.022)
+    roots = [point((s*.510,y,.878 if i in (0,4) else .884)) for i,y in enumerate(span)]
+    for k,length in enumerate((.063,.070,.065,.052)):
+        y = (span[k]+span[k+1])/2
+        ry = (span[k+1]-span[k])/2
+        a = winkel(6)
+        base = [point((s*(.512+.014*cos(t)),y+ry*sin(t),.872+.003*k)) if j not in (0,3)
+                else roots[k+int(j==3)] for j,t in enumerate(a)]
+        outside.extend(base[:3])
+        inside.extend([base[0],base[5],base[4]])
+        last = []
+        for t,scale,curl in ((1,.40,.009),(.93,.80,.010),(.51,1,.005)):
+            cx = .512+.039*t-curl
+            ring = [point((s*(cx+.0093*scale*cos(angle)),y+ry*.95*scale*sin(angle),
+                           .875-t*length+.002*k)) for angle in a]
+            if last:
+                strip(last,ring)
+            else:
+                face(ring[::-1])
+            last = ring
+        strip(last,base)
+    outside.append(roots[-1])
+    inside.append(roots[-1])
+    rim = outside+inside[-2:0:-1]
+    shape = []
+    for k,i in enumerate(rim):
+        f = (b.points[i][1]-(span[-1]+span[0])/2)/((span[-1]-span[0])/2)
+        shape.append(((1 if k<len(outside) else -1)*max(0,1-f*f)**.52,f))
+    for z,x,y,w,d in ((.892,.506,-.018,.023,.043),(.920,.492,-.015,.028,.041)):
+        row = [point((s*(x+w*u),y+d*v,z)) for u,v in shape]
+        strip(rim,row)
+        rim = row
+    for k,(z,x,y,w,d) in enumerate(forearm):
+        weight = blend(lower,hand,.75 if k==0 else .19 if k==1 else 0)
+        row = [point((s*(x+w*u),y+d*v,z),weight) for u,v in shape[::2]]
+        if k==0:
+            for i in range(len(row)):
+                a,h,c = (rim[(2*i+j)%len(rim)] for j in range(3))
+                j = (i+1)%len(row)
+                face((a,h,row[i]))
+                face((h,c,row[j],row[i]))
+        else:
+            strip(rim,row)
+        rim = row
+    thumb = ((.498,-.079,.858,.005,.006),(.499,-.079,.865,.009,.009),
+             (.497,-.069,.885,.011,.012),(.491,-.055,.905,.014,.016),
+             (.494,-.039,.924,.014,.016))
+    b.loft([oval(s*x,y,z,w,d,8) for x,y,z,w,d in thumb],SKIN)
+    b.rest(hand)
+
+
+def arme(b,side,s,lod):
+    upper,lower,hand = [k+"_"+side for k in ("upper_arm","lower_arm","hand")]
+    n = (10,6,5)[lod]
+    # Vom hochgeschobenen Ärmelbund über Ellbogen und Bizeps zur Schulter.
+    sleeve = [(1.112,.390,-.002,.048,.052),(1.124,.385,-.002,.053,.057),
+              (1.143,.374,0,.048,.054),(1.157,.367,.002,.058,.061),
+              (1.176,.353,.003,.055,.061),(1.201,.336,.004,.059,.065),
+              (1.251,.302,.003,.065,.071),(1.325,.256,.003,.071,.074),
+              (1.382,.208,.001,.079,.077),(1.413,.184,.004,.069,.069),(1.430,.157,.008,.048,.045)]
+    ids = (range(len(sleeve)),(0,1,3,5,7,9,10),(0,4,8,10))[lod]
+    rows,bones = [],[]
+    for i in ids:
+        z,x,y,w,d = sleeve[i]
+        rows.append([(s*x+w*cos(a),y+d*sin(a),z+.006*cos(2*a+i*.8)) for a in winkel(n)])
+        bones.append(blend(lower,upper,min(1,max(0,(z-1.10)/.12))) if i<8 else blend(upper,"chest",.19*(i-7)))
+    b.stoff(rows,bones,SHIRT)
+    forearm = [(.938,.481,-.014,.028,.032),(.968,.468,-.010,.029,.035),
+               (1.025,.439,-.007,.034,.044),(1.084,.405,-.004,.045,.050),(1.13,.377,0,.044,.048)]
+    if lod==0:
+        fingerhand(b,side,s,forearm)
+        return
+    ids = (0,2,3,4) if lod==1 else (0,3,4)
+    arm_rows = [oval(s*x,y,z,w,d,n) for z,x,y,w,d in (forearm[i] for i in ids)]
+    arm_weights = [blend(lower,hand,.6 if i==0 else .18 if i==1 else 0) for i in ids]
+    # Der Handrücken ist flacher als der Daumenballen. Vier Finger stehen in Tiefenrichtung nebeneinander.
+    palm = [(.868,.511,-.019,.020,.038),(.883,.508,-.019,.026,.043),(.912,.498,-.018,.030,.045),
+            (.941,.480,-.014,.029,.035),(.964,.471,-.012,.025,.030)]
+    if lod==2:
+        rows = [oval(s*x,y,z,w,d,n) for z,x,y,w,d in ((.819,.535,-.02,.010,.020),palm[1])]
+        b.stoff(rows+arm_rows,[hand]*len(rows)+arm_weights,SKIN)
+        return
+    rows = [oval(s*x,y,z,w,d,n) for z,x,y,w,d in palm[:3]]
+    b.stoff(rows+arm_rows,[hand]*len(rows)+arm_weights,SKIN)
+    b.loft([oval(s*x,-.016,z,w,d,n) for z,x,w,d in
+            ((.819,.535,.011,.024),(.849,.524,.021,.036),(.883,.509,.023,.039))],SKIN)
+    thumb = [(s*.501,-.084,.863,.006,.007),(s*.498,-.082,.875,.010,.009),
+             (s*.488,-.069,.900,.012,.013),(s*.490,-.049,.921,.016,.018)]
+    b.loft([oval(x,y,z,w,d,6) for x,y,z,w,d in thumb[::2]+[thumb[-1]]],SKIN)
+    b.rest(hand)
+
+
+def haare(rig,lod):
+    b = Baugruppe()
+    n = (32,12,6)[lod]
+    rows = []
+    for t in ((0,.12,.34,.57,.79,.92,1) if lod==0 else (0,.23,.72,1) if lod==1 else (0,.68,1)):
+        ring = []
+        for a in winkel(n):
+            front = max(0,-sin(a))
+            edge = 1.568+.131*front**.78+.070*abs(cos(a))**9
+            edge += .010*sin(a*3+.4)*front-.031*exp(-((front-.26)/.13)**2)+.003*cos(9*a)
+            z = edge+t*(1.764-edge)+.004*sin(pi*t)*cos(a+.5)
+            w,d,y = profil(KOPF,min(1.748,z-.008*t))
+            factor = min(1,(1.768-z)/.012)
+            # Der kurze Seitenscheitel zieht vom Stirnansatz nach hinten.
+            part = exp(-((cos(a)-.36-.19*t)/.093)**2)
+            sculpt = -.0006 if t==0 else .007+.005*sin(11*a+6*t)+.004*cos(a+.6)-.006*part
+            ring.append(((w+sculpt)*factor*cos(a)-.009*t,
+                         y+(d+sculpt)*factor*sin(a),z))
+        rows.append(ring)
+    b.loft(rows,HAIR,caps=False)
+    b.add(rows[-1],[tuple(range(n))],HAIR)
+    attach(b.object("haare"+suffix(lod)),rig,"head")
+
+
+def helm(rig,lod):
+    b = Baugruppe()
+    n = (20,10,6)[lod]
+    rows = []
+    p = [(1.656,.092,.102,.018),(1.655,.111,.117,.044),(1.661,.112,.119,.044),
+         (1.668,.100,.109,.010),(1.702,.099,.107,0),(1.741,.081,.090,0),
+         (1.768,.049,.059,0),(1.778,.017,.024,0)]
+    for i in (range(8),(0,1,3,5,7),(1,4,7))[lod]:
+        z,w,d,peak = p[i]
+        rows.append([(w*cos(a),.008+d*sin(a)-peak*max(0,-sin(a))**5,
+                      z+.004*abs(cos(a))**8) for a in winkel(n)])
+    b.loft(rows,HAT)
+    attach(b.object("helm"+suffix(lod)),rig,"head")
+
+
+def weste(rig,lod):
+    b = Figur()
+    n = (26,14,8)[lod]
+    # Alle Bahnen folgen denselben Brustumfängen wie das Hemd. Am Armloch endet jede Bahn separat.
+    levels = ((1.013,1.066,1.090,1.134,1.159,1.245,1.335,1.401,1.446,1.465),
+              (1.013,1.066,1.09,1.134,1.159,1.245,1.335,1.42,1.465),(1.013,1.090,1.245,1.465))[lod]
+    columns = []
+    for j in range(n+1):
+        a = -pi/2+.033+(tau-.066)*j/n
+        shoulder = abs(cos(a))
+        if shoulder <= .57:
+            neck = 1.297 if sin(a)<0 else 1.433
+            end = neck+(1.46-neck)*shoulder/.57
+        else:
+            end = 1.46-.243*((shoulder-.57)/.43)**1.5
+        col = []
+        prev = 0
+        for h in levels:
+            z = min(h,end)
+            if z>prev:
+                w,d,y = profil(RUMPF,z)
+                col.append(len(b.points))
+                b.points.append(((w+.011)*cos(a),y+(d+.016)*sin(a),z))
+                b.weights.append(rumpfgewicht(z))
+            else:
+                col.append(col[-1])
+            prev = z
+        columns.append(col)
+    for k,(left,right) in enumerate(zip(columns,columns[1:])):
+        stripe = k in (n//12,n-1-n//12,n//2-1-n//12,n//2+n//12)
+        for i,h in enumerate(levels[1:]):
+            ring = (left[i],right[i],right[i+1],left[i+1])
+            face = tuple(dict.fromkeys(ring))
+            if len(face)<3:
+                continue
+            b.faces.append(face)
+            b.surfaces.append(TAPE if h in (1.090,1.159) or stripe and h>1.159 else VEST)
+            b.smooth.append(True)
+    if lod==0:
+        for col in (columns[0],columns[-1]):
+            for ia,ib in zip(col,col[1:]):
+                if ia==ib:
+                    break
+                a,c = b.points[ia],b.points[ib]
+                b.pipe(a,c,.002,.002,4,SHOES)
+                b.rest(rumpfgewicht((a[2]+c[2])/2))
+    b.haut(rig,"weste"+suffix(lod))
+
+
+def falten(rig):
+    b = Baugruppe()
+    for s in (-1,1):
+        for j in range(2):
+            row = []
+            for i in range(5):
+                x = s*(.052+i*.0035)
+                z = 1.640+j*.005-i*.0014
+                row.extend([(x,gesichtstiefe(x,z)-.0018,z+dz) for dz in (-.0005,.0005)])
+            b.add(row,[(i,i+2,i+3,i+1) if s>0 else (i+1,i+3,i+2,i) for i in range(0,8,2)],SKIN)
+    attach(b.object("hautfalten"),rig,"head")
 
 
 def standing():
@@ -682,88 +592,41 @@ def wave(frame):
 
 
 def build():
-    scene = bpy.context.scene
-    scene.render.fps = 30
+    bpy.context.scene.render.fps = 30
     rig = skeleton()
-    soles = body(rig, 0)
-    for lod in (1, 2):
-        body(rig, lod)
-    for lod, suffix in enumerate(("", "_lod1", "_lod2")):
-        hair(rig, lod, suffix)
-        helmet(rig, lod, suffix)
-        vest(rig, lod, suffix)
-    attach(empty("slot_hand_r", joints(-1)[2].lerp(joints(-1)[3], .48)), rig, "hand_r")
-    for part, roughness in ROUGHNESS.items():
-        shader = material("figur_" + part).node_tree.nodes.get("Principled BSDF")
+    for lod in range(3):
+        body = Figur()
+        kleid(body,lod)
+        gesicht(body,lod)
+        hose(body,lod)
+        for side,s in SIDES:
+            schuhe(body,side,s,lod)
+            arme(body,side,s,lod)
+        body.haut(rig,"koerper"+suffix(lod))
+        haare(rig,lod)
+        helm(rig,lod)
+        weste(rig,lod)
+    falten(rig)
+    attach(empty("slot_hand_r",joints(-1)[2].lerp(joints(-1)[3],.48)),rig,"hand_r")
+    for mat,r in ((SKIN,.60),(SHIRT,.85),(PANTS,.89),(HAIR,.78),(VEST,.78),(TAPE,.56),(HAT,.42),(SHOES,.62)):
+        shader = material(mat).node_tree.nodes["Principled BSDF"]
         shader.inputs["Metallic"].default_value = 0
-        shader.inputs["Roughness"].default_value = roughness
-    age_lines(rig)
-    action(rig, "idle", range(0, 121, 10), idle)
-    action(rig, "walk", range(31), walk, soles=soles)
-    action(rig, "work", range(0, 61, 2), work)
-    action(rig, "wave", (0, 5, 12, 17, 23, 29, 35, 41, 49, 56, 60), wave)
+        shader.inputs["Roughness"].default_value = r
+    action(rig,"idle",range(0,121,10),idle)
+    # Das Abrollprofil gehört zum bestehenden Gehclip und bestimmt die Hubkurve der Hüfte.
+    soles = {}
+    for side,s in SIDES:
+        bone = "foot_"+side
+        inv = rig.data.bones[bone].matrix_local.inverted()
+        soles[bone] = [inv @ Vector(p) for z,y,w,d in ((0,-.045,.049,.128),(.006,-.046,.056,.135),
+                       (.020,-.047,.058,.137),(.047,-.045,.057,.133)) for p in oval(s*.103,y,z,w,d,24)]
+    action(rig,"walk",range(31),walk,soles=soles)
+    action(rig,"work",range(0,61,2),work)
+    action(rig,"wave",(0,5,12,17,23,29,35,41,49,56,60),wave)
 
 
 def preview(engine):
-    scene = bpy.context.scene
     rig = bpy.data.objects["Skelett"]
-    creases = bpy.data.objects["hautfalten"]
     rig.animation_data.action = bpy.data.actions["idle"]
-    scene.frame_set(0)
-    render_preview("person", engine)
-    creases.hide_render = True
-    if engine == "BLENDER_EEVEE":
-        fill = bpy.data.objects["Aufhellung"]
-        fill.location.x *= -.74
-        fill.location.y *= 2.8
-        target = Vector((0, 0, 1.32))
-        fill.rotation_euler = (target - fill.location).to_track_quat("-Z", "Y").to_euler()
-        fill.data.energy *= 1.7
-        for part, roughness in ROUGHNESS.items():
-            shader = material("figur_" + part).node_tree.nodes.get("Principled BSDF")
-            shader.inputs["Roughness"].default_value = roughness
-    directory = Path(scene.render.filepath).parent
-    center = Vector((0, 0, .94))
-    scene.camera.data.ortho_scale = 2.18
-    scene.render.resolution_x = 650
-    scene.render.resolution_y = 800
-    for name, frame, direction in (
-            ("idle", 0, (0, -6, .18)), ("walk", 15, (-2.8, -5, .65)), ("wave", 30, (-1.6, -6, .45))):
-        scene.camera.location = center + Vector(direction)
-        scene.camera.rotation_euler = (center - scene.camera.location).to_track_quat("-Z", "Y").to_euler()
-        bpy.data.objects["haare"].hide_render = name == "walk"
-        bpy.data.objects["helm"].hide_render = name != "walk"
-        reset_pose(rig)
-        rig.animation_data.action = bpy.data.actions[name]
-        scene.frame_set(frame)
-        suffix = "" if name == "idle" else "_" + name
-        scene.render.filepath = str(directory / f"person{suffix}.png")
-        bpy.ops.render.render(write_still=True)
-    reset_pose(rig)
-    rig.animation_data.action = bpy.data.actions["idle"]
-    scene.frame_set(0)
-    creases.data.materials[0] = material("figur_haut").copy()
-    for mat, color in ((material("figur_haut"), (.584, .309, .171, 1)),
-                       (creases.data.materials[0], (.342, .181, .112, 1))):
-        mat.diffuse_color = color
-        mat.node_tree.nodes.get("Principled BSDF").inputs["Base Color"].default_value = color
-    frisur = bpy.data.objects["haare"]
-    frisur.data.materials[0] = material("figur_haar").copy()
-    frisur.data.materials[0].diffuse_color = (.52, .52, .52, 1)
-    frisur.data.materials[0].node_tree.nodes.get("Principled BSDF").inputs["Base Color"].default_value = (.52, .52, .52, 1)
-    creases.hide_render = False
-    center = Vector((0, -.015, 1.605))
-    scene.camera.location = center + Vector((-.46, -3, .04))
-    scene.camera.rotation_euler = (center - scene.camera.location).to_track_quat("-Z", "Y").to_euler()
-    scene.camera.data.ortho_scale = .380
-    scene.render.resolution_x = 760
-    scene.render.resolution_y = 760
-    scene.render.filepath = str(directory / "person_gesicht.png")
-    bpy.ops.render.render(write_still=True)
-    hand = rig.pose.bones["hand_r"]
-    center = rig.matrix_world @ hand.head.lerp(hand.tail, .56)
-    scene.camera.location = center + Vector((-.58, -2, .08))
-    scene.camera.rotation_euler = (center - scene.camera.location).to_track_quat("-Z", "Y").to_euler()
-    scene.camera.data.ortho_scale = .220
-    scene.render.filepath = str(directory / "person_hand.png")
-    bpy.ops.render.render(write_still=True)
+    bpy.context.scene.frame_set(0)
+    preview_view("person",engine,(-1.15,-4.8,1.49),(0,0,.91),1.98,(740,880),hidden=("helm","hautfalten"))

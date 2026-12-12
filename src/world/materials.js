@@ -1,7 +1,7 @@
 // Geteilte Oberflächen für Räume, Geräte und GLB-Modelle.
 import * as THREE from 'three';
 
-import { seeded, pbrTile } from './gfx/pbr.js';
+import { pbrTile, setTextureQuality, textureAnisotropy } from './gfx/pbr.js';
 import { bakeFloorPatina, bakePatina, roomSurface, surfaceShader } from './gfx/surfaces.js';
 
 const texCache = new Map();
@@ -9,10 +9,10 @@ function canvasTex(key, w, h, draw, { repeat = [1, 1], srgb = true } = {}) {
   const k = key + repeat.join('x');
   if (texCache.has(k)) return texCache.get(k);
   const c = document.createElement('canvas'); c.width = w; c.height = h;
-  const g = c.getContext('2d'); draw(g, w, h, seeded(key));
+  const g = c.getContext('2d'); draw(g, w, h);
   const t = new THREE.CanvasTexture(c);
   t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(...repeat);
-  t.anisotropy = 8; if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = textureAnisotropy(); if (srgb) t.colorSpace = THREE.SRGBColorSpace;
   t.userData.shared = true; texCache.set(k, t); return t; // shared: beim Aufräumen nicht freigeben
 }
 const surface = (kind, rep, tint) => pbrTile(kind, rep, tint).color;
@@ -20,7 +20,7 @@ export const TEX = {
   wood: (rep) => surface('wood', rep, 0x97683f),
   laminate: (rep) => surface('laminate', rep, 0xc3a17c),
   concrete: (rep, tint = 140) => surface('concrete', rep, tint * 0x010101),
-  fineConcrete: (rep, tint) => surface('fineConcrete', rep, tint * 0x010101),
+  fineConcrete: (rep, tint = 140) => surface('fineConcrete', rep, tint * 0x010101),
   epoxy: (rep) => surface('epoxy', rep, 0x969da4),
   tiles: (rep) => surface('tiles', rep, 0xbfc6cf),
   perfTile: (rep) => surface('perforated', rep, 0xbfc6cf),
@@ -28,32 +28,16 @@ export const TEX = {
   plaster: (rep, color = '#e6dfd0') => surface('plaster', rep, color),
   corrugated: (rep, color = '#8d96a0') => surface('corrugated', rep, color),
   carpet: (rep, hue = 210) => surface('carpet', rep, 'hsl(' + hue + ',30%,38%)'),
-  grill: () => canvasTex('grill', 128, 128, (g, w, h) => {
-    g.fillStyle = '#111'; g.fillRect(0, 0, w, h);
-    g.strokeStyle = '#8a8f96'; g.lineWidth = 3;
-    for (let r = 10; r < 64; r += 10) { g.beginPath(); g.arc(64, 64, r, 0, 7); g.stroke(); }
-    g.beginPath(); g.moveTo(0, 64); g.lineTo(128, 64); g.moveTo(64, 0); g.lineTo(64, 128); g.stroke();
-  }),
+  grill: () => surface('grill',[1,1],0x989da0),
   perforated: (rep) => surface('perforated', rep, 0x33373d),
-  // Lochwand aus Hartfaser (Werkstatt): heller brauner Grund, dunkle Löcher im 8er-Raster
-  pegboard: (rep) => canvasTex('pegboard', 128, 128, (g, w, h, random) => {
-    g.fillStyle = '#c8a878'; g.fillRect(0, 0, w, h); g.fillStyle = 'rgba(90,60,30,0.08)';
-    for (let i = 0; i < 900; i++) g.fillRect(random()*w, random()*h, 2, 1);
-    for (let y = 8; y < h; y += 16) for (let x = 8; x < w; x += 16) { g.fillStyle = 'rgba(255,240,210,0.25)'; g.beginPath(); g.arc(x + 0.8, y + 0.8, 3.4, 0, 7); g.fill(); g.fillStyle = '#5a4630'; g.beginPath(); g.arc(x, y, 3, 0, 7); g.fill(); }
-  }, { repeat: rep }),
-  fins: (rep) => canvasTex('fins', 128, 128, (g, w, h) => {
-    g.fillStyle = '#9aa0a8'; g.fillRect(0, 0, w, h);
-    for (let x = 0; x < w; x += 6) { g.fillStyle = 'rgba(0,0,0,0.35)'; g.fillRect(x, 0, 2, h); g.fillStyle = 'rgba(255,255,255,0.25)'; g.fillRect(x + 2, 0, 1, h); }
-  }, { repeat: rep }),
+  pegboard: (rep) => surface('pegboard',rep,0xc8a878),
+  fins: (rep) => surface('fins',rep,0x9aa0a8),
   pcb: (color = '#1d4f33') => surface('pcb', [1, 1], color),
   stripes: () => canvasTex('stripes', 128, 32, (g, w, h) => {
     g.fillStyle = '#e8c100'; g.fillRect(0, 0, w, h); g.fillStyle = '#111';
     for (let x = -h; x < w; x += 32) { g.beginPath(); g.moveTo(x, h); g.lineTo(x + 16, h); g.lineTo(x + 16 + h, 0); g.lineTo(x + h, 0); g.fill(); }
   }, { repeat: [4, 1] }),
-  crate: () => canvasTex('crate', 128, 128, (g, w, h) => {
-    g.fillStyle = '#1f5fb8'; g.fillRect(0, 0, w, h); g.fillStyle = '#0b2a55';
-    for (let y = 16; y < h - 8; y += 22) for (let x = 10; x < w - 10; x += 22) { g.fillRect(x, y, 14, 12); }
-  }),
+  crate: () => surface('crate',[1,1],0x1f5fb8),
   sky: (top = '#6fa8e8', bottom = '#e8f1ff') => canvasTex('sky' + top + bottom, 64, 256, (g, w, h) => {
     const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, top); gr.addColorStop(1, bottom); g.fillStyle = gr; g.fillRect(0, 0, w, h);
   }),
@@ -61,13 +45,18 @@ export const TEX = {
 
 // Poster / Bildschirme
 export function textTexture(lines, { w = 512, h = 512, bg = '#111', fg = '#fff', font = 'bold 56px Inter, Arial', accent = null, deco = null } = {}) {
+  // Ein Zeichenrückruf kann veränderlichen Inhalt aus seiner Umgebung lesen.
+  const key=!deco && JSON.stringify([lines,w,h,bg,fg,font,accent]);
+  if (key && texCache.has(key)) return texCache.get(key);
   const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d');
   g.fillStyle = bg; g.fillRect(0, 0, w, h);
   if (deco) deco(g, w, h);
   if (accent) { g.fillStyle = accent; g.fillRect(0, h - 24, w, 24); }
   g.fillStyle = fg; g.textAlign = 'center'; g.textBaseline = 'middle';
   lines.forEach((l, i) => { g.font = l.font || font; g.fillStyle = l.color || fg; g.fillText(l.text ?? l, w / 2, (l.y ?? (h / (lines.length + 1)) * (i + 1))); });
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = textureAnisotropy();
+  if (key) { t.userData.shared=true; texCache.set(key,t); }
+  return t;
 }
 
 const matCache = new Map();
@@ -103,82 +92,98 @@ export function fairyGlow() {
   return glow;
 }
 let surfaceQuality = 'low';
-function configureSurface(m, type) {
-  // Die 25-cm-Ränder stecken stufenunabhängig in den Wandfarben.
-  if ((type === 'WALL' && m.vertexColors) || m.name === 'ceilBase') return;
-  if (!originalMaps.has(m)) originalMaps.set(m,{ color:m.map,rough:m.roughnessMap });
-  const original=originalMaps.get(m);
+let libraryReady=false;
+function configureSurface(m,type) {
+  if (!originalMaps.has(m)) originalMaps.set(m,{color:m.map,rough:m.roughnessMap});
+  const original=originalMaps.get(m), size=m.userData.floorSize;
   m.map=original.color; m.roughnessMap=original.rough;
-  const size = m.userData.floorSize;
+  delete m.defines.HW_POLISHED;
+  delete m.defines.HW_ROOM_PATINA;
   if (size) {
-    const key = m.name + '/' + size.join('x') + '/' + original.rough.id;
-    if (!bakedSurfaces.has(key)) bakedSurfaces.set(key, {
-      rough: bakeFloorPatina(m.name, original.rough, ...size, m.roughness),
-    });
-    m.roughnessMap = bakedSurfaces.get(key).rough;
-    m.defines.HW_FLOOR_PATINA = '';
-    if (type === 'POLISHED') {
-      delete m.defines.HW_POLISHED;
-      delete m.defines.HW_FLOOR;
-      if (!m.roughnessMap.userData.reflective) type = 'FLOOR';
-    }
+    const key=m.name+'/'+size.join('x')+'/'+original.rough.id;
+    if (!bakedSurfaces.has(key)) bakedSurfaces.set(key,{rough:bakeFloorPatina(m.name,original.rough,...size,m.roughness)});
+    m.roughnessMap=bakedSurfaces.get(key).rough;
+    m.defines.HW_FLOOR_PATINA='';
+  } else if (surfaceQuality!=='low' && (type==='BEAM' || type==='WALL' || type==='CEILING') && original.rough && m.name!=='ceilBase') {
+    const key=m.name+'/'+original.rough.id;
+    if (!bakedSurfaces.has(key)) bakedSurfaces.set(key,bakePatina(type,original.color,original.rough));
+    m.roughnessMap=bakedSurfaces.get(key).rough;
+    m.defines.HW_ROOM_PATINA='';
   }
-  const flag = 'HW_' + type;
-  if (surfaceQuality === 'ultra') {
-    m.defines[flag] = '';
-    m.onBeforeCompile = shader => { detailColor(shader); surfaceShader(shader); };
-  } else {
-    delete m.defines[flag]; m.onBeforeCompile = detailColor;
-    if (!size && surfaceQuality !== 'low' && original.rough?.image.data) {
-      const key=type+'/'+original.rough.id+'/'+(original.color?.id ?? '');
-      if (!bakedSurfaces.has(key)) bakedSurfaces.set(key,bakePatina(type,original.color,original.rough));
-      const maps=bakedSurfaces.get(key); m.map=maps.color; m.roughnessMap=maps.rough;
-    }
-  }
-  m.needsUpdate = true;
+  if (surfaceQuality==='ultra' && type==='POLISHED' && (!size || m.roughnessMap.userData.reflective)) {
+    m.defines.HW_POLISHED='';
+    m.onBeforeCompile=shader=>{ detailColor(shader); surfaceShader(shader); };
+  } else m.onBeforeCompile=detailColor;
+  m.needsUpdate=true;
 }
 export function setSurfaceQuality(q) {
-  if (q === surfaceQuality) return;
-  surfaceQuality = q;
-  if (glow) glow.visible = q === 'high' || q === 'ultra';
-  for (const {color,ownsColor,rough} of bakedSurfaces.values()) { if (ownsColor) color.dispose(); rough.dispose(); }
+  if (!['low','medium','high','ultra'].includes(q)) return;
+  setTextureQuality(q);
+  if (!libraryReady) {
+    Object.values(LIB);
+    for (const get of [M.rgb,M.ledGreen2,M.ledWhite,M.lampShade,M.tube,M.screen,M.window]) get();
+    libraryReady=true;
+  }
+  if (glow) glow.visible=q==='high'||q==='ultra';
+  if (q===surfaceQuality) return;
+  surfaceQuality=q;
+  for (const t of texCache.values()) { t.anisotropy=textureAnisotropy(); t.needsUpdate=true; }
+  for (const {rough} of bakedSurfaces.values()) rough.dispose();
   bakedSurfaces.clear();
   for (const m of matCache.values()) {
-    const type = roomSurface(m.name);
+    const type=roomSurface(m.name);
     if (type) configureSurface(m,type);
   }
 }
-function surfaceKind(key, p) {
+
+// Schlüssel der Raum- und Hausbauer mit eigener Farbkarte oder normierten Flächen-UVs.
+const finishes={
+  wall_aptA:'wallpaper',wall_aptB:'wallpaper',ceilBed:'lime',ceiling:'lime',ceilDc:'acoustic',
+  hPlasterM:'lime',hCeil:'lime',hKWall:'whiteBrick',hTilesM:'cementTile',hTreadM:'timber',
+  hRiser:'timber',hWange:'timber',hRail:'timber',hBal:'timber',hSlat:'timber',
+  hDadoM:'painted',hMatDoor:'carpet',hMatN:'carpet',rock:'rock',snow:'snow',grass:'carpet',
+  roof:'tiles',chimney:'whiteBrick',quay:'concrete',asphalt:'asphalt',fjordWater:'water',
+  fjordBay:'painted',hofPanorama:'lime',gewerbePanorama:'concrete',water:'water',stripes:'foil',
+  copper:'brass',gold:'brass',chrome:'chrome',brass:'brass',steelRod:'steel',
+};
+const normalizedRepeats={ceilBed:[4,3],ceiling:[4,3],rock:[18,9],snow:[9,5],grass:[240,160],
+  roof:[6,4],fjordWater:[160,65],quay:[80,2]};
+// Kacheln je Meter auf Modell-UVs: Schleifriefen und Garne sind wenige Millimeter breit.
+const perMetre={brushed:10,alu:8,painted:8,plastic:8,fabric:12,paper:8,skin:10,hair:8,cast:7};
+function surfaceKind(key,p) {
+  if (finishes[key]) return finishes[key];
   if (p.map?.userData.surface) return p.map.userData.surface;
-  if (/^(glass|window|fjordGlass)$/.test(key)) return 'gloss';
-  if (p.emissive || p.emissiveMap || p.transparent && !/fanBlade/.test(key)) return null;
+  if (/^(glass|window|fjordGlass|glassTank|acryl|esdBag|esdFlap)$/.test(key)) return 'gloss';
+  if (/^led|^rgb$|^screen$|lampShade|^tube$/.test(key)) return 'gloss';
+  if (p.emissive || p.emissiveMap) return null;
   if (/carton|cardboard|karton/i.test(key)) return 'cardboard';
-  if (/fabric|cloth|pillow|duvet|sheet|curtain|sofa|stoff/i.test(key)) return 'fabric';
-  if (/wood|holz|veneer|parquet|timber/i.test(key)) return 'wood';
-  if (/concrete|beton|asphalt/i.test(key)) return 'concrete';
-  if (/wall_apt|ceilBed|ceiling/i.test(key)) return 'plaster';
+  if (/fabric|cloth|pillow|duvet|sheet|curtain|sofa|stoff|cushion/i.test(key)) return 'fabric';
+  if (/wood|holz|veneer|parquet|timber|board|^hDoor|^trunk$/i.test(key)) return 'timber';
+  if (/concrete|beton|asphalt|^bld\d|stone/i.test(key)) return 'concrete';
+  if (/plaster|wall_|ceiling/i.test(key)) return 'plaster';
   if (/rubber|cable|hose|tire/i.test(key)) return 'rubber';
-  if (/caseBlack|shroudDark|blech|painted|rackBlack|crimson|verdant/i.test(key)) return 'painted';
+  if (/caseBlack|shroudDark|blech|painted|rackBlack|crimson|verdant|beamOrange|shelfBlue|containerShell/i.test(key)) return 'painted';
   if (/alu|copper|gold|chrome|silver|fins|grillWire/i.test(key)) return 'alu';
-  if (p.metalness >= 0.5 || /stahl|steel/i.test(key)) return 'steel';
-  return /gloss/i.test(key) || p.roughness < 0.4 ? 'gloss' : 'plastic';
+  if (p.metalness>=.5 || /stahl|steel/i.test(key)) return 'steel';
+  return /gloss/i.test(key)||p.roughness<.4?'gloss':'plastic';
 }
 function detailColor(shader) {
   // Farbdetail im freien Rotkanal. map=null erlaubt bake weiterhin die mittlere Fernstufe zu bündeln.
   shader.fragmentShader = shader.fragmentShader.replace('#include <roughnessmap_fragment>',
     `#include <roughnessmap_fragment>
      #ifdef USE_ROUGHNESSMAP
-       #if defined(HW_DETAIL_COLOR) || defined(HW_FLOOR_PATINA)
+       #if defined(HW_DETAIL_COLOR) || defined(HW_FLOOR_PATINA) || defined(HW_ROOM_PATINA)
          diffuseColor.rgb *= texelRoughness.r;
        #endif
        #ifdef HW_FLOOR_PATINA
+         diffuseColor.rgb *= 1.0 - .10*texelRoughness.b;
          roughnessFactor = texelRoughness.g;
        #endif
        #ifdef HW_THIN_ROD
          float metresPerPixel = vViewPosition.z * fwidth(vViewPosition.y / vViewPosition.z);
          diffuseColor.a *= smoothstep(.10,.95,.012 / max(.00001,metresPerPixel));
        #endif
-       #ifdef HW_LIB_PATINA
+       #if defined(HW_LIB_PATINA) && !defined(HW_ROOM_PATINA) && !defined(HW_FLOOR_PATINA)
          roughnessFactor = roughness + (texelRoughness.a - .5)*.10;
        #endif
        #ifdef HW_TRACK
@@ -187,25 +192,48 @@ function detailColor(shader) {
      #endif`);
 }
 // Kleine Höhen an harten Oberflächen. Maßstab und Profil der Fugen bleiben im Normalbild erhalten.
-const reliefScale = { plaster:0.07, concrete:0.12, fineConcrete:0.12, epoxy:0.17, tiles:0.23, brick:0.45, corrugated:0.56,
-  wood:0.25, laminate:0.18, alu:0.06, gloss:0.04, plastic:0.04, steel:0.045, painted:0.06 };
-const roughRange = { plastic: [0.55,0.7], gloss: [0.48,0.54], painted: [0.40,0.50], alu: [0.31,0.4], concrete: [0.93,0.95] };
+const reliefScale={plaster:.07,wallpaper:.23,lime:.17,concrete:.21,fineConcrete:.12,epoxy:.18,
+  tiles:.25,brick:.45,corrugated:.53,wood:.23,laminate:.18,alu:.06,steel:.045,painted:.06,
+  plastic:.04,gloss:.04,chrome:.025,ceramic:.07,brushed:.12,water:.19};
+const metals=new Set(['alu','steel','brushed','brass','cast','chrome','zinc','fins','grill']);
+const modelFinish=new Set(['alu','steel','brushed','brass','cast','chrome','zinc','painted','plastic','gloss',
+  'rubber','leather','foam','pcb','fabric','paper','cardboard','chipboard','timber','ceramic','skin','hair','leaf','foil']);
+
+// Three setzt diesen konstanten Attributwert bei Geometrien ohne Farbpuffer (WebGLBindingStates).
+// Der Prototyp erhält ihn auch beim Klonen für Staub, Figuren und Nachtlicht.
+const whiteAttribute={color:[1,1,1]};
+function sharedSurface(Base) {
+  return class extends Base {
+    get defaultAttributeValues() { return whiteAttribute; }
+    copy(source) {
+      super.copy(source);
+      if (source.defines) this.defines={...source.defines};
+      this.onBeforeCompile=source.onBeforeCompile;
+      this.customProgramCacheKey=source.customProgramCacheKey;
+      return this;
+    }
+  };
+}
+const Standard=sharedSurface(THREE.MeshStandardMaterial), Physical=sharedSurface(THREE.MeshPhysicalMaterial);
+const Display=sharedSurface(THREE.MeshBasicMaterial);
 export function mat(key, params) {
-  // Metergebundene Bodenspuren gehören zur Grundfläche des Raums.
-  const cacheKey = params.floorSize ? key + '/' + params.floorSize.join('x') : key;
+  const cacheKey=params.floorSize ? key+'/'+params.floorSize.join('x') : key;
   if (matCache.has(cacheKey)) return matCache.get(cacheKey);
-  const { physical, floorSize, ...p } = params, kind = surfaceKind(key, p);
+  const {physical,floorSize,finish,...p}=params, kind=finish ?? surfaceKind(key,p);
   if (kind) {
-    const rep = p.map?.repeat.toArray(), tint = p.map?.userData.tint;
-    const tile = pbrTile(kind, rep, tint);
-    p.normalMap = tile.normal; p.roughnessMap = tile.roughness;
-    if (tint != null) p.color = new THREE.Color(p.color ?? 0xffffff).multiply(new THREE.Color(tint));
-    const [min, max] = p.transparent ? [0.05, 0.96] : roughRange[kind] || [0.14, 0.96];
-    p.roughness = THREE.MathUtils.clamp(p.roughness ?? 0.7, min, max);
-    p.metalness = kind === 'alu' || kind === 'corrugated' ? 1 : 0;
-    if (kind === 'steel' && /steel|stahl|grill/i.test(key)) p.metalness = 1;
+    const source=p.map, info=source?.userData, tint=info?.tint;
+    const density=perMetre[kind] ?? (modelFinish.has(kind)?4:1);
+    const repeat=info?.tileRepeat ?? source?.repeat.toArray() ??
+      normalizedRepeats[key] ?? [density,density];
+    const tile=pbrTile(kind,repeat,tint);
+    if (info?.surface && kind!==info.surface) p.map=tile.color;
+    p.normalMap=tile.normal; p.roughnessMap=tile.roughness;
+    if (tint!=null) p.color=new THREE.Color(p.color ?? 0xffffff).multiply(new THREE.Color(tint));
+    p.roughness=Math.min(.99,Math.max(.05,p.roughness??(p.emissive && kind==='gloss'?.22:.7)));
+    p.metalness=metals.has(kind) || (kind==='perforated' && p.metalness>=.5) ? 1 : 0;
   }
-  const m = physical ? new THREE.MeshPhysicalMaterial(p) : new THREE.MeshStandardMaterial(p);
+  const m=physical ? new Physical(p) : new Standard(p);
+  m.vertexColors=p.vertexColors ?? true;
   if (key === 'basementBulbUltra') {
     m.onBeforeCompile = shader => {
       shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 bulbPoint;')
@@ -225,6 +253,7 @@ export function mat(key, params) {
     if (!p.map) m.defines.HW_DETAIL_COLOR = '';
     if (key === 'steelRod') m.defines.HW_THIN_ROD = '';
     if (kind === 'pcb') m.defines.HW_TRACK = '';
+    if (modelFinish.has(kind)) m.defines.HW_LIB_PATINA = '';
     m.onBeforeCompile = detailColor;
   }
   m.name = key;
@@ -282,7 +311,7 @@ export const M = {
 
 // Die unverdeckte Bildschirmfläche schreibt eine Null ins Alpha der Szene.
 export function screenSurface(map) {
-  const m = new THREE.MeshBasicMaterial({ map, toneMapped:false, fog:false });
+  const m = new Display({ map, toneMapped:false, fog:false, vertexColors:true });
   m.onBeforeCompile = shader => {
     shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', '#include <opaque_fragment>\n gl_FragColor.a = 0.0;');
   };
@@ -292,7 +321,8 @@ export function screenSurface(map) {
 let glbScreen;
 function displayMaterial() {
   if (!glbScreen) {
-    glbScreen = screenSurface(null); glbScreen.name = 'bildschirm'; glbScreen.userData.shared = true;
+    glbScreen = screenSurface(pbrTile('display',[12,12]).color);
+    glbScreen.color.setHex(0x293d49); glbScreen.name = 'bildschirm'; glbScreen.userData.shared = true;
   }
   return glbScreen;
 }
@@ -305,20 +335,40 @@ const named = {
   kunststoff_grau: () => mat('plasticGrey', { color: 0x8a8f96, roughness: 0.55 }),
   kunststoff_weiss: M.white, gummi: M.rubber, glas: M.glass, pcb_gruen: M.pcbGreen, pcb_schwarz: M.pcbBlack,
   kupfer: M.copper, gold: () => mat('gold', { color: 0xffdc87, roughness: 0.32, metalness: 1 }),
-  holz: () => mat('holz', { map: TEX.wood([1,1]), roughness: 0.66 }),
+  holz: () => mat('holz', { color:0x97683f, finish:'timber', roughness:.66 }),
   stoff: () => mat('stoff', { color: 0x90877d, roughness: 0.91 }),
   karton: () => mat('karton', { color: 0xb69670, roughness: 0.89 }),
   led_gruen: M.ledGreen, led_rot: M.ledRed, led_gelb: M.ledAmber, led_blau: M.ledBlue, bildschirm: displayMaterial,
 };
-export const LIB = Object.freeze(Object.defineProperties(Object.create(null),
-  Object.fromEntries(Object.entries(named).map(([name, get]) => [name, { enumerable: true, get() {
-    const m = get();
-    if (m.roughnessMap && !('HW_LIB_PATINA' in m.defines)) {
-      m.defines.HW_LIB_PATINA = ''; m.needsUpdate = true;
-    }
-    return m;
-  } }]))));
-export function libMaterial(name) { return LIB[name]; }
+const finishesGLB={
+  lack_rot:[0xc23b2e,.38,'painted'], lack_blau:[0x2f5f9e,.38,'painted'],
+  lack_gelb:[0xe0b23a,.38,'painted'], lack_gruen:[0x3f7a4e,.38,'painted'],
+  lack_orange:[0xd9772b,.38,'painted'], lack_grau:[0x8c9399,.40,'painted'],
+  edelstahl:[0xb4b9bd,.28,'brushed'], chrom:[0xd8dcdf,.08,'chrome'],
+  messing:[0xb99a52,.30,'brass'], gusseisen:[0x3a3c3f,.70,'cast'], zink:[0x9fa6aa,.50,'zinc'],
+  holz_hell:[0xc9a674,.60,'timber'], holz_dunkel:[0x5a3d28,.60,'timber'], spanplatte:[0xc8b48c,.80,'chipboard'],
+  kunststoff_rot:[0xb8403a,.50,'plastic'], kunststoff_blau:[0x3b62a8,.50,'plastic'],
+  kunststoff_gelb:[0xd8b13c,.50,'plastic'], kunststoff_beige:[0xcfc6b0,.52,'plastic'],
+  stoff_blau:[0x4a5e7a,.90,'fabric'], stoff_rot:[0x8e4a42,.90,'fabric'], stoff_beige:[0xb9ae98,.90,'fabric'],
+  leder_schwarz:[0x26231f,.55,'leather'], papier:[0xe8e4d8,.85,'paper'], keramik:[0xe9e7e0,.20,'ceramic'],
+  beton:[0x9a9a94,.85,'concrete'], schaumstoff:[0x3b3d40,.95,'foam'],
+  glas_dunkel:[0x2a3338,.15,'gloss',.50], folie:[0xcfd8da,.15,'foil',.30],
+  pvc_lamelle:[0xe7d9a2,.52,'foil',.55], blatt:[0x4b6742,.57,'leaf'],
+  figur_haut:[0xc69a7f,.60,'skin'], figur_haar:[0x352c28,.68,'hair'],
+  figur_oberteil:[0x49555c,.90,'fabric'], figur_hose:[0x39464e,.94,'fabric'],
+  figur_schuh:[0x252a2c,.55,'leather'], figur_weste:[0xca792e,.82,'fabric'],
+  figur_helm:[0xd6b05c,.46,'plastic'], figur_streifen:[0xd9dad2,.36,'foil'],
+};
+for (const [name,[color,roughness,finish,opacity=1]] of Object.entries(finishesGLB)) {
+  named[name]=()=>mat(name,{color,roughness,finish,opacity,transparent:opacity<1,depthWrite:opacity===1});
+}
+export const LIB=Object.freeze(Object.defineProperties(Object.create(null),
+  Object.fromEntries(Object.entries(named).map(([name,get])=>[name,{enumerable:true,get}]))));
+const unknown=new Set();
+export function libMaterial(name) {
+  if (Object.hasOwn(LIB,name)) return LIB[name];
+  if (!unknown.has(name)) { unknown.add(name); console.warn('Unbekanntes GLB-Material: '+name); }
+}
 
 const dustCache = new WeakMap(), dustColor = new THREE.Color(0xb8b0a2);
 export function dusty(material, wert) {
@@ -328,6 +378,10 @@ export function dusty(material, wert) {
   if (!variants) dustCache.set(material, variants = []);
   if (!variants[level]) {
     const m = material.clone(), k = level / 3;
+    if (material.emissive) {
+      m.emissive=material.emissive;
+      Object.defineProperty(m,'emissiveIntensity',{configurable:true,get:()=>material.emissiveIntensity});
+    }
     m.color.lerp(dustColor, k * 0.58);
     if (m.roughness != null) m.roughness += Math.max(0, 0.98 - m.roughness) * k;
     m.onBeforeCompile = material.onBeforeCompile; m.customProgramCacheKey = material.customProgramCacheKey;

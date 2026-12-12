@@ -1,144 +1,93 @@
-"""Drei gerahmte Drucke. Jedes Bild hat seinen eigenen Ursprung unten mittig."""
-
+"""Drei eigene Siebdruckmotive: Abendzug, Mondphasen und Plattenteller."""
 from math import cos, sin, tau
-from random import Random
-
-from lib.ausstattung_c import hof_farbmaterial, vorderansicht
-from lib.moebel_b import levels
-from models.hof_fassade import Hof
+from lib.geometry import mesh
+from lib.neu_wohnen import levels, studio
 
 
-def flaeche(bild, y, punkte, farbe):
-    orientierung = sum(x1*z2-x2*z1 for (x1,z1),(x2,z2) in
-                       zip(punkte, punkte[1:]+punkte[:1]))
-    kanten = tuple(range(len(punkte)))
-    bild.teil([(x,y,z) for x,z in punkte], [kanten if orientierung > 0 else kanten[::-1]], farbe)
+class Print:
+    def __init__(self):
+        self.verts, self.faces, self.inks = [], [], []
+
+    def shape(self, y, points, ink):
+        area = sum(x*w-u*z for (x, z), (u, w) in zip(points, points[1:]+points[:1]))
+        start = len(self.verts)
+        self.verts.extend((x, y, z) for x, z in points)
+        order = tuple(range(start, len(self.verts)))
+        self.faces.append(order if area > 0 else order[::-1])
+        self.inks.append(ink)
+
+    def rect(self, y, x, z, w, h, ink):
+        self.shape(y, [(x, z), (x+w, z), (x+w, z+h), (x, z+h)], ink)
+
+    def disc(self, y, x, z, r, n, ink):
+        self.shape(y, [(x+r*cos(tau*i/n), z+r*sin(tau*i/n)) for i in range(n)], ink)
 
 
-def bergsee(bild, lod):
-    bild.schild(0, -.010, .077, .384, .546, 0xD5DDD8)
-    flaeche(bild, -.0104, [(-.192,.312), (.192,.312), (.192,.437), (.132,.477),
-                          (.076,.452), (.007,.536), (-.047,.474), (-.092,.518),
-                          (-.131,.481), (-.192,.442)], 0x697C82)
-    flaeche(bild, -.0108, [(-.192,.309), (.192,.309), (.192,.413), (.136,.395),
-                          (.078,.437), (.013,.490), (-.049,.419), (-.107,.436),
-                          (-.152,.375), (-.192,.391)], 0x51696E)
-    flaeche(bild, -.0110, [(.013,.490), (.083,.432), (.037,.451), (.022,.440),
-                          (.008,.459), (-.015,.449), (-.029,.443)], 0xE2DFD1)
-    flaeche(bild, -.0107, [(-.132,.481), (-.092,.518), (-.048,.476), (-.079,.485),
-                          (-.097,.477), (-.111,.487)], 0xE8E8DE)
-    bild.schild(0, -.0112, .077, .384, .243, 0x668A89)
-    flaeche(bild, -.0116, [(-.192,.320), (.192,.320), (.192,.277), (.101,.258),
-                          (.05,.203), (-.005,.177), (-.063,.249), (-.13,.263),
-                          (-.192,.240)], 0x809B95)
-    flaeche(bild, -.0121, [(-.192,.077), (-.022,.077), (-.062,.121), (-.137,.139),
-                          (-.168,.171), (-.192,.170)], 0x464F40)
-    flaeche(bild, -.0122, [(.192,.316), (.192,.242), (.162,.244), (.124,.270),
-                          (.073,.296), (.038,.299), (.072,.311)], 0x42594D)
-    punkte = 14 if lod == 0 else 8
-    flaeche(bild, -.0105, [( .111+.026*cos(i*tau/punkte), .555+.026*sin(i*tau/punkte))
-                          for i in range(punkte)], 0xEBCEA3)
-    rng = Random(188)
-    for i in range((23,10,3)[lod]):
-        x, z = rng.uniform(-.135,.145), rng.uniform(.099,.307)
-        bild.schild(x, -.0119, z, rng.uniform(.011,.058), .0018, (0x98B0A4,0x597D7B,0xB8BDB0)[i%3])
-    for i in range((11,6,2)[lod]):
-        x, z = -.186+i*.0094, .150-i*.0043
-        h = rng.uniform(.020,.056)
-        flaeche(bild, -.0125, [(x-.008,z),(x+.008,z),(x+.001,z+h)], (0x344D41,0x526653)[i%2])
-
-
-def platine(bild, lod):
-    bild.schild(0, -.010, .077, .384, .546, 0x244D46)
-    for i in range((19,11,6)[lod]):
-        links = i % 2 == 0
-        x = -.174 if links else .174
-        k = i//2
-        z = .173+k*.039
-        ziel = (-1 if links else 1)*(.043 + k%3*.009)
-        biegung = x*.63
-        s = 1 if links else -1
-        farbe = (0x97A679,0xC4A36D,0x5E8B73)[i%3]
-        flaeche(bild, -.011, [(x,z-.002),(biegung,z-.002),(biegung+s*.034,z+s*.037-.002),
-                             (ziel,z+s*.037-.002),(ziel,z+s*.037+.002),
-                             (biegung+s*.034-.002*s,z+s*.037+.002),(biegung-.002*s,z+.002),
-                             (x,z+.002)], farbe)
-        bild.schild(x, -.0114, z-.005, .012, .010, farbe)
-    for x, z, w, h in ((-.02,.278,.102,.127), (.099,.462,.067,.067), (-.094,.469,.056,.049),
-                       (.067,.137,.060,.036), (-.061,.554,.080,.027)):
-        bild.schild(x, -.0117, z-.009, w+.030, h+.018, 0x82A083)
-        bild.schild(x, -.0120, z, w, h, 0x263936)
-        bild.schild(x-.012, -.0123, z+h*.70, w*.34, .004, 0xB6B99E)
-        for i in range((6,4,0)[lod]):
-            bild.schild(x+w*(i/6-.42), -.0124, z-.010, .0035, .012, 0xDEC38C)
-    if lod < 2:
-        for i in range((12,6)[lod]):
-            x = -.124+i*.021
-            bild.schild(x, -.0115, .096, .009, .026, 0xA6AE83)
-
-
-def spielfigur(bild, lod):
-    bild.schild(0, -.010, .077, .384, .546, 0x303743)
-    punkte = (32,20,12)[lod]
-    flaeche(bild, -.0105, [(.139*cos(i*tau/punkte), .355+.158*sin(i*tau/punkte))
-                          for i in range(punkte)], 0x945E53)
-    for i in range((10,6,3)[lod]):
-        bild.schild(0, -.0108, .203+i*.020, .29, .004, 0x303743)
-    # Eigene Figur mit Raumhelm, Visier und angehobenem Arm.
-    raster = (
-        "....AAAA.....", "...ABBBBA....", "..ABBCCBBA...", "..ABCCCCCA...",
-        "..ABCDDDCA...", "...ACCCCA.AA.", "....EEEE.ABBA", "...EFBFFEABA.",
-        "..AEFFFEAABA.", ".ABEFFFEAA...", ".ABEEEEFA....", "..AAFAFAA....",
-        "....AE.AE....", "...AEE.AEE...", "...AAA.AAA...",
-    )
-    palette = dict(A=0x202832, B=0x92A9A3, C=0x567D83, D=0xC8D6C1, E=0xCF965D, F=0xE7BB7A)
-    for reihe, pixel in enumerate(raster):
-        i = 0
-        while i < len(pixel):
-            zeichen = pixel[i]
-            ende = i+1
-            while ende < len(pixel) and pixel[ende] == zeichen:
-                ende += 1
-            if zeichen in palette:
-                bild.schild((i+ende)*.012/2-.078, -.0113, .454-reihe*.015,
-                            (ende-i)*.0121, .0151, palette[zeichen])
-            i = ende
-    bild.schild(0, -.0113, .137, .222, .008, 0x899793)
-    for x, z in ((-.137,.514), (.132,.485), (.104,.558), (-.125,.191), (.142,.186))[:(5,3,1)[lod]]:
-        bild.schild(x, -.0113, z, .022, .004, 0xD2AC73)
-        bild.schild(x, -.0114, z-.008, .004, .020, 0xD2AC73)
-
-
-def detail(lod, stage):
-    for i, (motiv, rahmen) in enumerate(((bergsee,0x564437), (platine,0x353934), (spielfigur,0x494044))):
-        bild = Hof()
-        bild.mauer(0, .003, 0, .5, .022, .7, rahmen)
-        bild.schild(0, -.0088, .026, .448, .648, 0xD8CFB9)
-        for x in (-.237,.237):
-            bild.mauer(x, -.011, 0, .026, .006, .7, rahmen)
-        for z in (0,.675):
-            bild.mauer(0, -.011, z, .448, .006, .025, rahmen)
-        if lod < 2:
-            for x in (-.223,.223):
-                bild.schild(x, -.0141, .025, .003, .650, 0x6E6251)
-            for z in (.023,.675):
-                bild.schild(0, -.0141, z, .450, .003, 0x6E6251)
-        if lod == 0:
-            for x in (-.246,.246):
-                bild.schild(x, -.0142, .007, .0014, .687, 0x837665)
-            for z in (.007,.691):
-                bild.schild(0, -.0142, z, .491, .0014, 0x837665)
-        motiv(bild, lod)
-        suffix = f"_lod{lod}" if lod else ""
-        obj = bild.objekt("poster_" + "abc"[i] + suffix)
-        obj.location = ((i-1)*.59, 0, 0)
-        obj.parent = stage
+def detail(stage):
+    ink, cream, rust, teal = 0x26373C, 0xEEE2C8, 0xC56C4E, 0x557F85
+    for k in range(3):
+        p = Print()
+        n = (36, 20, 10)[stage.lod]
+        p.rect(.014, -.25, 0, .5, .7, ink)
+        for x, z, w, h in ((-.25, 0, .5, .018), (-.25, .682, .5, .018), (-.25, .018, .018, .664), (.232, .018, .018, .664)):
+            p.rect(-.014, x, z, w, h, 0x544336)
+            if w > h:
+                for yy, zz in ((.014, z), (-.014, z+h)):
+                    points = [(x, yy, zz), (x+w, yy, zz), (x+w, -yy, zz), (x, -yy, zz)]
+                    p.faces.append(tuple(range(len(p.verts), len(p.verts)+4)))
+                    p.verts.extend(points)
+                    p.inks.append(0x725947)
+            else:
+                edge = x if x<0 else x+w
+                p.faces.append(tuple(range(len(p.verts), len(p.verts)+4)))
+                p.verts.extend([(edge, .014, z), (edge, -.014, z), (edge, -.014, z+h), (edge, .014, z+h)])
+                p.inks.append(0x725947)
+        p.rect(-.006, -.233, .017, .466, .666, cream)
+        p.rect(-.007, -.191, .094, .382, .51, (teal, ink, rust)[k])
+        if k == 0:
+            p.disc(-.0075, .082, .496, .065, n, 0xEAC181)
+            p.shape(-.008, [(-.191, .253), (-.191, .372), (-.102, .473), (-.045, .401), (.021, .455), (.191, .322), (.191, .253)], 0x809291)
+            p.shape(-.0085, [(-.191, .094), (-.191, .301), (-.07, .364), (.026, .319), (.122, .394), (.191, .356), (.191, .094)], ink)
+            p.shape(-.009, [(-.191, .172), (.191, .322), (.191, .335), (-.191, .193)], cream)
+            for i in range((5, 4, 3)[stage.lod]):
+                x = -.177+i*.069
+                p.rect(-.0094, x, .218+i*.027, .060, .024, rust)
+                p.rect(-.0098, x+.004, .228+i*.027, .050, .009, cream)
+        elif k == 1:
+            for i in range(8):
+                x = (i%2-.5)*.167
+                z = .164+(i//2)*.116
+                p.disc(-.008, x, z, .044, n, cream)
+                scale = cos((i+.5)*tau/8)
+                pts = [(x+.043*cos(tau*j/n), z+.043*sin(tau*j/n)) for j in range(n//2+1)]
+                pts += [(x+.043*cos(tau*j/n), z+.043*scale*sin(tau*j/n)) for j in reversed(range(n//2+1))]
+                p.shape(-.0086, pts, teal)
+        else:
+            p.rect(-.0076, -.157, .19, .314, .294, cream)
+            p.disc(-.008, -.019, .341, .118, n, ink)
+            for r, color in ((.089, 0x526160), (.083, ink), (.045, rust), (.009, cream)):
+                p.disc(-.009-(.10-r)*.008, -.019, .341, r, n, color)
+            p.shape(-.011, [(.110, .442), (.12, .439), (.098, .307), (.054, .266), (.049, .274), (.088, .315)], teal)
+        for j in range((5, 3, 1)[stage.lod]):
+            p.rect(-.009, -.19+.019*j, .055, .013, .011, (rust, teal, ink)[j%3])
+        obj = mesh("poster_"+"abc"[k]+stage.suffix, p.verts, p.faces, "papier", ((k-1)*.59, 0, 0))
+        color = obj.data.color_attributes.new(name="Druckfarbe", type="BYTE_COLOR", domain="CORNER")
+        for face, tint in zip(obj.data.polygons, p.inks):
+            rgba = tuple(((tint>>shift)&255)/255 for shift in (16, 8, 0))+(1,)
+            for idx in face.loop_indices:
+                color.data[idx].color_srgb = rgba
+        obj.data.color_attributes.active_color = color
+        stage.keep(obj)
 
 
 def build():
-    hof_farbmaterial()
     levels("poster_set", detail)
 
 
 def preview(engine):
-    vorderansicht("poster_set", engine, (-.09, -1, .12), .84, vertexfarben=True)
+    from lib.materials import material
+    tree = material("papier").node_tree
+    ink = tree.nodes.new("ShaderNodeVertexColor")
+    ink.layer_name = "Druckfarbe"
+    tree.links.new(ink.outputs["Color"], tree.nodes["Principled BSDF"].inputs["Base Color"])
+    studio("poster_set", engine, (-.13, -1, .12))

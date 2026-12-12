@@ -1,45 +1,41 @@
-from lib import cylinder, ring, tube
-from lib.moebel_b import glass, levels, profile
-from lib.raum_b import panels, studio
+"""Filtermaschine mit Glaskanne, Schwenkfilter und Füllstandsskala."""
+from lib.geometry import mesh
+from lib.neu_wohnen import collect, levels, studio
 
 
-def detail(lod, stage):
-    p = panels(lod)
-    sides = (32, 20, 8)[lod]
-    dark, grey = "kunststoff_schwarz", "kunststoff_grau"
-    p("Sockel", (0, 0, .027), (.250, .350, .054), dark, .011)
-    p("Wasserturm", (0, .117, .172), (.204, .111, .258), dark, .012)
-    p("Tankdeckel", (0, .041, .328), (.224, .263, .044), grey, .010)
-    p("Filtergehäuse", (0, -.053, .294), (.218, .194, .058), dark, .014)
-    cylinder("Filtertrichter", (0, -.061, .259), .069, .039, grey, sides)
-    if lod < 2:
-        glass(p("Wasserstand", (-.103, .112, .199), (.004, .036, .125), "glas"))
-        for i in range((5, 3)[lod]):
-            p("Wasserstandsstrich", (-.106, .119, .163 + i * .022), (.003, .017, .003),
-              "kunststoff_weiss", 0)
-        p("Deckelgriff", (0, -.058, .342), (.096, .039, .015), dark)
-    p("Wippschalter", (-.082, -.171, .026), (.035, .006, .021), grey)
-    p("led_on", (-.082, -.174, .029), (.012, .002, .005), "led_rot", .001)
-    cylinder("Warmhalteplatte", (0, -.057, .055), .093, .011, "stahl", sides)
-
-    at = (0, -.061, 0)
-    glass(profile("Glaskanne", at,
-                  [(.071, .060), (.083, .066), (.092, .089), (.092, .151), (.082, .187),
-                   (.073, .208), (.072, .219), (.068, .219), (.065, .201), (.087, .148),
-                   (.088, .092), (.077, .070), (.071, .068)], "glas", sides, hollow=True))
-    profile("Kaffeefüllung", at, [(.071, .068), (.086, .088), (.087, .126)], "pcb_schwarz", sides)
-    cylinder("Kannendeckel", (0, -.061, .215), .075, .014, dark, sides)
-    p("Ausguss", (-.061, -.095, .201), (.041, .029, .015), grey, .005)
-    tube("Kannengriff", [(.068, -.062, .211), (.108, -.067, .209), (.124, -.068, .188),
-                        (.125, -.071, .151), (.111, -.071, .118), (.085, -.070, .110)],
-         .009, dark, (12, 8, 4)[lod])
-    if lod == 0:
-        ring("Kannenband", (0, -.061, .081), .090, .085, .007, "stahl", sides)
+def detail(stage):
+    stage.box("Heizsockel", (0, 0, .026), (.25, .350, .052), "kunststoff_schwarz", .012)
+    stage.box("Reservoir", (0, .114, .179), (.202, .112, .268), "kunststoff_beige", .016)
+    stage.box("Haube", (0, .037, .323), (.222, .259, .054), "kunststoff_beige", .013)
+    stage.turn("Schwenkfilter", (0, -.061, .235), [(.023, 0), (.05, .013), (.084, .059), (.085, .074)], "kunststoff_schwarz")
+    stage.disc("Warmhalteplatte", (0, -.061, .054), .093, .01, "edelstahl")
+    vessel = stage.turn("Kannenglas", (0, -.061, 0), [(.066, .060), (.082, .069), (.088, .09), (.084, .169), (.063, .188),
+                  (.063, .205), (.069, .21), (.063, .212), (.058, .203), (.059, .19), (.080, .168), (.084, .092), (.078, .072)], "glas", hollow=True)
+    spout = mesh("Ausgießnase", [(-.061, -.086, .199), (-.082, -.073, .213), (-.085, -.061, .215),
+               (-.082, -.049, .213), (-.061, -.036, .199), (-.066, -.061, .199)],
+               [(0, 1, 2, 5), (5, 2, 3, 4)], "glas")
+    stage.keep(collect([vessel, spout], "Glaskanne", (0, -.061, 0)))
+    stage.turn("Kaffee", (0, -.061, .064), [(.065, 0), (.079, .012), (.084, .032), (.082, .071)], "holz_dunkel")
+    stage.turn("Kannendeckel", (0, -.061, .207), [(.066, 0), (.071, .004), (.056, .013), (.026, .015)], "kunststoff_schwarz")
+    stage.pipe("Kannenhenkel", [(.063, -.061, .199), (.106, -.061, .201), (.125, -.061, .181), (.125, -.061, .128),
+                         (.113, -.061, .111), (.081, -.061, .108)], .009, "kunststoff_schwarz")
+    stage.keep(stage.box("Kontrollleuchte", (-.082, -.174, .029), (.022, .002, .009), "led_rot"), "led_on")
+    if stage.lod < 2:
+        stage.keep(stage.box("Wasserstand", (-.103, .112, .199), (.005, .028, .132), "glas", 0))
+        for i in range(5):
+            stage.box("Literstrich", (-.106, .108, .146+.024*i), (.002, .016 if i%2 else .024, .002), "kunststoff_schwarz", 0)
+        stage.hoop("Kannenband", (0, -.061, .093), .089, .084, .007, "edelstahl")
+        stage.box("Filtergriff", (.085, -.063, .285), (.032, .050, .014), "kunststoff_schwarz", .005)
+    if not stage.lod:
+        for i in range(4):
+            stage.box("Tassenmarke", (.007, -.146+i*.0007, .112+i*.014), (.020, .001, .002), "papier", 0)
+        for i in range(5):
+            stage.box("Entlüftung", (0, .113+i*.009, .350), (.084, .003, .0006), "kunststoff_schwarz", 0)
 
 
 def build():
-    levels("coffee_machine", detail)
+    levels("coffee_machine", detail, (0, 0, .027))
 
 
 def preview(engine):
-    studio("coffee_machine", engine, margin=1.28, direction=(-1.5, -2, 1.15))
+    studio("coffee_machine", engine, (.80, -1, .38))

@@ -1,45 +1,33 @@
-from lib.geometry import box, cylinder, slats
-from lib.hardware import build_levels, fan
-from lib.technik_a import panel, socket
+from lib import cable, cylinder, louvers
+from lib.neu_hardware import BACK, BLACK, FRONT, block, cut_plate, fan, fins, id_plate, levels, port
 
 
-def _whirl(lod):
-    def shell(name, at, size, material="alu"):
-        panel(lod, name, at, size, material, .002)
-
+def detail(lod):
     for x in (-.058, .058):
-        shell("Standkufe", (x, 0, .006), (.026, .375, .012), "gummi")
-        shell("Seitenwand", (x * 1.21, 0, .082), (.005, .376, .140))
-        if lod < 2:
-            for z in (.033, .045, .117, .129):
-                shell("Längssicke", (x * 1.24, 0, z), (.00616, .365, .004))
-    shell("Boden", (0, 0, .015), (.144, .388, .006))
-    shell("Trennblech", (0, 0, .158), (.144, .408, .011), "blech_schwarz")
-    shell("Netzteil", (0, .010, .191), (.142, .390, .058), "blech_schwarz")
-    shell("Netzteildeckel", (0, .010, .217), (.145, .394, .006))
-    shell("Anschlussblende", (0, -.196, .187), (.145, .022, .047), "blech_schwarz")
-    shell("Griffauflage", (0, .060, .218), (.051, .133, .004), "blech_schwarz")
+        block("Auflagesohle", (x, 0, .006), (.024, .351, .012), "gummi")
+    cut_plate("Hashkanal", (0, 0, .082), (.144, .370, .140), .006, "alu")
+    for name, side, axis in (("in", -1, FRONT), ("out", 1, BACK)):
+        fan(name, (0, side*.195, .083), .12, .024, axis, lod, guard=True, blades=7, wire_sides=24)
+    for x in (-.053, .053):
+        block("PSU-Sattel", (x, 0, .155), (.019, .335, .006), "zink")
+    cut_plate("Aufsatznetzteil", (-.007, .010, .189), (.128, .385, .060), .005, "lack_grau")
+    block("Steuerblende", (0, -.193, .183), (.138, .027, .049), "blech_schwarz", .002)
+    port("Netzwerk", (.030, -.210, .184), .023, .018, .022, lod)
+    for x, tag, mat in ((-.014, "ok", "led_gruen"), (0, "err", "led_rot")):
+        cylinder("led_"+tag, (x, -.208, .186), .0028, .004, mat, (12, 8, 6)[lod], FRONT)
+    block("Hinterer Montagefalz", (0, .207, .145), (.123, .006, .010), "zink")
     if lod < 2:
-        for y in (.006, .114):
-            shell("Griffbügel", (0, y, .218), (.032, .018, .004), "kunststoff_grau")
         for x in (-.073, .073):
-            slats("Netzteil-Luftschlitz", (x, .070, .187), (.003, .005, .026),
-                  "kunststoff_schwarz", (18, 8)[lod], (.012, .027)[lod], axis=1)
-    for side, label in ((-1, "in"), (1, "out")):
-        for z in (.022, .144):
-            shell("Stirnflansch", (0, side * .201, z), (.15, .018, .012), "stahl")
-        for x in (-.069, .069):
-            shell("Stirnprofil", (x, side * .201, .083), (.012, .018, .117), "stahl")
-        fan(label, (0, side * .195, .083), .12, .024, (0, side, 0), lod, grill=True)
-    socket(lod, "RJ45", (-.041, -.206, .188), (.027, .005, .020))
-    socket(lod, "Kaltgerätebuchse", (.038, .202, .184), (.030, .006, .021), side=1)
-    if lod < 2:
-        shell("Netzschalter", (-.010, .202, .182), (.016, .006, .018), "kunststoff_schwarz")
-        box("Typenschild", (.023, -.2072, .193), (.034, .0007, .011), "blech_weiss", 0)
-    for x, name, material in ((-.014, "ok", "led_gruen"), (.000, "err", "led_rot")):
-        cylinder("led_" + name, (x, -.208, .186), .0027, .003, material,
-                 (12, 8, 6)[lod], (0, -1, 0))
+            fins("Seitenstrang", (x, 0, .083), (.004, .353, .114), (9, 4)[lod], 2)
+        for x in (-.051, .039):
+            block("Presssicke", (x, .012, .219), (.008, .350, .002), "zink")
+        id_plate((-.006, .087, .2193), .067, .040, lod)
+        for y in (-.08, .044, .126):
+            block("Stromschuh", (.064, y, .152), (.015, .024, .010), "kupfer")
+            cable("Leistungslitze", [(.052, y, .178), (.066, y, .178), (.068, y, .169), (.064, y, .155)],
+                  .0033, BLACK, bend=.004, sides=5)
+        louvers("Netzteilauslass", (0, .202, .187), (.093, .005, .041), "zink", count=9, coarse=lod == 1)
 
 
 def build():
-    build_levels("asic_whirl", _whirl)
+    levels("asic_whirl", (-.058, 0, .006), detail)

@@ -5,6 +5,7 @@ import { platform } from './platform.js';
 import { normalize, setBindings, bindings, keyNames, cleanNames } from './keys.js';
 
 export const SETTINGS_FILE = 'settings';
+export const AUTO_VERSION = 2;
 export const FPS_STEPS = [30, 60, 120, 0]; // 0 = ohne Grenze
 export const SCALE_STEPS = [1, 0.85, 0.7, 0.5];
 export const FOV = { min: 50, max: 100, def: 60 };
@@ -15,7 +16,7 @@ export const VOL_KEYS = ['master', 'music', 'sfx', 'amb'];
 export function defaults() {
   return {
     v: 1,
-    gfx: { mode: 'auto' }, fps: 0, scale: 1, fullscreen: null, win: null,
+    gfx: { mode: 'auto', autoVersion: AUTO_VERSION }, fps: 0, scale: 1, fullscreen: null, win: null,
     vol: { master: 1, music: 0.5, sfx: 1, amb: 1 }, mute: false,
     sens: SENS.def, invertY: false, fov: FOV.def,
     keys: normalize(null), keyNames: {},
@@ -24,14 +25,14 @@ export function defaults() {
 }
 
 const num = (v, lo, hi, d) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d);
-const QUAL = ['high', 'medium', 'low'];
+const QUAL = ['ultra', 'high', 'medium', 'low'];
 // Alles prüfen und auf erlaubte Werte bringen (kaputte oder alte Dateien)
 export function sanitize(o) {
   const d = defaults(), s = o && typeof o === 'object' ? o : {};
   const g = s.gfx && typeof s.gfx === 'object' ? s.gfx : {};
   const out = {
     v: 1,
-    gfx: { mode: ['auto', ...QUAL].includes(g.mode) ? g.mode : 'auto' },
+    gfx: { mode: ['auto', ...QUAL].includes(g.mode) ? g.mode : 'auto', autoVersion: AUTO_VERSION },
     fps: FPS_STEPS.includes(s.fps) ? s.fps : d.fps,
     scale: SCALE_STEPS.includes(s.scale) ? s.scale : d.scale,
     fullscreen: typeof s.fullscreen === 'boolean' ? s.fullscreen : null,
@@ -46,7 +47,7 @@ export function sanitize(o) {
     year: s.year !== false,
     morning: s.morning !== false, // Tagesbilanz nach dem Schlafen (Einstellungen → Spiel, Kurzschalter in der Pause)
   };
-  if (QUAL.includes(g.auto)) out.gfx.auto = g.auto;
+  if (g.autoVersion === AUTO_VERSION && QUAL.includes(g.auto)) out.gfx.auto = g.auto;
   return out;
 }
 
@@ -67,6 +68,7 @@ export function load() {
   if (raw && typeof raw === 'object') { cur = sanitize(raw); migratedFrom = []; }
   else { const m = migrate(); cur = m.s; migratedFrom = m.from; save(); }
   setBindings(cur.keys, cur.keyNames);
+  if (raw && raw.gfx?.autoVersion !== AUTO_VERSION) save();
   // Alter Schalter „Morgenkarte“ (bis v0.55 im Browser-Speicher, ging vor der Datei): einmal übernehmen und löschen – ab jetzt zählt nur morning
   try { const ls = globalThis.localStorage, v = ls?.getItem('hashwerk_morning'); if (v != null) { cur.morning = v !== '0'; ls.removeItem('hashwerk_morning'); save(); } } catch (e) { /* ohne Speicher: nichts zu übernehmen */ }
   return cur;

@@ -1,86 +1,70 @@
-﻿from functools import partial
+"""Francis-Aggregat mit Spiralgehäuse, Kupplung und geripptem Generator."""
 from math import cos, sin, tau
 
-from lib import build_levels, cylinder, mesh, tube
-from lib.moebel_a import panel
-from lib.moebel_b import profile
-from lib.raum_a import lack, schraube, studiovorschau
-
-GRUEN = "figur_oberteil"
-ACHSE = (1, 0, 0)
+from lib import build_levels, cylinder, lathe, mesh, rounded_box
+from lib.neu_technik import FRONT, X, collar, orient, panel
 
 
-def spirale(lod):
-    """Der Spiralquerschnitt wächst zum tangentialen Einlauf hin."""
-    laengs, quer = ((38, 20), (22, 12), (12, 6))[lod]
-    verts = []
-    for i in range(laengs + 1):
-        t = i / laengs
-        a = tau * (.20 + t * .98)
-        r = .231 + .171 * t
-        q = .099 + .118 * t
-        for j in range(quer):
-            b = tau * j / quer
-            w = r + q * sin(b)
-            verts.append((.83 * q * cos(b), w * cos(a), w * sin(a)))
-    faces = [tuple(reversed(range(quer)))]
-    for i in range(laengs):
-        for j in range(quer):
-            a, b = i * quer + j, i * quer + (j + 1) % quer
-            faces.append((a, b, b + quer, a + quer))
-    faces.append(tuple(range(laengs * quer, (laengs + 1) * quer)))
-    mesh("Spiralkammer", verts, faces, GRUEN, (-.586, 0, .73), smooth=True)
+def volute(lod):
+    sections, sides = ((42, 18), (22, 10), (10, 5))[lod]
+    verts, faces = [], []
+    for i in range(sections+1):
+        t = i/sections
+        a = tau*(.245+t*.95)
+        r = .235+.173*t
+        q = .073+.133*t
+        for j in range(sides):
+            b = tau*j/sides
+            d = r+q*cos(b)
+            verts.append((.90*q*sin(b), d*cos(a), d*sin(a)))
+    # Der tangentiale Zulauf setzt am letzten Querschnitt der Spirale an.
+    neck = ((.034, .414, .16, .20), (-.135, .418, -.10, .19), (-.365, .371, -.24, .181),
+            (-.551, .309, -.14, .177), (-.630, .305, 0, .177))
+    for y, z, slope, q in (neck if lod < 2 else neck[::2]):
+        for j in range(sides):
+            b = tau*j/sides
+            verts.append((q*sin(b), y+q*cos(b)*slope, z+q*cos(b)*(1-slope*slope)**.5))
+    for i in range(len(verts)//sides-1):
+        for j in range(sides):
+            k = (j+1)%sides
+            faces.append((i*sides+j, (i+1)*sides+j, (i+1)*sides+k, i*sides+k))
+    faces.append(tuple(reversed(range(sides))))
+    mesh("Spiralgehäuse", verts, faces, "lack_gruen", (-.548, 0, .745), smooth=True)
 
 
 def detail(lod):
-    b = partial(panel, lod)
-    n = (28, 16, 8)[lod]
-    b("Fundamentplatte", (0, 0, .061), (2.20, 1.6, .122), "stahl", .017)
-    b("Maschinenschlitten", (.041, 0, .168), (1.971, 1.165, .132), "blech_schwarz", .016)
-    b("Turbinenfüße", (-.57, 0, .294), (.614, .610, .152), GRUEN)
-    b("Generatorfüße", (.613, 0, .300), (.755, .620, .172), GRUEN)
-    spirale(lod)
-    achsz = .73
-    cylinder("Seitendeckel", (-.806, 0, achsz), .348, .161, GRUEN, n, ACHSE)
-    cylinder("Deckelflansch", (-.886, 0, achsz), .364, .045, "stahl", n, ACHSE)
-    cylinder("Wellenlager", (-.963, 0, achsz), .154, .142, GRUEN, n, ACHSE)
-    einlauf = [(-.586, .186, 1.089), (-.586, .085, 1.124), (-.586, -.080, 1.140),
-               (-.586, -.255, 1.111), (-.586, -.422, 1.038), (-.586, -.602, 1.014),
-               (-.586, -.663, 1.014)]
-    tube("Tangentialstutzen", einlauf if lod < 2 else einlauf[::3], .201,
-         GRUEN, (24, 14, 6)[lod])
-    cylinder("Einlassflansch", (-.586, -.680, 1.014), .268, .070, "stahl", n, (0, -1, 0))
-    cylinder("Einlassdichtung", (-.586, -.719, 1.014), .215, .011, "gummi", n, (0, -1, 0))
-    cylinder("Wellenabdeckung", (-.11, 0, achsz), .205, .482, "blech_schwarz", n, ACHSE)
-    motor = profile("Generatorgehäuse", (.604, 0, achsz),
-                    [(.233, -.402), (.294, -.372), (.308, -.326),
-                     (.308, .326), (.289, .38), (.225, .409)], GRUEN, n)
-    motor.rotation_euler.y = tau / 4
-    cylinder("Lüfterhaube", (1.017, 0, achsz), .247, .113, "blech_schwarz", n, ACHSE)
+    n = (32, 16, 8)[lod]
+    panel("Fundament", (0, 0, .067), (2.20, 1.60, .134), "beton")
+    for y in (-.35, .35):
+        panel("Maschinenschiene", (0, y, .178), (1.96, .14, .088), "lack_grau")
+    for x, w in ((-.55, .56), (.535, .75)):
+        panel("Gussbock", (x, 0, .300), (w, .758, .228), "gusseisen")
+    volute(lod)
+    cylinder("Deckel", (-.715, 0, .745), .330, .122, "lack_gruen", n, X)
+    collar("Saugflansch", (-.880, 0, .745), .298, .188, .225, "gusseisen", n, X)
+    collar("Druckstutzen", (-.548, -.639, 1.050), .232, .162, .083, "lack_gruen", n, FRONT)
+    cylinder("Kupplungsschutz", (-.072, 0, .745), .178, .445, "lack_gelb", n, X)
+    orient(lathe("Generator", (.543, 0, .745), [(.217, -.41), (.31, -.34), (.347, -.271),
+           (.347, .274), (.294, .359), (.246, .415)], "lack_gruen", n), X)
+    cylinder("Lüfterhaube", (.976, 0, .745), .264, .124, "lack_grau", n, X)
     if lod < 2:
-        count = (26, 12)[lod]
-        for i in range(count):
-            angle = tau * i / count
-            rippe = b("Kühlrippe", (.605, .312 * cos(angle), achsz + .312 * sin(angle)),
-                      (.57, .025, .049), GRUEN, .004)
-            rippe.rotation_euler.x = angle - tau / 4
-    b("Klemmenkastenfuß", (.556, .012, 1.10), (.395, .358, .152), GRUEN)
-    b("Klemmenkasten", (.556, .012, 1.295), (.46, .449, .269), GRUEN, .017)
-    b("Klemmenkastendeckel", (.556, .012, 1.465), (.483, .469, .070), GRUEN, .013)
+        for i in range((28, 12)[lod]):
+            a = tau*i/(28, 12)[lod]
+            fin = panel("Kühlsteg", (.55, .35*cos(a), .745+.35*sin(a)), (.561, .051, .014), "lack_gruen")
+            fin.rotation_euler.x = a
+        for i in range(10 if lod == 0 else 4):
+            a = tau*i/(10 if lod == 0 else 4)
+            cylinder("Stiftschraube", (-.997, .252*cos(a), .745+.252*sin(a)), .015, .025, "zink", 6, X)
+    panel("Klemmenkastenfuß", (.518, 0, 1.114), (.280, .307, .130), "gusseisen")
+    rounded_box("Klemmenkasten", (.518, 0, 1.296), (.481, .432, .270), "lack_gruen",
+                radius=.025 if lod == 0 else 0, segments=2)
+    panel("Deckelfalz", (.518, 0, 1.465), (.505, .456, .070), "lack_gruen")
     if lod == 0:
-        for i in range(12):
-            a = tau * i / 12
-            schraube("Deckelschraube", (-.914, .327 * cos(a), achsz + .327 * sin(a)), .013, (-1, 0, 0))
-            schraube("Flanschschraube", (-.586 + .238 * cos(a), -.718, 1.014 + .238 * sin(a)), .013)
-        for x in (-.94, .94):
-            for y in (-.59, .59):
-                schraube("Fußschraube", (x, y, .13), .024, (0, 0, 1))
+        cylinder("Kabelstutzen", (.518, -.238, 1.255), .051, .071, "messing", 12, FRONT)
+        for x in (-.896, .890):
+            for y in (-.345, .345):
+                cylinder("Ankerschraube", (x, y, .231), .022, .022, "zink", 6)
 
 
 def build():
-    lack(GRUEN, 0x3A6256)
     build_levels("turbine_housing", detail)
-
-
-def preview(engine):
-    studiovorschau("turbine_housing", engine, 1.10)

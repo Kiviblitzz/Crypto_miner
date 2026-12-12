@@ -41,15 +41,17 @@ export function assetFor(kind, type, look) {
 }
 
 const quarter = Math.PI / 2;
-const uprightGpu = { rotation: [quarter, quarter, 0], position: [0, -.021, -.13] };
+// Unterkante der Kontaktzunge liegt 54 mm unter der Kartenmitte.
+const uprightGpu = { rotation: [quarter, quarter, 0], position: [0, -.116, -.13] };
 export const RIG_MOUNTS = {
   tower: {
-    gpuSlots: 3, gpu: { rotation: [0, -quarter, 0], position: [-.040, 0, .077] },
+    // Das Gehäuse ist zur Einbaukamera gespiegelt. Die Karte behält ihre Händigkeit.
+    gpuSlots: 3, gpu: { rotation: [Math.PI, -quarter, 0], position: [-.012, -.006, .020], scale: [1,-1,1] },
     mobo: { rotation: [0, 0, quarter] },
     cpu: { rotation: [0, 0, quarter] },
     psu: { position: [0, -.043, 0] },
   },
-  crate: { gpuSlots: 4, gpu: uprightGpu },
+  crate: { gpuSlots: 4, gpu: { ...uprightGpu, position: [0, .047, -.13] }, psu: { position: [.013, 0, 0], scale: [.80, 1, 1] } },
   frame6: { gpuSlots: 6, gpu: uprightGpu },
   frame8: { gpuSlots: 8, gpu: uprightGpu, secondPsu: true },
   frame12: { gpuSlots: 12, gpu: uprightGpu, secondPsu: true },

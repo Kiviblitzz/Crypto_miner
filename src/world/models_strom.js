@@ -3,16 +3,7 @@
 // Achsen wie überall: Breite x, Höhe y, Tiefe z; bei Drehung 0 zeigt −z zur Rückwand (dort sind die Fenster, src/world/rooms.js).
 import * as THREE from 'three';
 import { M, mat } from './materials.js';
-import { Q, X, box, cyl, tube, rod, fan, glbModel } from './models.js';
-
-const ringGeos = new Map();
-const ringGeo = (R, r) => { const k = `${R}|${r}|${Q.lo ? 1 : 0}`; let g = ringGeos.get(k); if (!g) { g = new THREE.TorusGeometry(R, r, 4, Q.lo ? 12 : 24); g.userData.shared = true; ringGeos.set(k, g); } return g; };
-// Rippen auf einem Schlauch (wie beim Abluftschlauch der mobilen Klimaanlage)
-function ribs(root, pts, R, material, step = 0.07) {
-  if (Q.lo) return;
-  const cv = new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(...p))), n = Math.max(4, Math.round(cv.getLength() / step));
-  for (let i = 1; i < n; i++) { const k = i / n, t = new THREE.Mesh(ringGeo(R, 0.006), material); t.position.copy(cv.getPointAt(k)); t.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), cv.getTangentAt(k)); root.add(t); }
-}
+import { Q, X, box, cyl, tube, rod, fan, glbModel, lathe } from './models.js';
 
 // Fensterabluft: Kastenventilator am Boden, saugt vorn (+z) die warme Luft an und drückt sie durch den Schlauch hinten hoch
 // zum Fenster. dz = Abstand der Gerätemitte zur Wand (Schlauchlänge), die Fensterplatte sitzt direkt an der Wand.
@@ -32,23 +23,52 @@ export function buildWinvent(dz = 0.75) {
     box(root, 0.38, 0.38, 0.012, body, 0, 0.1, -0.075);
     cyl(root, 0.08, 0.08, 0.05, hm, 0, 0.29, -0.1, 20, 'z');
   } else {
-    box(root, .02, .012, .008, M.ledGreen(), .15, .46, .22);
+    cyl(root,.005,.006,.003,M.ledGreen(),.177,.465,.067,10,'z');
   }
-  const ez = -(dz - 0.035), cz = asset ? -0.245 : -0.17;
-  const pts = [[0, 0.29, asset ? -0.21 : -0.11], [0, 0.36, cz], [0, 0.95, cz], [0, 1.68, cz], [0, 1.9, (cz + ez) / 2], [0, 1.95, ez]];
-  tube(root, pts, 0.07, hm, 28, 14);
-  ribs(root, pts, 0.071, hm);
+  const ez = -(dz - .035), start = asset ? -.231 : -.121, y = asset ? .273 : .29;
+  const tight = dz < .49, reach = tight ? .022 : .09;
+  const cuff = lathe(root, [[asset ? .143 : .078,0],[asset ? .143 : .078,.009],[.074,reach],[.070,reach]],
+    M.rubber(),0,y,start,24);
+  cuff.rotation.x = -Math.PI/2;
+  const bend = start-reach;
+  const pts = [[0,y,bend],[0,y+.024,bend-.018],[tight ? .110 : .024,.48,tight ? ez+.072 : bend-.050],
+    [.065,1.10,(bend+ez)*.48+.071],[.045,1.74,ez+.16],[0,1.94,ez+.086],[0,1.95,ez]];
+  const hose = tube(root, pts,.070,hm,Q.lo ? 44 : Q.mid ? 68 : 120,12);
+  hose.name = 'Abluftschlauch';
+  if (!Q.lo) {
+    const geo = hose.geometry, { position,normal } = geo.attributes;
+    const stride = geo.parameters.radialSegments+1;
+    for (let i = 0; i < position.count; i++) {
+      const ridge = .0025*Math.cos(Math.PI*Math.floor(i/stride) + 2*Math.PI*(i%stride)/(stride-1));
+      position.setXYZ(i,position.getX(i)+ridge*normal.getX(i),position.getY(i)+ridge*normal.getY(i),position.getZ(i)+ridge*normal.getZ(i));
+    }
+    geo.computeVertexNormals();
+  }
   // Fensterplatte (Abdichtung im gekippten Fenster) mit Anschlussring
   const plate = mat('winventPlate', { color: 0xd8dde2, roughness: 0.4, transparent: true, opacity: 0.85 });
   box(root, 0.46, 0.22, 0.016, plate, 0, 1.84, ez - 0.012);
-  cyl(root, 0.085, 0.085, 0.03, body, 0, 1.95, ez + 0.005, 20, 'z');
+  const flange = lathe(root, [[.070,0],[.086,0],[.086,.008],[.074,.014],[.074,.026],[.070,.026]],
+    M.steel(),0,1.95,ez-.004,24);
+  flange.rotation.x = Math.PI/2;
   return root;
 }
 
 // Trockenkühler mit Verteiler: Lamellenkasten auf Füßen, zwei große Lüfter oben, rechts Pumpe und Verteiler (blau Vorlauf, rot Rücklauf)
 export function buildDrycool() {
   const asset = glbModel('cooling', 'drycool');
-  if (asset) return asset;
+  if (asset) {
+    // Absperrhähne unter dem Register, mit Überwurfmutter und geschütztem Serviceanschluss.
+    for (const s of [-1,1]) {
+      const z = s*.119, x = -.72;
+      tube(asset,[[x,.505,z],[x,.436,z],[x,.39,z+s*.025],[x,.38,z+s*.084]],
+        .016,M.steel(),10,10);
+      cyl(asset,.022,.022,.045,X.brass(),x,.38,z+s*.106,6,'z');
+      cyl(asset,.006,.006,.022,M.steel(),x,.409,z+s*.106,10);
+      box(asset,.068,.009,.014,s<0 ? M.hose() : M.hoseRed(),x+.020,.419,z+s*.106,0,.002);
+      cyl(asset,.019,.019,.012,M.black(),x,.38,z+s*.134,10,'z');
+    }
+    return asset;
+  }
   const root = new THREE.Group();
   const galv = mat('galvSteel', { color: 0xaab0b6, roughness: 0.45, metalness: 0.8 }), dark = M.darkMetal();
   const L = 1.45, x0 = -0.97 + L / 2; // Kühlerkasten links, Verteiler rechts

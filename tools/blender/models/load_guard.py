@@ -1,47 +1,50 @@
-from lib.geometry import box, cylinder, slats
-from lib.moebel_b import face, levels
+"""Freistehender Lastwächter mit separatem Bedienfeld und Kabelabgängen."""
+
+from lib import cable, cylinder, louvers, mesh
+from lib.neu_gewerbe import lettering, levels, panel, studio, suffix
 
 
-def _detail(lod, stage):
-    edge = (.006, .003, 0)[lod]
-    white, dark = "blech_weiss", "kunststoff_schwarz"
-    box("Bodenplatte", (0, 0, .016), (.50, .50, .032), "stahl", edge)
-    box("Standprofil", (0, .082, .205), (.19, .23, .354), "blech_schwarz", edge)
-    box("Schaltschrank", (0, .008, .730), (.396, .305, .740), white, edge)
-    box("Tür", (0, -.153, .728), (.385, .024, .704), white, edge)
-    box("Bedienfeld", (0, -.172, .889), (.291, .020, .277), "kunststoff_grau", edge)
-    box("Displayrahmen", (0, -.185, .941), (.217, .011, .100), dark, edge)
-    if lod == 0:
-        face("screen", (0, -.191, .941), (.189, .078), "bildschirm", stage)
-    else:
-        box("Anzeigefläche", (0, -.191, .941), (.189, .002, .078), "bildschirm", 0)
-    for x, name, color in zip((-.071, 0, .071), ("ok", "warn", "err"), ("gruen", "gelb", "rot")):
-        cylinder("Fassung", (x, -.187, .838), .015, .011, dark, (16, 10, 6)[lod], (0, -1, 0))
-        cylinder(f"led_{name}", (x, -.195, .838), .011, .007, "led_" + color,
-                 (16, 10, 6)[lod], (0, -1, 0))
-    box("Türgriff", (.153, -.173, .665), (.031, .025, .097), dark, edge)
-    for x in (-.090, .090):
-        count = (8, 5, 3)[lod]
-        slats("Lüftungsschlitz", (x, -.165, .506), (.125, .003, .006), dark, count, .014, axis=2)
-    for x in (-.118, -.060, .060, .118):
-        cylinder("Kabelverschraubung", (x, -.074, .342), .020, .033, dark, 6)
-        if lod < 2:
-            cylinder("Überwurfmutter", (x, -.074, .337), .023, .011, "alu", 6)
-    box("Lüftungsgitter hinten", (0, .163, .889), (.270, .012, .150), dark, edge)
-    slats("Gitterlamelle", (0, .171, .889), (.242, .009, .009), "stahl", 6, .020, axis=2)
-    box("Typenschild", (.095, .164, .668), (.115, .009, .068), "alu", edge)
-    box("Kabeleinführung", (-.083, .164, .458), (.155, .025, .078), dark, edge)
-    for x in (-.120, -.046):
-        cylinder("Kabeltülle hinten", (x, .187, .458), .019, .026, "gummi", 10, (0, 1, 0))
-    if lod == 0:
-        for z, width in ((.687, .073), (.673, .056), (.659, .079)):
-            box("Aufdruck Typenschild", (.087, .169, z), (width, .001, .004), dark, 0)
-        for z in (.515, .978):
-            box("Türband", (-.186, -.166, z), (.027, .015, .047), "stahl", .002)
-        for x in (-.20, .20):
-            for y in (-.20, .20):
-                cylinder("Bodenanker", (x, y, .034), .012, .008, "alu", 6)
+def detail(lod,stage):
+    panel("Fußplatte",(0,0,.016),(.50,.50,.032),"gusseisen",.009 if lod==0 else 0)
+    panel("Tragprofil",(0,.073,.215),(.142,.146,.379),"lack_blau")
+    panel("Schaltschrank",(0,.012,.728),(.414,.289,.738),"lack_grau",(.012,.004,0)[lod])
+    panel("Türdichtung",(0,-.140,.731),(.395,.025,.702),"gummi")
+    panel("Schaltschranktür",(0,-.152,.729),(.40,.025,.690),"blech_weiss")
+    panel("Regenkante",(0,.007,1.088),(.426,.321,.024),"lack_blau")
+    panel("Bedientableau",(0,-.173,.890),(.312,.020,.236),"lack_blau")
+    panel("Displaydichtung",(0,-.185,.941),(.213,.011,.094),"gummi")
+    x,z=.095,.039
+    screen=mesh("screen" if lod==0 else "Displayfläche",[(-x,0,-z),(x,0,-z),(x,0,z),(-x,0,z)],
+                [(0,1,2,3)],"bildschirm",(0,-.191,.941))
+    for corner,uv in zip(screen.data.uv_layers.active.uv,[(0,0),(1,0),(1,1),(0,1)]):
+        corner.vector=uv
+    if lod==0:
+        screen.parent=stage
+    for x,name,color in ((-.071,"ok","gruen"),(0,"warn","gelb"),(.071,"err","rot")):
+        cylinder("Signalsockel",(x,-.187,.838),.017,.010,"gummi",(18,10,6)[lod],(0,-1,0))
+        cylinder("led_"+name+suffix(lod),(x,-.195,.838),.012,.008,"led_"+color,
+                 (20,12,6)[lod],(0,-1,0)).parent=stage
+    panel("Filtereinsatz",(-.053,-.167,.546),(.198,.008,.136),"gusseisen")
+    if lod<2:
+        louvers("Lüfterhaube",(-.053,-.175,.545),(.199,.016,.133),"lack_grau",count=9,coarse=lod==1)
+        for x in (-.112,0,.112):
+            cylinder("Kabelverschraubung",(x,-.042,.351),.022,.032,"gummi",8)
+            cable("Abgang",[(x,-.042,.338),(x,-.042,.272),(x*.4,.043,.201)],
+                  .010,"gummi",bend=.038,sides=6)
+        for x in (-.205,.205):
+            for y in (-.2,.2):
+                cylinder("Bodenanker",(x,y,.037),.013,.010,"zink",6)
+    cylinder("Vierkantverschluss",(.156,-.170,.665),.019,.011,"chrom",(16,10,6)[lod],(0,-1,0))
+    if lod==0:
+        lettering("LASTWÄCHTER",(0,-.166,1.032),.033,"gusseisen")
+        lettering("I      !      0",(0,-.184,.791),.022,"papier")
+        for z in (.478,.992):
+            cylinder("Türscharnier",(-.192,-.150,z),.012,.072,"zink",12)
 
 
 def build():
-    levels("load_guard", _detail)
+    levels("load_guard",(0,0,.016),detail)
+
+
+def preview(engine):
+    studio("load_guard",engine,(-.70,-1.5,.51))

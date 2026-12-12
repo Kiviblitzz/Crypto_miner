@@ -1,41 +1,32 @@
-﻿from functools import partial
+"""Wickelfalzkanal mit offenem Querschnitt und sattelförmigem Lamellenauslass."""
 from math import cos, sin, tau
 
-from lib import build_levels, cylinder, ring, slats, tube
-from lib.moebel_a import panel
-from lib.raum_a import deckenvorschau, schraube
+from lib import build_levels, cylinder, tube
+from lib.neu_technik import X, ceiling_preview, collar, panel, vanes
 
 
 def detail(lod):
-    b = partial(panel, lod)
-    n = (32, 16, 8)[lod]
-    achse = (1, 0, 0)
-    # Der Falz läuft schraubenförmig über den Mantel.
-    rohr = ring("Wickelfalzrohr", (0, 0, -.25), .232, .221, 1.974, "alu", n)
-    rohr.rotation_euler.y = tau / 4
-    cylinder("Dunkler Rohrinnenraum", (0, 0, -.25), .221, 1.74, "blech_schwarz", n, achse)
+    n = (48, 24, 8)[lod]
+    collar("Rohrwand", (0, 0, -.25), .235, .231, 1.998, "zink", n, X)
     if lod < 2:
-        steps = (180, 85)[lod]
-        tube("Spiralfalz", [(-.982 + 1.964 * i / steps, .233 * cos(tau * 6.4 * i / steps),
-                           -.25 + .233 * sin(tau * 6.4 * i / steps))
-                          for i in range(steps + 1)], .004, "stahl", (5, 4)[lod])
-    for x in (-.987, -.68, .68, .987):
-        if lod == 2 and abs(x) > .9:
-            continue
-        band = ring("Rohrschelle", (x, 0, -.25), .250, .226, .026, "stahl", n)
-        band.rotation_euler.y = tau / 4
-        if abs(x) < .9:
-            b("Deckenlasche", (x, 0, -.031), (.046, .078, .062), "stahl")
-        if lod == 0:
-            schraube("Schellenschraube", (x, -.036, -.025), .008)
-    b("Auslasskasten", (.155, -.219, -.25), (.61, .060, .163), "stahl")
-    b("Öffnung", (.155, -.249, -.25), (.558, .003, .127), "blech_schwarz", 0)
-    slats("Auslasslamelle", (.155, -.251, -.25), (.556, .012, .008), "alu",
-          (8, 6, 3)[lod], (.015, .020, .039)[lod], axis=2)
-    if lod == 0:
-        for x in (-.134, .444):
-            for z in (-.315, -.185):
-                schraube("Gitterverschraubung", (x, -.251, z), .004)
+        steps = (196, 96)[lod]
+        turns = (6, 4)[lod]
+        tube("Schraubenfalz", [(1.972*(i/steps-.5), .236*cos(tau*turns*i/steps),
+             -.25+.236*sin(tau*turns*i/steps)) for i in range(steps+1)],
+             .004, "edelstahl", (6, 4)[lod])
+    for x in (-.68, .67):
+        collar("Schellenband", (x, 0, -.25), .250, .232, .033, "edelstahl", n, X)
+        panel("Ankerlasche", (x, 0, -.019), (.062, .111, .038), "zink")
+        if lod < 2:
+            for y in (-.228, .228):
+                panel("Spannlaschen", (x, y, -.229), (.045, .037, .015), "edelstahl")
+                cylinder("Spannschraube", (x, y, -.217), .008, .015, "stahl", 6)
+    if lod < 2:
+        for x in (-.953, .953):
+            collar("Steckmuffe", (x, 0, -.25), .241, .232, .045, "alu", n, X)
+    panel("Sattelauslass", (.119, -.204, -.25), (.604, .093, .162), "zink")
+    panel("Dunkelraum", (.119, -.250, -.25), (.562, .003, .121), "blech_schwarz")
+    vanes("Lenklamellen", (.119, -.253, -.25), .547, .119, (9, 5, 3)[lod], .008, "alu")
 
 
 def build():
@@ -43,4 +34,4 @@ def build():
 
 
 def preview(engine):
-    deckenvorschau("duct_segment", engine, -.50)
+    ceiling_preview("duct_segment", engine, .55)

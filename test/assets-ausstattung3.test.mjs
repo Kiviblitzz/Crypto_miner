@@ -88,7 +88,7 @@ test('Der Gewerbehof hat je LOD eine Materialgruppe mit Vertexfarben', async () 
 
 test('Nur Beton und Laub im Lichtschacht tragen Vertexfarben', async () => {
   const modell = await gltf('light_well');
-  const farbig = modell.meshes.filter(hatVertexfarben);
+  const farbig = modell.meshes.filter(m => m.primitives.some(p => p.attributes.COLOR_1 !== undefined)); // COLOR_0 ist seit dem Neubau die eingebackene Verschattung
   assert.equal(farbig.length, 3);
   for (const mesh of farbig) {
     assert.equal(mesh.primitives.length, 1);

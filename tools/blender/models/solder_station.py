@@ -1,61 +1,65 @@
-from math import cos, radians, sin, tau
+"""Regelbare Lötstation mit Federköcher, Schwammmulde und Gelenklupe."""
 
-from lib import cylinder, ring, tube
-from lib.moebel_a import rod
-from lib.moebel_b import glass, levels
-from lib.raum_b import panels
+from math import cos, sin, tau
+from mathutils import Vector
+from lib import cable, cylinder, ring, tube
+from lib.neu_gewerbe import lettering, levels, panel, prism, rod, studio, suffix, transparent
 
 
-def detail(lod, stage):
-    p = panels(lod)
-    sides = (24, 16, 8)[lod]
-    dark, grey = "kunststoff_schwarz", "kunststoff_grau"
-    p("Steuergerät", (-.122, .036, .064), (.206, .220, .128), "blech_schwarz", .008)
-    p("Bedienfeld", (-.122, -.078, .060), (.190, .014, .100), grey, .005)
-    p("Anzeige", (-.152, -.087, .077), (.080, .006, .036), "pcb_schwarz")
-    cylinder("Temperaturwahl", (-.069, -.091, .065), .023, .016, dark, sides, (0, -1, 0))
-    cylinder("led_on", (-.193, -.087, .036), .0045, .006, "led_gruen", 8, (0, -1, 0))
-    if lod < 2:
-        for i in range(7):
-            p("Kühlschlitz", (-.191 + i * .011, .080, .129), (.005, .051, .002), grey, .001)
-    p("Lötständerfuß", (.076, .003, .010), (.217, .181, .020), "stahl", .005)
-    p("Schwammablage", (.103, -.058, .026), (.119, .062, .013), dark)
-    p("Feuchter Schwamm", (.103, -.058, .034), (.110, .053, .012), "karton", .003)
-    rod("Ständerbügel", (.114, .016, .016), (.114, .023, .087), .013, "stahl", sides)
-    rest = ring("Kolbenaufnahme", (.097, .019, .096), .027, .015, .035, "stahl", sides)
-    rest.rotation_mode = "QUATERNION"
-    a, b = (.165, -.018, .148), (.029, .056, .054)
-    shank = rod("Kolbenschaft", a, b, .009, "stahl", sides)
-    rest.rotation_quaternion = shank.rotation_quaternion
-    rod("Kolbengriff", (.176, -.024, .155), (.114, .010, .112), .016, grey, sides)
-    rod("Lötspitze", (.032, .054, .056), (.011, .066, .042), .004, "kupfer", sides)
-
-    cylinder("Lupenfuß", (.184, .108, .010), .041, .020, "gummi", sides)
-    tube("Gelenkarm", [(.184, .108, .018), (.184, .108, .132), (.174, .106, .164),
-                       (.159, .065, .213), (.145, .025, .263), (.134, -.017, .280)],
-         .008, "stahl", (10, 6, 4)[lod])
-    profile_ring = ring("Lupenfassung", (.129, -.031, .290), .066, .050, .020,
-                        "kunststoff_weiss", sides)
-    profile_ring.rotation_euler.z = radians(15)
-    glass(cylinder("Lupenglas", (.129, -.031, .289), .052, .006, "glas", sides))
-    if lod < 2:
-        ring("Lichtring unter der Lupe", (.129, -.031, .279), .060, .052, .004,
-             "kunststoff_weiss", sides)
-        cylinder("Zinnrolle", (-.028, -.115, .022), .031, .038, "alu", sides)
-        for z in (.007, .040):
-            ring("Spulenscheibe", (-.028, -.115, z), .039, .011, .008, grey, sides)
-        tube("Kolbenleitung", [a, (.202, -.046, .124), (.212, -.048, .073), (.206, .090, .033),
-                              (.151, .136, .026), (-.043, .136, .040)], .004, dark, 6)
+def detail(lod,stage):
+    n=(20,12,6)[lod]
+    prism("Geräteschale","YZ",[(-.086,.014),(.149,.014),(.149,.124),(.125,.138),(-.066,.138),(-.086,.095)],
+          -.225,-.018,"lack_blau")
+    for x in (-.202,-.041):
+        for y in (-.061,.124):
+            panel("Gerätefuß",(x,y,.007),(.034,.033,.014),"gummi")
+    panel("Anzeigefenster",(-.157,-.087,.077),(.102,.004,.040),"bildschirm")
+    cylinder("Sollwertsteller",(-.058,-.088,.062),.025,.023,"gummi",n,(0,-1,0))
+    cylinder("led_on"+suffix(lod),(-.193,-.087,.036),.005,.004,"led_gruen",n,(0,-1,0)).parent=stage
+    panel("Ständerwanne",(.099,-.003,.014),(.222,.198,.028),"gusseisen",.007 if lod==0 else 0)
+    panel("Schwammrahmen",(.107,-.057,.032),(.123,.069,.014),"zink")
+    panel("Reinigungsschwamm",(.107,-.057,.040),(.113,.059,.009),"kunststoff_gelb",.003 if lod==0 else 0)
+    a,b=Vector((.040,.049,.051)),Vector((.164,-.021,.151))
+    axis=(b-a).normalized()
+    rod("Metallständer",(.091,.030,.023),(.091,.030,.089),.008,"zink",n)
+    rod("Spitze",a-axis*.024,a+axis*.028,.004,"kupfer",n)
+    rod("Heizrohr",a+axis*.025,b,.008,"edelstahl",n)
+    rod("Isoliergriff",a.lerp(b,.68),b+axis*.016,.015,"kunststoff_blau",n)
+    if lod<2:
+        u=axis.orthogonal().normalized()
+        v=axis.cross(u)
+        turns=4
+        points=[a.lerp(b,.10+.59*i/48)+.018*(u*cos(tau*turns*i/48)+v*sin(tau*turns*i/48)) for i in range(49)]
+        tube("Federköcher",points,.003,"edelstahl",6)
     else:
-        cylinder("Zinnrolle", (-.028, -.115, .023), .039, .039, "alu", sides)
-    p("Kleine Platine", (-.116, -.124, .006), (.085, .047, .012), "pcb_gruen")
+        rod("Köcher",a.lerp(b,.18),a.lerp(b,.62),.017,"edelstahl",6)
+    cable("Kolbenleitung",[b+axis*.014,(.209,-.065,.124),(.210,-.122,.023),(.117,-.150,.009),
+          (-.052,-.140,.009),(-.078,-.087,.029)],.004,"gummi",bend=.020,sides=(8,6,4)[lod])
+    cylinder("Lupensockel",(.188,.105,.017),.037,.034,"gusseisen",(24,12,8)[lod])
+    arm=[(.188,.105,.034),(.188,.105,.136),(.159,.066,.213),(.137,.027,.287)]
+    for p,q in zip(arm,arm[1:]):
+        rod("Gelenkstrebe",p,q,.007,"zink",n)
+    ring("Lupenfassung",(.129,-.031,.289),.064,.052,.022,"kunststoff_beige",(32,16,8)[lod])
+    lens=cylinder("Lupenglas",(.129,-.031,.289),.0525,.003,"glas",n)
+    lens.parent=stage
+    if lod < 2:
+        cylinder("Anschlussmutter",(-.078,-.087,.029),.012,.011,"zink",6,(0,-1,0))
+        rod("Zugentlastung",(-.078,-.092,.029),(-.074,-.102,.025),.008,"gummi",10)
+        for p in arm[1:-1]:
+            cylinder("Feststellschraube",p,.014,.026,"gummi",12,(1,0,0))
+        lettering("350",(-.157,-.0893,.068),.027,"kunststoff_beige")
+        for i in range(6):
+            panel("Kühlschlitz",(-.19+i*.021,.091,.1383),(.008,.066,.001),"gusseisen")
     if lod == 0:
-        p("Integrierter Schaltkreis", (-.120, -.124, .016), (.034, .020, .009),
-          "pcb_schwarz", .001)
-        for i in range(12):
-            x, y = -.116 + .032 * cos(tau * i / 12), -.124 + .019 * sin(tau * i / 12)
-            cylinder("Lötauge", (x, y, .013), .0023, .002, "gold", 6)
+        cylinder("Zeigermarke",(-.067,-.100,.075),.003,.002,"papier",8,(0,-1,0))
+        for x in (.077,.107,.137):
+            panel("Schwammschlitz",(x,-.057,.045),(.003,.032,.001),"holz_dunkel")
 
 
 def build():
-    levels("solder_station", detail)
+    transparent()
+    levels("solder_station",(-.122,.036,.064),detail)
+
+
+def preview(engine):
+    studio("solder_station",engine,(-.63,-1.30,.88))

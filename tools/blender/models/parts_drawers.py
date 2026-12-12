@@ -1,47 +1,53 @@
-from lib import box, join, mesh
-from lib.moebel_b import glass, levels
-from lib.raum_b import panels
+"""Kleinteilemagazin mit gestaffelten Schubkästen und beschrifteten Griffmulden."""
+
+from lib import cylinder, mesh
+from lib.neu_gewerbe import lettering, levels, merge, panel, transparent, studio
 
 
-def detail(lod, stage):
-    p = panels(lod)
-    dark = "kunststoff_grau"
-    p("Rückwand", (0, -.007, .2), (.568, .014, .374), "blech_schwarz")
-    for x in (-.291, .291):
-        p("Seitenwand", (x, -.073, .2), (.018, .146, .400), dark, .005)
-    for z in (.010, .390):
-        p("Rahmenabschluss", (0, -.073, z), (.568, .146, .020), dark, .004)
-    for i in range(4):
-        p("Bodenschiene", (0, -.076, .056 + .072 * (i + 1)), (.568, .143, .007), dark)
-    for i in range(5):
-        p("Führungsschiene", ((i - 2) * .094, -.076, .202), (.006, .143, .360), dark)
-
-    panes = []
-    for row in range(5):
-        for col in range(6):
-            x = (col - 2.5) * .094
-            z = .059 + row * .072
-            y = -.153 if (row, col) == (1, 1) else -.146
-            if lod == 2:
-                verts = [(x - .043, y, z - .026), (x + .043, y, z - .026),
-                         (x + .043, y, z + .032), (x - .043, y, z + .032)]
-                panes.append(glass(mesh("Schubladenfenster", verts, [(0, 1, 2, 3)], "glas")))
+def detail(lod,stage):
+    dark = "lack_blau"
+    panel("Rückenchassis",(0,-.007,.20),(.586,.014,.390),dark)
+    for x in (-.292,.292):
+        panel("Seitenprofil",(x,-.074,.20),(.016,.148,.40),dark)
+    for z in (.010,.39):
+        panel("Abkantung",(0,-.074,z),(.575,.148,.020),dark)
+    panes=[]
+    for row in range(4):
+        count=6 if row>0 else 3
+        w=.568/count
+        z=.064+row*.090
+        panel("Laufboden",(0,-.075,z-.043),(.574,.144,.006),"lack_grau")
+        for col in range(count):
+            x=(col+.5-count/2)*w
+            y=-.153 if (row,col)==(1,2) else -.146
+            # Leicht vorgezogener transparenter Griff mit umgefalteter Lippe.
+            hw=w*.5-.003
+            outline=[(x-hw,y,z-.039),(x+hw,y,z-.039),(x+hw,y,z+.035),(x-hw,y,z+.035),
+                     (x-hw,y-.006,z+.043),(x+hw,y-.006,z+.043)]
+            panes.append(mesh("Frontfenster",outline,[(0,1,2,3),(3,2,5,4)],"glas"))
+            if lod==2:
+                panel("Sichtbare Füllung",(x,-.120,z-.011),(w-.014,.045,.045),"kunststoff_beige")
+                continue
+            for sign in (-1,1):
+                panel("Schubkastenwange",(x+sign*(hw-.002),-.091,z-.009),(.004,.112,.060),"kunststoff_beige")
+            panel("Grifflasche",(x,y-.003,z-.021),(w*.67,.008,.021),"kunststoff_beige")
+            if lod==0:
+                lettering(str(10*row+col+1).zfill(2),(x,y-.0075,z-.025),.014,"gusseisen")
+                for i in range(3):
+                    piece=cylinder("Aderendhülse",(x+(i-1)*w*.19,-.129+.011*(i%2),z-.028),
+                                   .006,.023,("messing","kupfer","zink")[(row+col)%3],8,(1,0,0))
+                    piece.rotation_mode="XYZ"
+                    piece.rotation_euler.z += .22*i
             else:
-                panes.append(glass(p("Schubladenfront", (x, y, z + .002),
-                                     (.086, .004, .060), "glas", .002)))
-                if lod == 0:
-                    for dx in (-.042, .042):
-                        panes.append(glass(p("Durchsichtige Wange", (x + dx, y + .058, z - .012),
-                                             (.004, .114, .033), "glas", .001)))
-            p("Griffleiste", (x, y - .005, z - .012), (.070, .004, .012),
-              "kunststoff_weiss", .001)
-            if lod < 2 and (row + col) % 3:
-                for i in range((3, 1)[lod]):
-                    bit = box("Kleinteil", (x + (i - 1) * .016, y + .022 + .009 * i, z - .011),
-                              (.025, .020, .015), ("stahl", "kupfer", "pcb_gruen")[col % 3], 0)
-                    bit.rotation_euler.z = .24 * (i - 1)
-    join(panes, "Schubladenglas").parent = stage
+                panel("Kleinteile",(x,-.125,z-.021),(w*.68,.024,.021),"messing")
+    origin=(-.235,-.146,.061) if lod<2 else (0,0,0)
+    merge(panes,"Schubladenglas",origin,stage)
 
 
 def build():
-    levels("parts_drawers", detail)
+    transparent()
+    levels("parts_drawers",(0,-.007,.20),detail)
+
+
+def preview(engine):
+    studio("parts_drawers",engine,(-.45,-1,.38))

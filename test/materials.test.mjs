@@ -31,7 +31,7 @@ test('Grafikstufen tauschen die Bilddaten auch in bereits gekachelten Materialie
   const width = a.normal.image.width;
   try {
     setTextureQuality('high');
-    assert.equal(a.normal.image.width, 1024);
+    assert.equal(a.normal.image.width, 512);
     assert.equal(a.roughness.source, b.roughness.source);
     assert.deepEqual(b.color.repeat.toArray(), [3,2]);
   } finally { setTextureQuality('low'); }
@@ -39,7 +39,7 @@ test('Grafikstufen tauschen die Bilddaten auch in bereits gekachelten Materialie
 });
 
 test('GLB-Bibliothek und vier Staubstufen teilen ihre Materialien', () => {
-  assert.equal(Object.keys(LIB).length, 21);
+  assert.equal(Object.keys(LIB).length, 59);
   assert.ok(LIB.bildschirm.isMeshBasicMaterial && !LIB.bildschirm.toneMapped);
   const m = libMaterial('kunststoff_schwarz');
   assert.equal(m, LIB.kunststoff_schwarz);

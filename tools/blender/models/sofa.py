@@ -1,25 +1,26 @@
-from lib.hardware import build_levels
-from lib.moebel_a import cushion, panel
+"""Zweisitzer mit losen Rückenkissen, Kappnähten und Holzfüßen."""
+from lib.neu_wohnen import levels
 
 
-def _sofa(lod):
+def detail(stage):
     for x in (-.629, .629):
         for y in (-.337, .337):
-            panel(lod, "Holzklotz", (x, y, .046), (.110, .112, .092))
-    cushion("Polstersockel", (0, 0, .202), (1.450, .850, .246), lod, power=.25)
-    if lod < 2:
-        cushion("Rückenkasten", (0, .302, .461), (1.428, .225, .636), lod, power=.24)
-    else:
-        panel(lod, "Rückenkasten", (0, .302, .461), (1.428, .225, .636), "stoff")
-    for x in (-.626, .626):
-        cushion("Armlehnenpolster", (x, -.008, .387), (.248, .792, .437), lod, power=.33)
-    for x, sag, turn in ((-.247, .026, -.018), (.247, .014, .016)):
-        seat = cushion("Sitzkissen", (x, -.110, .366), (.481, .565, .177), lod,
-                       power=.27, sag=sag)
-        seat.rotation_euler.z = turn
-        back = cushion("Rückenkissen", (x, .178, .579), (.485, .228, .431), lod, power=.37)
-        back.rotation_euler.x = -.178
+            stage.turn("Konischer Fuß", (x, y, 0), [(.035, 0), (.049, .116)], "holz_dunkel", (12, 8, 4)[stage.lod])
+    stage.box("Untergestell", (0, 0, .207), (1.444, .796, .213), "stoff_blau", .035)
+    stage.box("Rückenrahmen", (0, .354, .476), (1.43, .142, .466), "stoff_blau", .043)
+    for side in (-1, 1):
+        stage.pad("Armlehne", (side*.676, -.012, .392), (.148, .826, .386), "stoff_blau", .29)
+        stage.pad("Sitzkissen", (side*.30, -.071, .347), (.591, .672, .154), "stoff_blau", .28, .012)
+        back = stage.pad("Rückenkissen", (side*.301, .259, .595), (.603, .211, .413), "stoff_blau", .34, .009)
+        back.rotation_euler.x = -.105
+        if stage.lod < 2:
+            stage.pipe("Polsterkeder", [(side*.301-.259, -.398, .355), (side*.301+.259, -.398, .355),
+                                    (side*.301+.284, -.383, .355)], .0024, "stoff")
+    accent = stage.pad("Zierkissen", (-.397, .084, .524), (.297, .116, .291), "stoff_rot", .55, .006)
+    accent.rotation_euler = (-.29, -.25, .12)
+    if stage.lod < 2:
+        stage.box("Webetikett", (.721, -.29, .223), (.005, .033, .016), "stoff_beige")
 
 
 def build():
-    build_levels("sofa", _sofa)
+    levels("sofa", detail, (-.629, -.337, .046))

@@ -1,51 +1,55 @@
-﻿from functools import partial
+"""Fahrbarer Werkstattwagen, fünf Vollauszüge in einem rot lackierten Korpus."""
 
-from lib import build_levels, cylinder, ring
-from lib.moebel_a import beam, panel, rod
-from lib.raum_a import lack, radachse, schraube, studiovorschau
-
-LACK = "figur_oberteil"
+from lib import cable, cylinder, lathe
+from lib.neu_gewerbe import axle, levels, panel, prism, studio
 
 
-def detail(lod):
-    b = partial(panel, lod)
-    n = (16, 12, 8)[lod]
-    b("Wagenkasten", (-.03, .014, .473), (.59, .405, .682), LACK, .009)
-    b("Untere Stoßkante", (-.03, .01, .145), (.611, .420, .046), "blech_schwarz", .008)
-    b("Schubladenschacht", (-.03, -.196, .48), (.549, .020, .618), "blech_schwarz")
-    for z, h in ((.244, .132), (.391, .146), (.513, .080), (.603, .086), (.704, .096)):
-        b("Schubladenfront", (-.03, -.207, z), (.521, .026, h), LACK, .004)
-        b("Griffleiste", (-.03, -.222, z + h / 2 - .017), (.465, .016, .020), "alu", .003)
-    b("Ablageboden", (-.03, .006, .819), (.62, .432, .028), "gummi", .006)
-    for y in (-.216, .216):
-        b("Aufkantung", (-.03, y, .889), (.62, .018, .122), LACK)
-    for x in (-.332, .272):
-        b("Aufkantung", (x, 0, .889), (.016, .425, .122), LACK)
-    for x, seite in ((-.258, "l"), (.200, "r")):
-        for y, lage in ((-.151, "front"), (.151, "rear")):
-            achse = radachse(lage + "_" + seite, (x, y, .052))
-            cylinder("Laufrolle", (0, 0, 0), .052, .043, "gummi", n).parent = achse
-            b("Lenkrollenhalter", (x, y, .105), (.065, .072, .051), "stahl")
+def detail(lod, stage):
+    red = "lack_rot"
+    n = (20,12,8)[lod]
+    panel("Blechwanne",(-.031,.003,.470),(.593,.408,.672),red,(.014,.005,0)[lod])
+    panel("Sockelstoßleiste",(-.031,.003,.150),(.617,.426,.054),"gummi",(.012,.004,0)[lod])
+    panel("Schubladenschacht",(-.031,-.202,.476),(.555,.012,.607),"gusseisen")
+    lower = .181
+    for i,height in enumerate((.174,.143,.112,.087,.068)):
+        top = lower+height
+        panel("Auszugsblende",(-.031,-.209,(lower+top)/2),(.536,.014,height-.007),red)
+        prism("Gezogene Griffleiste","YZ",[(-.215,top-.037),(-.230,top-.022),(-.230,top-.008),
+              (-.215,top-.008)],-.281,.219,"alu")
+        if lod==0:
+            panel("Griffeinleger",(-.031,-.2301,top-.016),(.43,.0006,.008),"gummi")
+        lower = top
+    panel("Ölbeständige Ablage",(-.03,0,.812),(.62,.44,.038),"gummi",(.009,.004,0)[lod])
+    for x in (-.332,.272):
+        prism("Seitenwange","YZ",[(-.225,.82),(.225,.82),(.225,.950),(.148,.950),
+              (.097,.897),(-.167,.897),(-.225,.873)],x-.008,x+.008,red)
+    panel("Rückwandfalz",(-.03,.216,.88),(.599,.018,.119),red)
+    panel("Vordere Ablagekante",(-.03,-.214,.846),(.599,.021,.043),red)
+    cable("Fahrbügel",[(.265,-.148,.785),(.350,-.148,.810),(.352,-.122,.814),(.352,.14,.814),
+          (.265,.15,.785)],.013,"gummi",bend=.017,sides=(12,8,4)[lod])
+    for sign,x,side in ((-1,-.258,"l"),(1,.200,"r")):
+        for y,end in ((-.151,"front"),(.151,"rear")):
+            pivot=axle(end+"_"+side,(x,y,.052),sign,stage,lod)
+            tire=lathe("Laufrolle",(0,0,0),[(.045,-.022),(.052,-.015),(.052,.015),(.045,.022)]
+                       if lod<2 else [(.052,-.02),(.052,.02)],"gummi",n)
+            tire.parent=pivot
             if lod < 2:
-                cylinder("Rollenachse", (0, 0, 0), .022, .053, "alu", n).parent = achse
-    rod("Schiebebügel", (.352, -.146, .812), (.352, .146, .812), .013, "gummi", n)
-    for y in (-.146, .146):
-        rod("Bügelarm", (.260, y, .786), (.352, y, .812), .012, "stahl", n)
+                cylinder("Rollenachse",(0,0,0),.022,.052,"zink",n).parent=pivot
+            panel("Rollengabel",(x,y+.012,.108),(.070,.057,.032),"zink")
+            if lod<2:
+                for dx in (-.031,.031):
+                    prism("Gabelwange","YZ",[(y-.014,.045),(y+.017,.045),(y+.037,.114),(y-.001,.114)],
+                          x+dx-.003,x+dx+.003,"zink")
     if lod < 2:
-        beam(lod, "Hammerstiel", (-.257, -.098, .852), (-.044, .079, .852), .032, .032, "holz")
-        beam(lod, "Hammerkopf", (-.092, .124, .856), (.006, .019, .856), .044, .038, "stahl")
-        rod("Schraubendreherheft", (.078, -.153, .851), (.135, -.043, .851), .015, "figur_weste", n)
-        rod("Schraubendreherklinge", (.135, -.043, .851), (.178, .045, .850), .004, "stahl", 8)
-    if lod == 0:
-        ring("Schlüsselkopf", (.142, .115, .846), .032, .021, .010, "stahl", n)
-        beam(lod, "Ringschlüssel", (.122, .089, .846), (.039, -.009, .846), .021, .011, "stahl")
-        schraube("Schloss", (.215, -.223, .754), .009)
+        cylinder("Zentralschloss",(.212,-.207,.783),.014,.014,"chrom",n,(0,-1,0))
+        for i in range(6):
+            cylinder("Steckschlüsseleinsatz",(-.208+i*.046,.075,.850),.014+i*.001,.040,"edelstahl",12)
+            cylinder("Sechskantöffnung",(-.208+i*.046,.075,.870),.009+i*.001,.001,"gusseisen",6)
 
 
 def build():
-    lack(LACK, 0x395E70)
-    build_levels("tool_trolley", detail)
+    levels("tool_trolley",(-.03,.014,.473),detail)
 
 
 def preview(engine):
-    studiovorschau("tool_trolley", engine, 1.16)
+    studio("tool_trolley",engine,(.8,-1.45,.64))

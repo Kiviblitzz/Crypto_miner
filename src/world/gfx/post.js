@@ -115,11 +115,12 @@ export function protectScreen(gtao, outlines, bloom, output, smaa) {
     .replace('texel.rgb, intensity', 'texel.rgb, intensity * texture2D(sceneColor,vUv).a');
   const render = gtao.render.bind(gtao);
   exhaustShader(gtao.copyMaterial);
-  gtao.render = (r,write,read,...args) => {
+  gtao.render = (r,write,read,dt,mask) => {
     const source = gtao.sceneTarget || read;
     gtao.copyMaterial.uniforms.heatDepth.value = source.depthTexture;
-    gtao.setGBuffer(source.depthTexture); ao.uniforms.sceneColor.value = source.texture;
-    render(r,write,source,...args);
+    if (gtao.depthTexture !== source.depthTexture) gtao.setGBuffer(source.depthTexture);
+    ao.uniforms.sceneColor.value = source.texture;
+    render(r,write,source,dt,mask);
   };
   output.material.fragmentShader = output.material.fragmentShader.replace('gl_FragColor.rgb = AgXToneMapping( gl_FragColor.rgb );',
     'gl_FragColor.rgb = mix(gl_FragColor.rgb, AgXToneMapping(gl_FragColor.rgb), gl_FragColor.a);');

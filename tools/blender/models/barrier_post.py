@@ -1,37 +1,29 @@
-﻿from functools import partial
+"""Mobiler Kettenständer mit gusseisernem Ballast und Steckrohr."""
+
 from math import pi
-
-from lib import build_levels, cylinder, ring
-from lib.moebel_a import panel
-from lib.moebel_b import profile
-from lib.raum_a import lack, schraube
-
-GELB = "figur_helm"
+from lib import cylinder, ring
+from lib.neu_gewerbe import band, levels, panel
 
 
-def detail(lod):
-    b = partial(panel, lod)
-    n = (24, 16, 8)[lod]
-    b("Beschwerter Gummifuß", (0, 0, .032), (.35, .35, .064), "gummi", .019)
-    profile("Pfostensockel", (0, 0, 0), [(.093, .064), (.093, .076), (.061, .113), (.056, .135)],
-            "blech_schwarz", n)
-    for i in range(6):
-        cylinder("Warnstreifen", (0, 0, .135 + (i + .5) * .132), .056, .132,
-                 GELB if i % 2 == 0 else "blech_schwarz", n)
-    profile("Pfostenkappe", (0, 0, 0), [(.056, .927), (.059, .935), (.059, .947), (.044, .954)],
-            GELB, n)
-    for x in (-.065, .065):
-        auge = ring("Kettenöse", (x, 0, .964), .036, .023, .017, "stahl", (20, 12, 8)[lod])
-        auge.rotation_euler.x = pi / 2
+def detail(lod, stage):
+    n = (28,16,8)[lod]
+    panel("Gewichtsplatte", (0,0,.032), (.35,.35,.064), "gummi", (.025,.01,0)[lod])
+    yellow, black = "lack_gelb", "blech_schwarz"
+    contour = [(.105,.063),(.105,.078),(.067,.115),(.055,.122),(.050,.133),
+               (.050,.32),(.050,.47),(.050,.64),(.050,.79),(.050,.92),(.060,.93),(.060,.949),(.046,.958)]
+    band("Steckrohr mit Warnbinden", (0,0,0), contour,
+         [black,black,black,black,yellow,black,yellow,black,yellow,yellow,yellow,yellow], n)
+    eye = ring("Geschweißtes Kettenauge", (0,0,.965),.035,.021,.015,"zink",n)
+    eye.rotation_euler.x = pi/2
     if lod < 2:
-        for x in (-.117, .117):
-            for y in (-.117, .117):
-                schraube("Fußschraube", (x, y, .065), .010, (0, 0, 1))
+        for x in (-.106,.106):
+            for y in (-.106,.106):
+                cylinder("Sechskantanker", (x,y,.069), .012,.010,"zink",6)
+        for x in (-.13,.13):
+            panel("Tragemulde", (x,0,.0645), (.023,.12,.002),"gusseisen",.001)
     if lod == 0:
-        for x in (-.13, .13):
-            b("Sicke im Sockel", (x, 0, .065), (.012, .142, .008), "kunststoff_schwarz", .002)
+        cylinder("Stecksicherung", (0,-.062,.106), .011,.032,"edelstahl",12,(0,-1,0))
 
 
 def build():
-    lack(GELB, 0xCBA63A)
-    build_levels("barrier_post", detail)
+    levels("barrier_post", (0,0,.032), detail)

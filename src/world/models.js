@@ -22,9 +22,12 @@ function fitsFootprint(bounds, [w, d], eps = .00001) {
 }
 
 export function glbModel(kind, type, look) {
+  return glbAt(kind, type, look, Q.lo ? 2 : Q.mid ? 1 : 0);
+}
+function glbAt(kind, type, look, level) {
   const name = assetFor(kind, type, look);
   if (!name || !hasAsset(name)) return null;
-  const root = assetScene(name, { lod: Q.lo ? 2 : Q.mid ? 1 : 0 });
+  const root = assetScene(name, { lod: level });
   if (!root) return null;
   const size = PLACEABLE[type]?.size ?? (kind === 'device' ? [.5, .5] : null);
   if (size) {
@@ -37,13 +40,9 @@ export function glbModel(kind, type, look) {
     }
   }
   root.userData.asset = name;
-  const status = ['rig', 'device', 'holder', 'cooling'].includes(kind);
   root.traverse(node => {
     if (!node.isMesh) return;
-    if (node.userData.led) {
-      if (node.name === 'led_bulb') node.material = M.ledWhite();
-      else if (status && node.name !== 'led_err' && node.material !== M.ledAmber()) node.material = M.ledGreen();
-    }
+    if (node.name === 'led_bulb') node.material = M.ledWhite();
     // Auch ein Originalmaterial aus dem Lader hängt an mehreren Klonen.
     for (const material of [].concat(node.material)) material.userData.shared = true;
     node.castShadow = !Q.mid && !Q.lo && !node.material.transparent;
@@ -119,7 +118,26 @@ export function lathe(parent, pts, material, x = 0, y = 0, z = 0, seg = 28) {
 // Verlegtes Kabel / Schlauch entlang Stützpunkten
 export function tube(parent, pts, r, material, seg = 20, radial = 7) {
   const curve = new THREE.CatmullRomCurve3(pts.map(V3));
-  const m = new THREE.Mesh(new THREE.TubeGeometry(curve, Q.lo ? Math.max(3, seg >> 2) : Q.mid ? Math.max(4, seg >> 1) : seg, r, Q.lo || Q.mid ? 4 : radial, false), material); parent.add(m); return m;
+  const sides = Q.lo ? 4 : Q.mid ? 6 : Math.max(8, radial);
+  const rings = Q.lo ? Math.max(3, seg >> 2) : Q.mid ? Math.max(4, seg >> 1) : seg;
+  const m = new THREE.Mesh(new THREE.TubeGeometry(curve, rings, r, sides), material);
+  parent.add(m); return m;
+}
+
+// Die ersten und letzten Millimeter bilden die angespritzte Zugentlastung.
+function fittedLead(parent, points, radius, material) {
+  const cable = tube(parent, points, radius, material, 18);
+  cable.name = 'Kabelmantel';
+  const path = cable.geometry.parameters.path, length = path.getLength();
+  for (const end of [0, 1]) {
+    const h = Math.min(radius * 4, length * .12);
+    const collar = lathe(parent, [[0, 0], [1.85 * radius, 0], [1.85 * radius, h * .50],
+      [1.45 * radius, h * .62], [1.4 * radius, h * .85], [radius, h]], material, 0, 0, 0, 10);
+    collar.name = 'Steckertülle';
+    collar.position.copy(path.getPointAt(end));
+    const tangent = path.getTangentAt(end).multiplyScalar(end ? -1 : 1);
+    collar.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), tangent);
+  }
 }
 // Stab zwischen zwei Punkten
 export function rod(parent, a, b, r, material, seg = 8) {
@@ -363,19 +381,78 @@ function riser(root, x, y, z, gx, gy, gz) {
   box(root, 0.026, 0.008, 0.006, M.black(), x, y + 0.003, z + 0.007);
   tube(root, [[x - 0.006, y + 0.008, z], [x - 0.01, y + 0.05, z + 0.02], [gx, (y + gy) / 2, gz - 0.03], [gx, gy - 0.03, gz]], 0.0025, M.cableBlue(), 16, 5);
 }
-function glbGpu(look) {
-  const part = glbModel('part', 'gpu', look);
+function glbGpu(look, level = Q.lo ? 2 : Q.mid ? 1 : 0) {
+  const part = glbAt('part', 'gpu', look, level);
   if (part && look) {
-    const cover = M.black(), accent = look.brand === 'crimson' ? M.crimson() : M.verdant();
-    part.traverse(node => { if (node.isMesh && node.material === cover) node.material = accent; });
+    const accent = libMaterial(look.brand === 'crimson' ? 'lack_rot' : 'lack_gruen');
+    part.traverse(node => {
+      if (node.isMesh && /^lack_(rot|blau|gruen)$/.test(node.material.name)) node.material = accent;
+    });
   }
   return part;
+}
+
+function rigWiring(frame, type, mounted) {
+  const supplies = mounted.filter(e => e.kind === 'psu');
+  const outlets = new Map();
+  const point = (part, x, y, z) => frame.worldToLocal(part.localToWorld(new THREE.Vector3(x, y, z)));
+  const tower = type === 'tower';
+  if (supplies.length) {
+    const psu = supplies[0].part, iec = point(psu,.046,.055,.079);
+    if (tower) {
+      // Rückwanddurchführung bis an den Kaltgerätestecker der Welt.
+      box(frame,.034,.024,.038,M.black(),-.050,.059,-.218,0,.002);
+    } else if (type !== 'crate') {
+      const x = (PLACEABLE[type].size[0]-.08)/2-.165;
+      box(frame,.038,.025,.018,M.black(),x,.153,-.118,0,.002);
+      box(frame,.042,.016,.002,M.steel(),x,.140,-.110,0,0);
+      if (!Q.lo) fittedLead(frame,[iec.toArray(),[iec.x,iec.y,-.204],[iec.x,.158,-.198],
+        [x,.174,-.145],[x,.171,-.118]],.0043,M.cable());
+    } else if (!Q.lo) {
+      fittedLead(frame,[iec.toArray(),[iec.x,.076,-.155],[.084,.055,-.157],[.014,.042,-.104],[.005,.044,-.066]],.0042,M.cable());
+    }
+  }
+  for (const { kind, part } of mounted) {
+    if (kind !== 'gpu' && kind !== 'mobo') continue;
+    const card = kind === 'gpu';
+    if (card && !tower) {
+      const tongue = point(part, -.049, .007, .053);
+      // Der Ausleger liegt hinten auf der Querstrebe, das PCIe-Gehäuse fasst die Zunge.
+      const rear = type === 'crate' ? -.133 : -.105;
+      box(frame, .028, .003, tongue.z - rear + .055, M.pcbBlue(), tongue.x, tongue.y - .011, (tongue.z + rear + .045) / 2);
+      box(frame, .009, .011, .092, M.black(), tongue.x, tongue.y - .008, tongue.z).name = 'PCIe-Riser';
+      if (type !== 'crate') {
+        const bottom = tongue.y-.011, rail = part.parent.position.y-.040;
+        // Abgehängter Einschub: die Karte sitzt zwischen Netzteilwanne und Querprofil.
+        box(frame,.004,rail-bottom,.019,M.steel(),tongue.x-.012,bottom,rear,0,0);
+        box(frame,.004,rail-bottom+.023,.014,M.steel(),tongue.x-.012,bottom,.155,0,0);
+        box(frame,.026,.004,.087,M.steel(),tongue.x-.007,bottom-.003,.120,0,0);
+      }
+    }
+    if (!supplies.length || Q.lo) continue;
+    if (card && part.userData.asset === 'gpu_blower') continue;
+    const dual = part.userData.asset === 'gpu_dual';
+    const end = card ? point(part, dual ? .099 : .093, .023, -.043) : point(part,.138,.018,-.013);
+    // Jede Rahmenhälfte wird vom nächstgelegenen Netzteil gespeist.
+    const psu = supplies.length === 2 && end.x < 0 ? supplies[1].part : supplies[0].part;
+    const lane = outlets.get(psu) || 0;
+    outlets.set(psu,lane+1);
+    const start = point(psu, -.046 + lane*.010, .041, -.057);
+    const trunk = tower ? .150 : type === 'crate' ? -.164 : -.181;
+    const path = [start.toArray(), [start.x, start.y, start.z + .025],
+      [start.x, start.y + .027, tower ? trunk : .054],
+      [end.x, start.y + .018 + lane*.004, trunk + lane*.004], [end.x, end.y + .022, trunk],
+      [end.x, end.y + .022, end.z], end.toArray()];
+    fittedLead(frame, path, card ? .0032 : .0046, M.cable());
+  }
 }
 
 function glbRig(type, parts, gpus, only) {
   const rules = RIG_MOUNTS[type];
   if (!rules || gpus.length > rules.gpuSlots) return null;
-  const frame = glbModel('rig', type);
+  const level = Q.lo ? 2 : Q.mid ? 1 : 0;
+  const crowded = gpus.length > 4 || (gpus.length > 0 && rules.secondPsu);
+  const frame = glbAt('rig',type,null,Math.max(level,crowded ? 1 : 0));
   if (!frame) return null;
   // Die Nahkamera für den Einbau steht rechts. Die GLB-Front bleibt bei +Z.
   if (type === 'tower') frame.scale.x *= -1;
@@ -388,11 +465,16 @@ function glbRig(type, parts, gpus, only) {
   const partsToMount = [];
   const mount = (kind, slot, look) => {
     if (!slot) return false;
-    const part = kind === 'gpu' ? glbGpu(look) : glbModel('part', kind);
+    // Bei dicht bestückten Rahmen bleiben Außenbleche und Kartenkonturen sichtbar.
+    const inside = only ? level : gpus.length > 6 ? 2 : Math.min(2,level + (kind === 'gpu' && gpus.length <= 2 ? 0 : 1));
+    const part = kind === 'gpu' ? glbGpu(look,inside) : glbAt('part',kind,null,inside);
     if (!part) return false;
     const rule = rules[kind];
     if (rule?.rotation) part.rotation.set(...rule.rotation, 'YXZ');
+    if (kind === 'psu') part.rotation.y = Math.PI;
     if (rule?.position) part.position.set(...rule.position);
+    if (rule?.scale) part.scale.set(...rule.scale);
+    if (type === 'tower' && kind === 'gpu') part.position.y += Number(slot.name.slice(8))*.002;
     // Bei stehenden Karten sitzt das Slotblech an derselben Schiene.
     if (type !== 'tower' && part.userData.asset === 'gpu_triple') part.position.z -= .015;
     slot.userData.mount = true;
@@ -428,6 +510,7 @@ function glbRig(type, parts, gpus, only) {
   for (let i = 0; i < gpus.length; i++) {
     if (!mount('gpu', getSlot('gpu' + i), gpus[i].look)) return null;
   }
+  if (!only) rigWiring(frame, type, partsToMount);
   if (!fitsFootprint(new THREE.Box3().setFromObject(frame, true), PLACEABLE[type].size)) return null;
   if (!only) {
     if (!Q.mid && !Q.lo) for (const { kind, part } of partsToMount) {
@@ -554,10 +637,40 @@ function beam(parent, len, axis, x, y, z, material) {
   parent.add(m); return m;
 }
 
+// Das freistehende Hashboard erhält eine Stromversorgung am vorhandenen Netzkabelaustritt.
+// Im Rack speist die PDU die Einschübe; dort bleibt die volle Einschubhöhe frei.
+function equipDevice(miner, look, level = Q.lo ? 2 : Q.mid ? 1 : 0) {
+  if (look === 'whirl') {
+    box(miner, .027, .019, .027, M.black(), .03, .034, -.2225).name = 'Netzeingang';
+    return miner;
+  }
+  if (look !== 'asic' && look !== 'asic_old') return miner;
+  const old = look === 'asic_old';
+  const psu = assetScene('psu_atx', { lod: Math.max(1,level) });
+  if (!psu) return miner;
+  psu.name = 'Aufsatznetzteil';
+  psu.scale.set(old ? -.75 : .75, .86, -.82);
+  psu.position.set(old ? -.025 : 0, (old ? .211 : .225) - .055 * .86, (old ? -.070 : -.142) + .079 * .82);
+  miner.add(psu);
+  for (const sign of [-1, 1]) {
+    const bottom = old ? .159 : .132;
+    box(miner, .012, psu.position.y - bottom, old ? .272 : .131, M.alu(), sign * .048, bottom, old ? -.011 : psu.position.z, 0, .001);
+  }
+  if (level < 2) {
+    const x = psu.position.x + psu.scale.x * -.053, y = psu.position.y + .032, z = psu.position.z + .051;
+    const sink = old ? [-.044, .148, -.100] : [.048, .152, .092];
+    fittedLead(miner, [[x, y, z], [x, y, z + .018], [.062, y - .018, z + .023],
+      [.069, sink[1] + .013, sink[2]], sink], .0035, M.cable());
+  }
+  return miner;
+}
+
 // ---------- Einzelgeräte ----------
-export function buildDevice(look, parent = new THREE.Group()) {
+export function buildDevice(look, parent = null) {
+  const standalone = !parent;
+  parent ??= new THREE.Group();
   const asset = glbModel('device', null, look);
-  if (asset) { parent.add(asset); return asset; }
+  if (asset) { parent.add(asset); return standalone ? equipDevice(asset, look) : asset; }
   const g = new THREE.Group(); parent.add(g);
   if (look === 'asic' || look === 'whirl') {
     const wh = look === 'whirl';
@@ -566,7 +679,7 @@ export function buildDevice(look, parent = new THREE.Group()) {
     box(g, W, H, D, body, 0, 0, 0);
     if (!Q.lo) for (const sx of [-1, 1]) for (let i = 0; i < 6; i++) boxC(g, 0.002, 0.005, D * 0.84, X.groove(), sx * (W / 2 + 0.0004), H * (0.14 + i * 0.145), 0, 0);
     const r = W / 2.2, s = r * 2.15, fy = H / 2;
-    for (const zs of wh ? [1, -1] : [1, -1]) {
+    for (const zs of [1, -1]) {
       const zc = zs * (D / 2 + 0.013);
       if (!(wh && zs < 0)) {
         const f = fan(g, r, { n: 7, square: true, grill: true, depth: 0.026 }); f.position.set(0, fy, zc); if (zs < 0) f.rotation.y = Math.PI;
@@ -649,20 +762,45 @@ export function buildDevice(look, parent = new THREE.Group()) {
 const SHELF_LEVELS = [.13, .70, 1.27, 1.84];
 const shelfX = i => i % 2 ? .232 : -.232;
 
+function insertMiner(look, slot, count) {
+  const stage = Q.lo || Q.mid || count > 4 ? 2 : count > 1 ? 1 : 0;
+  const asset = glbAt('device',null,look,stage);
+  if (!asset) return buildDevice(look,slot);
+  slot.add(asset);
+  return asset;
+}
+
 function shelfContent(root, items) {
   const { x, z } = new THREE.Box3().setFromObject(root, true).getSize(new THREE.Vector3());
   const [w, d] = PLACEABLE.shelf.size;
   root.scale.x *= w / x; root.scale.z *= d / z;
+  const feeds = new Set();
   items.slice(0, PLACEABLE.shelf.slots).forEach((it, i) => {
     const look = PLACEABLE[it.id]?.look;
     if (!look) return;
+    const anchor = root.getObjectByName('slot_' + i);
     const slot = new THREE.Group(); slot.userData = { shelfSlot: i, mount: true };
-    slot.position.set(shelfX(i), SHELF_LEVELS[Math.floor(i / 2)], 0);
-    const miner = buildDevice(look, slot);
+    if (anchor) slot.position.copy(root.worldToLocal(anchor.getWorldPosition(new THREE.Vector3())));
+    else slot.position.set(shelfX(i), SHELF_LEVELS[Math.floor(i / 2)], 0);
+    const miner = insertMiner(look,slot,items.length);
+    if (miner.userData.asset) equipDevice(miner, look, items.length>4 || Q.lo ? 2 : 1);
     const size = new THREE.Box3().setFromObject(miner, true).getSize(new THREE.Vector3());
     miner.scale.multiplyScalar(Math.min(1, .41 / size.x, .405 / size.z));
     root.add(slot);
+    const psu = miner.getObjectByName('Aufsatznetzteil'), socket = miner.getObjectByName('Netzeingang');
+    if ((!psu && !socket) || Q.lo) return;
+    const row = Math.floor(i/2), y = slot.position.y;
+    if (!feeds.has(row)) {
+      feeds.add(row);
+      box(root,.14,.030,.057,M.black(),0,y,-.190,0,.002).name = 'Regalsteckleiste';
+    }
+    const end = psu ? new THREE.Vector3(.046,.055,.079) : new THREE.Vector3(0,.01,-.0135);
+    root.worldToLocal((psu || socket).localToWorld(end));
+    const x = i%2 ? .043 : -.043;
+    fittedLead(root,[end.toArray(),[end.x,end.y,Math.min(end.z-.012,-.205)],[end.x*.73,y+.050,-.213],
+      [x,y+.045,-.202],[x,y+.030,-.194]],.0036,M.cable());
   });
+  if (feeds.size) box(root,.022,.041+Math.max(...feeds)*.57,.013,M.black(),0,.131,-.224,0,0);
   return root;
 }
 
@@ -674,8 +812,8 @@ function rackDark(root) {
   });
 }
 
-function rackMiner(look, slot) {
-  const miner = buildDevice(look, slot);
+function rackMiner(look, slot, count) {
+  const miner = insertMiner(look,slot,count);
   miner.scale.multiplyScalar(RACK_SCALE[look] ?? 1);
   rackDark(miner);
   return miner;
@@ -689,14 +827,41 @@ function glbHolder(type, items) {
     const hydro = asset.getObjectByName('hydro');
     if (!items.some(it => PLACEABLE[it.id]?.hydro)) hydro?.removeFromParent();
     else if (!hydro) return null;
-    box(asset, 10.98, .06, .02, items.length ? M.ledGreen() : M.ledAmber(), 0, 2.65, 1.47);
+    const beacon = asset.getObjectByName('led_warn');
+    beacon?.traverse(n => { if (n.isMesh) n.material = items.length ? M.ledGreen() : M.ledAmber(); });
     return asset;
   }
   rackDark(asset);
+  if (items.length) {
+    // Schmale Statusplatine an der geöffneten Tür, hinter den einzelnen Lichtleitern.
+    box(asset,.031,1.67,.010,M.black(),-.16,.18,.641,0,.001);
+    for (const y of [.197,1.82]) box(asset,.026,.008,.047,M.steel(),-.16,y,.663,0,0);
+  }
+  const liquid = items.some(item => PLACEABLE[item.id]?.hydro);
+  if (liquid) for (const sign of [-1,1]) {
+    cyl(asset,.014,.014,1.66,M.steel(),sign*.215,1.00,.142,12);
+    cyl(asset,.017,.017,.020,sign<0 ? M.hose() : M.hoseRed(),sign*.215,1.825,.142,12);
+  }
   for (const [i, item] of items.entries()) {
     const look = PLACEABLE[item.id]?.look, slot = asset.getObjectByName('slot_' + i);
     if (!slot || !look) return null;
-    rackMiner(look, slot);
+    const miner = rackMiner(look, slot, items.length);
+    const y = slot.position.y;
+    box(asset, liquid ? .390 : .482, .004, 1.040, M.steel(), 0, y-.004, -.102, 0, 0).name = 'Einschubboden';
+    if (liquid) box(asset,.49,.010,.025,M.steel(),0,y-.014,-.611,0,0);
+    box(asset, .482, .049, .007, M.darkMetal(), 0, y-.004, .415, 0, .001);
+    if (!Q.lo) {
+      const rear = new THREE.Box3().setFromObject(miner, true).min.z;
+      fittedLead(asset, [[.028,y+.056,rear],[.028,y+.056,rear-.025],
+        [.112,y+.020,rear-.083],[.168,y+.026,-.588],[.168,y+.044,-.648]], .0045, M.cable());
+      if (look === 'hydro') for (const sign of [-1,1]) {
+        const x = sign*.044*miner.scale.x, portY = y+.098*miner.scale.y;
+        const portZ = slot.position.z+.205*miner.scale.z;
+        fittedLead(asset,[[x,portY,portZ],[x,portY,portZ+.025],
+          [sign*.105,portY-.033,.110],[sign*.178,portY-.011,.142],[sign*.212,portY,.142]],
+        .0075,sign<0 ? M.hose() : M.hoseRed());
+      }
+    }
   }
   return fitsFootprint(new THREE.Box3().setFromObject(asset, true), PLACEABLE[type].size) ? asset : null;
 }
@@ -731,7 +896,7 @@ export function buildHolder(type, items = []) {
     if (!Q.lo) for (let i = 0; i < 12; i++) box(root, 0.04, 0.03, 0.004, M.black(), W / 2 - 0.07, 0.25 + i * 0.13, -D / 2 + 0.086);
     items.slice(0, levels.length).forEach((it, i) => {
       const look = PLACEABLE[it.id]?.look;
-      if (look) rackMiner(look, root).position.set(0, levels[i], -.1);
+      if (look) rackMiner(look, root,items.length).position.set(0, levels[i], -.1);
     });
   } else if (type === 'container') {
     const L = 12.2, W = 2.44, H = 2.9;
@@ -778,7 +943,10 @@ export function buildHolder(type, items = []) {
 export function buildCooling(type) {
   const asset = glbModel('cooling', type);
   if (asset) {
-    if (type === 'splitac') box(asset, .008, .006, .004, M.ledGreen(), .402, .495, .215);
+    if (type === 'splitac' && !asset.getObjectByName('led_ok')) {
+      const diode = cyl(asset, .004, .0045, .003, M.ledGreen(), .382, .513, .206, 10, 'z');
+      diode.name = 'led_ok';
+    }
     return asset;
   }
   const root = new THREE.Group();
@@ -885,19 +1053,18 @@ function arcadeScreen(glb = false) {
     g.fillStyle = '#ffd400'; g.fillText('BLOCK', w / 2, 80);
     g.fillStyle = '#ff3d7f'; g.fillText('BUSTER', w / 2, 150);
     g.fillStyle = '#5dff9c'; g.font = '18px Arial'; g.fillText('INSERT COIN', w / 2, 200);
+    g.fillStyle = 'rgba(0,0,0,.19)'; for (let y = 1; y < h; y += 3) g.fillRect(0,y,w,1);
   }, 1.2);
   // Im GLB liegt V=0 an der Oberkante, bei der prozeduralen Plane unten.
   screen.map.flipY = !glb;
+  screen.vertexColors = glb;
+  screen.defaultAttributeValues = { color: [1,1,1] };
   return screen;
 }
 export function buildDecor(type) {
   const asset = glbModel(type === 'robi' ? 'robot' : PLACEABLE[type]?.kind === 'betrieb' ? 'betrieb' : 'decor', type);
   if (asset) {
     if (type === 'robi') asset.getObjectByName('bot')?.removeFromParent();
-    if (type === 'neon') {
-      const yellow = asset.getObjectByName('led_gelb');
-      if (yellow) yellow.material = mat('neonGelb', { color: 0x2a1a0a, emissive: 0xffc53d, emissiveIntensity: 3 });
-    }
     if (type === 'arcade') asset.traverse(node => {
       if (node.isMesh && node.material.name === 'bildschirm') node.material = arcadeScreen(true);
     });
@@ -994,6 +1161,10 @@ const LOD_DIST = 5;
 const BLINK = new Set(['ledGreen', 'ledGreen2', 'ledAmber', 'rgb']); // werden in World.update animiert
 const statusMaterials = new Map();
 const statusPeak = { ledGreen: 3.5, ledGreen2: 3, ledAmber: 2.7, ledRed: 4, ledBlue: 3 };
+const statusNames=Object.keys(statusPeak);
+const lightNames=[...statusNames,'rgb','ledWhite','lampShade','tube','screen'];
+// Je Material ein Eintrag. Geräte-LEDs haben die eigene Spitzenhelligkeit sechs.
+const lightSlots=[...lightNames,...statusNames];
 function deviceLedMaterial(base) {
   if (!statusMaterials.has(base)) {
     const led = base.clone();
@@ -1008,41 +1179,77 @@ function deviceLedMaterial(base) {
 const rackEmission = [[0, 0, 0], ...[0x3ddc84, 0xffc53d, 0xff4d4f].map(hex =>
   new THREE.Color(hex).multiplyScalar(6).toArray()), [.013, .045, .18]];
 const rackRGB = rackEmission.map(rgb => 'vec3(' + rgb.map(c => c.toFixed(7)).join(',') + ')');
-export const LOD_U = { power: { value: 1 } }; // Leuchten der Fern-Stufen (Sicherung raus: 0)
+export const LOD_U = { power: { value: 1 }, time: { value: 0 } };
 let _lodMat = null;
 export function lodMat() {
   if (_lodMat) return _lodMat;
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0.2 });
+  const lights=lightSlots.map(name=>M[name]()), values=new Float32Array(lights.length*4);
+  const liveLights={get value() {
+    for (let i=0;i<lights.length;i++) {
+      const {emissive,emissiveIntensity}=lights[i];
+      const duty=Math.min(1,emissiveIntensity/(statusPeak[lightSlots[i]]??1));
+      const strength=i<lightNames.length?emissiveIntensity:6*duty;
+      values[4*i]=emissive.r*strength; values[4*i+1]=emissive.g*strength;
+      values[4*i+2]=emissive.b*strength; values[4*i+3]=duty;
+    }
+    return values;
+  }};
   m.name = 'lodVC'; m.userData.shared = true;
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uPower = LOD_U.power;
+    sh.uniforms.uRotorTime = LOD_U.time;
+    sh.uniforms.uLiveLights=liveLights;
     // Bei Geräteinstanzen trägt instanceColor nur die Betriebsfarbe der Leuchtflächen.
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 emis;\nattribute vec2 rm;\nvarying vec3 vEmis;\nvarying vec2 vRm;')
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>
+      varying vec3 vRotor; uniform float uRotorTime;
+      uniform float uPower; uniform vec4 uLiveLights[${lights.length}];
+      attribute vec3 emis; attribute vec3 rm; varying vec3 vEmis; varying vec2 vRm;`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
-      vEmis = emis; vRm = rm;
+      vEmis = emis; vRm = rm.xy; vRotor = vec3(0.);
       #ifdef USE_INSTANCING_COLOR
         vColor.xyz = color.rgb;
+        if (rm.z < 0.) {
+          float phase = dot(instanceMatrix[3].xz, vec2(.71,.39));
+          float running = float(instanceColor.g > .48 && instanceColor.r < .20 && uPower > .01);
+          vRotor = vec3(rm.xy, 2. + mod(phase + running * uRotorTime * 9., 6.2831853));
+          vRm = vec2(.54, .08);
+        }
         if (emis.r < 0.0) {
           float slot = -emis.r - 1.0;
           float state = slot == 13.0 ? instanceColor.g : mod(floor(instanceColor.r / exp2(slot * 2.0)), 4.0);
           vEmis = vec3(0.0);
           if (slot == 12.0) vEmis = ${rackRGB[4]} * float(instanceColor.g == 1.0);
-          else if (state == 1.0) vEmis = ${rackRGB[1]};
-          else if (state == 2.0) vEmis = ${rackRGB[2]};
+          else if (state == 1.0) vEmis = ${rackRGB[1]} * uLiveLights[${lightNames.indexOf('ledGreen')}].a;
+          else if (state == 2.0) vEmis = ${rackRGB[2]} * uLiveLights[${lightNames.indexOf('ledAmber')}].a;
           else if (state == 3.0) vEmis = ${rackRGB[3]};
           vColor.xyz = color.rgb + vEmis * .13;
         } else if (dot(emis, emis) > 0.001) {
           vColor.xyz = instanceColor * 0.4;
-          vEmis = instanceColor * 6.0;
+          vEmis = instanceColor * 6.0 * float(max(instanceColor.r,instanceColor.g) > .05);
+          if (instanceColor.g > .4) vEmis *= instanceColor.r > .85 ?
+            uLiveLights[${lightNames.indexOf('ledAmber')}].a : uLiveLights[${lightNames.indexOf('ledGreen')}].a;
         }
+        vEmis *= uPower;
+      #else
+        if (rm.z > 0.0) vEmis = uLiveLights[int(rm.z)-1].rgb;
+        else vEmis *= uPower;
       #endif
     `);
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uPower;\nvarying vec3 vEmis;\nvarying vec2 vRm;')
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vEmis;\nvarying vec2 vRm;\nvarying vec3 vRotor;')
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        if (vRotor.z > 1.) {
+          float r = dot(vRotor.xy, vRotor.xy);
+          float angle = atan(vRotor.y, vRotor.x + .00001);
+          float blade = .5 + .5 * cos(7. * angle + 4. * r + 3. * vRotor.z);
+          float annulus = smoothstep(.055,.105,r) * (1.-smoothstep(.76,.97,r));
+          diffuseColor.rgb *= .64 + 2.6 * blade * annulus;
+        }`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = vRm.x;')
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = vRm.y;')
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance = vEmis * uPower;');
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance = vEmis;');
   };
-  m.customProgramCacheKey = () => 'lodVC2';
+  m.customProgramCacheKey = () => 'lodVC-Rotor';
   return (_lodMat = m);
 }
 // Durchschnittsfarbe einer Canvas-Textur (linear), einmal je Textur
@@ -1050,7 +1257,14 @@ const _avg = new WeakMap();
 function texAvg(t) {
   if (_avg.has(t)) return _avg.get(t);
   const c = new THREE.Color(1, 1, 1), img = t.image;
-  try {
+  if (img?.data) {
+    let r=0, g=0, b=0;
+    for (let y=0;y<8;y++) for (let x=0;x<8;x++) {
+      const p=4*(Math.floor((y+.5)*img.height/8)*img.width+Math.floor((x+.5)*img.width/8));
+      r+=img.data[p]; g+=img.data[p+1]; b+=img.data[p+2];
+    }
+    c.setRGB(r/(64*255),g/(64*255),b/(64*255),t.colorSpace);
+  } else try {
     if (img && img.width) {
       const cv = document.createElement('canvas'); cv.width = cv.height = 8; const g = cv.getContext('2d'); g.drawImage(img, 0, 0, 8, 8);
       const d = g.getImageData(0, 0, 8, 8).data; let r = 0, gg = 0, b = 0, n = 0; for (let i = 0; i < d.length; i += 4) { const a = d[i + 3] / 255; r += d[i] * a; gg += d[i + 1] * a; b += d[i + 2] * a; n += a; }
@@ -1065,21 +1279,109 @@ function mergeable(m, far) {
   if (far === 'lo') return true;
   return !m.map && !m.emissiveMap && !BLINK.has(m.name);
 }
+// Blender darf Farben und Normalen normiert und verschachtelt speichern.
+// mergeGeometries verlangt identische Typen und Kanäle in einem Materialstapel.
+function mergeParts(parts) {
+  const colored=parts.some(g=>g.hasAttribute('color'));
+  for (const g of parts) {
+    if (colored && !g.hasAttribute('color')) {
+      g.setAttribute('color',new THREE.BufferAttribute(new Float32Array(g.attributes.position.count*3).fill(1),3));
+    }
+    for (const [name,attr] of Object.entries(g.attributes)) {
+      const size=name==='color'?3:attr.itemSize;
+      if (!attr.isInterleavedBufferAttribute && attr.array instanceof Float32Array && !attr.normalized && attr.itemSize===size) continue;
+      const values=new Float32Array(attr.count*size);
+      for (let i=0;i<attr.count;i++) for (let j=0;j<size;j++) values[i*size+j]=attr.getComponent(i,j);
+      g.setAttribute(name,new THREE.BufferAttribute(values,size));
+    }
+  }
+  return mergeGeometries(parts,false);
+}
 // Farbe/Leuchten/Rauheit/Metall des Materials als Ecken-Attribute an die Geometrie hängen
 function paint(g, m) {
-  const n = g.attributes.position.count, col = new Float32Array(n * 3), em = new Float32Array(n * 3), rm = new Float32Array(n * 2);
+  const n = g.attributes.position.count, col = new Float32Array(n * 3), em = new Float32Array(n * 3), rm = new Float32Array(n * 3);
   const c = m.color.clone(); if (m.map) c.multiply(texAvg(m.map));
   const e = m.emissive?.clone().multiplyScalar(m.userData.deviceLed ? 6 : m.emissiveIntensity ?? 1) || new THREE.Color(0); if (m.emissiveMap) e.multiply(texAvg(m.emissiveMap));
-  for (let i = 0; i < n; i++) { col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b; em[i * 3] = e.r; em[i * 3 + 1] = e.g; em[i * 3 + 2] = e.b; rm[i * 2] = m.roughness ?? .6; rm[i * 2 + 1] = m.metalness ?? 0; }
+  const ao=m.vertexColors && g.attributes.color;
+  const light=(m.userData.deviceLed ? lightSlots.lastIndexOf(m.name) : lightNames.indexOf(m.name))+1;
+  for (let i=0;i<n;i++) {
+    col[i*3]=c.r*(ao?ao.getX(i):1); col[i*3+1]=c.g*(ao?ao.getY(i):1); col[i*3+2]=c.b*(ao?ao.getZ(i):1);
+    e.toArray(em,i*3); rm[i*3]=m.roughness??.6; rm[i*3+1]=m.metalness??0; rm[i*3+2]=light;
+  }
   g.deleteAttribute('uv');
-  g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.setAttribute('emis', new THREE.BufferAttribute(em, 3)); g.setAttribute('rm', new THREE.BufferAttribute(rm, 2));
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.setAttribute('emis', new THREE.BufferAttribute(em, 3)); g.setAttribute('rm', new THREE.BufferAttribute(rm, 3));
 }
+function ensureIndex(g) {
+  if (g.index) return;
+  const n = g.attributes.position.count, ix = n > 65535 ? new Uint32Array(n) : new Uint16Array(n);
+  for (let i=0;i<n;i++) ix[i]=i;
+  g.setIndex(new THREE.BufferAttribute(ix,1));
+}
+// Die Welt liefert bereits kollisionsgeprüfte und gedrehte Trassenstücke.
+// Die Fassung bleibt auf der vorhandenen Mittellinie, auch nach einer Weltdrehung.
+function cableSleeve(g) {
+  const { tubularSegments: steps, radialSegments: sides, radius } = g.parameters;
+  const p = g.attributes.position, centers = [], axes = [], lengths = [0];
+  for (let j = 0; j <= steps; j++) {
+    const start = j * (sides+1), c = new THREE.Vector3();
+    for (let i = 0; i < sides; i++) {
+      c.x += p.getX(start+i); c.y += p.getY(start+i); c.z += p.getZ(start+i);
+    }
+    c.divideScalar(sides); centers.push(c);
+    axes.push(new THREE.Vector3().fromBufferAttribute(p,start).sub(c).normalize());
+    if (j) lengths.push(lengths[j-1] + c.distanceTo(centers[j-1]));
+  }
+  const length = lengths[steps], h = Math.min(radius * 4, length * .18);
+  if (h < 1e-5) return g.clone();
+  const at = [...lengths, h*.44, h*.58, h, length-h, length-h*.58, length-h*.44].sort((a,b) => a-b);
+  const radial = sides === 4 ? 4 : Math.max(8, sides);
+  const pos = [], norm = [], indices = [];
+  const c = new THREE.Vector3(), right = new THREE.Vector3(), up = new THREE.Vector3(), tangent = new THREE.Vector3();
+  let j = 0;
+  for (let ring = 0; ring < at.length; ring++) {
+    const d = at[ring];
+    while (j < steps-1 && lengths[j+1] < d) j++;
+    const t = (d-lengths[j]) / Math.max(1e-8, lengths[j+1]-lengths[j]);
+    c.lerpVectors(centers[j], centers[j+1], t);
+    tangent.subVectors(centers[j+1], centers[j]).normalize();
+    right.lerpVectors(axes[j], axes[j+1], t);
+    up.crossVectors(tangent, right).normalize(); right.crossVectors(up,tangent).normalize();
+    const end = Math.min(d, length-d) / h;
+    const r = radius * (end <= .45 ? 1.65 : end < .60 ? 1.32 : 1);
+    for (let i = 0; i < radial; i++) {
+      const a = i * 2*Math.PI/radial, ca = Math.cos(a), sa = Math.sin(a);
+      const x = right.x*ca + up.x*sa, y = right.y*ca + up.y*sa, z = right.z*ca + up.z*sa;
+      norm.push(x,y,z); pos.push(c.x+r*x,c.y+r*y,c.z+r*z);
+      if (!ring) continue;
+      const u = (ring-1)*radial+i, v = (ring-1)*radial+(i+1)%radial;
+      indices.push(u,v,u+radial,v,v+radial,u+radial);
+    }
+  }
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
+  out.setAttribute('normal',new THREE.Float32BufferAttribute(norm,3)); out.setIndex(indices);
+  return out;
+}
+
 // Mehrere Teile mit verschiedenen Materialien als EIN Mesh (Material: lodMat), z. B. Kabel samt Steckdose. list: [[geometrie, material], …]
 // Alle Teile mit Index: Index bleibt (Kabel-Röhren haben sonst fünfmal so viele Ecken)
 export function vcGeometry(list) {
   const idx = list.every(([g]) => g.index);
-  const gs = list.map(([g, m]) => { const q = g.index && !idx ? g.toNonIndexed() : g.clone(); for (const k of Object.keys(q.attributes)) if (!['position', 'normal'].includes(k)) q.deleteAttribute(k); if (!q.attributes.normal) q.computeVertexNormals(); paint(q, m); return q; });
-  const out = mergeGeometries(gs, false); gs.forEach((g) => g.dispose()); out.computeBoundingSphere(); return out;
+  const gs=list.map(([g,m])=>{
+    let q;
+    if (m.name === 'powerCable' && g.type === 'TubeGeometry') {
+      q = cableSleeve(g);
+      if (!idx) { const indexed = q; q = indexed.toNonIndexed(); indexed.dispose(); }
+    } else q = g.index && !idx ? g.toNonIndexed() : g.clone();
+    const baked=m===_lodMat && q.hasAttribute('emis') && q.hasAttribute('rm');
+    for (const k of Object.keys(q.attributes)) {
+      if (!['position','normal','color'].includes(k) && !(baked && (k==='emis'||k==='rm'))) q.deleteAttribute(k);
+    }
+    if (!q.attributes.normal) q.computeVertexNormals();
+    if (!baked) paint(q,m);
+    return q;
+  });
+  const out=mergeParts(gs); gs.forEach(g=>g.dispose()); out.computeBoundingSphere(); return out;
 }
 // far: null (Nahstufe, Lüfter drehen sich) | 'mid' | 'lo'
 function bake(root, far = null, key = '') {
@@ -1088,19 +1390,42 @@ function bake(root, far = null, key = '') {
   const bbox = new THREE.Box3().setFromObject(root, !!asset);
   const buckets = new Map(); const spins = [], mounts = [], vc = [];
   const device = /^(dev|rig|cool):/.test(key);
+  const dustSites = [];
+  if (!far && (device || key.startsWith('hold:'))) {
+    const ray = new THREE.Raycaster(), hits = [], normal = new THREE.Vector3();
+    ray.ray.direction.set(0,-1,0);
+    for (const [x,z] of [[.38,.36],[.62,.45],[.49,.71]]) {
+      ray.ray.origin.set(THREE.MathUtils.lerp(bbox.min.x,bbox.max.x,x),bbox.max.y+.01,THREE.MathUtils.lerp(bbox.min.z,bbox.max.z,z));
+      hits.length = 0; ray.intersectObject(root,true,hits);
+      const hit = hits[0];
+      if (hit && normal.copy(hit.face.normal).transformDirection(hit.object.matrixWorld).y > .94) dustSites.push(hit.point);
+    }
+  }
   let ledPosition;
   const visit = (o, mounted = false) => {
     const mount = !far && o.userData.mount && !mounted;
     if (o.userData.spin && !far) {
+      // Lokale Scheibenebene, auch bei gedrehten und gespiegelten Einbauplätzen.
+      const bounds = new THREE.Box3(), inverse = o.matrixWorld.clone().invert();
+      o.traverse(child => {
+        if (!child.isMesh) return;
+        const geo = child.geometry;
+        if (!geo.boundingBox) geo.computeBoundingBox();
+        bounds.union(geo.boundingBox.clone().applyMatrix4(new THREE.Matrix4().multiplyMatrices(inverse, child.matrixWorld)));
+      });
+      if (!bounds.isEmpty()) o.userData.disc = [Math.min(bounds.max.x - bounds.min.x, bounds.max.y - bounds.min.y), bounds.max.z + .0004];
       if (mounted) return o.clone(true);
       spins.push({ obj: o, m: o.matrixWorld.clone() }); return;
     }
     if (o.isMesh) {
       const g = o.geometry.clone();
-      for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(k)) g.deleteAttribute(k);
+      const baked=o.material===_lodMat && g.hasAttribute('emis') && g.hasAttribute('rm');
+      for (const k of Object.keys(g.attributes)) {
+        if (!['position','normal','uv','color'].includes(k) && !(baked && (k==='emis'||k==='rm'))) g.deleteAttribute(k);
+      }
       if (!g.attributes.normal) g.computeVertexNormals();
       if (!g.attributes.uv) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
-      if (!g.index) { const n = g.attributes.position.count, ix = n > 65535 ? new Uint32Array(n) : new Uint16Array(n); for (let i = 0; i < n; i++) ix[i] = i; g.setIndex(new THREE.BufferAttribute(ix, 1)); }
+      ensureIndex(g);
       g.applyMatrix4(o.matrixWorld);
       if (device && Object.hasOwn(statusPeak, o.material.name)) {
         g.computeBoundingBox();
@@ -1120,7 +1445,8 @@ function bake(root, far = null, key = '') {
           const b = index[i + 1]; index[i + 1] = index[i + 2]; index[i + 2] = b;
         }
       }
-      if (far && mergeable(o.material, far)) { paint(g, o.material); vc.push(g); }
+      if (baked) { g.deleteAttribute('uv'); vc.push(g); }
+      else if (far && mergeable(o.material, far)) { paint(g, o.material); vc.push(g); }
       else { if (!buckets.has(o.material)) buckets.set(o.material, []); buckets.get(o.material).push(g); }
     }
     const kept = [];
@@ -1141,10 +1467,30 @@ function bake(root, far = null, key = '') {
   };
   visit(root);
   const meshes = [];
-  if (vc.length) { const merged = mergeGeometries(vc, false); merged.computeBoundingSphere(); merged.userData.shared = true; meshes.push({ geom: merged, mat: lodMat() }); vc.forEach((g) => g.dispose()); }
-  for (const [m, gs] of buckets) { const merged = mergeGeometries(gs, false); merged.computeBoundingSphere(); merged.userData.shared = true; meshes.push({ geom: merged, mat: m }); gs.forEach((g) => g.dispose()); }
+  if (far && vc.length && (device || key.startsWith('hold:'))) {
+    const limit = far === 'mid' ? 4000 : 600;
+    const count = parts => parts.reduce((sum,g) => sum + g.index.count/3,0);
+    let remaining = limit;
+    for (const list of buckets.values()) remaining -= count(list);
+    if (count(vc) > remaining) {
+      const body = [], lights = [];
+      for (const g of vc) (g.attributes.rm.getZ(0) > 0 ? lights : body).push(g);
+      if (body.length) {
+        const merged = mergeParts(body), reduced = compactGeometry(merged, Math.max(24,remaining-count(lights)));
+        ensureIndex(reduced);
+        if (reduced !== merged) merged.dispose();
+        for (const g of body) g.dispose();
+        vc.length = 0; vc.push(reduced,...lights);
+      }
+    }
+  }
+  if (vc.length) { const merged = mergeParts(vc); merged.computeBoundingSphere(); merged.userData.shared = true; meshes.push({ geom: merged, mat: lodMat() }); vc.forEach((g) => g.dispose()); }
+  for (const [m,gs] of buckets) {
+    const merged=mergeParts(gs); merged.computeBoundingSphere(); merged.userData.shared=true;
+    meshes.push({geom:merged,mat:m}); gs.forEach(g=>g.dispose());
+  }
   const spinT = spins.map(({ obj, m }) => { obj.parent?.remove(obj); obj.position.set(0, 0, 0); obj.rotation.set(0, 0, 0); obj.scale.set(1, 1, 1); obj.updateMatrix(); obj.traverse((c) => { if (c.geometry) c.geometry.userData.shared = true; }); return { obj, m }; });
-  return { asset, meshes, spins: spinT, mounts, bbox, far, ledPosition };
+  return { asset, meshes, spins: spinT, mounts, bbox, far, ledPosition, dustSites };
 }
 // Fern-Stufen werfen keine Schatten (der Schattenpass zeichnet sonst jedes Gerät im Raum, auch außer Sicht)
 function fromTemplate(t) {
@@ -1176,6 +1522,7 @@ export function instance(key, builder, { lod = true, dist = LOD_DIST } = {}) {
   const l = new THREE.LOD(); l.addLevel(hi, 0); l.addLevel(mid, dist); l.addLevel(lo, dist * 2.8);
   if (t.hi.asset) l.userData.asset = t.hi.asset;
   l.userData.ledPosition = t.hi.ledPosition;
+  l.userData.dustSites = t.hi.dustSites;
   l.userData.fans = hi.userData.fans; l.userData.bbox = t.hi.bbox; l.userData.tkey = key; // nur die Nahstufe hat drehende Lüfter
   return l;
 }
@@ -1216,12 +1563,14 @@ export function disposeTree(root) {
 export function loosePartModel(type, id) {
   const root = new THREE.Group(), part = PART[id];
   if (type === 'mobo') {
-    mobo(root, 0.3, 0.24, 0, 0.003, 0);
-    const bag = mat('esdBag', { color: 0xa7b0ba, roughness: 0.32, metalness: 0.5, transparent: true, opacity: 0.5, depthWrite: false }); // silbrig, halb durchsichtig
-    box(root, 0.335, 0.032, 0.285, bag, 0, 0, 0.012, 0, 0.008);
-    box(root, 0.335, 0.004, 0.07, mat('esdFlap', { color: 0x9aa3ad, roughness: 0.35, metalness: 0.55 }), 0, 0.032, -0.1, 0, 0.002); // umgeschlagene Lasche
+    const board = glbModel('part','mobo');
+    if (board) { board.position.y=.003; root.add(board); }
+    else mobo(root, 0.3, 0.24, 0, 0.003, 0);
+    const height = board ? new THREE.Box3().setFromObject(board,true).max.y+.002 : .032;
+    box(root, 0.335, height, 0.285, libMaterial('folie'), 0, 0, 0.012, 0, 0.008);
+    box(root, 0.335, 0.004, 0.07, libMaterial('folie'), 0, height, -0.1, 0, 0.002);
     const st = labelMat('esdSticker', 128, 96, (c, w, h) => { c.fillStyle = '#f2c21b'; c.fillRect(0, 0, w, h); c.strokeStyle = '#111'; c.lineWidth = 7; c.lineJoin = 'round'; c.beginPath(); c.moveTo(w / 2, 12); c.lineTo(w - 26, h - 14); c.lineTo(26, h - 14); c.closePath(); c.stroke(); c.fillStyle = '#111'; c.font = 'bold 22px Arial'; c.textAlign = 'center'; c.fillText('ESD', w / 2, h - 26); });
-    box(root, 0.06, 0.002, 0.045, st, 0.115, 0.033, 0.095, 0, 0);
+    box(root, 0.06, 0.002, 0.045, st, 0.115, height, 0.095, 0, 0);
   } else if (type === 'cpu') { // Boxed-Prozessor: blaue Schachtel mit Kühler drin
     const [brand, ...rest] = String(part?.name || 'CPU').split(' ');
     const lbl = labelMat('cpuBox_' + id, 256, 256, (c, w, h) => {
@@ -1238,7 +1587,11 @@ export function loosePartModel(type, id) {
     const m = gpuModel(root, part.look), L = part.look.len, T = 0.016 + 0.016 * part.look.slot;
     m.rotation.x = -Math.PI / 2; m.position.set(-L / 2, T / 2, 0.056);
   }
-  else if (type === 'psu') psuBox(root, 0, 0, 0, 0.15, 0.086, 0.16, part.cap);
+    else if (type === 'psu') {
+      const supply = glbModel('part','psu');
+      if (supply) return supply;
+      psuBox(root, 0, 0, 0, 0.15, 0.086, 0.16, part.cap);
+    }
   return root;
 }
 // Fundstücke (Erinnerungsstücke): kleine, liebevolle Einzelstücke; Unterkante y=0, Vorderseite +Z.
@@ -1429,6 +1782,27 @@ export function objectModel(o) {
   return group;
 }
 
+// shortcut: Der Fernlüfter ist eine flache Scheibe. Für Einblicke in große Lüfterkanäle eine Tiefenstufe ergänzen.
+function farmIntakes(look, bbox) {
+  const old = look === 'asic_old', whirl = look === 'whirl';
+  const panels = [];
+  for (const sign of old ? [1] : [1, -1]) {
+    const side = whirl ? .126 : .12;
+    const g = new THREE.PlaneGeometry(side, side);
+    if (sign < 0) g.rotateY(Math.PI);
+    // Beim Whirl reicht der Netzstecker weiter nach hinten als das Lüftergitter.
+    const z = sign > 0 ? bbox.max.z + .0005 : -(whirl ? .211 : .174);
+    g.translate(0, whirl ? .083 : old ? .075 : .073, z);
+    const panel = vcGeometry([[g, M.black()]]);
+    const rm = panel.attributes.rm, uv = g.attributes.uv;
+    for (let i = 0; i < rm.count; i++) rm.setXYZ(i, uv.getX(i) * 2 - 1, uv.getY(i) * 2 - 1, -1);
+    panels.push(panel); g.dispose();
+  }
+  const out = mergeGeometries(panels);
+  for (const g of panels) g.dispose();
+  return out;
+}
+
 // Eine bestückte Fernvorlage je Bauform. Auch nach dem Verdichten bleibt eine Statusleuchte sichtbar.
 export function farmModel(o) {
   const shelf = o.type === 'shelf', rack = o.type === 'rack';
@@ -1455,12 +1829,24 @@ export function farmModel(o) {
     const contents = spec.build();
     shelfContent(contents, o.items);
     contents.updateMatrixWorld(true);
-    const parts = contents.children.filter(n => n.userData.shelfSlot != null).map(slot => {
+    const distant = [];
+    const parts = contents.children.filter(n => n.userData.shelfSlot != null).flatMap(slot => {
       const bounds = new THREE.Box3().setFromObject(slot, true), size = bounds.getSize(new THREE.Vector3());
-      return [new THREE.BoxGeometry(size.x, size.y, size.z).translate(...bounds.getCenter(new THREE.Vector3())), M.aluDark()];
+      const center = bounds.getCenter(new THREE.Vector3());
+      const body = new THREE.BoxGeometry(size.x, size.y, size.z).translate(center.x,center.y,center.z);
+      const led = new THREE.PlaneGeometry(.012,.012).translate(center.x+size.x*.22,bounds.max.y-.013,bounds.max.z+.002);
+      for (const sign of [-1,1]) {
+        const face = new THREE.PlaneGeometry(size.x,size.y).rotateY(sign>0 ? 0 : Math.PI);
+        distant.push([face.translate(center.x,center.y,center.z+sign*size.z*.5),M.aluDark()]);
+      }
+      distant.push([led,M.ledGreen()]);
+      return [[body, M.aluDark()],[led,M.ledGreen()]];
     });
     if (parts.length) lit = vcGeometry(parts);
-    for (const [g] of parts) g.dispose();
+    if (distant.length) {
+      const facade = vcGeometry(distant); strip = facade.toNonIndexed(); facade.dispose();
+    }
+    for (const g of new Set([...parts,...distant].map(([g])=>g))) g.dispose();
   } else if (!rack && !shelf) {
     const led = template.ledPosition;
     const front = !led || led.z >= (bbox.min.z + bbox.max.z) / 2;
@@ -1473,7 +1859,10 @@ export function farmModel(o) {
     lamp.dispose();
   }
   // Körper und Leuchte brauchen fürs Zusammenfügen dieselbe Indexierung.
-  const light = lit?.toNonIndexed();
+  const look = PLACEABLE[o.type]?.look;
+  const fanFaces = ['asic', 'asic_old', 'whirl'].includes(look) ? farmIntakes(look, bbox) : null;
+  const accents = fanFaces ? mergeGeometries([lit, fanFaces]) : lit;
+  const light = accents?.toNonIndexed();
   const level = (limit, lamps) => {
     const reduced = compactGeometry(base, limit);
     const body = reduced.index ? reduced.toNonIndexed() : reduced;
@@ -1483,9 +1872,9 @@ export function farmModel(o) {
     if (reduced !== body && reduced !== base) reduced.dispose();
     return out;
   };
-  const mid = level(240, light), far = level(36, strip || light);
+  const mid = level(fanFaces ? 112 : 240, light), far = level(fanFaces ? 28 : 36, strip || light);
   const owned = cached ? [] : template.meshes.map(m => m.geom);
-  for (const g of new Set([base, lit, light, strip, ...parts, ...owned])) g?.dispose();
+  for (const g of new Set([base, lit, light, strip, fanFaces, accents, ...parts, ...owned])) g?.dispose();
   return { mid, far, bbox, asset: template.asset, ledPosition: template.ledPosition };
 }
 // Nur die Nahstufe, ohne LOD und ohne neue Vorlage (Vorschaubilder im Shop): vorhandene Vorlage weiterbenutzen, sonst einfach bauen

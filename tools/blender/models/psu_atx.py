@@ -1,47 +1,45 @@
-from lib.geometry import box, cylinder, slats
-from lib.hardware import build_levels, fan
-from lib.technik_a import panel, socket
+from lib import cable, fasteners
+from lib.neu_hardware import BLACK, UP, block, cut_plate, fan, honeycomb, levels
 
 
-def _psu(lod):
-    def shell(name, at, size, material="blech_schwarz"):
-        panel(lod, name, at, size, material, .0015)
-
-    shell("Boden", (0, 0, .003), (.15, .16, .006))
-    for sign in (-1, 1):
-        shell("Seitenfalz", (sign * .072, 0, .045), (.004, .153, .080))
-        shell("Deckelkante", (sign * .0667, 0, .0835), (.0166, .160, .005))
-    for y in (-.069, .069):
-        shell("Deckelstreifen", (0, y, .0835), (.132, .022, .005))
-    shell("Frontblende", (0, -.073, .042), (.146, .008, .076), "stahl")
-    shell("Rückwand-Unterkante", (0, .075, .010), (.146, .010, .010))
-    for x in (-.071, .071):
-        shell("Rückwandfalz", (x, .076, .043), (.008, .008, .069))
-    shell("Netzanschlussfeld", (.046, .075, .048), (.050, .010, .068))
-    socket(lod, "Kaltgerätebuchse", (.047, .076, .057), (.031, .007, .022), "stahl", side=1)
-    shell("Wippschalter", (.045, .0765, .030), (.019, .006, .013), "kunststoff_grau")
-    slats("Abluftgitter", (-.025, .076, .043), (.083, .007, .0025), "stahl",
-          (16, 8, 3)[lod], (.0042, .009, .020)[lod], axis=2)
-    fan("fan", (0, 0, .074), .12, .016, (0, 0, 1), lod, grill=True)
-
-    shell("Typenschild", (-.0738, .008, .044), (.0018, .100, .043), "blech_weiss")
+def detail(lod):
+    cut_plate("Bodenwanne", (0, 0, .003), (.150, .160, .006), .002, "blech_schwarz")
+    for x in (-.073, .073):
+        block("Mantel", (x, -.002, .043), (.004, .154, .077), "lack_grau")
+    for x in (-.0675, .0675):
+        block("Deckelfalz", (x, 0, .0835), (.015, .160, .005), "blech_schwarz")
+    for y in (-.070, .070):
+        block("Deckelsteg", (0, y, .0835), (.120, .020, .005), "blech_schwarz")
+    fan("fan", (0, 0, .074), .12, .016, UP, lod, guard=True, wire_sides=24)
+    for x in (-.069, .018):
+        block("Gittersteg", (x, -.077, .042), (.009, .004, .077), "lack_grau")
+    for z in (.012, .074):
+        block("Rahmenfalz", (-.026, -.077, z), (.081, .004, .011), "lack_grau")
     if lod < 2:
-        for y, h, length in ((-.008, .056, .054), (.007, .042, .080), (.002, .034, .071)):
-            box("Schriftfeld", (-.0749, y, h), (.0002, length, .002), "kunststoff_grau", 0)
-        for z, positions, w in ((.058, (-.046, -.017, .014, .045), .022),
-                               (.033, (-.039, .000, .041), .031)):
-            for x in positions:
-                # Die dunkle Zunge liegt innerhalb der stirnseitigen Außenkante.
-                socket(lod, "Modularbuchse", (x, -.077, z), (w, .005, .014),
-                       "kunststoff_grau")
-                if lod == 0:
-                    slats("Kontakttrenner", (x, -.0795, z), (.001, .001, .008),
-                          "kunststoff_grau", 3, w / 6)
+        honeycomb((-.026, -.078, .043), .084, .055, (5, 3)[lod], (11, 6)[lod], "zink")
+    else:
+        block("Abluftfeld", (-.026, -.077, .043), (.083, .003, .055), "zink")
+    block("Geräteeinlass", (.047, -.074, .042), (.052, .009, .078), "blech_schwarz")
+    cut_plate("IEC-Flansch", (.046, -.078, .055), (.038, .003, .026), .001, BLACK)
+    block("IEC-Mulde", (.046, -.0792, .055), (.029, .0006, .018), "gummi")
+    if lod < 2:
+        for dx, dz in ((-.008, 0), (0, .004), (.008, 0)):
+            block("Flachstift", (.046+dx, -.0798, .053+dz), (.0028, .0003, .006), "messing")
+        block("Schalterrahmen", (.046, -.078, .026), (.024, .003, .013), BLACK)
+        block("Netzwippe", (.046, -.079, .026), (.017, .002, .010), "lack_rot", .0005)
+    block("Kabelaustritt", (0, .054, .040), (.14, .004, .068), "blech_schwarz")
+    if lod < 2:
+        for i, mat in enumerate((BLACK, "lack_gelb", BLACK, "lack_rot")):
+            z = .032+i*.0038
+            cable("Abgebundene Litze", [(.044, .055, z), (.044, .067, z), (.030, .074, z),
+                  (-.028, .074, z), (-.048, .068, z), (-.053, .062, z)], .0022, mat, bend=.005, sides=6)
+        block("Kabelbinder", (0, .074, .0377), (.006, .006, .017), BLACK, .001)
+        fasteners("Deckelschraube", [(x, y, .083) for x in (-.067, .067) for y in (-.071, .071)], .003, "zink")
         if lod == 0:
-            for x in (-.063, .063):
-                for z in (.014, .072):
-                    cylinder("Schraube", (x, .078, z), .003, .003, "alu", 8, (0, 1, 0))
+            block("Leistungsetikett", (-.0749, .008, .044), (.0002, .096, .043), "papier")
+            for z, w in ((.054, .068), (.046, .075), (.042, .065), (.038, .072), (.034, .049)):
+                block("Druckzeile", (-.075, .008, z), (.0001, w, .0014), "kunststoff_grau")
 
 
 def build():
-    build_levels("psu_atx", _psu)
+    levels("psu_atx", (0, 0, .003), detail)

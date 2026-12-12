@@ -84,7 +84,7 @@ export function furniture(type, teil) {
         // Der Export legt die linearen Farben in COLOR_1 ab.
         const color = mesh.geometry.getAttribute('color_1');
         if (color) mesh.geometry.setAttribute('color', color);
-        if (mesh.geometry.hasAttribute('color')) mesh.material = farben;
+        if (color) mesh.material = farben; // nur bemalte Meshes; 'color' allein ist die eingebackene Verschattung
       });
     }
     return g;
@@ -244,10 +244,28 @@ export function furniture(type, teil) {
     // Matratze direkt auf dem Boden (Kopfende bei +Z), zerknautschte Decke, plattes Kissen
     soft(g, 0.9, 0.17, 1.98, mat('mattressOld', { color: 0xe6dfcf, roughness: 0.95 }), 0, 0, 0, 0.06);
     box(g, 0.91, 0.012, 1.99, mat('mattressSeam', { color: 0xcfc4ae, roughness: 0.9 }), 0, 0.08, 0, 0, 0.004);
-    const duv = mat('duvetOld', { color: 0x6c7f8f, roughness: 0.97 });
-    const d1 = soft(g, 0.95, 0.1, 0.95, duv, -0.02, 0.16, -0.32, 0.045); d1.rotation.set(0.03, 0.08, -0.04);
-    const d2 = soft(g, 0.62, 0.13, 0.55, duv, 0.12, 0.2, 0.32, 0.06); d2.rotation.set(-0.12, -0.35, 0.08);
-    const d3 = soft(g, 0.4, 0.09, 0.42, mat('duvetIn', { color: 0xd9dfe4, roughness: 0.95 }), -0.24, 0.19, 0.18, 0.04); d3.rotation.set(0.1, 0.6, 0.05);
+    // Ein Stück gestreifter Stoff. Beide Säume hängen über der Matratzenkante.
+    const geo = new THREE.PlaneGeometry(1,1, Q.lo ? 16 : 36, Q.lo ? 18 : 46);
+    const {position,uv} = geo.attributes;
+    const farben = [], farbe = new THREE.Color();
+    for (let i=0; i<position.count; i++) {
+      const u=uv.getX(i), v=uv.getY(i), seite=2*u-1;
+      const falte=Math.sin(9*seite+v*6)+.55*Math.cos(17*seite-v*8);
+      const saum=Math.max(0,Math.abs(seite)-.83)/.17;
+      const x=.456*seite+.017*Math.sin(7*v)*saum;
+      const y=.201+.016*falte+.082*Math.exp(-((v-.82)**2)/.012)-.125*saum;
+      const z=-.96+1.49*v+.062*Math.sin(seite*4)*v*v;
+      position.setXYZ(i,x,y,z);
+      const band=Math.floor(v*23)%11;
+      farbe.setHex(band===2 ? 0xb48b60 : band===3 || band===5 ? 0xbfc4b4 : 0x526878);
+      farbe.toArray(farben,farben.length);
+    }
+    // UV-V läuft vom Fuß- zum Kopfende. Die Stoffoberseite zeigt nach oben.
+    const index = geo.index.array;
+    for (let i=0; i<index.length; i+=3) [index[i+1],index[i+2]] = [index[i+2],index[i+1]];
+    geo.setAttribute('color',new THREE.Float32BufferAttribute(farben,3)); geo.computeVertexNormals();
+    g.add(new THREE.Mesh(geo,mat('schlafdecke', { finish:'fabric', color:0xffffff,
+      roughness:.94, side:THREE.DoubleSide })));
     const p = soft(g, 0.56, 0.1, 0.36, mat('pillowOld', { color: 0xf0ece2, roughness: 0.95 }), -0.05, 0.17, 0.74, 0.05); p.rotation.set(0.12, 0.08, 0.05);
   } else if (type === 'cot') {
     // Feldbett (Kopfende bei +Z): Alu-Rahmen mit X-Beinen, grüne Bespannung, Schlafsack, Kissen – Papas Ecke in der Werkstatt
@@ -271,11 +289,18 @@ export function furniture(type, teil) {
         : [[-0.06, 0], [0.06, 0], [0.19, -0.05], [0.25, -0.2], [0.16, -0.24], [0.16, -0.68], [-0.16, -0.68], [-0.16, -0.24], [-0.25, -0.2], [-0.19, -0.05]];
       const s = new THREE.Shape(); P.forEach(([x, y], k) => (k ? s.lineTo(x, y) : s.moveTo(x, y)));
       const geo = new THREE.ExtrudeGeometry(s, { depth: 0.018, bevelEnabled: true, bevelSize: 0.008, bevelThickness: 0.008, bevelSegments: 2, curveSegments: 4 }); geo.translate(0, 0, -0.009);
-      const m = new THREE.Mesh(geo, mat('shirt' + i, { color: col, roughness: 0.95 })); m.position.set(0, 1.575, z); m.rotation.y = ((i * 37) % 7 - 3) * 0.03; g.add(m);
+      const farben = new Float32Array(geo.attributes.position.count * 3);
+      const farbe = new THREE.Color(col);
+      for (let k=0; k<farben.length; k+=3) farbe.toArray(farben,k);
+      geo.setAttribute('color',new THREE.BufferAttribute(farben,3));
+      const m = new THREE.Mesh(geo, mat('kleiderstoff', { finish:'fabric', color:0xffffff, roughness:.94 }));
+      m.position.set(0, 1.575, z); m.rotation.y = ((i * 37) % 7 - 3) * 0.03; g.add(m);
       tube(g, [[0, 1.62, z], [0, 1.6, z], [-0.17, 1.53, z], [0.17, 1.53, z], [0, 1.6, z]], 0.003, ch, 10, 4);
     };
     for (let i = 0; i < 6; i++) garment(cols[i], -0.36 + i * 0.145, i % 3 === 1, i);
-    soft(g, 0.4, 0.3, 0.5, mat('ikeaBag', { color: 0x2a5aa8, roughness: 0.7 }), 0.02, 0.0, 0.05, 0.04);
+    const tasche = mat('wohnTasche', { finish:'fabric', color:0x375979, roughness:.84 });
+    soft(g,.40,.26,.50,tasche,.02,0,.05,.04);
+    for (const x of [-.13,.17]) tube(g,[[x,.24,-.09],[x,.38,0],[x,.39,.09],[x,.24,.19]],.009,tasche,12,6);
   } else if (type === 'kitchenette') {
     // Pantryküche 1,1 m: Unterschrank mit Minikühlschrank, Spüle, zwei Kochplatten, Wasserkocher (Front +Z)
     const body = mat('kitBody', { color: 0xdedbd2, roughness: 0.6 }), top = mat('kitTop', { color: 0x8a7a64, roughness: 0.55 }), steel = X.chrome();
@@ -337,6 +362,11 @@ export function furniture(type, teil) {
     cyl(g, 0.022, 0.02, 0.06, mat('bulbSocketOld', { color: 0x2a2622, roughness: 0.5 }), 0, -0.45, 0, 14);
     cyl(g, 0.04, 0.04, 0.01, M.white(), 0, -0.004, 0, 16);
     sph(g, 0.033, mat('bareBulb', { color: 0x6a5a40, emissive: 0xffc878, emissiveIntensity: 2.6, roughness: 0.2 }), 0, -0.505, 0, 1, 1.2, 1, 16, 12);
+    if (type === 'ceiling_lamp') {
+      lathe(g,[[.045,.16],[.056,.16],[.17,0],[.172,-.008],[.162,-.008],[.042,.149]],
+        M.lampShade(),0,-.53,0,24);
+      g.scale.y=.48;
+    }
   } else if (type === 'pizzabox' || type === 'pizza_boxes') {
     box(g, 0.33, 0.04, 0.33, mat('pizzaBox', { color: 0xcfb48a, roughness: 0.9 }), 0, 0, 0, 0, 0.004);
     box(g, 0.18, 0.002, 0.12, mat('pizzaPrint', { color: 0xb8322a, roughness: 0.8 }), 0.02, 0.04, 0.03, 0, 0);

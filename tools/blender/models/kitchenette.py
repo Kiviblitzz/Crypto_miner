@@ -1,78 +1,60 @@
-from functools import partial
-
-from lib.geometry import cylinder, mesh, ring, tube
-from lib.hardware import build_levels
-from lib.moebel_a import panel, pull
-
-
-def _bowl():
-    # Achteckiger Rand, gebogene Seiten und ein tiefer Boden.
-    verts = []
-    for w, d, cut, z in ((.480, .415, .023, .902), (.413, .347, .032, .902),
-                         (.391, .325, .033, .884), (.317, .258, .031, .761),
-                         (.281, .223, .029, .749)):
-        x, y = w / 2, d / 2
-        verts.extend(((-x + cut, -y, z), (x - cut, -y, z), (x, -y + cut, z),
-                      (x, y - cut, z), (x - cut, y, z), (-x + cut, y, z),
-                      (-x, y - cut, z), (-x, -y + cut, z)))
-    faces = []
-    for row in range(4):
-        a = row * 8
-        for i in range(8):
-            j = (i + 1) % 8
-            faces.append((a + i, a + j, a + 8 + j, a + 8 + i))
-    faces.append(tuple(range(32, 40)))
-    return mesh("Spülbecken", verts, faces, "alu", (-.308, -.052, 0), smooth=True)
+"""Studentenküche mit eingelassener Rundspüle, zwei Herdplatten und Hängeschrank."""
+from math import cos, sin, tau
+from lib.geometry import mesh
+from lib.neu_wohnen import levels, studio
 
 
-def _kitchen(lod):
-    p = partial(panel, lod)
-    white, top = "kunststoff_weiss", "kunststoff_grau"
-    p("Sockelblende", (0, .040, .047), (1.148, .484, .094), top)
-    p("Unterschrank", (0, .031, .413), (1.184, .535, .643), "holz")
+def detail(stage):
+    stage.box("Sockel", (0, .025, .048), (1.144, .493, .096), "holz_dunkel")
+    stage.box("Unterbau", (0, .033, .464), (1.177, .533, .741), "holz_hell", .005)
     for x in (-.297, .297):
-        p("Unterschranktür", (x, -.250, .421), (.570, .029, .632), white)
-        p("Untere Blende", (x, -.252, .791), (.570, .029, .097), white)
-        pull(lod, x, -.267, .691, .128)
-        if x > 0:
-            pull(lod, x, -.267, .789, .128)
-    for x in (-.585, .585):
-        p("Wangenstreifen", (x, .021, .790), (.029, .556, .156))
-    for x, y, w, d in ((-.5665, 0, .067, .600), (.2585, 0, .683, .600),
-                       (-.308, -.2725, .450, .055), (-.308, .220, .450, .160)):
-        p("Arbeitsplatte", (x, y, .878), (w, d, .044), top, 0)
-    p("Arbeitsplattenkante", (0, -.297, .878), (1.2, .006, .043), top, .003)
-    p("Wandabschluss", (0, .280, .921), (1.199, .034, .042), top)
-    _bowl()
-    sides = (24, 16, 10)[lod]
-    cylinder("Siebkorb", (-.31, -.051, .752), .021, .006, "stahl", sides)
-    cylinder("Hahnfuß", (-.322, .186, .919), .026, .035, "stahl", sides)
-    tube("Wasserhahn", [(-.322, .186, .929), (-.322, .186, 1.058), (-.322, .174, 1.094),
-                       (-.322, .147, 1.106), (-.322, .063, 1.104), (-.322, .034, 1.083),
-                       (-.322, .032, 1.059)], .011, "stahl", (12, 8, 6)[lod])
-    if lod < 2:
-        p("Mischhebel", (-.291, .189, .951), (.075, .018, .013), "alu")
-
-    p("Kochfeld", (.292, -.026, .906), (.469, .479, .016), "blech_schwarz", .003)
-    for x, y, radius in ((.210, .054, .104), (.383, -.134, .079)):
-        cylinder("Gusskochplatte", (x, y, .922), radius, .022, "kunststoff_schwarz", sides)
-        if lod < 2:
-            ring("Plattenkante", (x, y, .916), radius + .005, radius - .002, .005, "stahl", sides)
-        if lod == 0:
-            for r in (.64 * radius, .82 * radius):
-                ring("Rille in Kochplatte", (x, y, .933), r, r - .0014, .0006, top, 24)
-    if lod < 2:
-        for x in (.141, .207):
-            cylinder("Kochfeldknebel", (x, -.199, .924), .019, .025, "kunststoff_schwarz", sides)
-            p("Markierung", (x, -.194, .937), (.0025, .018, .001), white)
-
-    p("Oberschrankkorpus", (0, .133, 1.745), (1.183, .334, .510))
-    for x in (-.296, .296):
-        p("Oberschranktür", (x, -.042, 1.745), (.570, .028, .480), white)
-        pull(lod, x, -.056, 1.563, .128)
-    if lod < 2:
-        p("Unterboden", (0, .120, 1.481), (1.179, .349, .023), white)
+        for z, h in ((.418, .636), (.778, .071)):
+            stage.box("Unterfront", (x, -.245, z), (.58, .022, h), "kunststoff_beige", .004)
+    stage.box("Hängeschrank", (0, .136, 1.754), (1.182, .327, .492), "holz_hell", .004)
+    for x in (-.295, .295):
+        stage.box("Oberfront", (x, -.033, 1.752), (.579, .024, .464), "kunststoff_beige", .005)
+        for y, z in ((-.258, .689), (-.045, 1.567)):
+            stage.pipe("Bügelgriff", [(x-.065, y, z), (x-.065, y-.024, z), (x+.065, y-.024, z), (x+.065, y, z)], .005, "edelstahl")
+    # Rechteckige Einfassung geht ohne verdeckte Platte in die runde Spüle über.
+    n = (32, 20, 8)[stage.lod]
+    verts = []
+    for ring in range(5):
+        for i in range(n):
+            a = tau*i/n
+            u, v = cos(a), sin(a)
+            if ring == 0:
+                factor = max(abs(u), abs(v))
+                verts.append((-.3+.30*u/factor, .30*v/factor, .878))
+            else:
+                r, z = ((.229, .878), (.226, .882), (.203, .878), (.153, .765))[ring-1]
+                verts.append((-.30+r*u, -.019+r*v, z))
+    faces = [(j*n+i, j*n+(i+1)%n, (j+1)*n+(i+1)%n, (j+1)*n+i) for j in range(4) for i in range(n)]
+    basin = mesh("Spülenausschnitt", verts, faces+[tuple(range(4*n, 5*n))], "edelstahl")
+    from lib.materials import material
+    basin.data.materials.append(material("holz_hell"))
+    for f in basin.data.polygons[:n]:
+        f.material_index = 1
+    stage.box("Arbeitsplatte", (.30, 0, .858), (.60, .60, .04), "holz_hell")
+    for x, y, w, d in ((-.30, -.296, .60, .008), (-.30, .296, .60, .008), (-.596, 0, .008, .59)):
+        stage.box("Anleimer", (x, y, .858), (w, d, .04), "holz_hell", 0)
+    stage.disc("Sieb", (-.30, -.019, .767), .026, .004, "gusseisen")
+    stage.pipe("Schwanenhals", [(-.364, .216, .879), (-.364, .216, 1.064), (-.364, .201, 1.103), (-.364, .162, 1.118),
+                          (-.364, .106, 1.105), (-.364, .086, 1.067)], .010, "edelstahl")
+    stage.box("Kochmulde", (.295, -.023, .886), (.486, .456, .016), "edelstahl", .007)
+    for x, y, r in ((.212, .059, .103), (.378, -.099, .080)):
+        stage.disc("Massekochplatte", (x, y, .906), r, .022, "gusseisen")
+        if stage.lod<2:
+            stage.hoop("Plattenrand", (x, y, .897), r+.005, r-.002, .008, "edelstahl")
+    if stage.lod<2:
+        for x in (.141, .21):
+            stage.disc("Drehknebel", (x, -.198, .91), .018, .028, "kunststoff_schwarz")
+            stage.box("Index", (x, -.202, .925), (.004, .016, .002), "papier", 0)
+        stage.box("Hahnhebel", (-.33, .217, .913), (.066, .016, .014), "edelstahl")
 
 
 def build():
-    build_levels("kitchenette", _kitchen)
+    levels("kitchenette", detail, (0, .04, .047))
+
+
+def preview(engine):
+    studio("kitchenette", engine, (-.79, -1.7, .85))

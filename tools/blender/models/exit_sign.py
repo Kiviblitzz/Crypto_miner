@@ -1,53 +1,43 @@
-from functools import partial
-from math import cos, sin, tau
+"""Abgependelte Rettungszeichenleuchte mit beidseitigem Laufsymbol."""
 
-from lib import build_levels, cylinder, material
-from lib.moebel_a import panel
-from lib.raum_a import lack
-from lib.sicherheitszeichen import zeichen
-
-PIKTOGRAMM = "figur_streifen"
+from lib import cylinder
+from lib.neu_gewerbe import lamp_material, levels, panel, prism, rod, studio
 
 
-def detail(lod):
-    b = partial(panel, lod)
-    b("Aluminiumprofil", (0, 0, .073), (.37, .055, .146), "alu", .006)
-    b("Leuchtfläche", (0, -.027, .073), (.348, .001, .123), "led_gruen", 0)
-    for x in (-.134, .134):
+def pictogram(side, lod):
+    y = side*.0276
+    white = "kunststoff_weiss"
+    def sign(name, points):
+        prism(name, "XZ", [(-side*x,z) for x,z in points], y-.0003,y+.0003,white)
+    sign("Pfeil", [(.040,.068),(.109,.068),(.109,.049),(.145,.076),(.109,.103),(.109,.083),(.040,.083)])
+    sign("Türrahmen", [(-.140,.017),(-.140,.130),(-.083,.130),(-.083,.122),(-.132,.122),(-.132,.017)])
+    sign("Laufende Person", [(-.117,.044),(-.093,.060),(-.082,.078),(-.074,.095),(-.090,.090),
+          (-.099,.080),(-.108,.087),(-.095,.103),(-.071,.111),(-.056,.105),(-.046,.095),
+          (-.030,.100),(-.026,.092),(-.049,.083),(-.061,.092),(-.071,.073),(-.053,.062),
+          (-.040,.038),(-.051,.032),(-.065,.054),(-.083,.062),(-.093,.049),(-.111,.035)])
+    cylinder("Kopf", (side*.057,y,.119), .010,.0008,white,(20,12,8)[lod],(0,1,0))
+
+
+def detail(lod, stage):
+    panel("Strangpressrahmen",(0,0,.073),(.37,.054,.146),"alu",(.005,.002,0)[lod])
+    for side in (-1,1):
+        panel("Leuchtplatte",(0,side*.027,.073),(.350,.0008,.128),"lack_gruen")
+        pictogram(side,lod)
+    for x in (-.133,.133):
+        rod("Drahtseil",(x,0,.144),(x,0,.246),.0025,"edelstahl",(10,8,4)[lod])
+        cylinder("Deckenanker",(x,0,.244),.017,.012,"alu",(16,10,6)[lod])
         if lod < 2:
-            cylinder("Abhängung", (x, 0, .194), .0026, .098, "stahl", 8 if lod == 0 else 6)
-        else:
-            b("Abhängung", (x, 0, .194), (.005, .005, .098), "stahl")
-        b("Deckenaufnahme", (x, 0, .245), (.041, .035, .010), "alu", .002)
-        if lod == 0:
-            cylinder("Kabelhülse", (x, 0, .151), .006, .013, "stahl", 10)
-    figur = [
-        ((-.23, -.14), (-.05, -.13), (.06, -.06), (.26, -.28), (.36, -.23),
-         (.13, .08), (.06, .16), (.17, .11), (.32, .20), (.26, .27), (.16, .21),
-         (-.02, .32), (-.18, .27), (-.32, .11), (-.25, .05), (-.14, .16),
-         (-.07, .19), (-.16, -.01), (-.28, -.02), (-.39, -.22), (-.29, -.25)),
-        tuple((.004+.077*cos(i*tau/(12 if lod == 0 else 8)),
-               .412+.077*sin(i*tau/(12 if lod == 0 else 8))) for i in range(12 if lod == 0 else 8)),
-    ]
-    zeichen("Fliehende Person", -.043, -.028, .071, .106, figur, PIKTOGRAMM)
-    zeichen("Türöffnung", -.089, -.028, .073, .106, [
-        ((-.39, -.45), (-.39, .49), (.37, .49), (.37, .411), (-.31, .411), (-.31, -.45)),
-        ((-.39, -.45), (.41, -.45), (.41, -.38), (-.39, -.38)),
-    ], PIKTOGRAMM)
-    zeichen("Richtungspfeil", .096, -.028, .073, .124, [
-        ((-.46, -.083), (.142, -.083), (.142, -.265), (.46, 0), (.142, .265),
-         (.142, .083), (-.46, .083)),
-    ], PIKTOGRAMM)
+            cylinder("Seilklemme",(x,0,.149),.006,.013,"zink",8)
+    cylinder("Ladekontrolle",(.164,-.0272,.011),.0025,.001,"led_gruen",8,(0,-1,0))
     if lod == 0:
-        for x in (-.172, .172):
-            b("Profilstoß", (x, .025, .073), (.002, .006, .14), "stahl", 0)
+        for x in (-.179,.179):
+            panel("Endkappe",(x,0,.073),(.011,.055,.142),"kunststoff_grau",.003)
 
 
 def build():
-    lack(PIKTOGRAMM, 0xF5F5EA)
-    for name, staerke in (("led_gruen", 1.6), (PIKTOGRAMM, 3.4)):
-        farbe = material(name)
-        shader = farbe.node_tree.nodes.get("Principled BSDF")
-        shader.inputs["Emission Color"].default_value = farbe.diffuse_color
-        shader.inputs["Emission Strength"].default_value = staerke
-    build_levels("exit_sign", detail)
+    lamp_material("led_gruen")
+    levels("exit_sign",(0,0,.073),detail)
+
+
+def preview(engine):
+    studio("exit_sign",engine,(-.45,-1,.27))

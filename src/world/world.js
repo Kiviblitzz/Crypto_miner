@@ -6,7 +6,7 @@ import { Player } from './player.js';
 import { codeOf, is as keyIs } from '../keys.js';
 import { get as getPrefs, set as setPrefs } from '../prefs.js';
 import { platform } from '../platform.js';
-import { autoQuality } from './gfx/quality.js';
+import { autoQuality, DisplayClock, FrameWatch, FrameHistory, JOB } from './gfx/quality.js';
 import { FloorReflection } from './gfx/reflection.js';
 import { DeviceLights } from './gfx/device-light.js';
 import { floorView } from './gfx/surfaces.js';
@@ -16,7 +16,7 @@ import { Weltbetrieb } from './betrieb3d.js';
 import { hasAsset, assetScene, assetClips } from './assets.js';
 import { makePerson, syncPeople, updatePeople, disposePeople, begruessePerson } from './figuren.js';
 import { RoomProbes } from './gfx/envprobe.js';
-import { setupSun, shadowQuality, updateShadows, deviceShadows, createLamps, assignLamps } from './gfx/shadows.js';
+import { setupSun, shadowQuality, updateShadows, nextShadow, deviceShadows, createLamps, assignLamps } from './gfx/shadows.js';
 import { GradeShader, LOOK, setGradeLook, skyFragment, protectScreen, DirectGrade, sceneAntialias } from './gfx/post.js';
 import { setTextureQuality } from './gfx/pbr.js';
 import { farQuality } from './gfx/lod.js';
@@ -49,13 +49,21 @@ import { nightMats, nightGround } from './rooms.js';
 const NIGHT_GRASS = new THREE.Color(0x1d2a1f), NIGHT_FACADE = new THREE.Color(0x4a5068);
 const INDOOR_FOG = { basement: new THREE.Color(0x8f8f8c), workshop: new THREE.Color(0x9a938a),
   warehouse: new THREE.Color(0x8fa0b0), datacenter: new THREE.Color(0x8fa0b0) };
-import { M, mat, setSurfaceQuality } from './materials.js';
+import { LIB, M, mat, setSurfaceQuality } from './materials.js';
 import { FACILITY } from '../data/world.js';
 import { PLACEABLE, PART } from '../data/hardware.js';
 import { fmtHash, fmtUSD, fmtDate, fmtCoin } from '../sim/game.js';
 import { MonitorOverlay, monitorPose, drawPcScreen, pcScreenState } from './monitor.js';
 
 const tmpV = new THREE.Vector3(), tmpM = new THREE.Matrix4(), crosshair = new THREE.Vector2();
+const SKY_NIGHT = new THREE.Color(0x0b1226), SKY_DAY = new THREE.Color(0x8fbbe8), SKY_FJORD = new THREE.Color(0x9cc2e6);
+const DUSK = new THREE.Color(0xe7925a), TOP_DUSK = new THREE.Color(0x51618f), TOP_NIGHT = new THREE.Color(0x070b18);
+const HORIZON_DUSK = new THREE.Color(0xf2a66a), HORIZON_NIGHT = new THREE.Color(0x1b2340), WINDOW_NIGHT = new THREE.Color(0x101a33);
+const smooth = x => x*x*(3-2*x);
+const smoothRange = (a,b,x) => smooth(THREE.MathUtils.clamp((x-a)/(b-a),0,1));
+const EMPTY = Object.freeze([]);
+const aimKey = a => a ? a.uid || (a.loose && 'loose:' + a.loose) || (a.keep && 'keep:' + a.keep) ||
+  (a.letter && 'letter:' + a.letter) || (a.parcel != null && 'parcel:' + a.parcel) || (a.door || a.prop)?.label : null;
 const UNPACK = { label: 'Auspacken', hint: 'Auspacken', action: 'unpack' }; // Fadenkreuz mit Karton in der Hand (UI.prompt zeigt „E Auspacken“)
 
 // Teilbaum freigeben: disposeTree (models.js) – Geometrien, Materialien, Texturen außer geteilten, Vorlagen nur abmelden
@@ -74,6 +82,13 @@ function iconTexture(kind, ring) {
 
 // Sichtbar samt aller Eltern? (unsichtbare Trefferflächen haben visible = true und nur ein unsichtbares Material – die zählen)
 const shownTree = (o) => { for (let p = o; p; p = p.parent) if (!p.visible) return false; return true; };
+const byDistance = (a,b) => a.distance - b.distance;
+// Ausgeblendete Modellstufen überspringen. Unsichtbare Materialien an Trefferboxen bleiben greifbar.
+function aimHits(node, ray, hits) {
+  if (!node.visible) return;
+  if (!node.isSprite && node.layers.test(ray.layers) && node.raycast(ray,hits) === false) return;
+  for (const child of node.children) aimHits(child,ray,hits);
+}
 const powerCable = () => mat('powerCable', { color: 0x2b2d30, roughness: .6 });
 const cableSides = quality => quality === 'low' || quality === 'medium' ? 4 : 6;
 // Kabel-Austritt an Geräten (lokal, Rückseite = −z): erster Punkt am Stecker, letzter liegt hinter dem Gerät auf dem Boden (World.syncDevCables)
@@ -160,9 +175,15 @@ export function planCableRows(devices, rects, bounds) {
 }
 
 export class World {
-  constructor(canvas, game) {
+  constructor(canvas, game, displayClock = new DisplayClock()) {
     this.game = game; this.canvas = canvas;
     const r = this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, premultipliedAlpha: false, powerPreference: 'high-performance', preserveDrawingBuffer: false });
+    this.displayClock = displayClock;
+    this.history = new FrameHistory(r.getContext());
+    this.jobFlags = 0;
+    this.collidePlayer = (x,z,r) => this.collides(x,z,r);
+    this.playerGround = (x,z,y) => this.groundAt(x,z,y);
+    this.handState = {};
     r.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
     r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFSoftShadowMap;
     r.toneMapping = THREE.AgXToneMapping; r.toneMappingExposure = LOOK.kinder.exposure;
@@ -244,10 +265,11 @@ export class World {
     this.composer = new EffectComposer(r, rt);
     const scenePass = new RenderPass(this.scene, this.camera);
     const renderScene = scenePass.render.bind(scenePass);
-    scenePass.render = (renderer,write,read,...args) => {
+    scenePass.render = (renderer,write,read,dt,mask) => {
       this.gtao.sceneTarget = this.gtao.enabled ? this.msaaScene : null;
-      this.renderZiellicht(() => renderScene(renderer,write,this.gtao.sceneTarget || read,...args));
+      this.renderZiellicht(renderScene,renderer,write,this.gtao.sceneTarget || read,dt,mask);
     };
+    this.renderDirect = () => r.render(this.scene,this.camera);
     this.composer.addPass(scenePass);
     // Kontaktschatten auf halber Auflösung.
     this.gtao = new GTAOPass(this.scene, this.camera, 1280, 720);
@@ -297,8 +319,10 @@ export class World {
     this.clock = new THREE.Clock(); this.t = 0; this.transition = null;
     this.betrieb = new Weltbetrieb(this, hasAsset('breaker_box') && assetScene('breaker_box', { lod: 0 }));
     this.bindInput();
-    window.addEventListener('resize', () => this.resize()); this.resize();
-    game.on('objects', (fac) => { if (fac === this.facId) this.syncObjects(); });
+    window.addEventListener('resize', () => { this.resetTiming(); this.resize(); }); this.resize();
+    window.addEventListener('focus', () => this.resetTiming());
+    document.addEventListener('visibilitychange', () => this.resetTiming());
+    game.on('objects', (fac) => { if (fac === this.facId) this.syncObjects(4); });
     game.layoutOf = (id) => this.roomLayout(id); // freie Flecken für Umzüge (Game.freeSpot) – Möbel, Türen, Startpunkt
     game.on('loose', () => this.syncLoose());
     game.on('robo', (fac, bot, target) => this.roboJob(fac, bot, target)); // Robi fährt zum Gerät (Fähigkeiten: Roboter)
@@ -350,6 +374,7 @@ export class World {
       this.roomLook(this.room,this.facId); roomFog(this);
       if (cableDetailChanged && this.room.trays?.length && !this.room.raisedFloor) {
         this.cablesLeft = true;
+        this.pendingCables = null;
         if (this.farm) this.farm.cablesDirty = true;
       }
       this.floorReflection?.prepare(this.room,this.facId);
@@ -367,9 +392,7 @@ export class World {
         if (hi) { quad.material = this.gtao.copyMaterial; r.compile(quad, this.camera); }
       } finally { r.setRenderTarget(oldTarget); quad.geometry.dispose(); }
     }
-    if (changed && this.room && this.hoff && !this.empire) {
-      this.probes.update(this); this.prewarmHouse();
-    }
+    if (changed && this.room && !this.empire) this.startLoading();
   }
   // Einstellung pro Gerät: 'auto' (Standard) oder eine feste Stufe. Automatisch: ohne Grafikkarte (Software-Rendering) gleich niedrig,
   // sonst wird die Bildrate gemessen und bei Ruckeln eine Stufe heruntergeschaltet; die gefundene Stufe gilt auch beim nächsten Start
@@ -380,10 +403,8 @@ export class World {
     return gfx;
   }
   gfxSave() {
-    // Das bisherige Einstellungsformat kennt drei feste Stufen.
-    if (this.gfx.mode === 'ultra') platform.write('gfx_ultra', 'true');
-    else platform.remove('gfx_ultra');
-    setPrefs({ gfx: { ...this.gfx, mode: this.gfx.mode === 'ultra' ? 'auto' : this.gfx.mode } });
+    setPrefs({ gfx: this.gfx });
+    platform.remove('gfx_ultra');
   }
   softGL() {
     try { const gl = this.renderer.getContext(), ext = gl.getExtension('WEBGL_debug_renderer_info'); const n = String(ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)); this.glName = n; this.glSoft = /swiftshader|llvmpipe|softpipe|software|basic render/i.test(n); this.glInfo = n.replace(/^ANGLE \((.*)\)$/, '$1').replace(/\s*\(0x[0-9a-f]+\)/gi, '').replace(/,\s*(D3D|Vulkan|OpenGL)[^,]*$/i, '').slice(0, 80); return this.glSoft; } catch (e) { return false; }
@@ -394,12 +415,12 @@ export class World {
     const auto = mode === 'auto' && !navigator.webdriver;
     const soft = this.softGL();
     const q = auto ? autoQuality(this.glName, this.gfx.auto, soft) : mode === 'auto' ? 'high' : mode;
-    this.fpsMon = auto ? { t0: 0, n: 0, bad: 0, skipUntil: performance.now() + 5000 } : null;
+    this.fpsMon = auto ? new FrameWatch(performance.now() + 5000) : null;
     if (q !== this.quality) this.setQuality(q);
   }
   setGfxMode(mode) {
     this.gfx ||= {}; this.gfx.mode = mode;
-    this.fpsMon = mode === 'auto' ? { t0: 0, n: 0, bad: 0, skipUntil: performance.now() + 3000 } : null;
+    this.fpsMon = mode === 'auto' ? new FrameWatch(performance.now() + 3000) : null;
     this.setQuality(mode === 'auto' ? autoQuality(this.glName, this.gfx.auto, this.glSoft) : mode);
     this.gfxSave();
   }
@@ -411,27 +432,52 @@ export class World {
     if (this.mode === 'play' && !this.fc?.seat) this.trauma = THREE.MathUtils.clamp(this.trauma + staerke, 0, 1);
   }
   setFov(v) { this.fov = v; if (!this.empire) { this.camera.fov = v; this.camera.updateProjectionMatrix(); } }
-  setFpsLimit(n) { this.fpsLimit = n || 0; this.capMs = n ? 1000 / n : 0; }
-  // Render-Drossel: höchstens ein Bild je iv Millisekunden (mit etwas Spiel, damit 60 bei 60 Hz nicht auf 30 fällt)
-  frameGate(now, iv) {
-    if (!iv) { this.lastDraw = now; return true; }
-    const el = now - (this.lastDraw || 0); if (el < iv * 0.9) return false;
-    this.lastDraw = el > iv * 2 ? now : this.lastDraw + iv; return true;
+  setFpsLimit(n) {
+    this.fpsLimit = n || 0; this.capMs = n ? 1000 / n : 0;
+    this.nextDraw = NaN; this.fpsMon?.reset(performance.now());
   }
-  // Zwei volle Messfenster mit zu langsamen Bildern lösen die nächste Stufe aus.
-  fpsTick(now) {
+  resetTiming() {
+    this.displayClock.reset(); this.nextDraw = NaN;
+    this.fpsMon?.reset(performance.now() + 1000);
+  }
+  sampleDisplay(now) {
+    // Auch beim Verschieben zwischen gleich großen Monitoren kommt nicht immer ein resize.
+    if (!(now < this.checkWindowAt)) {
+      if (this.windowX !== undefined && (window.screenX !== this.windowX || window.screenY !== this.windowY))
+        this.resetTiming();
+      this.windowX = window.screenX; this.windowY = window.screenY; this.checkWindowAt = now + 500;
+    }
+    const recent = this.history.get(this.history.sequence - 9);
+    this.displayClock.tick(now, Math.max(this.previousWork || 0, recent?.gpuMs || 0));
+  }
+  // Fester Termin auf der rAF-Zeitachse. Bruchteile eines Takts bleiben bis zum nächsten Bild erhalten.
+  frameGate(now, iv) {
+    if (iv !== this.gatePeriod) { this.gatePeriod = iv; this.nextDraw = this.lastDraw = NaN; }
+    const period = this.displayClock?.period, ticks = iv / period, nearest = Math.round(ticks);
+    if (!iv || ticks <= 1.005) { this.lastDraw = now; return true; }
+    if (nearest >= 2 && Math.abs(ticks - nearest) < .02) {
+      if (now - this.lastDraw < (nearest - .5) * period) return false;
+      this.lastDraw = now; this.nextDraw = now + iv; return true;
+    }
+    if (!Number.isFinite(this.nextDraw)) this.nextDraw = now;
+    const late = now - this.nextDraw;
+    if (late < (period ? -.5 : -1)) return false;
+    this.nextDraw += (1 + Math.max(0, Math.floor(late / iv))) * iv;
+    this.lastDraw = now;
+    return true;
+  }
+  fpsTick(now, interval, work, budget) {
     const m = this.fpsMon; if (!m) return;
-    if (now < m.skipUntil || document.hidden || !document.hasFocus() || this.throttled) { m.t0 = m.bad = 0; return; }
-    if (!m.t0) { m.t0 = now; m.n = 0; return; }
-    m.n++; const el = now - m.t0; if (el < 3000) return;
-    const fps = (m.n * 1000) / el; m.t0 = 0; this.fpsNow = fps;
-    // 59,94-Hz-Bildschirme dürfen Ultra behalten.
-    const limit = this.quality === 'ultra' ? Math.min(60, this.fpsLimit || 60) - .5 : Math.min(40, (this.fpsLimit || 999) * .75);
-    if (fps >= limit) { m.bad = 0; return; }
-    if (++m.bad < 2) return; m.bad = 0;
+    const down = m.sample(now, interval, work, budget); this.fpsNow = m.fps;
+    if (!down) return;
     const next = { ultra:'high', high:'medium', medium:'low' }[this.quality]; if (!next) { this.fpsMon = null; return; }
-    this.setQuality(next); this.gfx.auto = next; this.gfxSave(); m.skipUntil = now + 3000;
+    this.setQuality(next); this.gfx.auto = next; this.gfxSave(); m.reset(performance.now() + 3000);
     this.onGfxAuto?.(next);
+  }
+
+  perf(action) {
+    if (action === 'reset') this.history.reset();
+    return { refreshMs:this.displayClock.period || null, frames:this.history.snapshot() };
   }
 
   resize() {
@@ -461,7 +507,9 @@ export class World {
   // opt.pose: Spielerpose in Haus-Koordinaten (nahtloser Wechsel Wohnung ↔ Keller), opt.at: 'haustuer' (Ankunft von woanders)
   loadFacility(id, opt = {}) {
     const t0 = performance.now();
-    if (this.fpsMon) this.fpsMon.skipUntil = t0 + 2500; // Shader übersetzen und Aufbau verfälschen die Messung
+    if (this.loadingStage) this.finishLoading();
+    this.fpsMon?.reset(t0 + 2500);
+    if (!opt.pose) this.startLoading();
     this.cancelPlacement(); this.select(null); this.onHover?.(null);
     this.zielLicht(null); this.zielObjekt(null);
     this.clearCableBatch();
@@ -493,7 +541,7 @@ export class World {
     this.syncLoose();
     this.syncKeep(); syncLetters(this); this._layouts = {}; this.papaKey = null; this.papaAnim = null; syncPapa(this); // Raster neu (Umzug: Papas Ecke)
     this.scene.add(this.outside);
-    this.scene.environment = this.probes.rooms.get(id)?.target.texture || null;
+    this.scene.environment = this.probes.rooms.get(id)?.target.texture || (opt.pose ? this.scene.environment : null);
     // Treppenhaus (bleibt in der Szene, wird nur verschoben)
     if (off) {
       const h = this.ensureHouse(); h.root.visible = true; h.root.position.set(-off[0], -off[1], -off[2]);
@@ -554,13 +602,101 @@ export class World {
     this.scene.fog = def.style === 'fjord' ? new THREE.Fog(0xb8c8d8, 250, 900)
       : new THREE.Fog(INDOOR_FOG[def.style] ?? 0x9fb8d0, 60 + span * 3, 260 + span * 6);
     roomFog(this);
-    this.syncObjects(Math.max(25, 70 - (performance.now() - t0))); // Rest baut pumpBuild hinter der Überblendung nach
+    this.syncObjects(4);
     this.syncParcels();
+    this.roomLods = [];
+    const trackLod = node => { if (node.isLOD) this.roomLods.push(node); };
+    this.room.root.traverse(trackLod); this.outside.traverse(trackLod);
+    if (off) this.house.root.traverse(trackLod);
     this.lastLoadMs = performance.now() - t0; // Messung: Szenenwechsel auf der Treppe
-    if (off && !opt.pose) {
-      this.updateDaylight(this.visFrac ?? this.game.s.frac); updateShadows(this); this.probes.update(this);
-      this.prewarmHouse();
-    } // beim normalen Laden (unter der Überblendung) die andere Haushälfte vorbereiten
+  }
+  startLoading() {
+    if (this.loadingStage) this.finishLoading();
+    this.loadingStage = 'build';
+    this.loadFade = document.getElementById('fade');
+    if (this.loadFade) { this.loadFade.style.animationName = 'none'; this.loadFade.style.opacity = '1'; }
+  }
+  finishLoading() {
+    this.loadingStage = null;
+    this.uploads = this.warmTextures = null;
+    if (this.loadFence) { this.renderer.getContext().deleteSync(this.loadFence); this.loadFence = null; }
+    if (this.loadFade) {
+      this.loadFade.style.opacity = ''; this.loadFade.style.animationName = ''; this.loadFade = null;
+    }
+    this.fpsMon?.reset(performance.now() + 500);
+  }
+  prepareFrame() {
+    if (this.empire && this.loadingStage) this.finishLoading();
+    if (this.jobFlags & (JOB.pumpBuild | JOB.cables | JOB.thumbnail | JOB.status)) return;
+    if (!this.empire && (this.loadingStage || !this.builtLastFrame)) {
+      this.builtLastFrame = this.pumpBuild();
+      if (this.builtLastFrame) return;
+    } else this.builtLastFrame = false;
+    if (!this.loadingStage) {
+      if (this.thumbPixelsReady || (!this.thumbBusy && this.thumbQ?.length)) this.thumbStep();
+      return;
+    }
+    switch (this.loadingStage) {
+      case 'build':
+        this.updatePower(0); this.updateDaylight(this.visFrac ?? this.game.s.frac);
+        this.probes.prime(this);
+        this.shadowPasses = this.suns.length + this.roomLights.filter(l => l.castShadow).length;
+        this.jobFlags |= JOB.warmup; this.loadingStage = 'shadows'; break;
+      case 'shadows': {
+        const r = this.renderer, target = r.getRenderTarget();
+        deviceShadows(this);
+        if (updateShadows(this)) {
+          try {
+            r.setRenderTarget(this.probes.cube,0); r.render(this.scene,this.camera);
+          } finally { r.setRenderTarget(target); }
+          this.jobFlags |= JOB.shadow;
+          if (--this.shadowPasses > 0) break;
+        }
+        this.loadingStage = 'probe'; break;
+      }
+      case 'probe':
+        if (this.probes.update(this, true)) this.jobFlags |= JOB.probe;
+        else this.loadingStage = 'compile';
+        break;
+      case 'compile':
+        this.warmTextures = new Set();
+        if (this.hoff) this.prewarmHouse();
+        else this.compileRoom(this.scene);
+        this.room.warmQuality = this.quality; this.warmRoom = false;
+        this.prepThumbs();
+        this.uploads = this.warmTextures.values();
+        this.jobFlags |= JOB.warmup; this.loadingStage = 'textures'; break;
+      case 'textures': {
+        const end = performance.now() + 4;
+        do {
+          const item = this.uploads.next();
+          if (item.done) {
+            this.uploads = this.warmTextures = null; this.loadingStage = 'previews'; break;
+          }
+          this.renderer.initTexture(item.value);
+        } while (performance.now() < end);
+        this.jobFlags |= JOB.warmup; break;
+      }
+      case 'previews':
+        if (this.thumbBusy || this.thumbQ?.length) { this.thumbStep(); break; }
+        if (this.renderer.info.programs.every(p => p.isReady())) {
+          if (this.floorReflection?.render(this)) this.jobFlags |= JOB.reflection;
+          this.loadingStage = 'passes';
+        }
+        break;
+      case 'passes': {
+        const selected = this.outline.selectedObjects, gl = this.renderer.getContext();
+        this.outline.selectedObjects = [this.room.ceil]; this.jobFlags |= JOB.warmup;
+        try { this.renderFrame(); } finally { this.outline.selectedObjects = selected; }
+        this.loadFence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0); gl.flush();
+        this.loadingStage = 'ready'; break;
+      }
+      case 'ready': {
+        const gl = this.renderer.getContext();
+        if (!this.loadFence || gl.clientWaitSync(this.loadFence,0,0) !== gl.TIMEOUT_EXPIRED) this.loadingStage = 'present';
+        break;
+      }
+    }
   }
   roomLook(room,id) {
     const ultra = this.quality === 'ultra';
@@ -645,7 +781,19 @@ export class World {
     root.add(batch);
     try {
       r.setRenderTarget(low ? null : this.composer.readBuffer);
-      r.compile(root, this.camera, this.scene);
+      const materials = r.compile(root, this.camera, this.scene);
+      if (this.warmTextures) {
+        const hands = r.compile(this.vm.scene, this.vmCam);
+        for (const material of [...materials, ...hands, ...Object.values(LIB)]) {
+          for (const value of Object.values(material)) {
+            if (value?.isTexture && !value.isRenderTargetTexture) this.warmTextures.add(value);
+          }
+          for (const u of Object.values(material.uniforms || {})) {
+            if (u.value?.isTexture && !u.value.isRenderTargetTexture && !u.value.isDepthTexture) this.warmTextures.add(u.value);
+          }
+        }
+        for (const texture of Object.values(this.icons)) this.warmTextures.add(texture);
+      }
       if (this.deviceLights?.spill) {
         r.compile(this.deviceLights.spill,this.camera,this.scene);
         const mirror = this.floorReflection;
@@ -657,7 +805,7 @@ export class World {
         // Die Raumaufnahme nutzt auch auf „niedrig“ ein lineares Zwischenziel.
         r.setRenderTarget(this.probes.cube); r.compile(batch, this.camera, this.scene);
       }
-    } finally { root.remove(batch); r.setRenderTarget(oldTarget); }
+    } finally { root.remove(batch); batch.dispose(); geo.dispose(); r.setRenderTarget(oldTarget); }
   }
   // Andere Hälfte des Hauses vorbereiten: Raum bauen, Geräte modellieren, Shader übersetzen (gleiche Lichtzahl) –
   // so ruckelt der Wechsel mitten auf der Treppe später nicht
@@ -677,19 +825,20 @@ export class World {
     // Shader so übersetzen, wie sie später gebraucht werden: Szene in den Zwischenpuffer des Composers (ohne Tonemapping),
     // dazu einmal komplett rendern (Schattenkarte, Leuchtrand der Teile, Umgebungsverdeckung)
     const r = this.renderer, prevRT = r.getRenderTarget(), glow = { on: this.glow.enabled, sel: this.glow.selectedObjects };
-    let ready=false;
+    const shadowUpdate = r.shadowMap.autoUpdate, needsShadow = r.shadowMap.needsUpdate;
     try {
       this.compileRoom(this.scene);
+      r.shadowMap.autoUpdate = r.shadowMap.needsUpdate = false;
       this.glow.enabled = true; this.glow.selectedObjects = [built.room.root];
       if (this.quality === 'low') { r.render(this.scene, this.camera); this.directGrade.render(r); } else this.composer.render();
-      ready=!!this.scene.environment;
-    } catch (e) { /* nur Vorwärmen */ }
-    r.setRenderTarget(prevRT); this.glow.enabled = glow.on; this.glow.selectedObjects = glow.sel;
-    this.scene.remove(tmp); for (const p of parts) tmp.remove(p);
-    if (ready) built.room.warmQuality = this.quality;
-    this.warmRoom = !ready || !!this.buildQueue?.length || !!this.cablesLeft;
+    } finally {
+      r.shadowMap.autoUpdate = shadowUpdate; r.shadowMap.needsUpdate = needsShadow; r.setRenderTarget(prevRT);
+      this.glow.enabled = glow.on; this.glow.selectedObjects = glow.sel;
+      this.scene.remove(tmp); for (const p of parts) tmp.remove(p);
+    }
+    if (this.scene.environment) built.room.warmQuality = this.quality;
+    this.warmRoom = !this.scene.environment || !!this.buildQueue?.length || !!this.cablesLeft;
     if (!this.warmRoom) this.room.warmQuality = this.quality;
-    this.shadowReset = this.shadowDirty = true;
     this.prewarmMs = performance.now() - t0;
   }
 
@@ -707,13 +856,17 @@ export class World {
   // Szene neu aufbauen, Spieler bleibt stehen (z. B. Keller gerade freigeschaltet: Gerümpel weg)
   reloadHere() { if (!this.hoff) { this.loadFacility(this.facId); return; } const [x, y, z] = this.houseXYZ(); this.loadFacility(this.facId, { pose: { x, y, z, yaw: this.player.yaw, pitch: this.player.pitch } }); }
   // Spielerposition in Haus-Koordinaten
-  houseXYZ() { const P = this.player.pos, o = this.hoff || [0, 0, 0]; return [P.x + o[0], P.y + o[1], P.z + o[2]]; }
+  houseXYZ(out = []) {
+    const p = this.player.pos, o = this.hoff;
+    out[0] = p.x + (o?.[0] || 0); out[1] = p.y + (o?.[1] || 0); out[2] = p.z + (o?.[2] || 0);
+    return out;
+  }
   playerInRoom() { const P = this.player.pos; return P.x > 0 && P.z > 0 && P.x < this.def.w && P.z < this.def.d && Math.abs(P.y) < 0.6; }
   // Wo im Haus? 'apt' (Wohnung), 'up' (Podest, Halbtreppe, Eingang), 'low' (Kellertreppe, Kellergang), 'kel' (Kellerraum)
   houseWhere() {
     if (!this.hoff) return null;
     if (this.playerInRoom()) return this.facId === 'kinder' ? 'apt' : 'kel';
-    return this.houseXYZ()[1] > -1.0 ? 'up' : 'low';
+    return this.player.pos.y + this.hoff[1] > -1.0 ? 'up' : 'low';
   }
   locationName(id = this.facId) {
     return id === this.facId && this.hoff && !this.playerInRoom() ? 'Treppenhaus' : FACILITY[id]?.short;
@@ -759,8 +912,9 @@ export class World {
   // Wohnungs- und Kellertür: gehen auf, wenn man darauf zugeht, und hinter einem wieder zu
   updateHouseDoors(dt) {
     const h = this.house; if (!h || !this.hoff) return;
-    const [hx, hy, hz] = this.houseXYZ(), wish = this.player.wish || { x: 0, z: 0 }, ws = Math.hypot(wish.x, wish.z);
-    for (const [key, d] of Object.entries(h.doors)) {
+    const [hx, hy, hz] = this.houseXYZ(this.housePoint ||= []), wish = this.player.wish, ws = wish ? Math.hypot(wish.x,wish.z) : 0;
+    for (const key in h.doors) {
+      const d = h.doors[key];
       const dx = d.c[0] - hx, dz = d.c[2] - hz, dist = Math.hypot(dx, dz), level = Math.abs(hy + 1.0 - d.c[1]) < 1.0;
       const toward = ws > 0.3 && (dx * wish.x + dz * wish.z) / (dist * ws + 1e-6) > 0.55;
       let want = level && !this.cine && (dist < 1.2 || (dist < 2.4 && toward) || (d.t > 0.05 && dist < 1.9));
@@ -770,6 +924,7 @@ export class World {
         want = want && this.facId === 'keller' && (ok || (d.hold && d.t > 0));
       }
       const prev = d.t; d.t = Math.max(0, Math.min(1, d.t + (want ? dt / 0.45 : -dt / 0.7)));
+      if (prev !== d.t) this.shadowMotion = true;
       if (prev === 0 && d.t > 0) this.onDoorSound?.(key, true); else if (prev > 0 && d.t === 0) this.onDoorSound?.(key, false);
       const k = d.t * d.t * (3 - 2 * d.t); d.pivot.rotation.y = d.open * k;
     }
@@ -784,8 +939,9 @@ export class World {
       const nz = P.z + dz * Math.min(1, dt * 7); if (!this.collides(P.x, nz, this.player.radius)) P.z = nz;
     }
     const h = this.house; if (!h || !this.hoff) return;
-    const [hx, hy, hz] = this.houseXYZ(), P = this.player.pos;
-    for (const d of Object.values(h.doors)) {
+    const [hx, hy, hz] = this.houseXYZ(this.housePoint), P = this.player.pos;
+    for (const key in h.doors) {
+      const d = h.doors[key];
       if (d.t < 0.6 || Math.abs(hy + 1.0 - d.c[1]) > 0.6) continue;
       const dx = hx - d.c[0], dz = d.c[2] - hz; if (Math.abs(dx) > 0.95 || Math.abs(dz) > 0.75) continue;
       if (Math.abs(w.x) < Math.abs(w.z) * (this.player.blocked ? 0.12 : 0.5) || Math.sign(w.x) === Math.sign(dx)) continue; // nur beim Durchgehen (eher quer zur Wand, auf die Tür zu; hängt man an der Zarge, auch schräg)
@@ -795,7 +951,7 @@ export class World {
   // Wechsel der Szene mitten auf der Kellertreppe: gleiche Haus-Pose, andere Szene (mit Abstand zwischen Hin- und Rückweg)
   checkHouseSwitch() {
     const h = this.house; if (!h || !this.hoff || this.cine) return;
-    const hy = this.houseXYZ()[1];
+    const hy = this.player.pos.y + this.hoff[1];
     const to = this.facId === 'kinder' && hy < h.switchDown ? 'keller' : this.facId === 'keller' && hy > h.switchUp ? 'kinder' : null;
     if (!to) return;
     const [x, y, z] = this.houseXYZ(), keep = { bob: this.player.bob, stepDist: this.player.stepDist };
@@ -819,7 +975,7 @@ export class World {
     }
     const k = 1 - Math.exp(-dt * 2.2); for (const key in this.amb) this.amb[key] += (tgt[key] - this.amb[key]) * k;
     if (!this.hoff || !this.house) { this.lk.room = 1; this.lk.hall = 0; return; }
-    const d = this.house.doors[this.facId === 'kinder' ? 'apt' : 'keller'], hy = this.houseXYZ()[1];
+    const d = this.house.doors[this.facId === 'kinder' ? 'apt' : 'keller'], hy = this.player.pos.y + this.hoff[1];
     const roomOn = inRoom || (d.t > 0.02 && (this.facId === 'kinder' ? hy > -0.5 : hy < -2.45)), hallOn = !inRoom || d.t > 0.02;
     const kk = 1 - Math.exp(-dt * 8); this.lk.room += ((roomOn ? 1 : 0) - this.lk.room) * kk; this.lk.hall += ((hallOn ? 1 : 0) - this.lk.hall) * kk;
     for (const [m, base] of this.house.lampMats) m.emissiveIntensity = base * (0.06 + 0.94 * this.lk.hall);
@@ -1010,7 +1166,7 @@ export class World {
   }
   updateCine(dt) {
     const c = this.cine; c.t += dt; const t = c.t, wk = c.wk;
-    const ss = (a, b, x) => { const k = Math.max(0, Math.min(1, (x - a) / (b - a))); return k * k * (3 - 2 * k); };
+    const ss = smoothRange;
     // Augen: langsam auf, einmal zu (Blinzeln), dann ganz auf
     const open = Math.max(0, Math.min(1, t < 0.75 ? ss(0.1, 0.75, t) * 0.6 : t < 1.0 ? 0.6 - ss(0.75, 0.88, t) * 0.55 + ss(0.88, 1.0, t) * 0.25 : 0.3 + ss(1.0, 1.4, t) * 0.7));
     const lidH = (1 - open) * 52; for (const el of c.ov.children) el.style.height = lidH + 'vh';
@@ -1019,10 +1175,10 @@ export class World {
     // Pose: liegen → aufsetzen (Blick zum Fenster) → Beine raus, aufstehen, Blick zum PC
     const [lx, ly, lz] = wk.lie, [sx, sz] = wk.stand, yawEnd = Math.atan2(-(wk.look[0] - sx), -(wk.look[1] - sz));
     const sit = ss(1.15, 2.0, t), up = ss(2.0, 3.1, t);
-    const pos = new THREE.Vector3(lx + 0.06 * sit + (sx - lx - 0.06) * up, ly + (0.88 - ly) * sit + (this.player.eye - 0.88) * up, lz - 0.22 * sit + (sz - lz + 0.22) * up);
+    this.camera.position.set(lx + 0.06 * sit + (sx - lx - 0.06) * up, ly + (0.88 - ly) * sit + (this.player.eye - 0.88) * up, lz - 0.22 * sit + (sz - lz + 0.22) * up);
     const yaw = (wk.lieYaw || 0) * (1 - sit) * (1 - up) - 0.55 * up * (1 - up) * 2 + yawEnd * up, pitch = 1.45 * (1 - sit) - 0.22 * sit * (1 - up) - 0.08 * up;
     const roll = 0.12 * (1 - sit) + Math.sin(t * 1.7) * 0.01 * (1 - up);
-    this.camera.position.copy(pos); c.euler.set(pitch, yaw, roll); this.camera.quaternion.setFromEuler(c.euler);
+    c.euler.set(pitch, yaw, roll); this.camera.quaternion.setFromEuler(c.euler);
     if (t >= c.dur) {
       this.cine = null; c.ov.classList.add('hidden'); document.body.classList.remove('cine'); this.canvas.style.filter = '';
       this.player.setPose(sx, sz, yawEnd, -0.08); this.player.keys = {};
@@ -1036,9 +1192,10 @@ export class World {
   // budget (ms): neue Geräte nur so lange bauen, Rest kommt in buildQueue und wird Bild für Bild nachgebaut (pumpBuild) –
   // volle Hallen frieren beim Betreten sonst über eine Sekunde ein. Nächste Geräte zuerst.
   syncObjects(budget = Infinity) {
+    this.shadowDirty = true;
     const objs = this.game.facObjects(this.facId);
     if (objs.length > 256 && !this.hoff) {
-      const deadline = performance.now() + Math.min(budget, 6);
+      const deadline = performance.now() + Math.min(budget, 4);
       this.farm ||= new FarmInstanzen(this);
       this.queueFarm(objs);
       this.pumpFarm(Math.max(0, deadline - performance.now()));
@@ -1047,7 +1204,7 @@ export class World {
     if (this.farm) {
       this.farm.dispose(); this.farm = null; this.clearCableBatch();
       if (this.selected && !objs.some(o => o.uid === this.selected)) this.select(null);
-      budget = Math.min(budget, 6);
+      budget = Math.min(budget, 4);
     }
     const seen = new Set(), t0 = performance.now(), p = this.player.pos;
     const order = budget < Infinity ? objs.map((o) => [o, (o.x - p.x) ** 2 + (o.z - p.z) ** 2]).sort((a, b) => a[1] - b[1]).map((a) => a[0]) : objs;
@@ -1059,23 +1216,60 @@ export class World {
       if (e && e.key === '__anim' && this.install?.uid === o.uid) { e.obj = o; continue; }
       let oldSp = null; // Status-Symbol beim Neuaufbau weiterverwenden (kein neues Material pro Umbau)
       if (e && e.key !== key) { this.objGroup.remove(e.group); oldSp = e.sprite; e.group.remove(oldSp); disposeTree(e.group); e = null; }
-      if (!e && !oldSp && performance.now() - t0 > budget) { this.buildQueue.push(o.uid); continue; }
-      if (!e) { e = this.makeEntry(o, oldSp); this.entries.set(o.uid, e); this.objGroup.add(e.group); }
+      if (!e && performance.now() - t0 > budget) { this.entries.delete(o.uid); this.buildQueue.push(o); continue; }
+      if (!e) {
+        this.jobFlags |= JOB.pumpBuild;
+        e = this.makeEntry(o, oldSp); this.entries.set(o.uid, e); this.objGroup.add(e.group);
+      }
       e.group.position.set(o.x, 0, o.z); e.group.rotation.y = -o.rot * Math.PI / 2;
       e.obj = o;
       if (this.placing?.moveUid === o.uid) e.group.visible = false;
-      if (o.type === 'robi' && !e.bot) { e.bot = buildRobiBot(); e.bot.position.set(0.24, 0, 0); e.bot.traverse((m) => { m.userData.uid = o.uid; }); e.group.add(e.bot); }
+      this.addRobot(e);
     }
     for (const [uid, e] of this.entries) if (!seen.has(uid)) { this.objGroup.remove(e.group); disposeTree(e.group); this.entries.delete(uid); if (this.selected === uid) this.select(null); }
     // Deko, die es im alten Kinderzimmer noch nicht gab: weglassen, wo ein Gerät aus einem alten Spielstand steht
     for (const d of this.room.optional || []) { const r = d.r; d.o.visible = !objs.some((o) => { const a = this.rectOf(o); return a.x0 < r.x1 && a.x1 > r.x0 && a.z0 < r.z1 && a.z1 > r.z0; }); }
-    this.syncPcCable(objs); this.syncDevCables(objs, budget - (performance.now() - t0), order);
-    this.updateStatus(); this.syncPeople(); if (this.ghostSpec && !this.ghost?.parent?.parent) this.applyGhost();
+    this.buildQueue.reverse();
+    this.pendingCables = this.cablePlan(objs, order); this.pcCablePending = this.cablesLeft = true;
+    if (budget === Infinity) {
+      this.pcCablePending = false; this.syncPcCable(objs); this.pumpCables(this.pendingCables,budget);
+    }
+    this.updateStatus(); if (this.ghostSpec && !this.ghost?.parent?.parent) this.applyGhost();
+  }
+  addRobot(e) {
+    if (e.obj.type !== 'robi' || e.bot) return;
+    e.bot = buildRobiBot(); e.bot.position.x = .24;
+    e.bot.traverse(m => { m.userData.uid = e.obj.uid; }); e.group.add(e.bot);
   }
   // Nachbauen, was syncObjects aus Zeitgründen liegen gelassen hat (pro Bild ein paar Millisekunden)
   pumpBuild() {
-    if (this.farm) this.pumpFarm(5);
-    else if (this.buildQueue?.length || this.cablesLeft) this.syncObjects(8);
+    if (this.farm) {
+      const f = this.farm, p = this.camera.position;
+      if (!this.buildQueue.length && !f.dirty && !f.statusPending && !this.cablesLeft && !f.cablesDirty &&
+        f.last.distanceToSquared(p) < .20 ** 2 && f.cableAnchor?.distanceToSquared(p) <= 2.25) return false;
+      this.pumpFarm(4); return true;
+    }
+    if (this.buildQueue?.length) {
+      this.jobFlags |= JOB.pumpBuild;
+      const end = performance.now() + 4;
+      do {
+        const o = this.buildQueue.pop(), e = this.makeEntry(o);
+        this.entries.set(o.uid,e); this.objGroup.add(e.group); this.addRobot(e);
+        if (this.placing?.moveUid === o.uid) e.group.visible = false;
+      } while (this.buildQueue.length && performance.now() < end);
+      if (!this.buildQueue.length) {
+        this.updateStatus(); if (this.ghostSpec) this.applyGhost();
+      }
+      return true;
+    }
+    if (!this.cablesLeft) return false;
+    if (this.pcCablePending) {
+      this.pcCablePending = false; this.syncPcCable(this.game.facObjects(this.facId));
+    } else {
+      this.pendingCables ??= this.cablePlan(this.game.facObjects(this.facId), this.game.facObjects(this.facId));
+      this.pumpCables(this.pendingCables, 4);
+    }
+    this.jobFlags |= JOB.cables; return true;
   }
   queueFarm(objs) {
     const farm = this.farm, p = this.camera.position, seen = new Set(), counts = new Map(), queue = [], near = [];
@@ -1102,6 +1296,8 @@ export class World {
   }
   pumpFarm(ms) {
     const farm = this.farm, queue = this.buildQueue, deadline = performance.now() + ms;
+    const building = queue.length > 0;
+    if (building) this.jobFlags |= JOB.pumpBuild;
     while (queue.length && performance.now() < deadline) {
       const { o, key, uid, batch } = queue.pop(), id = o?.uid ?? uid;
       let e = this.entries.get(id);
@@ -1119,16 +1315,17 @@ export class World {
       }
       if (!e) {
         e = this.makeEntry(o); this.objGroup.add(e.group); this.entries.set(id, e); farm.details.set(id, e);
-        if (o.type === 'robi') { e.bot = buildRobiBot(); e.bot.position.x = .24; e.bot.traverse(m => { m.userData.uid = id; }); e.group.add(e.bot); }
+        this.addRobot(e);
       }
       e.obj = o; e.group.position.set(o.x, 0, o.z); e.group.rotation.y = -(o.rot || 0) * Math.PI / 2;
       e.group.visible = this.placing?.moveUid !== id;
     }
-    this.updateFarmDetails(deadline);
-    if (queue.length) return;
+    if (building) return;
+    if (this.updateFarmDetails(deadline) || farm.dirty) return;
     if (farm.statusPending) {
       farm.statusPending = false; this.updateStatus();
       if (this.ghostSpec && !this.ghost?.parent?.parent) this.applyGhost();
+      return;
     }
     if (this.empire) return;
     const p = this.camera.position;
@@ -1141,17 +1338,24 @@ export class World {
       farm.cablePlan = this.cablePlan(objects, order);
       this.cablesLeft = true;
     }
-    if (this.cablesLeft) this.pumpCables(farm.cablePlan, Math.max(0, deadline - performance.now()));
+    if (this.cablesLeft) { this.jobFlags |= JOB.cables; this.pumpCables(farm.cablePlan, Math.max(0, deadline - performance.now())); }
   }
   updateFarmDetails(deadline) {
     const farm = this.farm;
     if (!farm || this.empire) return;
+    const updating = farm.dirty || farm.last.distanceToSquared(this.camera.position) >= .20 ** 2;
     farm.update(deadline);
+    if (updating) for (const b of farm.batches.values()) {
+      if (b.drawnGeometry && b.drawnGeometry !== b.mesh.geometry) this.jobFlags |= JOB.lod;
+      b.drawnGeometry = b.mesh.geometry;
+    }
     if (!farm.detailsChanged) return;
     farm.detailsChanged = false; this.shadowDirty = true;
+    this.jobFlags |= JOB.lod;
     if (!this.room.trays?.length) farm.cablesDirty = true;
     const sm = this.game.summary[this.facId];
     if (sm) this.updateDetailStatus(sm);
+    return true;
   }
   // Netzkabel vom Start-PC (Netzteil hinten) zur Steckdosenleiste unterm Schreibtisch: nur mit Netzteil und solange der Turm
   // nahe am Tisch steht und mit der Rückseite dorthin zeigt (sonst lieber kein Kabel als eins quer durch den Raum)
@@ -1620,6 +1824,7 @@ export class World {
   }
   updateStatus() {
     const sm = this.game.summary[this.facId]; if (!sm) return;
+    this.jobFlags |= JOB.status;
     this.deviceLights?.sync(this,sm);
     this.farm?.status(sm);
     this.updateDetailStatus(sm);
@@ -1717,10 +1922,16 @@ export class World {
     this.ghost = g; e.group.add(g);
   }
   // Weltpunkt → Bildschirmposition (für Hinweise am Objekt)
-  toScreen(x, y, z) {
-    const cam = this.camera; cam.updateMatrixWorld(); const cs = new THREE.Vector3(x, y, z).applyMatrix4(cam.matrixWorldInverse), v = new THREE.Vector3(x, y, z).project(cam);
-    const sx = (v.x + 1) / 2 * innerWidth, sy = (1 - v.y) / 2 * innerHeight, front = cs.z < -0.1;
-    return { x: sx, y: sy, front, on: front && sx > 40 && sx < innerWidth - 40 && sy > 60 && sy < innerHeight - 40, side: cs.x < 0 ? -1 : 1, dist: cam.position.distanceTo(new THREE.Vector3(x, y, z)) };
+  toScreen(x, y, z, out = {}) {
+    const cam = this.camera; cam.updateMatrixWorld(); tmpV.set(x,y,z);
+    const dist = cam.position.distanceTo(tmpV);
+    tmpV.applyMatrix4(cam.matrixWorldInverse);
+    const front = tmpV.z < -.1, side = tmpV.x < 0 ? -1 : 1;
+    tmpV.applyMatrix4(cam.projectionMatrix);
+    const sx = (tmpV.x + 1) / 2 * innerWidth, sy = (1 - tmpV.y) / 2 * innerHeight;
+    out.x = sx; out.y = sy; out.dist = dist; out.front = front; out.side = side;
+    out.on = front && sx > 40 && sx < innerWidth-40 && sy > 60 && sy < innerHeight-40;
+    return out;
   }
   // Taschenlampe passt sich der Entfernung an: nahe Wände überstrahlen nicht
   updateLamp(dt) {
@@ -1784,10 +1995,12 @@ export class World {
   }
   updateLoose(dt) {
     if (!this.looseItems) return;
-    for (const [t, g] of Object.entries(this.looseItems)) {
+    for (const t in this.looseItems) {
+      const g = this.looseItems[t];
       const h = g.userData.haloMesh; if (h) h.material.opacity = g.userData.flying ? 0 :  (t === this.markLoose ? 0.16 : 0.06) + (t === this.markLoose ? 0.03 : 0.02) * Math.sin(this.t * 2.4 + g.position.x * 3);
       if (g.userData.flying) {
-        const f = (g.userData.flying += dt), k = Math.min(1, f / 0.42), tgt = this.camera.position.clone().addScaledVector(this.camera.getWorldDirection(new THREE.Vector3()), 0.3).add(new THREE.Vector3(0, -0.45, 0));
+        const f = (g.userData.flying += dt), k = Math.min(1, f / 0.42), tgt = this.camera.getWorldDirection(tmpV).multiplyScalar(.3).add(this.camera.position);
+        tgt.y -= .45;
         g.position.lerp(tgt, k * 0.35); g.scale.setScalar(Math.max(0.001, 1 - 1.6 * k)); g.rotation.y += dt * 6;
         if (k >= 1) { this.looseGroup.remove(g); if (g.userData.haloMesh) { this.looseGroup.remove(g.userData.haloMesh); disposeTree(g.userData.haloMesh); } disposeTree(g); delete this.looseItems[t]; }
       }
@@ -1842,10 +2055,12 @@ export class World {
     if (!this.keepGroup) return;
     this.keepGroup.visible = this.mode !== 'title' && !this.empire;
     const cam = this.camera, fwd = cam.getWorldDirection(this._kf ||= new THREE.Vector3()), d = (this._kd ||= new THREE.Vector3()), lamp = !!this.vm?.lampOn;
-    for (const [id, g] of Object.entries(this.keepItems || {})) {
+    for (const id in this.keepItems) {
+      const g = this.keepItems[id];
       const u = g.userData;
       if (u.flying) {
-        const f = (u.flying += dt), k = Math.min(1, f / 0.42), tgt = cam.position.clone().addScaledVector(fwd, 0.3).add(new THREE.Vector3(0, -0.45, 0));
+        const f = (u.flying += dt), k = Math.min(1, f / 0.42), tgt = tmpV.copy(cam.position).addScaledVector(fwd,.3);
+        tgt.y -= .45;
         g.position.lerp(tgt, k * 0.35); g.scale.setScalar(Math.max(0.001, 1 - 1.6 * k)); g.rotation.y += dt * 6;
         if (k >= 1) this.dropKeep(id);
         continue;
@@ -2007,11 +2222,11 @@ export class World {
     this.glow.pulsePeriod = this.zielzeichen.reduziert?.matches ? 0 : 2.6;
   }
   // Nur im Farbpass zeichnen, damit die Säule keine Konturen oder Kontaktschatten verdeckt.
-  renderZiellicht(render) {
-    if (!this.zielzeichen.visible) { render(); return; }
+  renderZiellicht(render, renderer, write, read, dt, mask) {
+    if (!this.zielzeichen.visible) { render(renderer,write,read,dt,mask); return; }
     const layers = this.camera.layers;
     layers.enable(ZIELLICHT_LAYER);
-    try { render(); } finally { layers.disable(ZIELLICHT_LAYER); }
+    try { render(renderer,write,read,dt,mask); } finally { layers.disable(ZIELLICHT_LAYER); }
   }
 
   setMode(m) {
@@ -2116,20 +2331,28 @@ export class World {
   updateAim() {
     if (this.aimLockUntil && this.t < this.aimLockUntil) { if (this.aim) { this.aim = null; this.onAim?.(null); } return; }
     if (this.placing) { if (this.aim) { this.aim = null; this.onAim?.(null); } this.selBox.visible = false; this.outline.selectedObjects = []; return; }
-    this.updateFarmDetails();
     this.camera.updateMatrixWorld(); this.raycaster.setFromCamera(crosshair, this.camera);
     this.raycaster.far = this.reach() + 1.5;
-    const ziele = [...this.aimObjects(), ...this.doorGroup.children, ...(this.looseGroup?.children || []), this.room.root,
-      ...(this.hoff && this.house ? this.house.aimables : []), ...(this.drops.size ? [this.dropGroup] : []),
-      ...(this.keepGroup?.children || []), ...(this.letterGroup?.children || []), ...(this.papaGroup?.children || []),
-      ...(this.people?.children || []).map((p) => p.userData.hit).filter(Boolean)];
-    const hits = this.raycaster.intersectObjects(ziele, true);
+    const ziele = this.aimObjects(this.aimTargets ||= []);
+    ziele.push(...this.doorGroup.children, ...(this.looseGroup?.children || EMPTY), this.room.root);
+    if (this.hoff && this.house) ziele.push(...this.house.aimables);
+    if (this.drops.size) ziele.push(this.dropGroup);
+    ziele.push(...(this.keepGroup?.children || EMPTY), ...(this.letterGroup?.children || EMPTY), ...(this.papaGroup?.children || EMPTY));
+    for (const p of this.people?.children || EMPTY) if (p.userData.hit) ziele.push(p.userData.hit);
+    const hits = this.aimHits ||= []; hits.length = 0;
+    for (const obj of ziele) if (shownTree(obj)) aimHits(obj,this.raycaster,hits);
+    hits.sort(byDistance);
     this.raycaster.far = Infinity;
-    const shown = hits.filter((x) => !x.object.isSprite && shownTree(x.object)); // ausgeblendete Gruppen (Kellerteile, solange man in der Wohnung ist) nicht greifbar – der Raycaster prüft „visible“ nicht
-    let aim = null; const looseHit = shown.some((x) => x.object.userData.loose);
-    const keepHit = shown.some((x) => x.object.userData.keep), papaHit = shown.some((x) => x.object.userData.prop?.papa);
+    let aim = null, looseHit = false, keepHit = false, papaHit = false, count = 0;
+    for (const hit of hits) {
+      if (hit.object.isSprite || !shownTree(hit.object)) continue;
+      hits[count++] = hit;
+      const data = hit.object.userData;
+      looseHit ||= !!data.loose; keepHit ||= !!data.keep; papaHit ||= !!data.prop?.papa;
+    }
+    hits.length = count;
     const carry = this.unpackOk();
-    for (const h of shown) {
+    for (const h of hits) {
       const o = h.object;
       if (o.userData.unpack) { if (carry && h.distance < 2.2) { aim = { prop: UNPACK, unpack: true, dist: h.distance }; break; } continue; } // Auspack-Fläche: ohne Karton durchsichtig
       if (carry && h.distance < 2.2 && (o.userData.prop?.action === 'market' || o.userData.prop?.action === 'techs' || (o.userData.uid != null && PLACEABLE[this.game.findObj(o.userData.uid)?.type]?.kind === 'rig'))) { aim = { prop: UNPACK, unpack: true, unpackUid: o.userData.uid ?? null, dist: h.distance }; break; } // Monitor, Werkbank, PC/Rig
@@ -2149,13 +2372,15 @@ export class World {
       if (o.isMesh && o.visible) break; // Wand/Möbel verdeckt
     }
     aim = this.zielhilfeAim(aim, ziele);
-    const akey = (a) => (a ? a.uid || (a.loose && 'loose:' + a.loose) || (a.keep && 'keep:' + a.keep) || (a.letter && 'letter:' + a.letter) || (a.parcel != null && 'parcel:' + a.parcel) || (a.door || a.prop)?.label : null), key = akey(aim), prev = akey(this.aim);
+    const key = aimKey(aim), prev = aimKey(this.aim);
     this.aim = aim;
     if (this.farm && key !== prev) this.farm.dirty = true;
     if (key !== prev) this.onAim?.(aim);
     const e = this.detailFor(aim?.uid || aim?.unpackUid), lp = aim?.loose && this.looseItems?.[aim.loose], pid = aim?.parcel ?? aim?.swap, pp = pid != null && this.parcelGroup(pid);
-    this.outline.selectedObjects = e ? [e.group] : lp ? [lp] : pp ? [pp] : [];
-    if (aim?.keep && this.keepItems?.[aim.keep]) this.outline.selectedObjects = [this.keepItems[aim.keep]]; else if (aim?.letter && this.letterItems?.[aim.letter]) this.outline.selectedObjects = [this.letterItems[aim.letter]]; else if (aim?.prop?.npc) this.outline.selectedObjects = [aim.prop.npc];
+    const selected = this.aimOutline ||= [];
+    const target = this.keepItems?.[aim?.keep] || this.letterItems?.[aim?.letter] || aim?.prop?.npc || e?.group || lp || pp;
+    if (target) selected[0] = target; else selected.length = 0;
+    this.outline.selectedObjects = selected;
     if (!this.selected) this.selBox.visible = false;
   }
   zielhilfeAim(direkt, ziele) {
@@ -2172,12 +2397,14 @@ export class World {
       if (seitlich > .3 ** 2 || dy > .48 || seitlich + dy * dy >= abstand) return;
       abstand = seitlich + dy * dy; best = { art, id, x, y: treffY, z };
     };
-    if (this.looseGroup?.visible) for (const [id, g] of Object.entries(this.looseItems)) {
+    if (this.looseGroup?.visible) for (const id in this.looseItems) {
+      const g = this.looseItems[id];
       if (g.userData.flying) continue;
       const { x, y, z } = g.position;
       pruefe('loose', id, x, y + .10, z, y + g.userData.zielY);
     }
-    for (const [id, g] of Object.entries(this.letterItems || {})) {
+    for (const id in this.letterItems) {
+      const g = this.letterItems[id];
       const { x, y, z } = g.position;
       pruefe('letter', id, x, y + .06, z, y + .035);
     }
@@ -2209,7 +2436,10 @@ export class World {
     sicht.ray.direction.set(best.x, best.y, best.z).sub(origin);
     sicht.far = sicht.ray.direction.length() + .04;
     sicht.ray.direction.normalize();
-    for (const h of sicht.intersectObjects(ziele, true)) {
+    const hits = this.zielHits ||= []; hits.length = 0;
+    for (const obj of ziele) if (shownTree(obj)) aimHits(obj,sicht,hits);
+    hits.sort(byDistance);
+    for (const h of hits) {
       const o = h.object;
       if (!o.isMesh || !shownTree(o)) continue;
       if (o.userData[best.art] === best.id) {
@@ -2243,8 +2473,9 @@ export class World {
     return false;
   }
   // Geräte in Reichweite des Zielstrahls, je Gerät nur die gerade sichtbare LOD-Stufe (statt alle drei Stufen aller Geräte)
-  aimObjects() {
-    const out = [], cp = this.camera.position, far = this.raycaster.far;
+  aimObjects(out = []) {
+    out.length = 0;
+    const cp = this.camera.position, far = this.raycaster.far;
     if (this.farm) for (const e of this.farm.around(cp.x, cp.z, far)) if (!e.detail) out.push(e.group);
     for (const g of this.objGroup.children) {
       if (g.isInstancedMesh) continue;
@@ -2287,6 +2518,7 @@ export class World {
   // (synchron); normalerweise liegt es aber schon bereit, weil prepThumbs die Bilder im Leerlauf vorbereitet
   thumbnail(type, build = null) {
     this.thumbs ||= new Map(); if (this.thumbs.has(type)) return this.thumbs.get(type);
+    this.jobFlags |= JOB.thumbnail;
     const job = this.thumbRender(type, build), r = this.renderer;
     const px = new Uint8Array(job.W * job.H * 4); r.readRenderTargetPixels(this.thumbRT, 0, 0, job.W, job.H, px); r.setRenderTarget(job.prevT);
     return this.thumbFinish(type, px, job);
@@ -2300,6 +2532,7 @@ export class World {
       const k = new THREE.DirectionalLight(0xffffff, 1.3); k.position.set(2, 3, 2.5); sc.add(k);
       this.thumbCam = new THREE.PerspectiveCamera(30, W / H, 0.01, 200);
       this.thumbRT = new THREE.WebGLRenderTarget(W, H, { samples: 4 });
+      this.probes.preparePreview(this);
     }
     const def = PLACEABLE[type];
     const model = build ? build() : previewModel({ type, parts: def.kind === 'rig' ? { mobo: null, cpu: null, psu: null, gpus: [] } : undefined, items: def.kind === 'holder' ? [] : undefined, rot: 0 }); // nur die Nahstufe (kein LOD, keine neue Vorlage)
@@ -2325,7 +2558,7 @@ export class World {
     return { W, H, ext, prevT };
   }
   // Pixel → Bild: Tonkurve (Tabelle statt pow je Pixel), weicher Bodenschatten, PNG
-  thumbFinish(type, px, { W, H, ext }) {
+  thumbFinish(type, px, { W, H, ext }, background = false) {
     if (!this.thumbLut) { this.thumbLut = new Uint8ClampedArray(256); for (let i = 0; i < 256; i++) { const v = i / 255, t = v / (1 + v * 0.6); this.thumbLut[i] = Math.min(255, Math.pow(t * 1.15, 1 / 2.2) * 255); } }
     const L = this.thumbLut, cv = document.createElement('canvas'); cv.width = W; cv.height = H; const g = cv.getContext('2d'), img = g.createImageData(W, H), d = img.data;
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const si = ((H - 1 - y) * W + x) * 4, di = (y * W + x) * 4; d[di] = L[px[si]]; d[di + 1] = L[px[si + 1]]; d[di + 2] = L[px[si + 2]]; d[di + 3] = px[si + 3]; }
@@ -2333,38 +2566,51 @@ export class World {
     // Weicher Bodenschatten unter dem Objekt (hinter die Modellpixel gelegt)
     { const cx = W / 2, cy = H * 0.87, rx = Math.max(26, Math.min(W * 0.36, (ext[1] - ext[0]) / 2 * W / 2 * 0.95)), ry = rx * 0.2;
       g.save(); g.globalCompositeOperation = 'destination-over'; g.translate(cx, cy); g.scale(1, ry / rx); const sh = g.createRadialGradient(0, 0, 0, 0, 0, rx); sh.addColorStop(0, 'rgba(25,16,10,.55)'); sh.addColorStop(1, 'rgba(25,16,10,0)'); g.fillStyle = sh; g.beginPath(); g.arc(0, 0, rx, 0, 7); g.fill(); g.restore(); }
+    if (background) {
+      return new Promise((resolve,reject) => cv.toBlob(blob => {
+        if (!blob) { reject(new Error('PNG-Vorschau fehlt')); return; }
+        const reader = new FileReader();
+        reader.onload = () => { this.thumbs.set(type,reader.result); resolve(); };
+        reader.onerror = () => reject(reader.error); reader.readAsDataURL(blob);
+      }, 'image/png'));
+    }
     const url = cv.toDataURL('image/png'); this.thumbs.set(type, url); return url;
   }
-  // Vorschaubilder für alles, was der Shop gerade zeigen kann (Rubriken mit Bildern, Ausgepacktes), im Leerlauf vorbereiten:
-  // eins pro Leerlauf-Häppchen, Pixel per asynchronem Auslesen (kein „GPU stall due to ReadPixels“) – der erste Klick auf eine Rubrik hängt dann nicht
+  // Einmal je freigeschaltetem Artikel. Aufnahme und Pixelverarbeitung bekommen getrennte Bilder.
   prepThumbs() {
     const g = this.game, s = g.s; if (!s || this.mode === 'title') return;
     this.thumbs ||= new Map(); const fac = s.current, want = new Set();
     for (const c of ['rigs', 'asic', 'holder', 'cool', 'robo', 'decor']) for (const it of g.shopList(c, fac)) want.add(it.id);
     for (const gr of g.stockGroups?.() || []) want.add(gr.e.type);
-    const q = (this.thumbQ ||= []); for (const id of want) if (!this.thumbs.has(id) && !q.includes(id) && PLACEABLE[id]) q.push(id);
-    this.thumbKick();
-  }
-  thumbKick() {
-    if (this.thumbBusy || !this.thumbQ?.length || this.thumbIdle) return;
-    const ric = window.requestIdleCallback || ((f) => setTimeout(() => f({ timeRemaining: () => 8, didTimeout: true }), 120));
-    this.thumbIdle = ric(() => { this.thumbIdle = null; this.thumbStep(); }, { timeout: 2500 });
+    const q = (this.thumbQ ||= []); for (const id of want) if (id !== this.thumbBusy && !this.thumbs.has(id) && !q.includes(id) && PLACEABLE[id]) q.push(id);
   }
   thumbStep() {
+    if (this.thumbPixelsReady) {
+      const job = this.thumbPixelsReady, type = this.thumbBusy;
+      this.thumbPixelsReady = null;
+      if (this.thumbs.has(type)) { this.thumbBusy = false; return; }
+      this.jobFlags |= JOB.thumbnail;
+      try {
+        this.thumbFinish(type,this.thumbPixels,job,true).catch(() => {}).finally(() => { this.thumbBusy = false; });
+      } catch { this.thumbBusy = false; }
+      return;
+    }
+    if (this.thumbBusy) return;
     const q = this.thumbQ; while (q.length && this.thumbs.has(q[0])) q.shift();
     const type = q.shift(); if (!type) return;
-    const r = this.renderer;
+    this.jobFlags |= JOB.thumbnail;
+    const r = this.renderer, target = r.getRenderTarget();
     try {
-      const job = this.thumbRender(type, null), px = new Uint8Array(job.W * job.H * 4);
+      const job = this.thumbRender(type, null), px = this.thumbPixels ||= new Uint8Array(job.W * job.H * 4);
+      this.thumbBusy = type;
       if (r.capabilities.isWebGL2 && r.readRenderTargetPixelsAsync) {
-        this.thumbBusy = true;
-        const p = r.readRenderTargetPixelsAsync(this.thumbRT, 0, 0, job.W, job.H, px); r.setRenderTarget(job.prevT);
-        p.then(() => { if (!this.thumbs.has(type)) this.thumbFinish(type, px, job); }).catch(() => {}).finally(() => { this.thumbBusy = false; this.thumbKick(); });
-        return;
+        r.readRenderTargetPixelsAsync(this.thumbRT, 0, 0, job.W, job.H, px)
+          .then(() => { this.thumbPixelsReady = job; }, () => { this.thumbBusy = false; });
+      } else {
+        r.readRenderTargetPixels(this.thumbRT, 0, 0, job.W, job.H, px); this.thumbPixelsReady = job;
       }
-      r.readRenderTargetPixels(this.thumbRT, 0, 0, job.W, job.H, px); r.setRenderTarget(job.prevT); this.thumbFinish(type, px, job);
-    } catch (e) { /* ohne Vorschau weiter (dann eben beim Öffnen) */ }
-    this.thumbKick();
+    } catch { this.thumbBusy = false; }
+    finally { r.setRenderTarget(target); }
   }
   // Kleine Münzen springen aus dem Gerät (Rückmeldung für Einkommen)
   coinBurst(pos, n) {
@@ -2467,7 +2713,10 @@ export class World {
   }
   updateWeather(dt) {
     if (!this.weather) return;
-    const d = new Date(this.game.s.day * 86400000), m = d.getUTCMonth();
+    if (this.weatherDay !== this.game.s.day) {
+      this.weatherDay = this.game.s.day; this.weatherMonth = new Date(this.weatherDay * 86400000).getUTCMonth();
+    }
+    const m = this.weatherMonth;
     const fj = this.def.style === 'fjord';
     const winter = fj ? (m >= 10 || m <= 3) : (m === 11 || m <= 1); // Sogn: am Fjord selbst schneit es meist erst ab November
     const snowing = winter && !this.empire && Math.sin(this.game.s.day * 0.7) > (fj ? -0.5 : 0.1); // nicht jeden Tag (Fjord: an etwa zwei von drei Tagen)
@@ -2578,10 +2827,15 @@ export class World {
       this.smoke = []; const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d');
       const gr = g.createRadialGradient(32, 32, 2, 32, 32, 30); gr.addColorStop(0, 'rgba(80,80,80,0.9)'); gr.addColorStop(1, 'rgba(80,80,80,0)'); g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
       this.smokeTex = new THREE.CanvasTexture(c);
+      this.smokePool = Array.from({length:60}, () => new THREE.Sprite(new THREE.SpriteMaterial({
+        map:this.smokeTex, transparent:true, depthWrite:false, opacity:.7,
+      })));
+      // Ein verdecktes Exemplar hält auch in einem Raum ohne Defekt das Rauchprogramm warm.
+      this.smokeSample = this.smokePool[0].clone(); this.smokeSample.visible = false; this.scene.add(this.smokeSample);
     }
     for (const e of (this.farm?.details || this.entries).values()) {
       if (e.sprite.visible && e.sprite.material.map === this.icons.broken && Math.random() < dt * 3 && this.smoke.length < 60) {
-        const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.smokeTex, transparent: true, depthWrite: false, opacity: 0.7 }));
+        const sp = this.smokePool.pop(); sp.material.opacity = .7;
         const bb = e.group.userData.bbox; sp.position.set(e.group.position.x + (Math.random() - 0.5) * 0.2, (bb ? bb.max.y : 0.5) * 0.8, e.group.position.z + (Math.random() - 0.5) * 0.2);
         sp.scale.setScalar(0.15); sp.userData.life = 0; this.scene.add(sp); this.smoke.push(sp);
       }
@@ -2589,7 +2843,10 @@ export class World {
     for (let i = this.smoke.length - 1; i >= 0; i--) {
       const sp = this.smoke[i]; sp.userData.life += dt;
       sp.position.y += dt * 0.35; sp.scale.setScalar(0.15 + sp.userData.life * 0.35); sp.material.opacity = Math.max(0, 0.7 - sp.userData.life * 0.35);
-      if (sp.userData.life > 2) { this.scene.remove(sp); sp.material.dispose(); this.smoke.splice(i, 1); }
+      if (sp.userData.life > 2) {
+        this.scene.remove(sp); this.smokePool.push(sp);
+        const last = this.smoke.pop(); if (i < this.smoke.length) this.smoke[i] = last;
+      }
     }
   }
 
@@ -2602,7 +2859,7 @@ export class World {
       if (!e.bot) continue; const b = e.bot;
       if (!e.botJob && e.botQ?.length) { const t = this.entries.get(e.botQ.shift()); if (t) { const v = new THREE.Vector3(t.group.position.x, 0, t.group.position.z); e.group.updateMatrixWorld(true); e.group.worldToLocal(v); v.y = 0; const home = new THREE.Vector3(0.24, 0, 0), d = v.clone().sub(home); const len = d.length(); if (len > 0.6) v.copy(home).addScaledVector(d, (len - 0.5) / len); e.botJob = { ph: 'out', home, to: v, t: 0 }; } }
       const j = e.botJob; if (!j) continue;
-      const goal = j.ph === 'back' ? j.home : j.to, d = goal.clone().sub(b.position); d.y = 0; const dist = d.length();
+      const goal = j.ph === 'back' ? j.home : j.to, d = tmpV.subVectors(goal,b.position); d.y = 0; const dist = d.length();
       if (j.ph === 'work') { j.t += dt; b.position.y = Math.abs(Math.sin(j.t * 9)) * 0.015; if (j.t > 1.3) { j.ph = 'back'; b.position.y = 0; } continue; }
       if (dist > 0.02) { b.rotation.y = Math.atan2(d.x, d.z); b.position.addScaledVector(d.normalize(), Math.min(dist, dt * 0.9)); continue; }
       if (j.ph === 'out') { j.ph = 'work'; j.t = 0; } else { e.botJob = null; b.rotation.y = 0; }
@@ -2629,7 +2886,7 @@ export class World {
     } else {
       if (this.mode === 'play' && !this.paused && !(this.fc?.seat && this.focusK > 0)) { // vom Monitor-Stuhl erst aufstehen, dann laufen
         const scale = this.def.tier >= 3 ? 1.6 : 1;
-        this.player.update(dt, (x, z, r) => this.collides(x, z, r), scale, this.hoff ? (x, z, y) => this.groundAt(x, z, y) : null);
+        this.player.update(dt, this.collidePlayer, scale, this.hoff ? this.playerGround : null);
         if (this.hoff || this.room?.funnels) { this.doorAssist(dt); this.player.apply(); if (this.hoff) this.checkHouseSwitch(); }
         if (this.placing) this.updatePlacement(); else this.updateAim();
       } else this.player.apply();
@@ -2639,7 +2896,7 @@ export class World {
         const f = this.focus, k = this.focusK * this.focusK * (3 - 2 * this.focusK);
         if (f) { if (!this.fc) this.fc = { pos: f.pos.clone(), q: f.q.clone(), light: f.light.clone() }; const a = 1 - Math.exp(-dt * 3.2); this.fc.pos.lerp(f.pos, a); this.fc.q.slerp(f.q, a); this.fc.light.lerp(f.light, a); this.fc.page = !!f.page; this.fc.sc = f.sc; this.fc.look = f.look ? (this.fc.look || f.look.clone()).lerp(f.look, a) : null; this.fc.seat = f.seat ? (this.fc.seat || f.seat.clone()).copy(f.seat) : null; }
         if (this.fc.seat && this.fc.look) { // Monitor mit Stuhl: erst hinsetzen (Sitzhöhe, näher an den Tisch), dann an den Bildschirm – zurück genauso andersherum
-          const K = this.focusK, A = 0.45, ss = (x) => x * x * (3 - 2 * x), u = ss(Math.min(1, K / A)), v = ss(Math.max(0, (K - A) / (1 - A)));
+          const K = this.focusK, A = 0.45, u = smooth(Math.min(1, K / A)), v = smooth(Math.max(0, (K - A) / (1 - A)));
           this._fq ||= new THREE.Quaternion();
           if (K < A) { this.camera.position.lerp(this.fc.seat, u); this._fq.setFromRotationMatrix(tmpM.lookAt(this.camera.position, this.fc.look, this.camera.up)); this.camera.quaternion.slerp(this._fq, u); }
           else { this.camera.position.copy(this.fc.seat).lerp(this.fc.pos, v); this.camera.quaternion.setFromRotationMatrix(tmpM.lookAt(this.camera.position, this.fc.look, this.camera.up)); }
@@ -2662,7 +2919,12 @@ export class World {
       this.camera.rotateX(k * Math.sin(this.t*53)); this.camera.rotateZ(k * Math.sin(this.t*37));
     }
     this.betrieb.frame(dt, dtFix);
-    this.vm.update(dt, { moving: this.player.moving && this.mode === 'play', bob: this.player.bob, placing: !!this.placing && !this.placing.carried, visible: (this.mode === 'play' || this.mode === 'ui') && !this.cine, uiOpen: this.mode === 'ui', focus: this.focusK > 0 });
+    const hands = this.handState;
+    hands.moving = this.player.moving && this.mode === 'play'; hands.bob = this.player.bob;
+    hands.placing = !!this.placing && !this.placing.carried;
+    hands.visible = (this.mode === 'play' || this.mode === 'ui') && !this.cine;
+    hands.uiOpen = this.mode === 'ui'; hands.focus = this.focusK > 0;
+    this.vm.update(dt, hands);
     this.monOverlay?.update(); // Börsen-Seite auf dem Monitor folgt der Kamera
     this.updateHouseDoors(dt); this.updateZone(dt); this.updateParcels();
     // Tag/Nacht
@@ -2675,7 +2937,7 @@ export class World {
       if (df > H && !fast) step = Math.max(step, df - H);
       this.visFrac = (this.visFrac + step) % 1;
     }
-    this.pumpBuild(); this.updatePower(dt); this.updateDaylight(this.visFrac);
+    this.updatePower(dt); this.updateDaylight(this.visFrac);
     this.updatePeople(dt); this.updateSmoke(dt); this.updateWeather(dt); this.updatePopups(dt); this.updateInstall(dt); this.updateLoose(dt); this.updateDusty(dt); this.updateLamp(dt); if (this.ghostMat) { this.ghostMat.opacity = 0.1; this.ghostLine.opacity = 0.52 + 0.04 * Math.sin(this.t * 4); }
     this.updateKeep(dt); updatePapa(this, dt);
     // Lüfter & LEDs
@@ -2694,18 +2956,50 @@ export class World {
     }
     const blink = (Math.sin(this.t * 7) > 0.2) ? 3.5 : 0.6, blink2 = (Math.sin(this.t * 5.3 + 1) > -0.3) ? 3 : 0.4;
     if (this.betrieb.hotLed) this.betrieb.hotLed.emissiveIntensity = blink;
-    const pw = this.pw ?? 1; M.ledGreen().emissiveIntensity = blink * pw; M.ledGreen2().emissiveIntensity = blink2 * pw; M.ledAmber().emissiveIntensity = blink2 * 0.9 * pw;
-    M.rgb().emissive.setHSL(0.07 + 0.05 * Math.sin(this.t * 0.6), 0.95, 0.55); { const tgt = (this.runningDevice && this.mode !== 'title' ? 2.2 : this.mode === 'title' ? 0.6 : 0.15) * pw; M.rgb().emissiveIntensity += (tgt - M.rgb().emissiveIntensity) * Math.min(1, dt * 3); }
-    if (this.skipRender) return; // Tests (advanceTime): Zwischenschritte ohne Bild
+    const pw = this.pw ?? 1, led = this.blinkMats ||= { green:M.ledGreen(), green2:M.ledGreen2(), amber:M.ledAmber(), rgb:M.rgb() };
+    led.green.emissiveIntensity = blink * pw; led.green2.emissiveIntensity = blink2 * pw; led.amber.emissiveIntensity = blink2 * .9 * pw;
+    led.rgb.emissive.setHSL(.07 + .05 * Math.sin(this.t * .6), .95, .55);
+    const tgt = (this.runningDevice && this.mode !== 'title' ? 2.2 : this.mode === 'title' ? .6 : .15) * pw;
+    led.rgb.emissiveIntensity += (tgt - led.rgb.emissiveIntensity) * Math.min(1, dt * 3);
+  }
+  draw(now, started, manual) {
+    // Feste Testschritte treiben den Aufbau auch ohne Ausgabe voran.
+    if (this.skipRender) { this.jobFlags = 0; this.prepareFrame(); return; }
     // Rendern: ist das Fenster nicht aktiv (z. B. der Chat daneben), reichen wenige Bilder pro Sekunde; hinter Menüs reichen 30
-    const now = performance.now();
     const menu = !!document.body.dataset.modal || document.body.classList.contains('show-build') || !document.getElementById('modal')?.classList.contains('hidden') || this.paused || document.body.classList.contains('settings-open'); // auch Pause und Einstellungen
     const drive = this.focusK > 0 && this.focusK < 1; // Kamerafahrt zum Monitor: voll flüssig, sonst hinkt die Seite darauf hinterher
     const minMs = !document.hasFocus() ? 140 : menu && !drive ? 30 : 0; this.throttled = minMs > 0;
     this.frameMs = Math.max(minMs, this.capMs || 0); // dazu die Bildraten-Grenze aus den Einstellungen
-    if (!this.frameGate(now, this.frameMs)) return;
-    this.fpsTick(now);
-    this.renderFrame();
+    if (!manual && !this.frameGate(now, this.frameMs)) { this.previousWork = performance.now() - started; return; }
+    const h = this.history, rendering = performance.now();
+    // Ein externer Messlauf kann renderFrame mit einer eigenen Zeitabfrage umschließen.
+    const external = this.renderFrame !== World.prototype.renderFrame;
+    const query = !external && h.beginGpu();
+    const info = this.renderer.info, autoReset = info.autoReset, loading = !!this.loadingStage;
+    if (autoReset) { info.autoReset = false; info.reset(); }
+    try {
+      this.prepareFrame();
+      if (!this.loadingStage || this.loadingStage === 'present') {
+        this.frameActive = true;
+        this.renderFrame();
+        if (this.loadingStage === 'present') this.finishLoading();
+      }
+    } finally {
+      this.frameActive = false;
+      if (query) h.endGpu();
+      info.autoReset = autoReset;
+    }
+    const end = performance.now(); this.previousWork = end - started;
+    const latest = h.record(now, rendering - started, end - rendering, this.jobFlags, info, this.facId);
+    latest.loading = loading; latest.throttled = this.throttled; latest.quality = this.quality;
+    latest.budgetMs = this.displayClock.period && Math.max(this.displayClock.period, this.capMs || 0);
+    this.jobFlags = 0;
+    if (!this.fpsMon) return;
+    if (manual || this.throttled || this.loadingStage || document.hidden) { this.fpsMon.reset(now + 500); return; }
+    // Das nächste Bild zeigt die Verspätung. Der Treiber liefert die zugehörige GPU-Zeit einige Bilder später.
+    const row = h.get(h.sequence - 10), next = h.get(h.sequence - 9);
+    if (row && next && !row.loading && !next.loading && row.site === next.site)
+      this.fpsTick(row.at, next.intervalMs, Math.max(row.tickMs + row.renderMs, row.gpuMs || 0), row.budgetMs);
   }
 
   updateBulbGlows() {
@@ -2722,22 +3016,35 @@ export class World {
     }
   }
   renderFrame() {
-    this.updateFarmDetails();
+    if (!this.frameActive && !this.loadingStage) { this.jobFlags = 0; this.updateFarmDetails(); }
     this.updateBulbGlows();
     this.zielzeichen.update(this.t); this.updateZielUmriss();
     this.vmCam.position.copy(this.camera.position); this.vmCam.quaternion.copy(this.camera.quaternion);
-    deviceShadows(this.farm ? { quality: this.quality, camera: this.camera, entries: this.farm.details } : this); updateShadows(this);
+    deviceShadows(this);
     if (this.deviceLights) {
       floorView.mirrorOn.value = 0;
       if (this.deviceLights.spill) this.deviceLights.spill.visible = !this.empire && !this.heatMode;
       this.deviceLights.spillMat.uniforms.power.value = this.pw ?? 1;
     }
-    this.probes.update(this);
-    if (this.warmRoom && this.scene.environment && !this.empire && !this.buildQueue?.length && !this.cablesLeft) {
+    let busy = !!(this.jobFlags & (JOB.pumpBuild | JOB.cables | JOB.lod | JOB.thumbnail | JOB.warmup | JOB.status));
+    updateShadows(this,false);
+    if (!busy && this.warmRoom && this.scene.environment && !this.empire && !this.buildQueue?.length && !this.cablesLeft) {
       this.compileRoom(this.scene);
       this.room.warmQuality = this.quality; this.warmRoom = false;
+      this.jobFlags |= JOB.warmup; busy = true;
     }
-    this.floorReflection?.render(this);
+    // Jede fällige Aufnahme bekommt auch in Bewegung einen freien Bildtakt.
+    const mirror = this.floorReflection;
+    let job = 0;
+    for (let i=0; !busy && !job && i<3; i++) {
+      const turn = ((this.captureTurn || 0) + i) % 3;
+      if (turn === 0 && this.probes.update(this,true)) job = JOB.probe;
+      if (turn === 1 && nextShadow(this)) job = JOB.shadow;
+      if (turn === 2 && mirror?.render(this)) job = JOB.reflection;
+      if (job) this.captureTurn = (turn+1) % 3;
+    }
+    this.jobFlags |= job;
+    if (job !== JOB.reflection) mirror?.render(this,false);
     for (const e of (this.farm?.details || this.entries).values()) if (e.devCable && e.group.isLOD) {
       // Dünne Gerätekabel auch im ersten Bild nach dem Wechsel nur in der Nähe zeigen.
       const far = e.group.levels[2].distance * this.camera.zoom;
@@ -2750,13 +3057,23 @@ export class World {
     u.detail.value = low || monitor ? 0 : 1; u.vignette.value = monitor ? 0 : 0.14;
     u.maskOut.value = low || monitor ? 0 : 1;
     if (low) {
-      this.renderZiellicht(() => r.render(this.scene,this.camera));
+      this.renderZiellicht(this.renderDirect);
       if (this.vm.root.visible) { r.autoClear = false; r.clearDepth(); r.render(this.vm.scene,this.vmCam); r.autoClear = true; }
       this.directGrade.render(r);
     } else {
       this.handPass.enabled = this.vm.root.visible; this.smaa.enabled = !monitor;
       this.deviceLights?.exhaust(this,this.gtao.copyMaterial.uniforms);
       this.composer.render();
+    }
+    for (const e of (this.farm?.details || this.entries).values()) if (e.group.isLOD) {
+      const level = e.group.getCurrentLevel();
+      if (e.drawnLevel !== undefined && level !== e.drawnLevel) this.jobFlags |= JOB.lod;
+      e.drawnLevel = level;
+    }
+    for (const lod of this.roomLods) {
+      const level = lod.getCurrentLevel();
+      if (lod.drawnLevel !== undefined && level !== lod.drawnLevel) this.jobFlags |= JOB.lod;
+      lod.drawnLevel = level;
     }
   }
 
@@ -2790,7 +3107,7 @@ export class World {
     const def = this.def, span = Math.max(def.w, def.d);
     const az = ((hour - 6) / 12) * Math.PI;
     this.sun.position.set(def.w / 2 + Math.cos(az) * span * 1.5, Math.max(0.3, elev) * span * 2 + 2, def.d / 2 - Math.sin(az) * span * 0.8 - span);
-    if (this.hoff) { const v = this.sun.position.clone().sub(new THREE.Vector3(def.w / 2, 0, def.d / 2)), L = v.length(), need = (this.shadowSpan || 8) * 1.6; if (L < need) this.sun.position.set(def.w / 2, 0, def.d / 2).addScaledVector(v, need / L); } // ganzes Haus vor der Schattenkamera
+    if (this.hoff) { const v = tmpV.copy(this.sun.position); v.x -= def.w/2; v.z -= def.d/2; const L = v.length(), need = (this.shadowSpan || 8) * 1.6; if (L < need) this.sun.position.set(def.w / 2, 0, def.d / 2).addScaledVector(v, need / L); } // ganzes Haus vor der Schattenkamera
     this.sun.target.position.set(def.w / 2, 0, def.d / 2);
     const sunUp = THREE.MathUtils.smoothstep(elev, -0.05, 0.1);
     this.sun.intensity = sunUp * (0.12 + day * 1.7);
@@ -2803,8 +3120,9 @@ export class World {
       if (profile) this.moon.intensity *= 1 - .72 * nightMix;
     }
     if (day <= 0) this.sun.color.setRGB(0.55, 0.65, 1.0);
-    const night = new THREE.Color(0x0b1226), dayc = new THREE.Color(def.style === 'fjord' ? 0x9cc2e6 : 0x8fbbe8), dusk = new THREE.Color(0xe7925a);
-    const sky = night.clone().lerp(dayc, Math.min(1, day * 1.6)); sky.lerp(dusk, warm * 0.45 * (elev > -0.3 ? 1 : 0));
+    const night = SKY_NIGHT, dayc = def.style === 'fjord' ? SKY_FJORD : SKY_DAY, dusk = DUSK;
+    const sky = this.skyColor ||= new THREE.Color();
+    sky.copy(night).lerp(dayc, Math.min(1, day * 1.6)).lerp(dusk, warm * 0.45 * (elev > -0.3 ? 1 : 0));
     this.scene.background = sky;
     if (this.scene.fog) {
       const fog = this.scene.fog.color, indoor = INDOOR_FOG[def.style];
@@ -2813,8 +3131,8 @@ export class World {
     }
     if (this.sky) {
       const nightT = 1 - Math.min(1, day * 2.2);
-      this.skyU.top.value.set(0x6fa3dc).lerp(new THREE.Color(0x51618f), warm * 0.6).lerp(new THREE.Color(0x070b18), nightT);
-      this.skyU.horizon.value.set(def.style === 'fjord' ? 0xd6e6f2 : 0xdfe9f2).lerp(new THREE.Color(0xf2a66a), warm * 0.8).lerp(new THREE.Color(0x1b2340), nightT);
+      this.skyU.top.value.set(0x6fa3dc).lerp(TOP_DUSK, warm * 0.6).lerp(TOP_NIGHT, nightT);
+      this.skyU.horizon.value.set(def.style === 'fjord' ? 0xd6e6f2 : 0xdfe9f2).lerp(HORIZON_DUSK, warm * 0.8).lerp(HORIZON_NIGHT, nightT);
       this.skyU.time.value = this.t; this.skyU.day.value = sunUp;
       this.skyU.sunDir.value.copy(this.sun.position).sub(this.sun.target.position).normalize();
       this.sky.position.set(def.w / 2, 0, def.d / 2); this.stars.position.copy(this.sky.position);
@@ -2825,7 +3143,8 @@ export class World {
         const emission = m.userData.nightEmission;
         m.emissiveIntensity = emission == null ? nightT * 1.3 : nightMix * emission;
       }
-      M.window().color.set(0xbfe2ff).lerp(new THREE.Color(0x101a33), nightT); M.window().opacity = 0.35 - 0.22 * nightT;
+      const windowMat = this.windowMat ||= M.window();
+      windowMat.color.set(0xbfe2ff).lerp(WINDOW_NIGHT, nightT); windowMat.opacity = 0.35 - 0.22 * nightT;
     }
     this.scene.environmentIntensity = 0.25 + day * 0.2;
     if (profile || warehouse) this.scene.environmentIntensity = THREE.MathUtils.lerp(
@@ -2860,9 +3179,9 @@ export class World {
     }
     if (this.empire) return;
     if (this.trackLamps && Math.abs(this.camera.position.x-this.lampX) + Math.abs(this.camera.position.z-this.lampZ) > 2) assignLamps(this);
-    this.roomLights?.forEach((l, i) => {
-      const L = this.lightSpecs[i];
-      if (!L) return;
+    for (let i=0; i<(this.roomLights?.length || 0); i++) {
+      const l = this.roomLights[i], L = this.lightSpecs[i];
+      if (!L) continue;
       if (L.kind === 'monitor') {
         l.intensity = pcScreenState(this) === 'an' ? L.intensity * pw * this.lk.room * nightMix : 0;
       } else if (L.kind === 'emerg') l.intensity = L.intensity * emerg;
@@ -2872,7 +3191,7 @@ export class World {
         l.intensity *= THREE.MathUtils.lerp(1, L.ceilingHalo ? profile.halo : profile.lamp, nightMix);
         l.distance = L.dist * (1 - nightMix * (L.ceilingHalo ? .5 : .32));
       }
-    });
+    }
   }
 
   // Großer Bildschirm im Rechenzentrum

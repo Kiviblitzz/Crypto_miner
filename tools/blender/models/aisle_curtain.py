@@ -1,73 +1,76 @@
-from math import cos, sin, tau
-
+"""Gestell mit gelochter Hakenschiene und einzeln eingehängten PVC-Bahnen."""
+from math import cos, sin
 import bpy
-
-from lib.geometry import box, cylinder, mesh
-from lib.moebel_b import levels
-
-
-def _pvc():
-    mat = bpy.data.materials.new("pvc_lamelle")
-    mat.diffuse_color = (.80, .69, .36, .55)
-    mat.use_nodes = True
-    mat.use_backface_culling = True
-    mat.surface_render_method = "BLENDED"
-    shader = mat.node_tree.nodes.get("Principled BSDF")
-    shader.inputs["Base Color"].default_value = mat.diffuse_color
-    shader.inputs["Alpha"].default_value = .55
-    shader.inputs["Roughness"].default_value = .52
-    return mat
+from lib import build_levels, cylinder, material, mesh
+from lib.neu_technik import FRONT, panel
 
 
-def _detail(lod, stage):
-    edge = (.005, .002, 0)[lod]
-    for x in (-.475, .475):
-        box("Standfuß", (x, 0, .010), (.050, .100, .020), "stahl", edge)
-        box("Pfosten", (x, .017, 1.095), (.034, .032, 2.15), "stahl", edge)
-        if lod < 2:
-            for y in (-.030, .034):
-                cylinder("Bodenanker", (x, y, .021), .006, .004, "alu", 6)
-    box("Kopfschiene", (0, .010, 2.177), (1, .069, .046), "blech_schwarz", edge)
-    if lod < 2:
-        box("Klemmschiene", (0, -.024, 2.169), (.922, .014, .022), "alu", edge)
-
-    cols, rows = (6, 3, 2)[lod], (12, 6, 3)[lod]
+def detail(lod):
+    stage = bpy.data.objects["aisle_curtain"+(f"_lod{lod}" if lod else "")]
+    for x in (-.473, .473):
+        panel("Ankerplatte", (x, 0, .008), (.054, .100, .016), "zink")
+        panel("Vierkantrohr", (x, .012, 1.095), (.031, .036, 2.160), "lack_grau")
+        if lod == 0:
+            for y in (-.030, .032):
+                cylinder("Bodenanker", (x, y, .020), .008, .008, "zink", 6)
+    panel("Tragschiene", (0, .005, 2.179), (1, .067, .042), "zink")
+    profile = ((-.50, -.476, -.447, -.30, 0, .30, .447, .476, .50),
+               (-.50, -.30, 0, .30, .50), (-.50, 0, .50))[lod]
+    cols, rows = len(profile)-1, (8, 4, 2)[lod]
     for i in range(8):
-        center = (i - 3.5) * .119
-        verts = []
-        for side in (-1, 1):
-            for row in range(rows + 1):
-                t = row / rows
-                for col in range(cols + 1):
-                    u = col / cols
-                    x = center + (u - .5) * .142 + (1 - t) * .001 * sin(i * 1.7)
-                    y = -.014 + side * .0015 + .018 * (i % 2)
-                    y += (1 - t) * .006 * sin(tau * (u * .55 + t * .23) + i * .65)
-                    z = .042 + t * 2.124 + (1 - t) * .010 * cos(u * 3 + i)
-                    verts.append((x, y, z))
-        stride = cols + 1
-        layer = stride * (rows + 1)
-        faces = []
-        for row in range(rows):
-            for col in range(cols):
-                a = row * stride + col
-                quad = (a, a + 1, a + stride + 1, a + stride)
-                faces.append(quad)
-                faces.append(tuple(index + layer for index in reversed(quad)))
-        # Die beiden PVC-Seiten sind an den vier Kanten verbunden.
-        perimeter = (list(range(stride)) + [r * stride + cols for r in range(1, rows + 1)]
-                     + [rows * stride + c for c in range(cols - 1, -1, -1)]
-                     + [r * stride for r in range(rows - 1, 0, -1)])
-        for a, b in zip(perimeter, perimeter[1:] + perimeter[:1]):
-            faces.append((b, a, a + layer, b + layer))
-        obj = mesh(f"Streifen_{i}", verts, faces, "kunststoff_weiss", smooth=True)
+        x = (i-3.5)*.115
+        verts, faces = [], []
+        for j in range(rows+1):
+            t = j/rows
+            for u in profile:
+                curl = (1-t)**2
+                verts.append((x+.145*u+.005*curl*sin(i+.3),
+                       -.012+.014*(i%2)+.013*curl*cos(4*u+i)+.007*sin(6*u)*(1-.68*t)
+                       -.003*(abs(u) == .476),
+                       .023+2.139*t+.012*curl*(u*u*4+.35*sin(i))))
+        for j in range(rows):
+            for k in range(cols):
+                a = j*(cols+1)+k
+                faces.append((a, a+1, a+cols+2, a+cols+1))
+        if lod < 2:
+            # Sichtmarke folgt auch auf der Rückseite dem gewölbten Streifen.
+            mark, quads = [], []
+            for side, offset in ((-1, -.0006), (1, .0031)):
+                start = len(mark)
+                for k, u in enumerate(profile):
+                    if abs(u) <= .30:
+                        vx, vy, vz = verts[(rows//2)*(cols+1)+k]
+                        mark.extend(((vx, vy+offset, vz), (vx, vy+offset, vz+.012)))
+                for a in range(start, len(mark)-2, 2):
+                    quad = (a, a+2, a+3, a+1)
+                    quads.append(quad if side < 0 else quad[::-1])
+            mesh("Sichtmarkierung", mark, quads, "kunststoff_gelb")
+        # Die Engine beleuchtet Vorderseiten. Beide PVC-Oberflächen haben eigene Normalen.
+        layer = len(verts)
+        verts.extend((x, y+.0025, z) for x, y, z in verts[:layer])
+        faces.extend(tuple(k+layer for k in reversed(face)) for face in faces[:])
+        boundary = list(range(cols+1))
+        boundary += [j*(cols+1)+cols for j in range(1, rows+1)]
+        boundary += [rows*(cols+1)+k for k in reversed(range(cols))]
+        boundary += [j*(cols+1) for j in reversed(range(1, rows))]
+        for a, b in zip(boundary, boundary[1:]+boundary[:1]):
+            faces.append((b, a, a+layer, b+layer))
+        obj = mesh(f"Streifen_{i}", verts, faces, "folie", smooth=True)
         obj.data.materials[0] = bpy.data.materials["pvc_lamelle"]
         obj.parent = stage
-        if lod == 0:
-            cylinder("Klemmniete", (center, -.033, 2.170), .004, .004,
-                     "stahl", 8, (0, -1, 0))
+        panel("Klemmbacke", (x, -.017+.014*(i%2), 2.145), (.111, .027, .049), "edelstahl")
+        if lod < 2:
+            for dx in (-.038, .038):
+                cylinder("Hohlniete", (x+dx, -.033+.014*(i%2), 2.15), .005, .006, "zink", 8, FRONT)
 
 
 def build():
-    _pvc()
-    levels("aisle_curtain", _detail)
+    pvc = material("folie").copy()
+    pvc.name = "pvc_lamelle"
+    pvc.diffuse_color = (.80, .69, .36, .55)
+    pvc.use_backface_culling = True
+    pvc.surface_render_method = "BLENDED"
+    shader = pvc.node_tree.nodes["Principled BSDF"]
+    shader.inputs["Base Color"].default_value = pvc.diffuse_color
+    shader.inputs["Alpha"].default_value = .55
+    build_levels("aisle_curtain", detail)

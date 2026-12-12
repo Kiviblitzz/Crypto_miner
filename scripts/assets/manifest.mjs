@@ -24,6 +24,28 @@ function readGlb(file) {
   return JSON.parse(file.toString('utf8', 20, end));
 }
 
+export function checkPrimitives(gltf, name, allowed) {
+  for (const { name: material } of gltf.materials ?? []) {
+    // Der bestehende Lamellenvorhang speichert die Deckkraft in seinem eigenen Material.
+    if (!allowed.has(material) && !(name === 'aisle_curtain' && material === 'pvc_lamelle')) {
+      throw new Error('Unbekanntes Material: ' + material);
+    }
+  }
+  for (const mesh of gltf.meshes) {
+    for (const { attributes, material } of mesh.primitives) {
+      if (!gltf.materials?.[material]) throw new Error('Ungültiger Materialverweis: ' + mesh.name);
+      const color = gltf.accessors[attributes.COLOR_0];
+      const view = gltf.bufferViews[color?.bufferView];
+      const packed = view?.extensions?.EXT_meshopt_compression;
+      if (color?.type !== 'VEC3' || color.componentType !== 5121 || !color.normalized
+          || color.count !== gltf.accessors[attributes.POSITION].count || view?.byteStride !== 4
+          || packed?.mode !== 'ATTRIBUTES' || packed.byteStride !== 4 || packed.count !== color.count) {
+        throw new Error('COLOR_0 fehlt oder ist kein Meshopt-RGB8: ' + mesh.name);
+      }
+    }
+  }
+}
+
 function measure(gltf) {
   const triangles = [0, 0, 0];
   const bounds = new Box3();
@@ -80,7 +102,9 @@ export async function checkAssets() {
   const files = (await readdir(modelsDir)).filter(name => name.endsWith('.glb')).sort();
   const results = [];
   const errors = [];
-  for (const name of Object.keys(required)) {
+  const scripts = await readdir(new URL('../../tools/blender/models/', import.meta.url));
+  for (const name of scripts.filter(file => file.endsWith('.py') && !file.startsWith('_'))
+    .map(file => file.slice(0, -3)).concat(Object.keys(required))) {
     if (!files.includes(name + '.glb')) errors.push(name + ': GLB fehlt');
   }
   let total = 0;
@@ -94,13 +118,11 @@ export async function checkAssets() {
           || gltf.extensionsUsed?.includes('KHR_draco_mesh_compression')) {
         throw new Error('Texturen oder Draco im GLB');
       }
-      for (const { name: material } of gltf.materials ?? []) {
-        if (!allowed.has(material) && !(name === 'aisle_curtain' && material === 'pvc_lamelle')) throw new Error('Unbekanntes Material: ' + material); // PVC-Lamellen behalten ihr GLB-Material (Deckkraft)
-      }
+      checkPrimitives(gltf, name, allowed);
       const { triangles, bounds, byName } = measure(gltf);
       const category = Object.hasOwn(budgets.models, name) ? budgets.models[name] : null;
       const [maxBytes, maxNear] = category ? budgets.classes[category] : [budgets.bytes, budgets.triangles[0]];
-      const maxTriangles = [maxNear, ...budgets.triangles.slice(1)];
+      const maxTriangles = [Math.min(maxNear, budgets.near[name] ?? maxNear), ...budgets.triangles.slice(1)];
       if (file.length > maxBytes) throw new Error(file.length + ' Bytes > ' + maxBytes);
       for (const [lod, count] of triangles.entries()) {
         if (count > maxTriangles[lod]) throw new Error('LOD' + lod + ': ' + count + ' > ' + maxTriangles[lod]);

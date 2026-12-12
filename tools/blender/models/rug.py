@@ -1,61 +1,30 @@
-from math import cos, sin, tau
+"""Flacher gewebter Kelim mit gezacktem Mittelband und ungebleichten Fransen."""
+from math import sin
+from lib.neu_wohnen import levels, relief
 
-from lib import mesh
-from lib.hardware import build_levels
 
-
-def detail(lod):
-    # Flache Bordüre mit einer gezackten Webkante.
-    steps = (32, 16, 8)[lod]
-    sizes = ((1, 1), (.965, .946), (.930, .892), (.892, .844), (.869, .811))
-    vertices = []
-    for row, (sx, sy) in enumerate(sizes):
-        for i in range(steps):
-            corner = i / (steps // 4)
-            a, b = ((-1, -1), (1, -1), (1, 1), (-1, 1))[int(corner)]
-            c, d = ((1, -1), (1, 1), (-1, 1), (-1, -1))[int(corner)]
-            t = corner % 1
-            x, y = a + (c - a) * t, b + (d - b) * t
-            wave = 1 - .012 * (1 - cos(tau * (i % 5) / 5)) * (1 if row == 0 else .30)
-            z = .0123 + .0027 * cos(tau * i / steps)
-            vertices.append((x * .80 * sx * wave, y * .55 * sy * wave, z))
-    vertices += [(x, y, 0) for x, y, _ in vertices[:steps]]
-    for row in range(len(sizes) - 1):
-        a = row * steps
-        faces = [(a + i, a + (i + 1) % steps, a + steps + (i + 1) % steps, a + steps + i)
-                 for i in range(steps)]
-        mesh("Gewebte Bordüre", vertices, faces, "karton" if row in (1, 3) else "stoff")
-    start = steps * (len(sizes) - 1)
-    center = len(vertices)
-    vertices.append((0, 0, .014))
-    mesh("Teppichfeld", vertices, [(start + i, start + (i + 1) % steps, center)
-                                  for i in range(steps)], "stoff")
-    bottom = steps * len(sizes)
-    faces = [(i, bottom + i, bottom + (i + 1) % steps, (i + 1) % steps) for i in range(steps)]
-    faces.append(tuple(reversed(range(bottom, bottom + steps))))
-    mesh("Eingefasste Kante", vertices, faces, "stoff")
-
-    if lod < 2:
-        # Rauten aus versetzten Schussfäden.
-        pitch = (.086, .132)[lod]
-        for iy in range(-2, 3):
-            for ix in range(-5, 6):
-                if (abs(ix) + abs(iy)) % 2:
-                    continue
-                x, y = ix * pitch, iy * pitch
-                shape = [(x - .022, y, .015), (x, y - .010, .015),
-                         (x + .022, y, .015), (x, y + .010, .015)]
-                mesh("Rautenstich", shape, [(0, 1, 2, 3)], "karton")
-        if lod == 0:
-            for sign in (-1, 1):
-                for i in range(-15, 16):
-                    x = i * .048
-                    y = sign * (.505 + .002 * sin(i))
-                    edge = sign * (.546 - .004 * cos(i))
-                    mesh("Kettfaden", [(x - .003, y, .0149), (x + .003, y, .0149),
-                                      (x + .004, edge, .0149), (x - .003, edge, .0149)],
-                         [(0, 1, 2, 3) if sign > 0 else (3, 2, 1, 0)], "karton")
+def detail(stage):
+    stage.box("Gewebe", (0, 0, .006), (1.524, 1.10, .012), "stoff_rot", .005)
+    for side in (-1, 1):
+        for x, w in ((.728, .016), (.68, .032)):
+            stage.box("Borte", (side*x, 0, .0124), (w, 1.092, .0015), "stoff_beige", 0)
+        n = (58, 32, 14)[stage.lod]
+        for i in range(n):
+            y = (i/(n-1)-.5)*1.075
+            dx = .037-.005*abs(sin(i*3))
+            relief("Kettfaden", [(side*.76, y-.003, .009), (side*(.76+dx), y-.003+.003*sin(i), .002),
+                    (side*.8, y+.003, .002), (side*.76, y+.004, .009)][::side], "stoff_beige")
+    for row in (-1, 0, 1):
+        for i in range(5):
+            x = (i-2)*.255 + .015*(row%2)
+            y = row*.319
+            for w, h, z, mat in ((.124, .142, .0133, "stoff_beige"), (.084, .099, .0142, "stoff_blau"), (.031, .044, .015, "stoff_rot")):
+                relief("Rautenmuster", [(x-w, y, z), (x, y-h, z), (x+w, y, z), (x, y+h, z)], mat)
+    if not stage.lod:
+        for i in range(66):
+            y = (i-32.5)*.0163
+            stage.rod("Schussrippe", (-.748, y, .012), (-.703, y, .012), .0008, "stoff", 4)
 
 
 def build():
-    build_levels("rug", detail)
+    levels("rug", detail)

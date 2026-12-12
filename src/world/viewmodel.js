@@ -6,6 +6,7 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 import { hasAsset, assetScene } from './assets.js';
 import { objectModel } from './models.js';
 import { batchByMaterial } from './betrieb3d.js';
+import { libMaterial } from './materials.js';
 
 const capsule = (r, len, seg = 10) => { const g = new THREE.CapsuleGeometry(r, len, 4, seg); g.rotateX(Math.PI / 2); return g; };
 const profile = (rows, sides) => new THREE.LatheGeometry(rows.map(([r, y]) => new THREE.Vector2(r, y)), sides);
@@ -33,13 +34,14 @@ export class ViewModel {
     this.hemi = new THREE.HemisphereLight(0xfff6ea, 0x3a3f4a, 1.4); this.scene.add(this.hemi);
     const key = (this.key = new THREE.DirectionalLight(0xffffff, 1.6)); key.position.set(0.6, 1, 0.4); this.scene.add(key);
     this.root = new THREE.Group(); this.scene.add(this.root);
-    const sleeve = new THREE.MeshStandardMaterial({ color: 0x56606d, roughness: 0.92 });
+    const sleeve = libMaterial('stoff_blau');
     const cuffM = new THREE.MeshStandardMaterial({ color: 0x353c47, roughness: 0.95 });
     const skin = new THREE.MeshStandardMaterial({ color: 0xdba582, roughness: 0.60 });
     const nail = new THREE.MeshStandardMaterial({ color: 0xe1b69d, roughness: 0.55 });
     this.mats = { sleeve, cuffM, skin, nail };
     this.right = this.makeArm(1); this.root.add(this.right);
     this.left = this.makeArm(-1); this.root.add(this.left);
+    this.contact = new THREE.Vector3(); this.grip = this.cleanRaise = this.actionReach = this.reach = 0;
     // Bau-Tablet (abgerundetes Gehäuse, Rahmen, Kamera, Bildschirm)
     this.tablet = new THREE.Group(); this.root.add(this.tablet);
     const dark = new THREE.MeshStandardMaterial({ color: 0x1a1c21, roughness: 0.35, metalness: 0.4 });
@@ -57,6 +59,7 @@ export class ViewModel {
     this.lampOn = false;
     this.t = 0; this.raise = 0; this.detail = false;
     this.box = null; this.fx = []; this.disposeFn = null; // Karton in den Händen, laufende Weglege-/Auspack-Bewegungen; Freigeben setzt die Welt (models.disposeTree)
+    this.setCleaning(true); this.setCleaning(false);
     this.root.traverse((o) => { o.frustumCulled = false; });
   }
   // Unterarm im Ärmel + Hand (side 1 = rechts, -1 = links). Vorne = -Z, Handrücken zeigt nach oben.
@@ -81,15 +84,28 @@ export class ViewModel {
     const wrist = new THREE.Mesh(capsule(.027, .036, 12), skin);
     wrist.scale.set(1.24, .69, 1); wrist.position.z = -.123; g.add(wrist);
     const hand = new THREE.Group(); hand.position.set(0, 0.002, -0.125); hand.rotation.set(-0.08, 0, side * -0.06); g.add(hand);
-    const palm = new THREE.Mesh(new RoundedBoxGeometry(.072, .029, .073, 3, .013), skin);
-    palm.position.z = -.031; hand.add(palm);
+    const palm = new THREE.Mesh(profile([[0,-.009],[.025,-.006],[.032,.009],
+      [.036,.025],[.037,.044],[.033,.057],[.022,.065],[0,.068]], 20), skin);
+    palm.rotation.x = -Math.PI / 2; palm.scale.z = .43; hand.add(palm);
+    const pad = new THREE.Mesh(capsule(.014, .018), skin);
+    pad.scale.set(1.12,.74,1); pad.position.set(-side*.020,-.009,-.027);
+    pad.rotation.y = side*.37; hand.add(pad);
+    const flex = [];
     const digit = (length, width, bend, x, y, z, yaw, roll = 0) => {
-      const f = new THREE.Mesh(finger(length, width, bend), skin);
+      const f = new THREE.Mesh(finger(length, width, bend*.47), skin);
       f.position.set(x, y, z); f.rotation.set(0, yaw, roll); hand.add(f);
       const n = new THREE.Mesh(new RoundedBoxGeometry(width * 1.16, .002, length * .19, 1, .001), nail);
-      const a = bend * .82, r = length / bend + width * .68;
-      n.position.set(0, r * Math.cos(a) - length / bend, -r * Math.sin(a));
-      n.rotation.x = -a; f.add(n);
+      const nailPose = angle => {
+        const a = angle * .82, r = length / angle + width * .68;
+        n.position.set(0, r * Math.cos(a) - length / angle, -r * Math.sin(a));
+        n.rotation.x = -a;
+      };
+      nailPose(bend*.47); f.add(n);
+      flex.push(() => {
+        const angle = bend * 1.94;
+        f.geometry.dispose(); f.geometry = finger(length, width, angle);
+        f.rotation.y *= .55; nailPose(angle);
+      });
     };
     for (const [i, length] of [.055, .061, .057, .045].entries()) {
       digit(length, i === 3 ? .008 : .0095, .99 + i * .10, side * (-.026 + i * .0175),
@@ -97,6 +113,18 @@ export class ViewModel {
     }
     digit(.052, .012, .66, -side * .025, -.005, -.025, side * .70, side * .49);
     const arm = new THREE.Group(); batchByMaterial(g, arm);
+    for (const close of flex) close();
+    const closed = new THREE.Group(); batchByMaterial(g, closed);
+    arm.userData.flex = [];
+    for (let i = 0; i < arm.children.length; i++) {
+      const mesh = arm.children[i], target = closed.children[i].geometry;
+      if (mesh.material === skin || mesh.material === nail) {
+        mesh.geometry.morphAttributes.position = [target.attributes.position];
+        mesh.geometry.morphAttributes.normal = [target.attributes.normal];
+        mesh.updateMorphTargets(); arm.userData.flex.push(mesh.morphTargetInfluences);
+      }
+      target.dispose();
+    }
     g.traverse(o => o.geometry?.dispose());
     return arm;
   }
@@ -120,7 +148,6 @@ export class ViewModel {
         new THREE.Mesh(new THREE.CylinderGeometry(.033, .033, .18, 12).translate(0, .09, 0), this.mats.cuffM);
       this.can.rotation.set(-.22, Math.PI - .45, -.12);
       this.trigger = this.can.getObjectByName('trigger');
-      if (this.trigger) this.trigger.rotation.x -= .20;
       this.root.add(this.can);
     }
     if (this.can) this.can.visible = on;
@@ -147,7 +174,9 @@ export class ViewModel {
     if (b) { this.box = null; if (how === 'now') this.free(b.g); else this.fx.push({ g: b.g, t: 0, kind: 'drop', y0: b.g.position.y, x0: b.g.position.x }); }
     if (!g) return;
     g.rotation.order = 'YXZ'; g.traverse((o) => { o.frustumCulled = false; if (o.isMesh) o.castShadow = o.receiveShadow = false; });
-    this.root.add(g); this.box = { g, size, k: 0, walk: 0, low: 0, nudge: 0 };
+    const bounds = g.userData.bbox, pivot = new THREE.Vector3();
+    if (bounds) { bounds.getCenter(pivot); pivot.y = bounds.min.y; pivot.multiply(g.scale); }
+    this.root.add(g); this.box = { g, size, pivot, k: 0, walk: 0, low: 0, nudge: 0 };
   }
   // Auspacken: der Karton in der Hand wird gegen den offenen (house.openParcelModel) getauscht – Klappen gehen auf, dann sinkt er aus dem Bild
   unpack(open) {
@@ -169,12 +198,12 @@ export class ViewModel {
     this.right.visible = this.left.visible = this.detail && b.g.visible && b.low < .65;
     if (!this.right.visible) return;
     const [w, h, d] = b.size;
-    for (const arm of [this.left, this.right]) {
-      const side = arm === this.right ? 1 : -1;
-      arm.position.set(-side * (w / 2 + .014), Math.max(h * .6, h - .030), -d / 2 + Math.min(.09, d * .4));
-      arm.position.applyQuaternion(b.g.quaternion).add(b.g.position);
-      arm.position.x += side * .074; arm.position.y -= .028; arm.position.z += .19;
-      arm.rotation.set(.20, side * .35, side * .66);
+    for (let side = -1; side <= 1; side += 2) {
+      const arm = side > 0 ? this.right : this.left;
+      arm.position.set(-side * (w / 2 + .012), Math.max(h*.58,h-.022), -d / 2 + Math.min(.087, d * .40));
+      arm.position.add(b.pivot).applyQuaternion(b.g.quaternion).add(b.g.position);
+      arm.rotation.set(.12, side*.12, -side*1.35);
+      arm.position.sub(this.contact.set(0, 0, -.169).applyQuaternion(arm.quaternion));
     }
   }
   updateCarry(dt, { moving, bob, placing, uiOpen, focus }) {
@@ -190,19 +219,22 @@ export class ViewModel {
       const sx = Math.sin(ph) * 0.014 * b.walk + nz, sy = Math.abs(Math.cos(ph)) * 0.012 * b.walk + Math.sin(this.t * 1.6) * 0.003;
       b.g.position.set(sx, TOP - h + sy - (1 - up) * 0.4 - b.low * 0.5, Z0 - d / 2);
       b.g.rotation.set(-0.08 + Math.sin(ph * 2) * 0.012 * b.walk, Math.PI + Math.sin(ph) * 0.03 * b.walk, Math.sin(ph) * 0.03 * b.walk); // Deckel leicht zur Kamera (Reihenfolge YXZ, um 180° gedreht: negatives x kippt zur Kamera), Etikett lesbar (Inhalt der Vorlage ist um 180° gedreht)
+      b.g.position.sub(this.contact.copy(b.pivot).applyQuaternion(b.g.quaternion));
       b.g.visible = b.low < 0.97;
     }
-    for (const f of [...this.fx]) {
+    for (let i = this.fx.length - 1; i >= 0; i--) {
+      const f = this.fx[i];
       f.t += dt; const g = f.g;
-      if (f.kind === 'drop') { const k = Math.min(1, f.t / 0.22); g.position.y = f.y0 - k * k * 0.45; if (k >= 1) { this.fx.splice(this.fx.indexOf(f), 1); this.free(g); } continue; }
+      if (f.kind === 'drop') { const k = Math.min(1, f.t / 0.22); g.position.y = f.y0 - k * k * 0.45; if (k >= 1) { this.fx.splice(i, 1); this.free(g); } continue; }
       // Klappen auf und zur Kamera kippen (0,25 s), kurz hineinschauen (Polsterpapier, Inhalt), dann sinkt er aus dem Bild (bis 0,85 s)
       const op = Math.min(1, f.t / 0.25), e = 1 - (1 - op) ** 3, [fa, fb] = g.userData.flaps || [];
       if (fa) fa.rotation.x = 2.0 * e; if (fb) fb.rotation.x = -2.0 * e;
       const sink = Math.max(0, (f.t - 0.5) / 0.35); g.position.y = f.y0 + 0.1 * e - sink * sink * 0.6; g.rotation.x = -0.08 - 0.62 * e + sink * 0.4;
-      if (f.t >= 0.85) { this.fx.splice(this.fx.indexOf(f), 1); this.free(g); }
+      if (f.t >= 0.85) { this.fx.splice(i, 1); this.free(g); }
     }
   }
-  update(dt, { moving, bob, placing, visible, uiOpen, focus = false }) {
+  update(dt, state) {
+    const { moving, bob, placing, visible, uiOpen } = state;
     this.t += dt;
     this.root.visible = visible;
     // Szene folgt der Kamera
@@ -212,20 +244,37 @@ export class ViewModel {
     const low = uiOpen ? 0.12 : 0;
     // Rechte Hand: ruhig unten rechts, beim Bauen zum Tablet
     const putzen = !!this.can?.visible;
-    this.right.visible = this.raise > 0.05 || putzen;
-    this.right.position.set(0.205 + walkX, -0.212 + sway + walkY - low + this.raise * 0.02, -0.34);
-    this.right.rotation.set(0.18 + this.raise * 0.2, -0.22 - this.raise * 0.2, 0.14);
+    const ease = 1 - Math.exp(-dt * 11);
+    this.cleanRaise += (Number(putzen) - this.cleanRaise) * ease;
+    this.reach += (this.actionReach - this.reach)*ease;
+    this.grip += ((putzen ? 1 : this.box ? .83 : Math.max(this.raise*.62,this.reach*.67)) - this.grip) * ease;
+    for (const flex of this.right.userData.flex) flex[0] = this.grip;
+    for (const flex of this.left.userData.flex) flex[0] = this.grip;
+    this.right.visible = this.raise > 0.05 || putzen || this.reach > .04;
+    if (this.reach > .04) {
+      this.right.position.set(.20 - this.reach*.11 + walkX,-.30 + this.reach*.19 + sway,-.29-this.reach*.16);
+      this.right.rotation.set(.24,.24,-.72*this.reach);
+    }
     if (putzen) {
-      this.can.position.set(.172 + walkX, -.29 + sway + walkY - low, -.49);
-      this.right.position.set(.234 + walkX, -.235 + sway + walkY - low, -.306);
-      this.right.rotation.set(.16, .15, -.68);
+      this.can.position.set(.16 + walkX, -.32 + sway + walkY - low - (1-this.cleanRaise)*.18, -.50);
+      this.right.rotation.set(.22, .58, -1.32);
+      this.right.position.copy(this.can.position).add(this.contact.set(.035,.128,.008).applyQuaternion(this.can.quaternion));
+      this.right.position.sub(this.contact.set(0,0,-.18).applyQuaternion(this.right.quaternion));
+      if (this.trigger) this.trigger.rotation.x = -.20*this.grip;
     }
     this.left.visible = this.tablet.visible = this.raise > 0.05;
-    this.left.position.set(-0.2 + walkX, -0.255 + sway + walkY + this.raise * 0.03, -0.4);
-    this.left.rotation.set(0.35, 0.25, -0.1);
     this.tablet.position.set(-0.02 + walkX, -0.2 + walkY - (1 - this.raise) * 0.2, -0.42);
     this.tablet.rotation.set(-0.55, 0.06, 0.02);
-    this.updateCarry(dt, { moving, bob, placing, uiOpen, focus });
+    if (this.tablet.visible) {
+      for (let side = -1; side <= 1; side += 2) {
+        if (side > 0 && putzen) continue;
+        const arm = side > 0 ? this.right : this.left;
+        arm.rotation.set(.30, side*.29, -side*1.15);
+        arm.position.copy(this.tablet.position).add(this.contact.set(side*.138,-.048,-.004).applyQuaternion(this.tablet.quaternion));
+        arm.position.sub(this.contact.set(0,0,-.178).applyQuaternion(arm.quaternion));
+      }
+    }
+    this.updateCarry(dt, state);
     if (this.detail) this.updateCarryHands();
   }
 }

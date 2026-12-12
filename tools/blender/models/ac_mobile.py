@@ -1,57 +1,47 @@
-from math import cos, pi, sin
+"""Rollbarer Monoblock mit geblasener Haube und stehendem Faltenbalg."""
+from math import pi
 
-from lib import build_levels, cylinder, slats
-from lib.technik_b import duese, panels, schlauch
+from lib import build_levels, cylinder, lathe, tube
+from lib.neu_technik import X, casing, collar, digits, panel, vanes
+
+BEVEL = 0
 
 
 def detail(lod):
-    case = panels(lod, "kunststoff_weiss", .006)
-    trim = panels(lod, "kunststoff_grau", 0)
-    case("Gehäuse", (0, -.071, .407), (.470, .318, .696))
-    case("Gerundeter Deckel", (0, -.069, .769), (.462, .322, .050))
-    case("Sockel", (0, -.068, .073), (.441, .302, .068), "kunststoff_grau")
-    for x in (-.168, .168):
-        for y in (-.167, .028):
+    for x in (-.166, .166):
+        for y in (-.165, .025):
+            cylinder("Doppelrolle", (x, y, .028), .028, .038, "gummi", (12, 8, 4)[lod], X)
             if lod < 2:
-                trim("Rollenhalter", (x, y, .049), (.039, .035, .039))
-            cylinder("Lenkrolle", (x, y, .025), .025, .029, "gummi", (8, 8, 8)[lod], (1, 0, 0))
-
-    trim("Dunkler Luftauslass", (0, -.226, .634), (.394, .006, .157), "kunststoff_schwarz")
-    for part in slats("Ausblaslamellen", (0, -.2284, .634), (.373, .011, .008),
-                      "kunststoff_grau", (7, 5, 3)[lod], (.020, .029, .052)[lod], axis=2):
-        part.rotation_euler.x = -.35
-    trim("Luftfilter", (0, -.226, .243), (.382, .006, .205), "kunststoff_schwarz")
-    slats("Ansaugschlitze", (0, -.230, .243), (.353, .010, .004),
-          "kunststoff_weiss", (10, 6, 3)[lod], (.019, .032, .066)[lod], axis=2)
-    trim("Bedienfeld", (0, -.107, .797), (.310, .117, .006))
-    trim("Temperaturanzeige", (0, -.114, .799), (.087, .054, .002), "bildschirm")
+                panel("Gabel", (x, y, .053), (.027, .032, .039), "zink")
+    casing("Tropfwanne", (0, -.071, 0), [(.045, .384, .264, .05), (.086, .435, .301, .055)],
+           "kunststoff_grau", 1)
+    casing("Blasform", (0, -.070, 0), [(.076, .423, .283, .061), (.19, .454, .31, .065),
+           (.61, .470, .320, .067), (.752, .457, .306, .068)], "kunststoff_weiss", (3, 2, 1)[lod])
+    casing("Bedienhaube", (0, -.070, 0), [(.752, .457, .306, .068), (.785, .446, .294, .065),
+           (.795, .413, .264, .056)], "kunststoff_beige", (3, 2, 1)[lod])
+    panel("Folientastatur", (0, -.105, .797), (.252, .078, .006), "kunststoff_grau")
+    panel("LCD", (-.049, -.105, .799), (.094, .046, .002), "bildschirm")
+    if lod == 0:
+        digits("Temperatur", (-.049, -.105, .8004), "23", .033, "kunststoff_weiss").rotation_euler.x = -pi/2
+    for x in ((.035, .072, .106) if lod < 2 else ()):
+        cylinder("Kurzhubtaste", (x, -.106, .798), .010, .004, "kunststoff_weiss", 8)
+    panel("Ausblasöffnung", (0, -.228, .609), (.312, .008, .130), "kunststoff_schwarz")
+    vanes("Schwenklamellen", (0, -.231, .609), .298, .122, (7, 4, 3)[lod], .008, "alu")
     if lod < 2:
-        for x in (-.109, -.076, .076, .109):
-            trim("Bedientaste", (x, -.110, .799), (.015, .020, .002), "kunststoff_schwarz")
-        for x in (-.233, .233):
-            trim("Seitliche Griffmulde", (x, -.051, .688), (.004, .124, .041), "kunststoff_schwarz")
-            trim("Griffkante", (x, -.051, .674), (.004, .102, .008))
-
-    # 3 cm gerade, 90°-Bogen, danach senkrecht. Die Mittellinie misst 60 cm.
-    bend = .074
-    arc = pi * bend / 2
-    start_z = .790 - .600 + .030 + arc - bend
-    hose_x = -.126
-
-    def route(t):
-        distance = .600 * t
-        if distance <= .030:
-            return (hose_x, .077 + distance, start_z)
-        if distance < .030 + arc:
-            angle = (distance - .030) / bend
-            return (hose_x, .107 + bend * sin(angle), start_z + bend * (1 - cos(angle)))
-        return (hose_x, .181, start_z + bend + distance - .030 - arc)
-
-    duese("Schlauchadapter", (hose_x, .094, start_z), .063, .045, .023, "kunststoff_grau",
-          (12, 8, 8)[lod], (0, 1, 0))
-    schlauch("Abluftschlauch", route, .054, max(1, lod), "kunststoff_grau")
-    duese("Schlauchmündung", (hose_x, .181, .792), .054, .042, .016, "kunststoff_grau",
-          (12, 8, 8)[lod], (0, 0, 1))
+        for x in (-.145, .145):
+            panel("Ansaugkassette", (x, -.219, .293), (.057, .014, .194), "kunststoff_grau")
+            vanes("Filterrippen", (x, -.228, .294), .053, .188, (12, 6)[lod], .009, "kunststoff_weiss")
+    n = (12, 8, 8)[lod]
+    path = [(-.107, .065, .331), (-.107, .143, .331), (-.107, .181, .367), (-.107, .181, .420)]
+    tube("Abluftbogen", path if lod < 2 else path[::3], .049, "kunststoff_grau", n)
+    steps = (9, 5, 1)[lod]
+    profile = [(.046, .415)]
+    for i in range(steps):
+        z = .417+i*.369/steps
+        profile.extend([(.054, z), (.047, z+.20*.369/steps)])
+    profile.extend([(.047, .786), (.042, .786), (.042, .415)])
+    lathe("Spiralschlauch", (-.107, .181, 0), profile, "kunststoff_beige", n, hollow=True)
+    collar("Steckkragen", (-.107, .181, .790), .054, .043, .020, "kunststoff_grau", n)
 
 
 def build():

@@ -1,57 +1,34 @@
+"""Federzugleuchte mit lackierter Glocke und paarigen Gelenkschienen."""
 from math import cos, sin, tau
-
 from mathutils import Vector
-
-from lib.geometry import cylinder, mesh
-from lib.hardware import build_levels
+from lib.form import lathe
 from lib.materials import material
-from lib.moebel_a import beam, cushion, panel, rod
+from lib.neu_wohnen import levels, plank
 
-JOINTS = ((0, .029, .040), (0, .096, .294), (0, -.117, .415))
-BRIM = (0, -.192, .331)
+GELENKE = ((0, .009, .041), (0, .105, .280), (0, -.107, .414))
 
 
-def _shade(lod):
-    sides = (24, 16, 10)[lod]
-    # Geschlossenes Blechprofil vom Hals bis zur eingerollten Schirmkante.
-    rings = ((.024, 0), (.039, .030), (.075, .090), (.079, .095),
-             (.074, .096), (.069, .090), (.034, .032), (.020, .003))
-    verts = [(r * cos(tau * i / sides), r * sin(tau * i / sides), h)
-             for r, h in rings for i in range(sides)]
-    faces = []
-    for row in range(len(rings)):
-        a = row * sides
-        b = ((row + 1) % len(rings)) * sides
-        for i in range(sides):
-            j = (i + 1) % sides
-            faces.append((a + i, a + j, b + j, b + i))
-    shade = mesh("Lampenschirm", verts, faces, "blech_schwarz", JOINTS[-1], smooth=True)
-    shade.rotation_mode = "QUATERNION"
-    shade.rotation_quaternion = (Vector(BRIM) - Vector(JOINTS[-1])).to_track_quat("Z", "Y")
-    enamel = shade.data.materials
-    enamel.append(material("blech_weiss"))
-    for face in shade.data.polygons[4 * sides:]:
+def detail(stage):
+    stage.turn("Gussfuß", (0, 0, 0), [(.126, 0), (.137, .006), (.137, .015), (.129, .025), (.049, .036)], "lack_rot")
+    for start, end in zip(GELENKE, GELENKE[1:]):
+        for x in (-.014, .014):
+            plank(stage, "Gelenkschiene", (x, *start[1:]), (x, *end[1:]), .011, .012, "lack_rot")
+    for pt in GELENKE:
+        stage.disc("Gelenkscheibe", pt, .021, .044, "edelstahl", (1, 0, 0))
+    head = stage.turn("Emailleschirm", GELENKE[-1], [(.018, 0), (.033, .014), (.044, .045), (.073, .104), (.075, .111),
+                  (.071, .113), (.067, .106), (.039, .046), (.026, .018)], "lack_rot", hollow=True)
+    head.rotation_euler = Vector((0, -.71, -.704)).to_track_quat("Z", "Y").to_euler()
+    head.data.materials.append(material("blech_weiss"))
+    for face in head.data.polygons[5*stage.sides:]:
         face.material_index = 1
-
-
-def _lamp(lod):
-    dark = "blech_schwarz"
-    sides = (24, 14, 8)[lod]
-    cylinder("Standteller", (0, 0, .012), .137, .024, dark, sides)
-    cylinder("Abdeckung", (0, 0, .028), .125, .012, dark, sides)
-    panel(lod, "Kippschalter", (.072, -.106, .036), (.025, .037, .017), "kunststoff_grau")
-    for a, b in zip(JOINTS, JOINTS[1:]):
-        for x in (-.019, .019):
-            beam(lod, "Gelenkarm", (x, *a[1:]), (x, *b[1:]), .013, .021, dark)
-    for at in JOINTS:
-        cylinder("Gelenkbolzen", at, .020, .052, "stahl", sides, (1, 0, 0))
-    if lod < 2:
-        for x in (-.031, .031):
-            rod("Zugfeder", (x, .052, .111), (x, .087, .245), .006, "stahl", sides)
-            rod("Federdraht", (x, .083, .239), (x, .093, .284), .0018, "stahl", 6)
-    _shade(lod)
+    if stage.lod < 2:
+        for x in (-.025, .025):
+            pts = [(x+.003*cos(i*tau/8), .032+.054*i/56+.003*sin(i*tau/8), .104+.128*i/56)
+                   for i in range(57)] if not stage.lod else [(x, .032, .104), (x, .086, .232)]
+            stage.pipe("Zugfeder", pts, .0017, "stahl")
+        stage.box("Wippschalter", (.069, -.052, .024), (.025, .034, .014), "kunststoff_schwarz", .003)
 
 
 def build():
-    build_levels("desk_lamp", _lamp)
-    cushion("led_bulb", (0, -.167, .365), (.050, .060, .050), 2, "led_gelb", .82)
+    levels("desk_lamp", detail, (0, 0, .012))
+    lathe("led_bulb", (0, -.167, .365), [(.014, -.023), (.026, -.008), (.027, .008), (.014, .023)], "led_gelb", 16)

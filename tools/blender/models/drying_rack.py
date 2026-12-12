@@ -1,85 +1,55 @@
-from math import cos, sin
-
-from lib import mesh
-from lib.hardware import build_levels
-from lib.moebel_a import rod
-from lib.raum_b import panels, studio
+"""Flügelständer mit Gelenken, parallel gespannten Leinen und zwei Frottiertüchern."""
+from math import asin, sin
+from lib.materials import material
+from lib.neu_wohnen import levels, lined_sheet, studio
 
 
-def towel(name, x, width, length, y, z, mat, lod):
-    count = (12, 6, 3)[lod]
-    verts = []
-    for j in range(count + 1):
-        t = j / count
-        dx = x - width / 2 + t * width
-        ripple = cos(j * 2.7) * .007
-        verts.extend([
-            (dx + .005 * sin(j), y - .018 + ripple, z - length + ripple),
-            (dx, y - .012, z - .023),
-            (dx, y, z),
-            (dx, y + .012, z - .023),
-            (dx - .004 * sin(j), y + .022 - ripple, z - length * .82 + ripple),
-        ])
-    faces = [(a, a + 1, a + 6, a + 5) for i in range(count) for j in range(4) for a in (i * 5 + j,)]
-    n = len(verts)
-    verts += [(x, y, z - .0015) for x, y, z in verts]
-    lining = [tuple(n + index for index in reversed(face)) for face in faces]
-    mesh(name, verts, faces + lining, mat)
+def towel(stage, x, y, width, length, mat):
+    cols = (16, 8, 4)[stage.lod]
+    verts, faces = [], []
+    for i in range(cols+1):
+        t = i/cols
+        wave = .006*sin(23*t)
+        for dy, dz in ((-.019, -length), (-.016, -length+.024), (-.009, -.071), (-.006, -.007),
+                      (0, 0), (.007, -.009), (.017, -length*.69)):
+            verts.append((x+(t-.5)*width, y+dy+wave*min(1, -dz*9), .825+dz+.004*sin(12*t)*min(1, -dz*8)))
+        if i:
+            k = (i-1)*7
+            faces.extend((k+j, k+j+7, k+j+8, k+j+1) for j in range(6))
+    cloth = lined_sheet("Frotteetuch", verts, faces, mat, .0015, smooth=True)
+    cloth.data.materials.append(material("stoff_beige"))
+    for f in cloth.data.polygons:
+        f.material_index = int(f.index%6 == 0)
 
 
-def shirt(lod):
-    # Vorder- und Rückenteil hängen leicht versetzt über derselben Stange.
-    contour = [(-.138, -.226), (-.131, -.072), (-.171, -.110), (-.221, -.054),
-               (-.180, .021), (-.079, .044), (-.055, .011), (0, .002),
-               (.055, .011), (.079, .043), (.173, .021), (.218, -.052),
-               (.170, -.104), (.131, -.071), (.138, -.226)]
-    vertices = [(x + .072, -.169 + .006 * sin(i * 2), .827 + z) for i, (x, z) in enumerate(contour)]
-    if lod == 0:
-        vertices[0] = (-.066, -.173, .601)
-        vertices.insert(1, (-.028, -.166, .604))
-        vertices.append((.123, -.166, .599))
-    n = len(vertices)
-    vertices += [(x, y + .029, z + .009) for x, y, z in vertices]
-    faces = [tuple(reversed(range(n))), tuple(range(n, 2 * n))]
-    faces += [(i, (i + 1) % n, (i + 1) % n + n, i + n) for i in range(n)]
-    mesh("T-Shirt", vertices, faces, "pcb_gruen")
-
-
-def detail(lod):
-    p = panels(lod)
-    sides = (10, 6, 4)[lod]
+def detail(stage):
     for y in (-.266, .266):
-        for x in (-1, 1):
-            rod("Flügelholm", (x * .892, y, .941), (x * .439, y, .822), .009, "alu", sides)
-        rod("Mittlerer Rahmen", (-.449, y, .822), (.449, y, .822), .009, "alu", sides)
-        for x in (-1, 1):
-            rod("Klappbein", (x * .564, y * .88, .019), (-x * .405, y * .88, .810), .013,
-                "blech_weiss", sides)
-            p("Fußkappe", (x * .567, y * .88, .017), (.068, .034, .034), "gummi", .005)
-        p("Kreuzgelenk", (.044, y * .88, .445), (.049, .046, .044), "kunststoff_grau", .005)
-    span = (.266 if lod < 2 else .275)
+        stage.pipe("Flügelrahmen", [(-.892, y, .942), (-.44, y, .819), (.44, y, .819), (.892, y, .942)], .009, "alu")
+        for sign in (-1, 1):
+            stage.rod("Scherenbein", (sign*.58, y*.85, .023), (-sign*.416, y*.85, .814), .011, "blech_weiss")
+            stage.box("Kufenfuß", (sign*.58, y*.85, .014), (.056, .035, .028), "kunststoff_blau", .005)
+        stage.disc("Gelenkniet", (0, y*.85, .483), .018, .034, "zink", (0, 1, 0), sides=(16, 8, 4)[stage.lod])
     for sign in (-1, 1):
-        for i in range((7, 5, 3)[lod]):
-            t = i / ((7, 5, 3)[lod] - 1)
-            x = sign * (.445 + t * .448)
-            rod("Flügelleine", (x, -span, .823 + t * .118), (x, span, .823 + t * .118),
-                .007 if t == 1 else .0035, "alu", sides)
-        rod("Fußquerstrebe", (sign * .557, -.230, .030), (sign * .557, .230, .030),
-            .012, "blech_weiss", sides)
-    for i in range((8, 5, 3)[lod]):
-        y = -.174 + i * .348 / ((8, 5, 3)[lod] - 1)
-        rod("Mittelleine", (-.444, y, .823), (.444, y, .823), .0035, "alu", sides)
-    towel("Großes Badetuch", -.244, .352, .359, .071, .827, "stoff", lod)
-    towel("Kleines Handtuch", .314, .204, .236, .173, .827, "karton", lod)
-    shirt(lod)
-    if lod == 0:
-        for x in (-.373, -.096):
-            p("Wäscheklammer", (x, .070, .834), (.012, .038, .013), "holz", .002)
+        n = (8, 5, 3)[stage.lod]
+        for j in range(n):
+            t = j/(n-1)
+            x = sign*(.441+.452*t)
+            z = .819+.123*t
+            stage.rod("Flügelsprosse", (x, -.266, z), (x, .266, z), .007 if j == n-1 else .003, "alu", sides=(8, 6, 4)[stage.lod])
+        stage.rod("Fußquerrohr", (sign*.58, -.226, .022), (sign*.58, .226, .022), .010, "blech_weiss")
+    for i in range(7 if stage.lod<2 else 4):
+        y = -.189+.063*i if stage.lod<2 else (-.189, -.063, .063, .189)[i]
+        stage.rod("Trockenleine", (-.444, y, .819), (.444, y, .819), .003, "kunststoff_weiss", sides=4)
+    towel(stage, -.214, -.063, .348, .372, "stoff_blau")
+    towel(stage, .245, .063, .244, .247, "stoff_rot")
+    if stage.lod<2:
+        for x, y in ((-.341, -.063), (-.081, -.063), (.164, .063), (.323, .063)):
+            stage.box("Holzklammer", (x, y, .828), (.011, .028, .034), "holz_hell", .002)
 
 
 def build():
-    build_levels("drying_rack", detail)
+    levels("drying_rack", detail, (-.6655, -.266, .8815), (0, 2*asin(.791856408), 0))
 
 
 def preview(engine):
-    studio("drying_rack", engine, margin=1.02, direction=(-.95, -2, .88))
+    studio("drying_rack", engine, (-1, -1.8, .72))

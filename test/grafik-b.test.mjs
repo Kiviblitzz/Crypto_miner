@@ -38,13 +38,13 @@ for (const def of FACILITIES) test('Paket B im Raum ' + def.id, () => withRoom(d
   room.root.traverse(o => { if (o.isMesh) meshes.push(o); });
   const find = name => meshes.find(o => o.material.name === name);
   const windows = hasAsset('gewerbe_panorama');
-  const counts = { kinder: 3, keller: 4, werkstatt: windows ? 5 : 4, halle: windows ? 9 : 7, rz: 7, fjord: 12 };
+  const counts = { kinder: 3, keller: 3, werkstatt: windows ? 5 : 4, halle: windows ? 9 : 7, rz: 7, fjord: 12 };
   for (const q of ['low', 'medium', 'high', 'ultra']) {
     setSurfaceQuality(q);
     assert.equal(room.lights.length, counts[def.id]);
     assert.equal(room.root.getObjectsByProperty('isLight', true).length, 0);
     if (def.id === 'kinder') {
-      assert.equal(find('curtainOld').material.opacity, .55);
+      assert.equal(find('wohnRollo').material.transparent, false);
       assert.equal(find('Lichterkettenschein').material.blending, AdditiveBlending);
       assert.equal(find('Lichterkettenschein').material.visible, ['high','ultra'].includes(q));
       assert.equal(M.screen().emissiveIntensity, 1.8);
@@ -58,7 +58,7 @@ for (const def of FACILITIES) test('Paket B im Raum ' + def.id, () => withRoom(d
       }
     }
     if (def.id === 'keller') {
-      assert.equal(room.walls[0].group.children[0].material.normalScale.x, .07);
+      assert.equal(room.walls[0].group.children[0].material.normalMap.name, 'whiteBrick-normal');
       assert.equal(room.ceil.material.normalScale.x, .12);
     }
     if (def.id === 'rz') {

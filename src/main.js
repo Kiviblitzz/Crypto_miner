@@ -3,6 +3,7 @@ import { Game, SEC_PER_DAY } from './sim/game.js';
 import { SaveStore } from './sim/saves.js';
 import { preloadAssets } from './world/assets.js';
 import { World } from './world/world.js';
+import { DisplayClock } from './world/gfx/quality.js';
 import { UI } from './ui/ui.js';
 import { setHold, showBrakeAlarm } from './ui/betrieb.js';
 import { CHAPTERS, DIFFICULTY } from './data/world.js';
@@ -56,6 +57,10 @@ const store = new SaveStore(); store.migrateLegacy();
 loadSettings(); // Einstellungen und Tastenbelegung vor der Welt (alte Schalter werden einmalig übernommen)
 ladeSkala();
 window.addEventListener('resize', aktualisiereSkala);
+const displayClock = new DisplayClock();
+let calibration = requestAnimationFrame(function measure(now) {
+  displayClock.tick(now); calibration = requestAnimationFrame(measure);
+});
 const game = new Game(); game.store = store;
 const laden = document.getElementById('laden');
 const ladebalken = laden.querySelector('progress'), ladeprozent = laden.querySelector('span');
@@ -73,7 +78,8 @@ finally {
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) entfernen();
   else laden.animate([{ opacity: 1 }, { opacity: 0 }], 300).finished.then(entfernen, entfernen);
 }
-const world = new World(document.getElementById('c'), game);
+const world = new World(document.getElementById('c'), game, displayClock);
+cancelAnimationFrame(calibration);
 world.loadFacility('kinder');
 const ui = new UI(game, world);
 world.onGfxAuto = (q) => ui.toast(`Grafik auf „${{ high: 'Hoch', medium: 'Mittel', low: 'Niedrig' }[q]}“ gestellt – läuft flüssiger.`, 'info', 5000);
@@ -274,10 +280,19 @@ let screenTimer = 0;
 let manual = false; // Tests (src/testhooks.js): advanceTime treibt das Spiel in festen Schritten, die Echtzeit-Schleife wartet
 function loop(now) {
   requestAnimationFrame(loop); // zuerst: ein Fehler in einem Bild hält die Schleife nicht an
-  if (crash.stop || gfx.stop || manual) { last = now; return; } // Fehlerfenster offen, angehalten oder Grafik weg: keine Simulation
+  if (crash.stop || gfx.stop) { last = now; return; }
+  if (manual) {
+    last = now;
+    if (world.loadingStage || world.thumbPixelsReady || (!world.thumbBusy && world.thumbQ?.length)) {
+      try { world.draw(now, performance.now(), true); } catch (e) { crash.report(e, 'Standortaufbau'); }
+    }
+    return;
+  }
+  world.sampleDisplay(now);
   try { frame(now); } catch (e) { crash.report(e, 'Hauptschleife'); }
 }
 function frame(now, dtFix) {
+  const started = performance.now();
   const dt = dtFix ?? Math.max(0, Math.min(0.1, (now - last) / 1000)); last = now; // nie rückwärts: Der Zeitstempel des ersten Bilds nach einem langen Start (Neuladen, langsame Grafik) liegt oft vor `last` – sonst lief die Spielzeit bis zu Sekunden zurück
   const s = game.s;
   if (ui.waitRun?.changed) ui.checkVorspulen();
@@ -311,6 +326,7 @@ function frame(now, dtFix) {
   world.update(dtFix);
   ui.schrittBewegung(); ui.objMarker();
   if (!splashOrbit) saves.tick(); // Autosave morgens und beim Standortwechsel
+  world.draw(now, started, dtFix !== undefined);
 }
 requestAnimationFrame(loop);
 installTestHooks({ game, world, ui, crash, gfx, setManual: (v) => { manual = !!v; }, step: (dt, render) => { if (crash.stop || gfx.stop) return; world.skipRender = !render; try { frame(performance.now(), dt); } catch (e) { crash.report(e, 'advanceTime'); } finally { world.skipRender = false; } } });

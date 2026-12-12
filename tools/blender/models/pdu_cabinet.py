@@ -1,87 +1,52 @@
-from functools import partial
-
-from lib import build_levels, cylinder
-from lib.moebel_a import panel, pull
-from lib.moebel_b import glass
-from lib.raum_a import lack, schraube, studiovorschau
-from lib.sicherheitszeichen import warnspannung
-
-
-def ziffer(b, x, y, z, kontur):
-    for zeile, spalte, waagerecht in kontur:
-        b("Anzeige-Segment", (x+spalte*.012, y, z+zeile*.009),
-          (.018, .001, .003) if waagerecht else (.003, .001, .013),
-          "figur_streifen", 0)
+"""Stromverteiler mit verglastem Messfeld und drei Abgangsgruppen."""
+from lib import build_levels, cylinder, label, mesh, rounded_box
+from lib.neu_technik import FRONT, dial, panel, vanes
 
 
 def detail(lod):
-    b = partial(panel, lod)
-    hell, dunkel = "blech_weiss", "blech_schwarz"
-    b("Sockel", (0, .011, .048), (.762, .374, .096), dunkel, .008)
-    b("Seitenteil", (-.389, .022, 1.042), (.022, .356, 1.916), hell, .005)
-    b("Seitenteil", (.389, .022, 1.042), (.022, .356, 1.916), hell, .005)
-    b("Rückwand", (0, .191, 1.04), (.76, .018, 1.907), hell)
-    b("Abdeckung", (0, .020, 1.98), (.76, .35, .040), hell)
-    b("Tür unten", (0, -.171, .423), (.784, .049, .662), hell, .007)
-    b("Tür oben", (0, -.171, 1.834), (.784, .049, .259), hell, .007)
-    for x in (-.331, .331):
-        b("Türholm", (x, -.171, 1.231), (.122, .049, .954), hell, .006)
-    if lod == 2:
-        b("Dichtungsrahmen", (0, -.169, 1.232), (.558, .018, .965), dunkel, .003)
-    if lod < 2:
-        for x in (-.265, .265):
-            b("Fensterdichtung", (x, -.187, 1.229), (.014, .012, .962), dunkel, .001)
-        for z in (.756, 1.703):
-            b("Fensterdichtung", (0, -.187, z), (.524, .012, .014), dunkel, .001)
-        glass(b("Sichtfenster", (0, -.177, 1.229), (.521, .003, .935), "glas", 0))
-    b("Montageblech", (0, .035, 1.23), (.59, .029, .981), "kunststoff_grau")
-    for z in (.93, 1.108, 1.286):
-        b("Hutschiene und Sicherungsreihe", (0, -.031 if lod < 2 else -.183, z),
-          (.469, .077 if lod < 2 else .009, .083), "kunststoff_weiss", .004)
+    panel("Sockel", (0, .009, .058), (.764, .371, .116), "gusseisen")
+    panel("Montagerückwand", (0, .176, 1.037), (.8, .048, 1.926), "lack_grau")
+    for x in (-.384, .384):
+        panel("Seitenwand", (x, 0, 1.039), (.032, .387, 1.921), "lack_grau")
+    panel("Dach", (0, 0, 1.972), (.8, .398, .056), "blech_weiss")
+    for z, h in ((.407, .615), (1.794, .303)):
+        rounded_box("Türblech", (0, -.173, z), (.775, .046, h), "blech_weiss", radius=.009 if lod < 2 else 0, segments=1)
+    for x in (-.333, .333):
+        panel("Holm", (x, -.172, 1.177), (.109, .046, .934), "blech_weiss")
+    panel("DIN-Einbaufeld", (0, .012, 1.178), (.563, .047, .954), "blech_schwarz")
+    for i, z in enumerate((.875, 1.085, 1.292)):
+        panel("Reihensicherung", (0, -.073, z), (.506, .125, .129), "kunststoff_beige")
+        for j in range((9, 6, 1)[lod]):
+            x = ((j+.5)/(9, 6, 1)[lod]-.5)*.49
+            panel("Koppelhebel", (x, -.142, z+.012), (.030 if lod < 2 else .390, .015, .037),
+                  ("kunststoff_blau", "kunststoff_schwarz", "kunststoff_rot")[i])
+            if lod == 0:
+                panel("Beschriftungsstreifen", (x, -.137, z-.035), (.030, .003, .013), "papier")
+    for x in (-.162, 0, .162):
         if lod < 2:
-            for i in range(10):
-                x = (i-4.5)*.045
-                b("Trennfuge", (x+.023, -.071, z), (.002, .002, .079), dunkel, 0)
-                b("Sicherungshebel", (x, -.076, z+.004), (.027, .014, .025), dunkel, .002)
-                if lod == 0:
-                    b("Kreiskennung", (x, -.071, z-.026), (.028, .002, .011),
-                      "kunststoff_grau", 0)
-    front = -.097 if lod < 2 else -.193
-    b("Messfeld", (0, front+.006, 1.543), (.459, .012, .148), dunkel)
-    for x in (-.144, 0, .144):
-        b("Digitalanzeige", (x, front-.002, 1.566), (.108, .004, .047), "figur_oberteil")
+            dial((x, -.084, 1.519), .051, lod)
+        else:
+            label("Instrument", (x, -.09, 1.519), (.085, .072), "kunststoff_weiss")
+    panel("Sichtfenster", (0, -.177, 1.229), (.563, .003, .932), "glas")
+    for z in (.748, 1.621):
+        panel("Dichtleiste", (0, -.175, z), (.570, .014, .086), "gummi")
+    panel("Drehriegel", (.330, -.193, 1.093), (.039, .014, .121), "kunststoff_schwarz")
+    if lod < 2:
+        panel("Kühlfeld", (0, -.194, .318), (.564, .009, .161), "blech_schwarz")
+        vanes("Schutzkiemen", (0, -.197, .32), .548, .147, (10, 5)[lod], .005, "lack_grau")
+        label("Leistungsschild", (-.177, -.197, 1.823), (.215, .054), "alu")
         if lod == 0:
-            ziffer(b, x-.017, front-.0045, 1.566,
-                   ((2, 0, True), (1, 1, False), (0, 0, True), (-1, -1, False), (-2, 0, True)))
-            ziffer(b, x+.018, front-.0045, 1.566,
-                   ((2, 0, True), (1, 1, False), (0, 0, True), (-1, 1, False), (-2, 0, True)))
-        if lod < 2:
-            b("Statusdiode", (x, front-.002, 1.513), (.013, .004, .009), "led_gruen")
-            b("Kontrolltaste", (x+.030, front-.002, 1.513), (.014, .004, .013),
-              "kunststoff_grau")
-    if lod < 2:
-        pull(lod, .331, -.176, 1.026, .126, True, dunkel)
-        for z in (.34, 1.77):
-            cylinder("Scharnierrolle", (-.386, -.178, z), .012, .087, "stahl", 10)
-        for z in (.217, .245, .273, .301, .329):
-            b("Auslassschlitz", (0, -.196, z), (.458, .002, .011), dunkel, 0)
-    if lod == 0:
-        for x in (-.348, .348):
-            for z in (.146, 1.905):
-                schraube("Türschraube", (x, -.197, z))
-        b("Typenschild", (-.192, -.196, 1.864), (.223, .003, .041), "alu", 0)
-        for i in range(3):
-            b("Typenschildzeile", (-.192, -.198, 1.851+i*.012),
-              (.175-i*.027, .001, .003), dunkel, 0)
-    warnspannung(.012, -.196, .548, .125, lod)
+            triangle = [(-.058, 0, -.033), (.058, 0, -.033), (0, 0, .067)]
+            mesh("Warnschild", triangle, [(0, 1, 2)], "kunststoff_schwarz", (.214, -.197, .534))
+            mesh("Warnfeld", [(x*.87, y, z*.87) for x, y, z in triangle], [(0, 1, 2)],
+                 "kunststoff_gelb", (.214, -.198, .534))
+            bolt = [(.012, .035), (-.020, .000), (-.004, .000), (-.012, -.021), (.019, .011), (.003, .011)]
+            mesh("Spannungszeichen", [(x, 0, z) for x, z in bolt], [tuple(range(6))],
+                 "blech_schwarz", (.214, -.199, .534))
+        for x in (-.37, .37):
+            for z in (.18, 1.89):
+                cylinder("Deckelschraube", (x, -.197, z), .008, .005, "zink", 6, FRONT)
 
 
 def build():
-    lack("figur_helm", 0xD9AA43)
-    lack("figur_oberteil", 0x415157)
-    lack("figur_streifen", 0x99C4AF)
     build_levels("pdu_cabinet", detail)
-
-
-def preview(engine):
-    studiovorschau("pdu_cabinet", engine, 1.15)

@@ -1,57 +1,67 @@
-﻿from functools import partial
+"""Dreiflaschenwagen mit Stahlwanne, Ventilkappen und vorgelegter Sicherungskette."""
 
-from lib import build_levels, cylinder, tube
-from lib.moebel_a import panel, rod
-from lib.moebel_b import profile
-from lib.raum_a import lack, schraube, studiovorschau
-
-ROT = "figur_weste"
+from math import cos, sin, tau
+from lib import cable, cylinder, lathe, mesh
+from lib.neu_gewerbe import band, levels, panel, studio
 
 
-def detail(lod):
-    b = partial(panel, lod)
-    n = (24, 16, 6)[lod]
-    for x in (-.47, .47):
-        b("Wandschiene", (x, .156, .795), (.06, .038, 1.59), "stahl")
-        b("Fußkonsole", (x, .008, .041), (.06, .334, .082), "stahl")
-    b("Unterer Querträger", (0, .068, .059), (.94, .178, .052), "stahl")
-    for z in (.52, 1.09):
-        b("Wandtraverse", (0, .146, z), (.95, .045, .087), "stahl")
-    for x in (-.328, 0, .328):
-        at = (x, -.014, 0)
-        profil = [(.107, .076), (.134, .096), (.140, .139), (.140, 1.243),
-                  (.129, 1.322), (.089, 1.377), (.036, 1.409)]
-        if lod < 2:
-            cylinder("Standring", (x, -.014, .078), .121, .059, "blech_schwarz", n)
+def detail(lod,stage):
+    n=(24,12,8)[lod]
+    panel("Schaufel",(0,-.008,.032),(.932,.317,.034),"zink")
+    for x in (-.469,.469):
+        panel("Bodenauflage",(x,-.008,.018),(.049,.317,.036),"gummi")
+        cylinder("Transportrad",(x,.070,.105),.105,.062,"gummi",n,(1,0,0))
+        if lod<2:
+            cylinder("Radnabe",(x,.070,.105),.047,.063,"zink",12,(1,0,0))
+        panel("Rahmenholm",(x,.134,.818),(.045,.039,1.461),"lack_blau")
+    for z in (.406,1.108,1.510):
+        panel("Querbügel",(0,.131,z),(.941,.040,.051),"lack_blau")
+    for i,x in enumerate((-.317,0,.317)):
+        color=("lack_grau","lack_blau","lack_grau")[i]
+        contour=[(.107,0),(.127,.017),(.137,.055),(.137,1.156),(.134,1.207),
+                 (.123,1.267),(.095,1.319),(.056,1.351),(.032,1.364)]
+        if lod==2:
+            contour=[contour[j] for j in (0,2,3,6,8)]
+        band("Druckflasche",(x,-.018,.050),contour,[color if j<3 else "blech_weiss" for j in range(len(contour)-1)],n)
+        cap=[(.046,0),(.051,.014),(.050,.092),(.043,.115),(.023,.126)]
+        lathe("Ventilschutzkappe",(x,-.018,1.412),cap if lod<2 else [cap[0],cap[2],cap[-1]],"lack_gruen",n)
+        if lod<2:
+            panel("Kappenöffnung",(x,-.067,1.468),(.043,.004,.046),"gusseisen",.002 if lod==0 else 0)
+            cylinder("Standring",(x,-.018,.084),.132,.042,"gusseisen",n)
+            panel("Prüfetikett",(x,-.155,1.024),(.087,.004,.138),"papier")
+        if lod==0:
+            for j in range(4):
+                panel("Prüffeld",(x,-.158,1.056-j*.020),(.053-j*.005,.001,.005),"lack_blau")
+    if lod<2:
+        cable("Schiebegriff",[(-.469,.135,1.524),(-.469,.135,1.643),(-.425,.135,1.684),
+              (.425,.135,1.684),(.469,.135,1.643),(.469,.135,1.524)],.015,"lack_blau",bend=.035,sides=8)
+        cable("Seitliche Kette links",[(-.469,.133,.823),(-.466,-.097,.792),(-.44,-.146,.773)],
+              .006,"zink",bend=.021,sides=6)
+        cable("Seitliche Kette rechts",[(.469,.133,.823),(.466,-.097,.792),(.44,-.146,.773)],
+              .006,"zink",bend=.021,sides=6)
+        if lod==0:
+            verts,faces=[],[]
+            for i in range(28):
+                x=-.441+.0326*i
+                z=.726+.046*(x/.441)**2
+                off=len(verts)
+                for r in (1,.58):
+                    for j in range(8):
+                        a=tau*j/8
+                        verts.append((x+.023*r*cos(a),-.156-.004*r*sin(a),z+(.013 if i%2 else .006)*r*sin(a)))
+                faces.extend((off+j,off+(j+1)%8,off+(j+1)%8+8,off+j+8) for j in range(8))
+            mesh("Sicherungskette",verts,faces,"zink")
         else:
-            profil = [(.121, .054), (.140, .139), (.140, 1.243), (.036, 1.409)]
-        profile("Löschgasflasche", at, profil, ROT, n)
-        for z in (.52, 1.09) if lod < 2 else (.52,):
-            cylinder("Halteband", (x, -.014, z), .143, .040, "stahl", n)
-            if lod == 0:
-                b("Bandverschluss", (x + .057, -.149, z), (.055, .029, .054), "alu")
-        cylinder("Flaschenventil", (x, -.014, 1.445), .035, .078, "gold", n)
-        tube("Hochdruckschlauch", [(x, -.014, 1.476), (x, -.014, 1.539), (x, .033, 1.588),
-                                  (x, .095, 1.61)], .015, "gummi", (10, 8, 4)[lod])
-        if lod < 2:
-            cylinder("Ventilspindel", (x, -.036, 1.462), .024, .053, "stahl", 8, (0, -1, 0))
-            b("Prüfkarte", (x, -.156, .945), (.093, .003, .13), "kunststoff_weiss", .001)
-        if lod == 0:
-            schraube("Schraube am Band", (x + .066, -.165, 1.09))
-            cylinder("Manometerring", (x + .047, -.075, 1.459), .023, .017, "stahl", n, (0, -1, 0))
-            cylinder("Manometerblatt", (x + .047, -.084, 1.459), .018, .003,
-                     "kunststoff_weiss", n, (0, -1, 0))
-    rod("Sammelrohr", (-.458, .087, 1.61), (.474, .087, 1.61), .034, "stahl", n)
-    cylinder("Anschlussstutzen", (.431, .087, 1.65), .031, .099, "stahl", n)
-    if lod < 2:
-        for x in (-.463, .462):
-            cylinder("Rohrverschraubung", (x, .087, 1.61), .047, .035, "gold", 8, (1, 0, 0))
+            cable("Sicherungskette",[(-.44,-.148,.773),(0,-.158,.726),(.44,-.148,.773)],.007,"zink",bend=.02,sides=6)
+    else:
+        panel("Schiebegriff",(0,.135,1.68),(.964,.025,.038),"lack_blau")
+        for x in (-.469,.469):
+            panel("Griffstütze",(x,.135,1.583),(.026,.026,.172),"lack_blau")
 
 
 def build():
-    lack(ROT, 0x963731)
-    build_levels("gas_cylinders", detail)
+    levels("gas_cylinders",(-.470,.156,.795),detail)
 
 
 def preview(engine):
-    studiovorschau("gas_cylinders", engine, 1.10)
+    studio("gas_cylinders",engine,(-.65,-1.40,.55))

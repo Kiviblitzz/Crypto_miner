@@ -1,84 +1,72 @@
-from lib.geometry import box, cylinder, empty, slats
-from lib.hardware import build_levels
-from lib.technik_a import panel, socket
+from lib import cable, cylinder, empty, ring, slats
+from lib.neu_hardware import BLACK, block, cut_plate, fins, levels, port
 
 
-_CPU = (.040, .028)
-
-
-def _mainboard(lod):
-    def part(name, at, size, material="kunststoff_schwarz"):
-        panel(lod, name, at, size, material, .001)
-
-    part("ATX-Leiterplatte", (0, 0, .0012), (.305, .244, .0024), "pcb_gruen")
-    x, y = _CPU
-    part("Sockelfassung", (x, y, .006), (.052, .052, .008))
-    part("Sockel-Halterahmen", (x, y, .011), (.047, .046, .003), "stahl")
-    part("Kontaktfeld", (x, y, .013), (.035, .034, .002), "gold")
-    part("Sockelhebel", (x + .027, y + .001, .010), (.004, .056, .004), "alu")
+def detail(lod):
+    cut_plate("ATX-Laminat", (0, 0, .0012), (.305, .244, .0024), .004, "pcb_gruen")
+    block("LGA-Sockel", (.040, .028, .0056), (.054, .055, .0064), BLACK)
+    block("Kontaktbett", (.040, .028, .010), (.036, .038, .0024), "gold")
+    for x in (.018, .062):
+        block("Spannrahmen", (x, .028, .011), (.008, .053, .004), "edelstahl")
+    for y in (.005, .051):
+        block("Rahmensteg", (.04, y, .011), (.038, .007, .004), "edelstahl")
     if lod < 2:
-        slats("Kontaktreihen", (x, y, .0141), (.0005, .029, .0003), "stahl",
-              (16, 8)[lod], (.002, .004)[lod])
-    for i, x in enumerate((.076, .087, .098, .109)):
-        material = "kunststoff_grau" if i % 2 == 0 else "kunststoff_schwarz"
-        part("DIMM-Sockel", (x, .015, .007), (.007, .132, .009), material)
+        cable("Sockelhebel", [(.017, .055, .011), (.068, .055, .011), (.070, .048, .010),
+              (.070, .002, .009), (.066, -.002, .008)], .0015, "chrom", bend=.002, sides=6)
+        fins("LGA-Federkontakte", (.04, .028, .0114), (.033, .035, .0006), (21, 9)[lod], 0, "messing")
+    for i, x in enumerate((.080, .091, .102, .113)):
+        mat = "kunststoff_beige" if i%2 else BLACK
+        for dx in ((-.0022, .0022) if lod < 2 else (0,)):
+            block("DIMM-Bank", (x+dx, .015, .007), (.0024 if lod < 2 else .006, .128, .0092), mat)
         if lod < 2:
-            for y in (-.051, .081):
-                part("DIMM-Verriegelung", (x, y, .013), (.006, .007, .006), "kunststoff_weiss")
-
-    for i, x in enumerate((-.133, -.113, -.093, -.073, -.053, -.033)):
-        length = .088 if i in (0, 2, 5) else .032
-        y = .095 - length / 2
-        mat = "blech_weiss" if i == 2 else "kunststoff_schwarz"
-        part("PCIe-Sockel", (x, y, .006), (.009, length, .008), mat)
+            for y in (-.050, .080):
+                block("Auswerfer", (x, y, .011), (.007, .007, .010), mat, .001)
+    for i, x in enumerate((-.133, -.112, -.091, -.070, -.049, -.028)):
+        length = .085 if i in (0, 2, 4) else .033
+        mat = "kunststoff_blau" if i in (0, 4) else BLACK
+        block("PCIe-Slot", (x, .084-length/2, .0068), (.008, length, .0088), mat)
         if lod < 2:
-            box("PCIe-Führung", (x, y, .010), (.002, length - .008, .0006), "pcb_schwarz", 0)
-            if length > .05:
-                part("PCIe-Halteclip", (x, y - length / 2, .012), (.010, .006, .008), "kunststoff_grau")
-
-    for x, y, w, d in ((.049, .075, .071, .019), (-.033, -.074, .038, .034),
-                       (.012, .032, .015, .055)):
-        part("Kühlkörper", (x, y, .008), (w, d, .011), "alu")
+            block("Kontaktfuge", (x, .084-length/2, .0113), (.003, length-.003, .00022), "pcb_schwarz")
+            block("Rasthebel", (x, .084-length, .011), (.008, .007, .005), "kunststoff_beige")
+    for x, y, w, d in ((.043, .081, .072, .020), (.004, .033, .014, .060), (-.040, -.065, .042, .030)):
+        cut_plate("Kühlersockel", (x, y, .005), (w, d, .0052), .003, "alu")
+        fins("Rippenkamm", (x, y, .013), (w, d, .012), (10, 5, 2)[lod], 0, "lack_blau")
+    for x, w, h in ((-.071, .024, .016), (-.041, .022, .023), (-.009, .030, .029),
+                  (.030, .026, .030), (.068, .027, .027), (.106, .030, .022)):
+        block("I/O-Schirm", (x, .111, .0024+h/2), (w, .022, h), "zink", .0008 if lod == 0 else 0)
         if lod < 2:
-            slats("Kühlrippen", (x, y, .016), (.0015, d, .008), "alu",
-                  (11, 6)[lod], w * .090 if lod == 0 else w * .17)
-    cylinder("Batteriehalter", (-.085, -.037, .0045), .013, .005, "kunststoff_schwarz",
-             (20, 12, 8)[lod])
-    cylinder("Knopfzelle", (-.085, -.037, .0077), .010, .004, "alu", (24, 16, 8)[lod])
-    part("ATX-Stromleiste", (.133, .020, .010), (.012, .054, .015))
-    connectors = ((-.063, .023, .017), (-.036, .020, .021), (-.004, .028, .028),
-                  (.031, .023, .026), (.066, .028, .024), (.106, .030, .018))
-    for z in (.004, .032):
-        part("Anschlussblendenkante", (.027, .117, z), (.205, .003, .004), "stahl")
-    left = -.0755
-    for x, width, height in connectors:
-        right = x - width / 2
-        if right - left > .0005:
-            part("Anschlussblendensteg", ((left + right) / 2, .117, .018),
-                 (right - left, .003, .028), "stahl")
-        socket(lod, "I/O-Buchse", (x, .112, .004 + height / 2), (width, .018, height), side=1)
-        if height < .026:
-            part("Anschlussblende", (x, .117, .017 + height / 2),
-                 (width, .003, .026 - height), "stahl")
-        left = x + width / 2
-    part("Anschlussblendenrand", (.12525, .117, .018), (.0085, .003, .028), "stahl")
+            for z in (.009, .017) if h > .022 else (.009,):
+                block("Buchseneinsatz", (x, .1219, z), (w*.70, .0002, .006), BLACK)
+    for x in (-.086, .122):
+        block("Blendenwange", (x, .118, .017), (.003, .007, .029), "zink")
+    block("I/O-Falz", (.018, .119, .0325), (.211, .005, .003), "edelstahl")
     if lod < 2:
-        for x in (-.001, .014, .029, .044, .059):
-            cylinder("Kondensator", (x, -.015, .008), .0035, .011, "alu", (12, 8)[lod])
-        for x, y in ((-.143, -.111), (.143, -.111), (-.143, .109), (.143, .109)):
-            cylinder("Schraubauge", (x, y, .0026), .0036, .0008, "gold", 8)
-        for x in (-.113, -.094, -.075):
-            part("SATA-Buchse", (x, -.108, .006), (.015, .019, .007), "kunststoff_grau")
-    if lod == 0:
-        for x, y in ((-.057, -.042), (-.016, -.048), (.082, -.073), (-.121, -.054)):
-            part("IC", (x, y, .0042), (.013, .013, .0032))
-            for dx in (-.0072, .0072):
-                slats("IC-Pins", (x + dx, y, .003), (.002, .0006, .0006), "stahl", 8, .0014, axis=1)
-        for x in (.130, .136):
-            slats("Stromkontakte", (x, .020, .0175), (.003, .002, .001), "kunststoff_grau",
-                  12, .004, axis=1)
+        for i in range((9, 5)[lod]):
+            x = -.009+i*.009
+            cylinder("Feststoffkondensator", (x, -.017, .0084), .0034, .012, "alu", 12)
+            block("Drossel", (x, -.028, .0068), (.007, .008, .008), "kunststoff_grau")
+        cylinder("Batteriehalter", (-.10, -.043, .005), .014, .0052, BLACK, 20)
+        cylinder("Knopfzelle", (-.10, -.043, .0087), .010, .0022, "edelstahl", 24)
+        block("ATX-24-Pol", (.138, .013, .010), (.013, .054, .015), BLACK)
+        for x in (.135, .141):
+            slats("Stromkontakte", (x, .013, .0176), (.003, .0027, .0003), "messing", 12, .0043, axis=1)
+        for x in (-.12, -.099, -.078):
+            port("SATA", (x, -.113, .008), .016, .010, .016, lod, "kunststoff_blau")
+        for x in (-.14, 0, .14):
+            for y in (-.11, .092):
+                ring("Masseauge", (x, y, .0027), .004, .002, .0005, "messing", 12)
+        if lod == 0:
+            for x, y in ((-.050, -.033), (-.008, -.064), (.082, -.072)):
+                block("TQFP", (x, y, .0042), (.018, .018, .0036), BLACK)
+                for dx in (-.010, .010):
+                    slats("Gullwing-Pin", (x+dx, y, .003), (.002, .0008, .0012), "zink", 10, .0015, axis=1)
+            for i in range(8):
+                y = -.102+i*.0022
+                cable("Leiterzug", [(.123, y, .00255), (.072+i*.003, y, .00255),
+                      (.055+i*.003, y+.017, .00255), (.030, y+.017, .00255)], .00024,
+                      "messing", bend=0, sides=4)
 
 
 def build():
-    build_levels("mainboard_atx", _mainboard)
-    empty("slot_cpu", (*_CPU, .014))
+    levels("mainboard_atx", (0, 0, .0012), detail)
+    empty("slot_cpu", (.040, .028, .014))

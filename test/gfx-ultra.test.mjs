@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { World } from '../src/world/world.js';
 import { forget, set as setPrefs } from '../src/prefs.js';
-import { autoQuality } from '../src/world/gfx/quality.js';
+import { autoQuality, FrameWatch } from '../src/world/gfx/quality.js';
 import { assignLamps, createLamps, setupSun, shadowQuality } from '../src/world/gfx/shadows.js';
 import { DeviceLights } from '../src/world/gfx/device-light.js';
 import { FloorReflection } from '../src/world/gfx/reflection.js';
@@ -23,20 +23,17 @@ test('Automatisch erkennt starke Karten und behält die eingelernte Stufe', () =
   assert.equal(autoQuality('SwiftShader','high',true),'low');
 });
 
-test('Bildratenwächter schaltet nach zwei langsamen Fenstern und toleriert 59,94 Hz', t => {
-  const document = Object.getOwnPropertyDescriptor(globalThis,'document');
-  Object.defineProperty(globalThis,'document',{ configurable:true,value:{ hidden:false,hasFocus:()=>true } });
-  t.after(() => document ? Object.defineProperty(globalThis,'document',document) : delete globalThis.document);
-  const run = (hz,limit=0,throttled=false) => {
-    const w = Object.assign(Object.create(World.prototype),{ quality:'ultra',gfx:{mode:'auto'},fpsLimit:limit,throttled,
-      fpsMon:{ t0:0,n:0,bad:0,skipUntil:0 }, setQuality(q){this.quality=q;}, gfxSave(){} });
-    for (let now=1; now<6710; now+=1000/hz) w.fpsTick(now);
+test('Bildratenwächter schaltet nach zwei überlasteten Fenstern und toleriert 59,94 Hz', () => {
+  const run = (hz,work,budget) => {
+    const w = Object.assign(Object.create(World.prototype),{ quality:'ultra',gfx:{mode:'auto'},
+      fpsMon:new FrameWatch(), setQuality(q){this.quality=q;}, gfxSave(){} });
+    for (let now=1; now<6710; now+=1000/hz) w.fpsTick(now,1000/hz,work,budget);
     return w;
   };
-  assert.equal(run(55).gfx.auto,'high');
-  assert.equal(run(59.94).quality,'ultra');
-  assert.equal(run(30,30).quality,'ultra');
-  assert.equal(run(20,0,true).quality,'ultra');
+  assert.equal(run(30,25,1000/60).gfx.auto,'high');
+  assert.equal(run(59.94,4,1000/59.94).quality,'ultra');
+  assert.equal(run(30,25,1000/30).quality,'ultra');
+  assert.equal(run(20,4,1000/60).quality,'ultra');
 });
 
 test('Manuelles Ultra übersteht Neustart und Änderung einer anderen Einstellung', t => {

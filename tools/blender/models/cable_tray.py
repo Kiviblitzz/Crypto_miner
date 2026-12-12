@@ -1,55 +1,43 @@
-﻿from functools import partial
-from math import cos, sin, tau
+"""Abgehängte Gitterrinne mit gebogenen Körben und gebündelten Leitungen."""
+from math import sin, tau
 
 from lib import build_levels, cylinder, tube
-from lib.moebel_a import panel, rod
-from lib.raum_a import deckenvorschau, lack
+from lib.neu_technik import X, ceiling_preview, panel
 
 
 def detail(lod):
-    b = partial(panel, lod)
     n = (8, 6, 4)[lod]
-    for x in (-.734, .734):
-        cylinder("Deckenanker", (x, 0, -.012), .026, .024, "stahl", n)
-        cylinder("Gewindestange", (x, 0, -.312), .008, .599, "stahl", n)
-        b("Tragjoch", (x, 0, -.608), (.041, .3, .025), "stahl")
-        if lod < 2:
-            for z in (-.032, -.634):
-                cylinder("Mutter", (x, 0, z), .016, .012, "stahl", 6)
-        if lod == 0:
-            for z in (-.068, -.59):
-                tube("Sichtbares Gewinde", [(x + .008 * cos(tau * i / 8),
-                     .008 * sin(tau * i / 8), z + .00075 * i) for i in range(33)],
-                     .0014, "alu", 4)
+    for x in (-.697, .697):
+        for y in (-.129, .129):
+            cylinder("Deckenrosette", (x, y, -.008), .021, .016, "zink", n)
+            cylinder("Gewindestab", (x, y, -.348), .006, .678, "zink", n)
+            if lod < 2:
+                cylinder("Kontermutter", (x, y, -.694), .012, .011, "stahl", 6)
+        panel("Hängebügel", (x, 0, -.692), (.035, .300, .016), "lack_grau")
     for y in (-.145, .145):
-        for z in (-.695, -.606):
-            rod("Längsdraht", (-.995, y, z), (.995, y, z), .005, "stahl", n)
-    if lod < 2:
-        for y in (-.095, -.048, 0, .048, .095):
-            rod("Bodendraht", (-.995, y, -.695), (.995, y, -.695), .0045, "stahl", n)
-    anz = (21, 11, 5)[lod]
-    for i in range(anz):
-        x = -.995 + 1.99 * i / (anz - 1)
-        tube("Drahtbügel", [(x, -.145, -.602), (x, -.145, -.686), (x, -.134, -.695),
-                          (x, .134, -.695), (x, .145, -.686), (x, .145, -.602)],
-             .0045, "stahl", (6, 5, 4)[lod])
-    kabel = [(-.095, .014, "gummi"), (-.068, .010, "gummi"), (-.038, .016, "figur_oberteil"),
-             (.004, .011, "figur_helm"), (.041, .017, "gummi"), (.084, .013, "figur_oberteil")]
-    for i, (y, r, mat) in enumerate(kabel if lod < 2 else kabel[::2] + [kabel[3]]):
-        teile = (14, 8, 3)[lod]
-        tube("Kabel", [(-.993 + 1.986 * j / teile, y + .008 * sin(tau * j / teile + i),
-                        -.691 + r + .005 * sin(tau * j / teile + i / 2))
-                       for j in range(teile + 1)], r, mat, n)
+        for z in (-.596, -.693):
+            cylinder("Randdraht", (0, y, z), .005, 1.998, "zink", n, X)
+    for y in (-.084, 0, .084):
+        cylinder("Längsdraht", (0, y, -.695), .005, 1.998, "zink", n, X)
+    count = (21, 9, 3)[lod]
+    for i in range(count):
+        x = -.992+1.984*i/(count-1)
+        tube("Drahtkorb", [(x, -.142, -.594), (x, -.142, -.678), (x, -.132, -.690),
+             (x, .132, -.690), (x, .142, -.678), (x, .142, -.594)], .004, "zink", n)
+    for i, (y, r, m) in enumerate(((-.084, .019, "gummi"), (-.042, .016, "gummi"),
+            (.006, .019, "kunststoff_blau"), (.058, .013, "gummi"), (.089, .010, "kupfer"))):
+        steps = (12, 6, 2)[lod]
+        tube("Leitungsstrang", [(1.996*(j/steps-.5), y+.008*sin(tau*j/steps+i),
+             -.688+r+.003*sin(tau*j/steps)**2) for j in range(steps+1)], r, m, n)
     if lod == 0:
-        for x in (-.56, .12, .68):
-            b("Kabelbinder", (x, -.004, -.661), (.012, .206, .005), "kunststoff_schwarz", 0)
+        for x in (-.56, .31, .72):
+            tube("Bindegurt", [(x, -.105, -.675), (x, -.101, -.653), (x, -.076, -.645),
+                 (x, .092, -.655), (x, .100, -.674)], .004, "kunststoff_schwarz", 6)
 
 
 def build():
-    lack("figur_oberteil", 0x2F587E)
-    lack("figur_helm", 0xC4A43F)
     build_levels("cable_tray", detail)
 
 
 def preview(engine):
-    deckenvorschau("cable_tray", engine, -.70)
+    ceiling_preview("cable_tray", engine, .76)

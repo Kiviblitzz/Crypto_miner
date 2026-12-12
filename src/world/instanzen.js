@@ -3,8 +3,9 @@ import { farmModel, lodMat, disposeTree, objectModel, rackStates, updateRackLigh
 import { PLACEABLE } from '../data/hardware.js';
 
 const CELL = 8;
-const DETAIL = 3.2, INDIVIDUAL = 4.1, HYSTERESIS = .6;
+const DETAIL = 2.0, INDIVIDUAL = 4.1, HYSTERESIS = .6;
 const kinds = new Set(['device', 'rig', 'holder', 'cooling']);
+const byDistance = (a,b) => a.rank-b.rank || a.obj.uid-b.obj.uid;
 // Die Fernvorlage markiert die Statusfläche mit Weiß im Emissionsattribut.
 // In den verdichteten Gehäuseflächen können alte Leucht-Ecken über ein ganzes Dreieck reichen.
 export function sizeStatusLed(geometry) {
@@ -32,8 +33,8 @@ const colors = Object.fromEntries(Object.entries({
 }).map(([key, hex]) => [key, new Color(hex)]));
 
 function state(o, a, sm) {
-  if (o.broken || a?.status === 'broken' || a?.status === 'partial') return 'broken';
   if (sm?.tripped || sm?.circuits[a?.ck]?.tripped || o.mode === 'off') return 'off';
+  if (o.broken || a?.status === 'broken' || a?.status === 'partial') return 'broken';
   if (o.hotOff || a?.tDev >= 46) return 'hot';
   if (a?.status === 'off') return 'off';
   return a && (!a.watt || a.status === 'idle' || a.status === 'full') ? 'idle' : 'on';
@@ -121,6 +122,7 @@ export class FarmInstanzen {
     this.models = new Map(); this.batches = new Map(); this.records = new Map();
     this.details = new Map(w.entries);
     this.last = new Vector3(Infinity, Infinity, Infinity);
+    this.facing = new Vector3(); this.view = new Vector3(); this.ranked = [];
     this.dirty = true;
   }
   add(o, key) {
@@ -158,8 +160,13 @@ export class FarmInstanzen {
     take(e); w.objGroup.add(d.group); d.group.updateMatrixWorld(true);
     if (d.group.isLOD) {
       const mid = d.group.levels[1];
+      e.midDistance = mid.distance;
       mid.distance = Math.min(mid.distance, DETAIL + e.batch.model.radius);
       mid.hysteresis = .08;
+      const far = d.group.levels[2];
+      e.farDistance = far.distance;
+      far.distance = Math.min(far.distance, mid.distance + 1.15);
+      far.hysteresis = .08;
       w.camera.updateMatrixWorld(); d.group.update(w.camera);
     }
     w.entries.set(e.obj.uid, d); this.details.set(e.obj.uid, d);
@@ -198,11 +205,40 @@ export class FarmInstanzen {
       for (const e of b.members) if ((e.obj.x - x) ** 2 + (e.obj.z - z) ** 2 <= r * r) yield e;
     }
   }
+  limitDetails() {
+    const w = this.w, p = w.camera.position, ranked = this.ranked;
+    ranked.length = 0;
+    for (const uid of this.details.keys()) {
+      const e = this.records.get(uid);
+      if (!e?.detail?.group.isLOD) continue;
+      const q = e.group.position;
+      const behind = (q.x-p.x)*this.view.x + (q.y-p.y)*this.view.y + (q.z-p.z)*this.view.z < 0;
+      const aimed = uid === w.aim?.uid || uid === w.focusUid;
+      e.rank = p.distanceToSquared(q) + (behind ? 16 : 0) - (aimed ? 100 : 0);
+      ranked.push(e);
+    }
+    ranked.sort(byDistance);
+    for (let i=0;i<ranked.length;i++) {
+      const e = ranked[i], levels = e.detail.group.levels;
+      const hi = DETAIL+e.batch.model.radius;
+      // Im engen Gang teilen sich viele Geräte denselben Abstand zur Kamera.
+      levels[1].distance = i < 2 ? Math.min(e.midDistance,hi) : 0;
+      levels[2].distance = i < 10 ? Math.min(e.farDistance,hi+1.15) : 0;
+    }
+    ranked.length = 0;
+  }
   update(deadline = performance.now() + 4) {
     const w = this.w, p = w.camera.position;
-    if (!this.dirty && this.last.distanceToSquared(p) < .20 ** 2) return;
+    w.camera.getWorldDirection(this.view);
+    const aim = w.focusUid ?? w.aim?.uid;
+    if (!this.dirty && this.last.distanceToSquared(p) < .20 ** 2) {
+      if (this.lastAim !== aim || this.facing.dot(this.view) < .985) {
+        this.lastAim = aim; this.facing.copy(this.view); this.limitDetails();
+      }
+      return;
+    }
     if (performance.now() >= deadline) { this.dirty = true; return; }
-    this.last.copy(p); this.dirty = false;
+    this.last.copy(p); this.facing.copy(this.view); this.lastAim = aim; this.dirty = false;
     for (const [uid] of this.details) {
       const e = this.records.get(uid);
       if (!e || uid === w.aim?.uid || uid === w.selected || uid === w.placing?.moveUid || uid === w.install?.uid || uid === w.focusUid) continue;
@@ -212,7 +248,7 @@ export class FarmInstanzen {
     }
     for (const b of this.batches.values()) {
       const mid = b.mesh.geometry === b.model.mid;
-      const r = (mid ? 9 : 7) + b.model.radius;
+      const r = (mid ? 6.5 : 5.25) + b.model.radius;
       const dx = Math.max(0, Math.abs(b.center.x - p.x) - CELL / 2);
       const dz = Math.max(0, Math.abs(b.center.z - p.z) - CELL / 2);
       b.mesh.geometry = dx * dx + dz * dz + p.y * p.y < r * r ? b.model.mid : b.model.far;
@@ -222,5 +258,6 @@ export class FarmInstanzen {
       if (performance.now() > deadline) { this.dirty = true; break; }
       this.promote(e);
     }
+    this.limitDetails();
   }
 }

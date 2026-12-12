@@ -1,74 +1,69 @@
-from math import cos, sin, tau
+"""Frontlader mit offenem Trommelausschnitt, Knebelblende und Ablaufschlauch."""
+from math import cos, pi, sin, tau
+from lib.geometry import empty, mesh
+from lib.neu_wohnen import collect, levels, studio
 
-from lib import cylinder, join, ring
-from lib.moebel_b import glass, levels, profile
-from lib.raum_b import panels, pivot, studio
 
-
-def detail(lod, stage):
-    p = panels(lod)
-    sides = (40, 24, 8)[lod]
-    white, dark = "blech_weiss", "kunststoff_schwarz"
-    p("Blechmantel", (0, .026, .408), (.600, .548, .776), white, .008)
-    p("Deckplatte", (0, .022, .823), (.596, .554, .054), "kunststoff_weiss", .006)
-    if lod < 2:
-        for x in (-.235, .235):
-            for y in (-.199, .232):
-                cylinder("Stellfuß", (x, y, .020), .025, .04, "gummi", 8)
-    else:
-        p("Sockel", (0, .020, .022), (.520, .494, .044), "gummi")
-    p("Bedienblende", (0, -.258, .762), (.586, .030, .082), "kunststoff_weiss")
-    p("Waschmittelfach", (-.163, -.277, .763), (.205, .012, .060), white)
-    p("Griffmulde", (-.163, -.285, .750), (.104, .004, .011), "kunststoff_grau", .001)
-    p("Tastenfeld", (.187, -.277, .765), (.145, .012, .046), dark)
-    if lod < 2:
-        for x in (.141, .169, .195):
-            p("Taste", (x, -.284, .759), (.015, .005, .012), "kunststoff_grau", .001)
-        p("Filterklappe", (.209, -.250, .112), (.092, .010, .076), "kunststoff_weiss")
-    cylinder("Programmwahl", (.005, -.280, .763), .030, .026, "kunststoff_grau",
-             sides, (0, -1, 0))
-    if lod < 2:
-        p("Markierung", (.005, -.294, .781), (.003, .003, .012), "kunststoff_weiss", 0)
-
-    at = (0, -.255, .442)
-    rotor = pivot(stage, "spin_drum", at, (0, -1, 0))
-    drum = [cylinder("Trommelboden", (0, 0, .008), .168, .010, "stahl", sides)]
-    shell = profile("Trommelwand", (0, 0, 0),
-                    [(.171, .013), (.171, .031), (.154, .031), (.154, .013)],
-                    "alu", sides, hollow=True)
-    drum.append(shell)
-    if lod < 2:
-        for i in range(3):
-            a = tau * i / 3
-            lift = p("Wäschemitnehmer", (.095 * cos(a), .095 * sin(a), .016),
-                     (.104, .024, .015), "alu")
-            lift.rotation_euler.z = a
-            drum.append(lift)
-    if lod == 0:
-        for radius, count in ((.045, 10), (.079, 16), (.122, 22)):
-            for i in range(count):
-                a = tau * (i + radius) / count
-                drum.append(cylinder("Lochprägung", (radius * cos(a), radius * sin(a), .0134),
-                                     .0026, .0007, dark, 6))
-    for part in drum:
-        part.parent = rotor
-    join(drum, "Trommel")
-    for label, outer, inner, depth, mat, y in (
-        ("Dichtung", .215, .161, .029, "gummi", -.263),
-        ("Türkranz", .226, .184, .024, "kunststoff_weiss", -.286),
-        ("Innenlippe", .186, .168, .012, "stahl", -.291),
-    ):
-        lip = ring(label, (0, y, at[2]), outer, inner, depth, mat, sides)
-        lip.rotation_euler.x = tau / 4
-    glass(cylinder("Bullauge", (0, -.287, at[2]), .175, .007, "glas", sides, (0, -1, 0)))
-    if lod < 2:
-        p("Türgriff", (.196, -.292, at[2]), (.035, .014, .072), "kunststoff_grau", .005)
-        p("Scharnier", (-.215, -.280, at[2]), (.035, .017, .080), white, .005)
+def detail(stage):
+    for x in (-.242, .242):
+        for y in (-.201, .207):
+            stage.disc("Stellfuß", (x, y, .019), .026, .038, "gummi", sides=(12, 8, 4)[stage.lod])
+    for x in (-.289, .289):
+        stage.box("Seitenblech", (x, .012, .422), (.022, .52, .78), "blech_weiss", .004)
+    stage.box("Rückwand", (0, .258, .425), (.567, .021, .78), "zink", .003)
+    stage.box("Arbeitsdeckel", (0, .011, .828), (.599, .554, .044), "kunststoff_weiss", .006)
+    # Frontblech vom rechteckigen Rand bis zur ausgestanzten Türöffnung.
+    n = (40, 24, 8)[stage.lod]
+    verts = []
+    for row in (0, 1):
+        for i in range(n):
+            a = tau*i/n
+            x, z = cos(a), sin(a)
+            if row:
+                verts.append((.196*x, -.252, .442+.196*z))
+            else:
+                edge = max(abs(x), abs(z))
+                verts.append((.298*x/edge, -.251, .442+(.369 if z>0 else .406)*z/edge))
+    mesh("Frontprägung", verts, [(i, (i+1)%n, n+(i+1)%n, n+i) for i in range(n)], "blech_weiss")
+    stage.box("Bedienfeld", (0, -.254, .748), (.591, .035, .126), "kunststoff_weiss", .005)
+    stage.box("Einspüllade", (-.181, -.277, .755), (.206, .013, .081), "blech_weiss")
+    stage.box("Griffkehle", (-.181, -.285, .74), (.135, .007, .013), "kunststoff_grau")
+    stage.disc("Programmwähler", (.010, -.278, .757), .039, .031, "edelstahl", (0, -1, 0))
+    stage.box("Index", (.01, -.295, .777), (.004, .003, .016), "kunststoff_schwarz", 0)
+    stage.box("Anzeigefenster", (.177, -.275, .764), (.139, .009, .038), "kunststoff_schwarz")
+    for outer, inner, y, d, mat in ((.224, .178, -.265, .028, "gummi"), (.223, .178, -.282, .026, "kunststoff_weiss"), (.183, .168, -.290, .011, "chrom")):
+        stage.hoop("Türkranz", (0, y, .442), outer, inner, d, mat, True)
+    rotor = empty("spin_drum"+stage.suffix, (0, -.255, .442), stage.root)
+    rotor.rotation_euler.x = pi/2
+    pieces = [stage.turn("Trommelboden", (0, 0, .008), [(.148, -.038), (.165, -.027), (.167, .007)], "edelstahl")]
+    for j in range(3):
+        a = tau*j/3
+        paddle = stage.box("Wäschemitnehmer", (.10*cos(a), .10*sin(a), .017), (.105, .024, .016), "edelstahl", .006)
+        paddle.rotation_euler.z = a
+        pieces.append(paddle)
+    if not stage.lod:
+        for i in range(24):
+            a = tau*i/24
+            pieces.append(stage.disc("Lochprägung", (.128*cos(a), .128*sin(a), .0154), .004, .0007, "gusseisen", sides=6))
+    collect(pieces, "Trommel", (0, 0, .008)).parent = rotor
+    pane = stage.turn("Bullauge", (0, -.287, .442), [(.158, -.017), (.173, -.004), (.175, .002), (.159, .008), (.124, .012)], "glas")
+    pane.rotation_euler.x = pi/2
+    stage.keep(pane)
+    stage.pipe("Ablaufschlauch", [(.215, .274, .14), (.188, .284, .225), (.179, .286, .659), (.119, .286, .72), (.052, .286, .688), (.051, .28, .623)], .014, "gummi")
+    if stage.lod < 2:
+        stage.box("Griffstück", (.196, -.289, .447), (.032, .016, .079), "kunststoff_grau", .006)
+        stage.box("Türscharnier", (-.209, -.271, .445), (.030, .032, .081), "kunststoff_weiss", .005)
+        for x in (.131, .167, .203):
+            stage.box("Optionstaste", (x, -.275, .719), (.025, .01, .012), "kunststoff_grau")
+        stage.box("Pumpenklappe", (.198, -.255, .138), (.118, .008, .085), "kunststoff_weiss", .006)
+        for i in range(10):
+            a = (-.82+i*.18)*pi
+            stage.disc("Programmpunkt", (.01+.051*sin(a), -.273, .757+.051*cos(a)), .002, .002, "kunststoff_grau", (0, -1, 0), 6)
 
 
 def build():
-    levels("washing_machine", detail)
+    levels("washing_machine", detail, (0, .026, .408))
 
 
 def preview(engine):
-    studio("washing_machine", engine, direction=(-1.25, -2, 1.15))
+    studio("washing_machine", engine, (-.69, -1.4, .51))

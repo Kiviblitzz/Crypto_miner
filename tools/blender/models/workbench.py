@@ -1,90 +1,72 @@
-from functools import partial
-from math import cos, sin, tau
+"""Schlosserbank mit Buchenplatte, Ablage, Lochwand und Parallelschraubstock."""
 
-from lib.geometry import cylinder, mesh, ring
-from lib.hardware import build_levels
-from lib.moebel_a import beam, panel, rod
-
-
-def _pegboard(lod):
-    p = partial(panel, lod)
-    if lod == 2:
-        p("Lochwand", (0, .282, 1.435), (1.89, .026, .676), "holz")
-        return
-    columns, rows, sides = (31, 11, 6) if lod == 0 else (16, 6, 6)
-    width, height = 1.878, .660
-    dx, dz = width / columns, height / rows
-    outer = ((-1, -1), (0, -1), (1, -1), (1, 1), (0, 1), (-1, 1))
-    verts, faces = [], []
-    for row in range(rows):
-        z = (row + .5) * dz + 1.105
-        for column in range(columns):
-            x = (column + .5) * dx - width / 2
-            start = len(verts)
-            verts.extend((x + u * dx / 2, .266, z + v * dz / 2) for u, v in outer)
-            verts.extend((x + .007 * cos(tau * (i - 2) / sides), .266,
-                          z + .007 * sin(tau * (i - 2) / sides)) for i in range(sides))
-            for i in range(sides):
-                j = (i + 1) % sides
-                faces.append((start + i, start + j, start + sides + j, start + sides + i))
-    mesh("Gelochte Hartfaserplatte", verts, faces, "holz")
-    p("Dunkler Abstand hinter den Löchern", (0, .297, 1.435),
-      (1.894, .013, .679), "blech_schwarz", 0)
-    for x in (-.943, .943):
-        p("Lochwandrahmen", (x, .279, 1.435), (.027, .045, .680))
-    for z in (1.100, 1.770):
-        p("Lochwandrahmen", (0, .279, z), (1.871, .043, .020))
+from math import pi
+from lib import cylinder, lathe, ring
+from lib.neu_gewerbe import beam, levels, panel, prism, rod, slots, studio
 
 
-def _tools(lod):
-    p = partial(panel, lod)
-    for x, z, angle in ((-.730, 1.591, .22), (-.573, 1.503, -.17)):
-        handle = p("Schraubendreherheft", (x, .235, z), (.043, .033, .115), "kunststoff_grau")
-        handle.rotation_euler.y = angle
-        rod("Schraubendreherklinge", (x - .118 * sin(angle), .235, z - .118 * cos(angle)),
-            (x, .235, z), .008, "stahl", (10, 6)[lod])
-    p("Hammerheft", (.104, .224, 1.442), (.047, .035, .273))
-    p("Hammerkopf", (.105, .224, 1.575), (.174, .051, .059), "stahl")
-    if lod == 0:
-        for i in range(3):
-            x, z = .392 + i * .135, 1.445 + i * .043
-            for h in (z - .090, z + .090):
-                handle = ring("Ringschlüsselkopf", (x + (h - z) * .28, .236, h),
-                              .028, .016, .014, "stahl", 12)
-                handle.rotation_euler.x = tau / 4
-            beam(lod, "Ringschlüssel", (x - .020, .237, z - .071), (x + .020, .237, z + .071),
-                 .026, .012, "stahl")
-
-
-def _bench(lod):
-    p = partial(panel, lod)
-    p("Massive Arbeitsplatte", (0, 0, .864), (2, .7, .072), bevel=.010)
-    for x in (-.913, .913):
-        for y in (-.268, .268):
-            p("Werkbankbein", (x, y, .417), (.103, .102, .834))
-        p("Querholm", (x, 0, .260), (.089, .547, .078))
-        p("Lochwandpfosten", (x, .320, 1.274), (.068, .059, 1.052))
-    p("Untere Ablage", (0, .026, .294), (1.797, .480, .037))
-    p("Vordere Zarge", (0, -.289, .769), (1.820, .061, .128))
-    p("Hintere Zarge", (0, .291, .761), (1.820, .061, .137))
-    _pegboard(lod)
+def detail(lod, stage):
+    blue = "lack_blau"
+    # Die einzelnen Macken ändern den Umriss an der vorderen Arbeitskante.
+    outline = [(-1,-.350),(-.39,-.350),(-.372,-.343),(-.343,-.350),
+               (.17,-.350),(.188,-.344),(.226,-.347),(.239,-.350),
+               (.985,-.350),(1,-.335),(1,.350),(-1,.350)]
+    prism("Buchenplatte","XY",outline,.825,.900,"holz_hell")
+    for x in (-.88,.88):
+        for y in (-.257,.257):
+            panel("Stellfuß",(x,y,.018),(.115,.101,.036),"gummi")
+            panel("Rechteckrohr",(x,y,.428),(.074,.064,.802),blue)
+        panel("Seitenriegel",(x,0,.263),(.061,.528,.068),blue)
+    for y in (-.259,.259):
+        panel("Längszarge",(0,y,.766),(1.80,.046,.128),blue)
+    panel("Ablageboden",(0,0,.305),(1.78,.52,.034),"holz_dunkel")
+    for x in (-.903,.903):
+        panel("Rückwandstütze",(x,.29,1.306),(.046,.060,.987),blue)
+    panel("Oberer Falz",(0,.289,1.782),(1.85,.055,.036),blue)
     if lod < 2:
-        _tools(lod)
-
-    sides = (20, 12, 8)[lod]
-    x = -.610
-    cylinder("Schraubstock-Drehteller", (x, -.240, .916), .091, .037, "stahl", sides)
-    p("Gusskörper", (x, -.235, .955), (.140, .139, .069), "blech_schwarz", .010)
-    for y in (-.319, -.216):
-        p("Backenhalter", (x, y, 1.002), (.188, .061, .085), "blech_schwarz", .009)
-        p("Spannbacke", (x, y, 1.050), (.175, .046, .022), "stahl")
-    rod("Spindel", (x, -.338, .970), (x, -.220, .970), .018, "stahl", sides)
-    rod("Knebel", (x - .066, -.341, .917), (x + .066, -.341, 1.022), .007, "stahl", sides)
+        slots("Werkzeuglochwand",(0,.287,1.360),(1.78,.009,.806),
+              (19,9) if lod==0 else (9,4),(.016,.022),"lack_grau")
+    else:
+        panel("Werkzeugwand",(0,.287,1.36),(1.78,.012,.807),"lack_grau")
+    n = (24,12,8)[lod]
+    lathe("Drehsockel",(-.664,-.180,.900),[(.100,0),(.103,.018),(.078,.033),(.077,.046)],"gusseisen",n)
+    prism("Schraubstockguss","YZ",[(-.258,.938),(-.258,1.055),(-.208,1.055),(-.178,1.005),
+          (-.115,.997),(-.080,.970),(-.085,.942)],-.740,-.588,blue)
+    panel("Gleitschiene",(-.664,-.244,.970),(.096,.127,.053),"stahl")
+    for y in (-.295,-.228):
+        panel("Backenstock",(-.664,y,1.013),(.176,.044,.083),blue,.008 if lod==0 else 0)
+        panel("Wechselbacke",(-.664,y,1.058),(.180,.042,.022),"gusseisen")
+    cylinder("Spindelkopf",(-.664,-.317,.977),.025,.030,"edelstahl",n,(0,-1,0))
+    rod("Knebel",(-.736,-.325,.919),(-.573,-.325,1.051),.006,"edelstahl",8)
+    if lod < 2:
+        for i in (range(5) if lod==0 else (0,2,4)):
+            x = -.69+i*.132
+            z = 1.57-.015*i
+            r = .024+.003*i
+            rod("Steckhaken",(x,.281,z),(x,.228,z),.005,"zink",8)
+            key = ring("Ringschlüsselkopf",(x,.240,z-.012),r,r*.61,.011,"edelstahl",n if lod==0 else 8)
+            key.rotation_euler.x = pi/2
+            beam("Schlüsselschaft",(x,.242,z-r),(x+.018,.242,z-.137-.019*i),.015,.009,"edelstahl")
+            ring2 = ring("Zweiter Ring",(x+.018,.242,z-.150-.019*i),r*.84,r*.46,.010,"edelstahl",n if lod==0 else 8)
+            ring2.rotation_euler.x = pi/2
+        panel("Halterleiste",(.427,.249,1.343),(.54,.075,.025),blue)
+        for i in range(4):
+            x=.24+i*.116
+            cylinder("Schraubendreherklinge",(x,.232,1.28),.004,.177,"edelstahl",8)
+            lathe("Zweikomponentenheft",(x,.232,1.354),[(.018,0),(.015,.021),(.022,.044),(.023,.107),(.015,.122)],
+                  "kunststoff_rot" if i%2 else "kunststoff_blau",12)
     if lod == 0:
-        for x in (-.849, .849):
-            for y in (-.279, .279):
-                cylinder("Plattenschraube", (x, y, .899), .007, .002, "stahl", 10)
+        for x in (-.917,.917):
+            for y in (-.256,.256):
+                cylinder("Versenkter Bolzen",(x,y,.9003),.007,.0008,"zink",12)
+        for i in range(4):
+            prism("Kerbe","XY",[(.24+i*.048,-.26+i*.012),(.246+i*.048,-.26+i*.012),
+                  (.31+i*.041,-.16+i*.011)],.9001,.9004,"holz_dunkel")
 
 
 def build():
-    build_levels("workbench", _bench)
+    levels("workbench",(0,0,.864),detail)
+
+
+def preview(engine):
+    studio("workbench",engine,(-.85,-1.7,.73))

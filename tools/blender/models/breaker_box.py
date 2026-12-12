@@ -1,66 +1,59 @@
-from lib.geometry import box, cylinder, empty, join
-from lib.moebel_b import face, glass, levels
-
-WHITE = "blech_weiss"
-GREY = "kunststoff_grau"
-DARK = "kunststoff_schwarz"
+"""Wandverteiler mit FI, Reihenklemmen und zwölf einzeln schaltbaren Automaten."""
+import bpy
+from lib import build_levels, cylinder, empty, join, rounded_box
+from lib.neu_technik import FRONT, digits, display, panel
 
 
-def _detail(lod, stage):
-    edge = (.003, .001, 0)[lod]
-    box("Rückwand", (0, -.006, .35), (.50, .012, .70), WHITE, edge)
-    for x in (-.244, .244):
-        box("Seitenfalz", (x, -.066, .35), (.012, .126, .70), WHITE, edge)
-    for z in (.008, .692):
-        box("Abschlussblech", (0, -.068, z), (.48, .124, .016), WHITE, edge)
-
+def detail(lod):
+    stage = bpy.data.objects["breaker_box"+(f"_lod{lod}" if lod else "")]
+    panel("Montageboden", (0, -.009, .350), (.5, .018, .70), "lack_grau")
+    for x in (-.242, .242):
+        panel("Wandfalz", (x, -.066, .350), (.016, .131, .70), "blech_weiss")
+    for z in (.010, .690):
+        panel("Stirnfalz", (0, -.068, z), (.476, .132, .020), "blech_weiss")
     door = empty("door" if lod == 0 else f"Tür_{lod}", (-.232, -.124, .35), stage)
-    panels = []
-    for z, height in ((-.202, .252), (.195, .266)):
-        panels.append(box("Türblech", (.232, -.004, z), (.474, .010, height), WHITE, edge))
-    panels += [box("Fenstersteg", (x, -.004, -.007), (.026, .010, .146), WHITE, edge)
-               for x in (.008, .456)]
-    panels.append(box("Vierteldrehverschluss", (.412, -.013, -.146), (.035, .006, .026),
-                      DARK, edge))
-    if lod < 2:
-        panels.append(box("Einsteckkarte", (.232, -.010, .230), (.124, .002, .033),
-                          "kunststoff_weiss", edge))
-        for z in (-.222, .222):
-            panels.append(cylinder("Scharnier", (-.004, 0, z), .008, .050, "stahl",
-                                   (12, 8)[lod]))
-    join(panels, "Türfüllung").parent = door
-    glass(box("Sichtfenster", (.232, -.004, -.007), (.424, .004, .145), "glas", 0)).parent = door
-
-    for z in (.355, .520) if lod == 0 else (.355,):
-        box("Hutschiene", (0, -.021, z), (.43, .014, .035), "stahl", edge)
-        if lod == 0:
-            for lip in (-.019, .019):
-                box("Schienenfalz", (0, -.028, z + lip), (.43, .013, .004), "alu", 0)
-    if lod > 0:
-        box("Schalterreihe", (0, -.056, .355), (.393, .064, .091), "kunststoff_weiss", edge)
-        for i in range(12):
-            box("Schaltergriff", ((i - 5.5) * .034, -.095, .367), (.022, .016, .020), DARK, 0)
+    parts = []
+    for z, h in ((-.233, .178), (.281, .100)):
+        parts.append(panel("Türfeld", (.232, -.004, z), (.469, .012, h), "blech_weiss"))
+    for x in (.018, .446):
+        parts.append(panel("Türsteg", (x, -.004, .0435), (.043, .012, .375), "blech_weiss"))
+    parts.append(panel("Schwenkriegel", (.435, -.012, -.071), (.031, .008, .075), "gusseisen"))
+    join(parts, "Türfüllung").parent = door
+    panel("Sichtfenster", (.232, -.004, -.007), (.395, .004, .486), "glas").parent = door
+    for z in (.355, .520):
+        panel("Hutschiene", (0, -.030, z), (.437, .026, .034), "zink")
+    if lod:
+        panel("Automatenreihe", (0, -.056, .355), (.401, .067, .095), "kunststoff_beige")
+        for i in range(12 if lod == 1 else 6):
+            x = ((i+.5)/(12 if lod == 1 else 6)-.5)*.402
+            panel("Kipphebel", (x, -.094, .364), (.023, .016, .020), "kunststoff_grau")
+        panel("FI-Schutzschalter", (-.148, -.055, .520), (.101, .069, .106), "kunststoff_beige")
+        panel("FI-Koppelhebel", (-.148, -.099, .534), (.066, .018, .025), "kunststoff_rot")
         return
-
     main = empty("main", (-.148, -.055, .520), stage)
-    box("Hauptschaltergehäuse", (0, 0, 0), (.098, .066, .097), GREY, edge).parent = main
-    box("Hauptschaltergriff", (0, -.044, .014), (.065, .024, .026), DARK, edge).parent = main
+    rounded_box("Hauptschaltergehäuse", (0, 0, 0), (.102, .068, .107), "kunststoff_beige",
+                radius=.004, segments=1).parent = main
+    panel("Hauptschaltergriff", (0, -.044, .014), (.066, .024, .025), "kunststoff_rot").parent = main
+    panel("Prüftaste", (.025, -.036, -.024), (.013, .007, .013), "kunststoff_gelb").parent = main
     for i in range(12):
-        x = (i - 5.5) * .034
-        breaker = empty(f"breaker_{i}", (x, -.055, .355), stage)
-        casing = [box("Automat", (0, 0, 0), (.032, .065, .092), "kunststoff_weiss", .002),
-                  box("Hebelmulde", (0, -.034, .005), (.023, .004, .036), GREY, .001)]
-        for z in (-.035, .035):
-            casing.append(cylinder("Kontaktschraube", (0, -.033, z), .0038, .002,
-                                   "stahl", 8, (0, -1, 0)))
-        join(casing, "Schaltergehäuse").parent = breaker
-        lever = empty(f"lever_{i}", (0, -.038, .002), breaker)
-        box("Kipphebel", (0, -.006, .009), (.021, .014, .017), DARK, .002).parent = lever
-        face(f"label_{i}", (0, -.039, -.059), (.029, .014), "kunststoff_weiss", breaker)
-        cylinder(f"led_{i}", (0, -.036, -.021), .0032, .0028, "led_gruen", 8,
-                 (0, -1, 0)).parent = breaker
-    box("Beschriftungsträger", (0, -.091, .296), (.413, .003, .020), GREY, .001)
+        breaker = empty("breaker_"+str(i), ((i-5.5)*.034, -.055, .355), stage)
+        parts = [rounded_box("Automat", (0, 0, 0), (.032, .067, .10), "kunststoff_beige",
+                             radius=.002, segments=1),
+                 panel("Schaltkulisse", (0, -.035, .004), (.024, .005, .038), "kunststoff_grau")]
+        for z in (-.037, .038):
+            parts.append(cylinder("Klemmschraube", (0, -.035, z), .004, .003, "zink", 8, FRONT))
+        join(parts, "Schaltergehäuse").parent = breaker
+        pivot = empty("lever_"+str(i), (0, -.038, .002), breaker)
+        panel("Kipphebel", (0, -.007, .010), (.023, .016, .017), "kunststoff_schwarz").parent = pivot
+        display("label_"+str(i), (0, -.039, -.059), (.029, .014), "kunststoff_weiss").parent = breaker
+        digits("Stromkreis", ((i-5.5)*.034, -.095, .296), f"{i+1:02}", .010, "blech_schwarz")
+        cylinder("led_"+str(i), (0, -.036, -.021), .0032, .0028, "led_gruen", 8, FRONT).parent = breaker
+    panel("Bezeichnungsleiste", (0, -.090, .296), (.416, .004, .021), "lack_grau")
+    for j in range(5):
+        x = .008+j*.039
+        panel("Reihenklemme", (x, -.051, .52), (.034, .046, .073), "kunststoff_blau")
+        cylinder("Klemmenkopf", (x, -.075, .537), .005, .004, "zink", 8, FRONT)
 
 
 def build():
-    levels("breaker_box", _detail)
+    build_levels("breaker_box", detail)

@@ -1,49 +1,44 @@
-import math
+from math import pi
 
-from lib.geometry import cylinder, ring, slats
-from lib.hardware import build_levels
-from lib.technik_a import panel, socket
+from lib import cable, cylinder, fasteners, lathe
+from lib.neu_hardware import BLACK, FRONT, block, cut_plate, id_plate, levels, port
 
 
-def _hydro(lod):
-    def shell(name, at, size, material="alu"):
-        panel(lod, name, at, size, material, .002)
-
+def detail(lod):
     for x in (-.062, .062):
-        shell("Standkufe", (x, -.016, .007), (.028, .347, .014), "gummi")
-    shell("Gehäuse", (0, -.021, .105), (.169, .364, .182))
-    shell("Deckel", (0, -.021, .203), (.17, .366, .014), "blech_weiss")
-    shell("Stirnblende", (0, -.195, .106), (.17, .016, .180), "blech_schwarz")
-    shell("Stirnkante", (0, -.201, .027), (.17, .008, .015), "blech_schwarz")
-    shell("Rückblende", (0, .167, .105), (.17, .014, .181), "blech_schwarz")
-    shell("Anschlussfeld", (0, -.203, .165), (.143, .0004, .042), "stahl")
-    socket(lod, "RJ45", (-.050, -.2005, .166), (.025, .007, .019))
-    socket(lod, "Strombuchse", (.045, -.200, .166), (.029, .008, .021))
-    cylinder("led_ok", (-.022, -.2038, .166), .0027, .0024, "led_gruen",
-             (12, 8, 6)[lod], (0, -1, 0))
-    # Die Dichtung sitzt im Stutzen und lässt die Öffnung sichtbar.
-    for x in (-.043, .043):
-        cylinder("Sechskantmutter", (x, .177, .105), .023, .012,
-                 "kupfer", 6, (0, 1, 0))
-        port = ring("Schlauchstutzen", (x, .193, .105), .015, .010, .024,
-                    "kupfer", (20, 12, 8)[lod])
-        port.rotation_euler.x = -math.pi / 2
-        cylinder("Dichtung innen", (x, .188, .105), .010, .006,
-                 "gummi", (16, 10, 6)[lod], (0, 1, 0))
+        block("Isolierschuh", (x, -.016, .007), (.034, .340, .014), "gummi")
+    cut_plate("Grundwanne", (0, -.020, .024), (.170, .370, .020), .007, "zink")
+    for i, z in enumerate((.047, .082, .117, .152)):
+        block("Hashkassette", (0, .009, z), (.154, .314, .025), "blech_schwarz" if i%2 else "lack_grau")
+        cut_plate("Wasserkühlplatte", (0, .009, z+.0155), (.166, .320, .006), .008, "alu")
         if lod < 2:
-            for y in (.186, .199):
-                lip = ring("Stutzenwulst", (x, y, .105), .016, .010, .003,
-                           "kupfer", (20, 12)[lod])
-                lip.rotation_euler.x = -math.pi / 2
+            for x in (-.082, .082):
+                block("Decknaht", (x, .009, z+.016), (.003, .320, .002), "kupfer")
+    cut_plate("Steuerdeckel", (0, -.020, .189), (.170, .364, .040), .008, "lack_grau")
+    block("Bedienblech", (0, -.196, .177), (.166, .012, .059), "blech_schwarz", .001)
+    port("RJ45", (-.049, -.205, .166), .021, .018, .018, lod)
+    cylinder("led_ok", (-.022, -.2038, .166), .0027, .0024, "led_gruen", 10, FRONT)
+    for x, color in ((-.044, "lack_blau"), (.044, "lack_rot")):
+        if lod < 2:
+            cylinder("Sammelrohr", (x, -.163, .100), .012, .148, "kupfer", (16, 10, 6)[lod])
+        cylinder("Verschraubung", (x, -.163, .098), .018, .021, "messing", 6, (0, 1, 0))
+        profile = [( .012, 0), (.016, .004), (.016, .010), (.014, .012), (.014, .024),
+                   (.017, .026), (.017, .030), (.010, .030), (.009, .022)]
+        obj = lathe("Schnellkupplung", (x, -.175, .098), profile if lod < 2 else
+                    [(.015, 0), (.017, .030), (.009, .030), (.009, .018)], "edelstahl", (20, 12, 8)[lod])
+        obj.rotation_euler.x = pi/2
+        if lod < 2:
+            cylinder("Kennring", (x, -.194, .098), .015, .005, color, 16, (0, 1, 0))
+            for z in (.048, .083, .118, .153):
+                cable("Sammlerbogen", [(x, -.147, z), (x, -.163, z)], .0042, "kupfer", sides=6)
+    for x in (-.059, .059):
+        block("Rückwandfalz", (x, .187, .103), (.019, .036, .151), "zink")
     if lod < 2:
-        shell("Typenschild", (.023, -.203, .089), (.075, .001, .042), "stahl")
-        slats("Kennzeilen", (.021, -.2036, .089), (.049, .0004, .002),
-              "blech_weiss", (6, 3)[lod], .005, axis=2)
-        for x in (-.068, .068):
-            for z in (.042, .155):
-                cylinder("Blendenschraube", (x, -.203, z), .0038, .004,
-                         "stahl", 8, (0, -1, 0))
+        id_plate((-.021, -.131, .2093), .073, .043, lod)
+        fasteners("Deckelbolzen", [(x, y, .2074) for x in (-.073, .073)
+                  for y in (-.183, .147)], .004, "zink")
+        block("Leistungseingang", (.043, -.204, .168), (.032, .002, .023), BLACK)
 
 
 def build():
-    build_levels("asic_hydro", _hydro)
+    levels("asic_hydro", (-.062, -.016, .007), detail)

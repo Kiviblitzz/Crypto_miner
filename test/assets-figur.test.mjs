@@ -50,7 +50,7 @@ test('Nahstufe hat geometrische Augen und behält Höhe und Hand-Slot', async ()
   const height = person.bounds.max[1] - person.bounds.min[1];
   assert.ok(Math.abs(height / 1.782 - 1) <= .02, height);
   assert.ok(person.triangles[0] <= 9000);
-  assert.deepEqual(person.triangles.slice(1), [1908, 594]);
+  assert.ok(person.triangles[1] <= 1908 && person.triangles[2] <= 594, 'Fernstufen im bisherigen Budget');
 
   const data = file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength);
   const { scene } = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parseAsync(data, '');

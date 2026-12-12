@@ -131,11 +131,11 @@ export function shadowQuality(world) {
     light.shadow.camera.near = 0.08; light.shadow.bias = -0.0003; light.shadow.normalBias = 0.006;
     light.shadow.needsUpdate = light.castShadow;
   });
-  world.shadowReset = world.shadowDirty = true;
+  world.shadowDirty = true;
 }
 
 // Die äußere Karte umfasst den Standort, die inneren folgen dem Spieler in der Lichtebene.
-export function updateShadows(w) {
+export function updateShadows(w, allow = true) {
   const sun = w.sun, d = w.def, big = d.tier >= 3 && !w.empire, count = w.quality === 'medium' ? 2 : 3;
   if (w.quality === 'low') return;
   const full = w.empire ? w.empireShadowSpan : w.shadowSpan;
@@ -144,7 +144,10 @@ export function updateShadows(w) {
   const x = w.camera.position.x, z = w.camera.position.z;
   const moved = Math.abs(x-(w.shadowX ?? Infinity)) + Math.abs(z-(w.shadowZ ?? Infinity)) > 0.32;
   // Sonne, Türen und bewegliche Geräte folgen höchstens zehnmal pro Sekunde.
-  const due = w.shadowDirty || w.t-(w.lastShadow ?? -1) >= (moved ? 0.10 : 0.36);
+  const lastDir = w.shadowDirection ||= new THREE.Vector3();
+  const actors = w.entries?.size || w.people?.children.length || w.papaGroup?.children.length || w.placing || w.shadowMotion;
+  const changed = moved || actors || lastDir.distanceToSquared(dir) > 1e-12;
+  const due = w.shadowDirty || (changed && w.t-(w.lastShadow ?? -1) >= (moved ? 0.10 : 0.36));
   // updateDaylight setzt die Hauptsonne jedes Bild auf die Raummitte. Kamera und Karte zusammen bewegen.
   for (let i=0; i<count; i++) {
     const l = w.suns[i];
@@ -167,18 +170,29 @@ export function updateShadows(w) {
   if (due) {
     for (const l of w.roomLights) if (l.castShadow && (l.intensity || !l.shadow.map)) l.userData.refresh = true;
     w.shadowDirty = false; w.lastShadow = w.t; w.shadowX = x; w.shadowZ = z;
+    lastDir.copy(dir); w.shadowMotion = false;
   }
-  // Bei Standortwechsel alle neuen Karten füllen. Laufende Aktualisierungen auf die Bilder verteilen.
+  // Auch nach einem Standortwechsel nur eine Karte pro Bild füllen.
   const order = w.shadowOrder ||= [sun,w.roomLights[0],w.suns[1],w.roomLights[1],w.suns[2]];
   if (w.quality === 'ultra' && order.length === 5) order.push(w.roomLights[2],w.roomLights[3]);
-  let next = w.shadowCursor || 0;
+  for (const l of order) {
+    if (!l.castShadow) continue;
+    if (l.shadow.needsUpdate) l.userData.refresh = true;
+    l.shadow.needsUpdate = false;
+  }
+  return allow && nextShadow(w);
+}
+
+export function nextShadow(w) {
+  const order = w.shadowOrder;
+  if (!order || w.quality === 'low') return false;
   for (let n=0; n<order.length; n++) {
-    const l = order[next]; next = (next+1)%order.length;
+    const i = ((w.shadowCursor || 0) + n) % order.length, l = order[i];
     if (!l.castShadow || !l.userData.refresh) continue;
     l.shadow.needsUpdate = true; l.userData.refresh = false;
-    if (!w.shadowReset) break;
+    w.shadowCursor = (i+1) % order.length; return true;
   }
-  w.shadowCursor = next; w.shadowReset = false;
+  return false;
 }
 
 // Die Zahl der Lichtplätze bleibt beim Wechsel auf der Haustreppe konstant.
@@ -232,7 +246,7 @@ const forward = new THREE.Vector3(), delta = new THREE.Vector3(), size = new THR
 export function deviceShadows(w) {
   if (w.quality === 'low') return;
   w.camera.getWorldDirection(forward);
-  for (const e of w.entries.values()) {
+  for (const e of (w.farm?.details || w.entries).values()) {
     const lod = e.group;
     if (!lod.isLOD) continue;
     delta.subVectors(lod.position,w.camera.position);

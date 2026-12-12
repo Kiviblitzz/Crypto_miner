@@ -46,6 +46,8 @@ function toolkit(ctx, page, sc, rec, url) {
     async wait(ms) { await page.waitForTimeout(ms); },
     async shot(name) {
       await t.advance(16); // frisches Bild
+      // Ladeblende abwarten: Der Standortwechsel verteilt sich über mehrere Bilder, sonst wird das Bild schwarz.
+      await page.waitForFunction(() => { const w = window.__hw?.world; if (w?.loadingStage) { window.advanceTime(16); return false; } const f = document.getElementById('fade'); return !f || +getComputedStyle(f).opacity < .02; }, null, { timeout: 20000 }).catch(() => {});
       const file = `${sc.name}-${String(++shotN).padStart(2, '0')}-${name}.png`;
       await page.screenshot({ path: join(OUT, file) });
       rec.shots.push(file); return join(OUT, file);

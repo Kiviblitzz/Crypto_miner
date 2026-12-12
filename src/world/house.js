@@ -10,7 +10,9 @@
 import * as THREE from 'three';
 import { TEX, M, mat, textTexture } from './materials.js';
 import { instance, X } from './models.js';
-import { hasAsset } from './assets.js';
+import { assetScene, hasAsset } from './assets.js';
+import { kleinteile } from './raeume/kinder_teile.js';
+import { merged } from './raeume/gemeinsam.js';
 import { T as tr } from '../i18n/index.js';
 
 export const HOUSE_OFF = { kinder: [0, 0, 0], keller: [-3.0, -2.7, 0] }; // Haus = lokal + Versatz
@@ -194,6 +196,31 @@ function hausSchild(g, name, lines, w, h, x, y, z, ry) {
   sign(g, w, h, m, x, y, z, ry);
 }
 
+// Kleine Beschriftungen der festen Einbauten auf einem Bogen, mit Rand für die Mipmaps.
+function schilderbogen(g) {
+  const schilder=g.children.filter(o=>o.isMesh && !o.material.name && o.material.map?.isCanvasTexture);
+  const w=1024, rand=8;
+  let x=rand, y=rand, zeilenhoehe=0;
+  const felder=schilder.map(s=>{
+    const bild=s.material.map.image;
+    if (x+bild.width+rand>w) { x=rand; y+=zeilenhoehe+2*rand; zeilenhoehe=0; }
+    const feld={x,y,bild};
+    x+=bild.width+2*rand; zeilenhoehe=Math.max(zeilenhoehe,bild.height);
+    return feld;
+  });
+  const h=y+zeilenhoehe+rand;
+  const karte=ctex('hSchilderbogen',w,h,ctx=>{
+    for (const {bild,x,y} of felder) ctx.drawImage(bild,x,y);
+  });
+  const geos=schilder.map((s,i)=>{
+    const {bild,x,y}=felder[i], geo=s.geometry, uv=geo.attributes.uv;
+    for (let j=0;j<uv.count;j++) uv.setXY(j,(x+uv.getX(j)*bild.width)/w,1-(y+(1-uv.getY(j))*bild.height)/h);
+    s.updateMatrix(); s.removeFromParent(); s.material.dispose();
+    return geo.applyMatrix4(s.matrix);
+  });
+  merged(g,geos,mat('hDruckbogen',{map:karte,finish:'paper',roughness:.72}),false);
+}
+
 // Treppenlauf entlang z: erste Stufenkante zs, Richtung dir (±1), R Steigungen, Auftritt run, Steigung rise (± = hoch/runter), Startniveau y0
 function steps(g, { x0, x1, zs, dir, R, run, rise, y0 }, T, { tread = T.tread, riser = T.riser, nose = true, conc = false } = {}) {
   for (let k = 1; k < R; k++) {
@@ -255,6 +282,15 @@ function stroller(g, x, z, ry, T) {
 }
 function bike(g, x, y, z, ry) {
   const b = new THREE.Group(); b.position.set(x, y, z); b.rotation.y = ry; g.add(b);
+  if (hasAsset('bicycle')) {
+    const rad = assetScene('bicycle',{lod:1});
+    const bb = new THREE.Box3().setFromObject(rad,true), size=bb.getSize(new THREE.Vector3());
+    rad.scale.set(1.40/size.x, 1.0/size.y, .43/size.z);
+    rad.position.copy(bb.getCenter(new THREE.Vector3())).multiply(rad.scale).negate();
+    rad.position.y=-bb.min.y*rad.scale.y;
+    b.add(rad);
+    return b;
+  }
   const fr = mat('hBikeFrame', { color: 0x8c2a22, roughness: 0.4, metalness: 0.5 }), chrome = X.chrome();
   for (const wx of [-0.52, 0.52]) { const w = new THREE.Mesh(new THREE.TorusGeometry(0.33, 0.022, 8, 28), M.rubber()); w.position.set(wx, 0.35, 0); b.add(w); for (let i = 0; i < 6; i++) { const sp = rod(b, [wx, 0.35, 0], [wx + Math.cos(i) * 0.31, 0.35 + Math.sin(i) * 0.31, 0], 0.002, chrome, 4); sp.castShadow = false; } }
   rod(b, [-0.52, 0.35, 0], [-0.05, 0.38, 0], 0.016, fr); rod(b, [-0.05, 0.38, 0], [0.38, 0.78, 0], 0.018, fr); rod(b, [-0.12, 0.8, 0], [0.38, 0.78, 0], 0.016, fr); rod(b, [-0.05, 0.38, 0], [-0.12, 0.8, 0], 0.017, fr); rod(b, [-0.52, 0.35, 0], [-0.12, 0.8, 0], 0.012, fr);
@@ -264,7 +300,10 @@ function bike(g, x, y, z, ry) {
 }
 function lightSwitch(g, x, y, z, ry, T) {
   const s = new THREE.Group(); s.position.set(x, y, z); s.rotation.y = ry; g.add(s);
-  B(s, -0.04, 0.04, -0.045, 0.045, 0, 0.018, T.switchBox); B(s, -0.022, 0.022, -0.02, 0.02, 0.018, 0.024, T.switchGlow);
+  B(s, -.04,.04,-.045,.045,0,.014,T.switchBox);
+  B(s, -.029,.029,-.032,.032,.014,.021,T.mboxD);
+  B(s, -.025,.025,-.028,.028,.021,.029,T.switchBox);
+  B(s, -.011,.011,-.014,-.009,.029,.031,T.switchGlow);
   return s;
 }
 function globeLamp(g, x, y, z, m) {
@@ -307,6 +346,13 @@ function buildStatic(T, glass) {
     const za = UP.zs - (k - 1) * UP.run, zb = UP.zs - k * UP.run, y = k * UP.rise;
     if (k < UP.R) { Bu(g, PX1, EX, y - 0.04, y, zb, za + 0.03, T.tread); B(g, PX1 + 0.005, EX - 0.005, line(za) - 0.05, y - 0.04, za - 0.02, za, T.riser); }
     else B(g, PX1 + 0.005, EX - 0.005, line(za) - 0.05, LU, za - 0.02, za, T.riser);
+  }
+  // Messingprofile schützen die Außenkante. Die Oberseite bleibt auf Tritthöhe.
+  for (const [lauf,x0,x1,y0,dir] of [[HF,WX,PX0,LE,1],[UP,PX1,EX,0,-1]]) {
+    for (let k=1;k<lauf.R;k++) {
+      const z=lauf.zs+dir*((k-1)*lauf.run-.03), y=y0+k*lauf.rise;
+      B(g,x0+.015,x1-.015,y-.018,y-.003,z-.002,z+.002,T.brass);
+    }
   }
   sloped(g, PX1 - 0.045, PX1, UP.zs + 0.03, line(UP.zs) + 0.04, UP_END, line(UP_END) + 0.04, 0.5, T.wange); // Wange zur Halle hin
   // Oberes Podest (1. OG) und Treppenschacht
@@ -363,6 +409,10 @@ function buildStatic(T, glass) {
   for (let k = 1; k < UP.R; k++) { const z = UP.zs - (k - 0.5) * UP.run; rod(g, [PX1 - 0.02, line(z) + 0.3, z], [PX1 - 0.02, uy(z), z], 0.011, T.bal, 8); }
   B(g, PX1 - 0.065, PX1 + 0.025, L0, uy(UP.zs) + 0.12, UP.zs - 0.03, UP.zs + 0.06, T.rail);
   B(g, PX1 - 0.065, PX1 + 0.025, LU, LU + 1.05, UP_END - 0.08, UP_END, T.rail);
+  for (const [x,y,z] of [[RX,LE+1.12,HF.zs-.045],[PX1-.02,1.04,UP.zs+.015]]) {
+    B(g,x-.055,x+.055,y-.03,y,z-.055,z+.055,T.rail);
+    rod(g,[x,y,z],[x,y+.035,z],.032,T.brass,12);
+  }
   // Handlauf an der Kellerwand (Ost) auf Haltern
   const ky = (z) => LE + 0.9 - (z - KT.zs) / (KT_END - KT.zs) * (LE - LK);
   rod(g, [EX - 0.07, ky(KT.zs - 0.15), KT.zs - 0.15], [EX - 0.07, ky(KT_END + 0.2), KT_END + 0.2], 0.02, T.steel, 10);
@@ -401,6 +451,11 @@ function buildStatic(T, glass) {
   { const gl = B(g, 5.85, 6.6, 3.3, 4.95, NZ - 0.08, NZ - 0.07, glass); gl.userData.frost = true; rod(g, [6.225, 3.3, NZ - 0.06], [6.225, 4.95, NZ - 0.06], 0.012, T.frame, 6); rod(g, [5.85, 4.1, NZ - 0.06], [6.6, 4.1, NZ - 0.06], 0.012, T.frame, 6); B(g, 5.8, 6.65, 3.24, 3.3, NZ - 0.02, NZ + 0.1, T.frame); }
   // Wohnungstür: Fußmatte, Klingelschild, Lichtschalter
   doorMat(g, ...APT_MAT, L0, T.mat);
+  for (const z of [APT_MAT[2]+.042,APT_MAT[3]-.042])
+    B(g,APT_MAT[0]+.035,APT_MAT[1]-.035,.012,.013,z-.009,z+.009,T.matN);
+  // Klingeltaster und ovaler Porzellanknopf unter der Wohnungsnummer.
+  B(g,WX+.008,WX+.025,1.45,1.56,3.625,3.695,T.brass);
+  rod(g,[WX+.025,1.50,3.66],[WX+.037,1.50,3.66],.021,T.switchBox,20);
   sign(g, 0.1, 0.06, label([{ text: '2', font: 'bold 60px Georgia, serif', color: '#3a2a12' }], 128, 80, '#c9a24a'), WX + 0.021, 1.62, 3.66, Math.PI / 2);
   lightSwitch(g, WX + 0.01, 1.05, 3.68, Math.PI / 2, T); lightSwitch(g, WX + 0.01, LE + 1.05, NZ + 0.35, Math.PI / 2, T);
   lightSwitch(g, EX - 0.01, LE + 1.05, -0.05, -Math.PI / 2, T); lightSwitch(g, WX + 0.01, LK + 1.05, 3.3 + 0.03, Math.PI / 2, T);
@@ -410,6 +465,9 @@ function buildStatic(T, glass) {
     for (let i = 0; i < 6; i++) { const cx = x0 + (i % 3) * bw + bw / 2, cy = y0 + Math.floor(i / 3) * bh + bh / 2;
       B(g, cx - bw / 2 + 0.008, cx + bw / 2 - 0.008, cy - bh / 2 + 0.008, cy + bh / 2 - 0.008, SZ - 0.14, SZ - 0.13, T.mbox);
       B(g, cx - 0.1, cx + 0.1, cy + 0.04, cy + 0.06, SZ - 0.15, SZ - 0.14, T.mboxD);
+      B(g,cx-.11,cx+.11,cy+.061,cy+.068,SZ-.156,SZ-.139,T.mbox);
+      rod(g,[cx+.121,cy-.038,SZ-.14],[cx+.121,cy-.038,SZ-.147],.014,T.brass,12);
+      B(g,cx+.120,cx+.122,cy-.044,cy-.032,SZ-.148,SZ-.147,T.black);
       sign(g, 0.11, 0.028, label([{ text: names[i], font: 'bold 26px Arial', color: '#1d1d1d' }], 192, 48, i === 5 ? '#fff6c8' : '#e8e8e2'), cx, cy - 0.05, SZ - 0.151, Math.PI);
     } }
   // Wegweiser am Wohnungsabsatz, am Fuß der Kellertreppe und am Zwischenabsatz
@@ -423,6 +481,13 @@ function buildStatic(T, glass) {
   stroller(g, 6.1, 3.75, 0.08, T);
   bike(g, 6.62, LE, -1.25, Math.PI / 2 - 0.06);
   // Lampen
+  for (const z of [-1.1,2.9]) {
+    // Abgetreppter Lampenteller und Fries folgen dem Putz der Podestdecke.
+    rod(g,[4.85,LC-.016,z],[4.85,LC,z],.205,T.frame,32);
+    rod(g,[4.85,LC-.03,z],[4.85,LC-.016,z],.13,T.frame,28);
+  }
+  B(g,WX,WX+.055,LC-.085,LC,NZ,SZ,T.frame);
+  B(g,WX,WX+.089,LC-.033,LC,NZ,SZ,T.frame);
   globeLamp(g, 4.85, LC, 2.9, T.globe); globeLamp(g, 4.85, LC, -1.1, T.globe); globeLamp(g, 6.25, LS, -1.5, T.globeDim);
   cageLamp(g, EX, -0.15, 1.55, T);
   { const bulb = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.07, 20), T.steel); bulb.position.set(6.25, -0.335, 4.7); g.add(bulb); const gl = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.02, 20), T.globeK); gl.position.set(6.25, -0.375, 4.7); g.add(gl); }
@@ -447,6 +512,10 @@ function buildStatic(T, glass) {
     const card = mat('hCarton', { color: 0xa8865c, roughness: 0.95 });
     for (const [x, y, z, w, h, d] of [[5.95, LK, 7.1, 0.5, 0.4, 0.4], [6.45, LK, 7.25, 0.45, 0.55, 0.4], [6.0, LK + 0.4, 7.15, 0.4, 0.3, 0.35], [6.4, LK, 6.85, 0.35, 0.25, 0.3]]) B(g, x - w / 2, x + w / 2, y, y + h, z - d / 2, z + d / 2, card);
     sign(g, 0.18, 0.06, label([{ text: '1. OG re.', font: 'bold 30px Arial', color: '#222' }], 192, 64, '#f0ead8'), 6.0, LK + 1.6, KZ - 0.002, Math.PI); }
+  schilderbogen(g);
+  const gross = new Set([T.plaster,T.ceil,T.dado,T.kwall,T.conc,T.kceil,T.tread,T.riser,
+    T.boards,T.tiles,T.mat,T.matN,T.slat,T.doorN,T.rail,T.bal,T.wange,T.haus,T.frame,glass]);
+  kleinteile(g,m=>!gross.has(m.material) && !m.material.map);
   return g;
 }
 
@@ -507,8 +576,11 @@ export function buildHouse() {
   const T = MAT();
   const root = new THREE.Group(); root.name = 'house';
   // Milchglas: leuchtet mit dem Tageslicht (Welt setzt emissiveIntensity)
-  const glass = new THREE.MeshStandardMaterial({ color: 0xd6dde2, emissive: 0xd8e6f2, emissiveIntensity: 0.6, roughness: 0.7 }); glass.userData.shared = true;
+  const glass = mat('hMilchglas', { color:0xd6dde2, emissive:0xd8e6f2, emissiveIntensity:.6, roughness:.7 });
   const stat = instance('house:static', () => buildStatic(T, glass), { lod: false });
+  // Für den Schattenriss genügen Baukörper, Latten und Geländer.
+  const schatten = new Set([T.plaster,T.kwall,T.ceil,T.conc,T.kceil,T.boards,T.tread,T.slat,T.rail,T.bal,T.wange,T.doorN,T.haus]);
+  stat.traverse(m=>{ if (m.isMesh) m.castShadow=schatten.has(m.material); });
   root.add(stat);
   // Türen
   const doors = {};
@@ -615,10 +687,12 @@ export function buildHof(nightMats, nightGround, facade) {
     if (!hofMats.has('panorama')) hofMats.set('panorama', hofPanoramaMaterial());
     registerNight(hofMats.get('panorama'));
   }
-  const facRep = (col, rx, ry) => {
-    const key = col + '|' + rx + 'x' + ry;
-    if (!hofMats.has(key)) {
+  const hofFassade = col => {
+    if (!hofMats.has(col)) {
       const base = facade(col), m = base.clone();
+      m.onBeforeCompile=base.onBeforeCompile;
+      m.customProgramCacheKey=base.customProgramCacheKey;
+      m.onBeforeRender=base.onBeforeRender;
       const mask = ctex('hofFenstermaske', 256, 256, ctx => {
         ctx.fillStyle = '#000';
         ctx.fillRect(0, 0, 256, 256);
@@ -638,27 +712,41 @@ export function buildHof(nightMats, nightGround, facade) {
       for (const [slot, source] of [['map', base.map], ['emissiveMap', mask]]) {
         const t = source.clone();
         t.wrapS = t.wrapT = THREE.RepeatWrapping;
-        t.repeat.set(rx, ry);
+        t.repeat.set(1,1);
         t.needsUpdate = true;
         t.userData.shared = true;
         m[slot] = t;
       }
       m.emissive.setHex(hofLichtfarbe);
       m.userData.shared = true;
-      hofMats.set(key, m);
+      hofMats.set(col, m);
     }
-    return registerNight(hofMats.get(key));
+    return registerNight(hofMats.get(col));
   };
-  const fac = (w, h, d, col, x, z) => { const mats = [facRep(col, d / 10, h / 9), facRep(col, d / 10, h / 9), M.darkMetal(), M.darkMetal(), facRep(col, w / 10, h / 9), facRep(col, w / 10, h / 9)]; const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mats); m.position.set(x, GY + h / 2, z); m.castShadow = true; m.receiveShadow = true; g.add(m); return m; };
+  const daecher=[];
+  const fac = (w,h,d,col,x,z) => {
+    const seiten=[];
+    for (const [breite,dx,dz,winkel] of [[w,0,d/2,0],[d,w/2,0,Math.PI/2],
+      [w,0,-d/2,Math.PI],[d,-w/2,0,-Math.PI/2]]) {
+      const flaeche=new THREE.PlaneGeometry(breite,h), uv=flaeche.attributes.uv;
+      for (let i=0;i<uv.count;i++) uv.setXY(i,uv.getX(i)*breite/10,uv.getY(i)*h/9);
+      seiten.push(flaeche.rotateY(winkel).translate(x+dx,GY+h/2,z+dz));
+    }
+    merged(g,seiten,hofFassade(col));
+    daecher.push(new THREE.PlaneGeometry(w,d).rotateX(-Math.PI/2).translate(x,GY+h,z));
+  };
   fac(30, 17, 10, '#d9cdb4', 2, -16);
   fac(10, 14, 16, '#cfc4ae', -12, -3); fac(10, 14, 16, '#e2d5bd', 17, -3);
+  merged(g,daecher,M.darkMetal());
+  const hofdeko=new THREE.Group(); g.add(hofdeko);
   // Mülltonnen, Teppichstange, Fahrradständer, Kastanie
-  const bin = (x, z, col) => { const b = new THREE.Group(); b.position.set(x, GY, z); g.add(b); const body = new THREE.Mesh(new THREE.BoxGeometry(0.58, 1.0, 0.72), mat('bin' + col, { color: col, roughness: 0.6 })); body.position.y = 0.5; body.castShadow = true; b.add(body); const lid = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.06, 0.78), mat('binLid' + col, { color: col, roughness: 0.5 })); lid.position.set(0, 1.03, 0.02); lid.rotation.x = -0.06; b.add(lid); for (const sx of [-0.22, 0.22]) { const w = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.05, 14), M.rubber()); w.rotation.z = Math.PI / 2; w.position.set(sx, 0.09, 0.36); b.add(w); } };
+  const bin = (x, z, col) => { const b = new THREE.Group(); b.position.set(x, GY, z); hofdeko.add(b); const body = new THREE.Mesh(new THREE.BoxGeometry(0.58, 1.0, 0.72), mat('bin' + col, { color: col, roughness: 0.6 })); body.position.y = 0.5; body.castShadow = true; b.add(body); const lid = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.06, 0.78), mat('binLid' + col, { color: col, roughness: 0.5 })); lid.position.set(0, 1.03, 0.02); lid.rotation.x = -0.06; b.add(lid); for (const sx of [-0.22, 0.22]) { const w = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.05, 14), M.rubber()); w.rotation.z = Math.PI / 2; w.position.set(sx, 0.09, 0.36); b.add(w); } };
   bin(-1.8, -1.6, 0x3a3f44); bin(-1.1, -1.6, 0x2f5a9e); bin(-0.4, -1.6, 0xc9a227); bin(0.3, -1.6, 0x6b4a2a);
-  { const pm = mat('hofPole', { color: 0x4a4f54, roughness: 0.5, metalness: 0.6 }); rod(g, [-4.5, GY, -6], [-4.5, GY + 1.9, -6], 0.03, pm); rod(g, [-1.5, GY, -6], [-1.5, GY + 1.9, -6], 0.03, pm); rod(g, [-4.5, GY + 1.85, -6], [-1.5, GY + 1.85, -6], 0.025, pm); }
-  { const pm = mat('hofRack', { color: 0x9aa0a6, roughness: 0.4, metalness: 0.7 }); for (let i = 0; i < 4; i++) { const x = 2.2 + i * 0.7; const a = new THREE.Mesh(new THREE.TorusGeometry(0.35, 0.02, 6, 16, Math.PI), pm); a.position.set(x, GY, -4.2); g.add(a); } bike(g, 2.9, GY, -4.4, 0.02); }
-  { const t = new THREE.Group(); t.position.set(7.5, GY, -8); g.add(t); const tr = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.38, 4.2, 10), mat('hofTrunk', { color: 0x4e3a2a, roughness: 1 })); tr.position.y = 2.1; tr.castShadow = true; t.add(tr);
+  { const pm = mat('hofPole', { color: 0x4a4f54, roughness: 0.5, metalness: 0.6 }); rod(hofdeko, [-4.5, GY, -6], [-4.5, GY + 1.9, -6], 0.03, pm); rod(hofdeko, [-1.5, GY, -6], [-1.5, GY + 1.9, -6], 0.03, pm); rod(hofdeko, [-4.5, GY + 1.85, -6], [-1.5, GY + 1.85, -6], 0.025, pm); }
+  { const pm = mat('hofRack', { color: 0x9aa0a6, roughness: 0.4, metalness: 0.7 }); for (let i = 0; i < 4; i++) { const x = 2.2 + i * 0.7; const a = new THREE.Mesh(new THREE.TorusGeometry(0.35, 0.02, 6, 16, Math.PI), pm); a.position.set(x, GY, -4.2); hofdeko.add(a); } bike(hofdeko, 2.9, GY, -4.4, 0.02); }
+  { const t = new THREE.Group(); t.position.set(7.5, GY, -8); hofdeko.add(t); const tr = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.38, 4.2, 10), mat('hofTrunk', { color: 0x4e3a2a, roughness: 1 })); tr.position.y = 2.1; tr.castShadow = true; t.add(tr);
     const leaf = mat('hofLeaf', { color: 0x46753a, roughness: 0.9 }); for (const [x, y, z, r] of [[0, 5.6, 0, 2.6], [1.6, 5.0, 0.8, 1.8], [-1.5, 5.2, -0.6, 1.9], [0.4, 6.8, -0.4, 1.7]]) { const c = new THREE.Mesh(new THREE.IcosahedronGeometry(r, 1), leaf); c.position.set(x, y, z); c.castShadow = true; t.add(c); } }
 
+  kleinteile(hofdeko,m=>!m.material.map);
   return g;
 }

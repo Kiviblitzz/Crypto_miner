@@ -1,81 +1,83 @@
-"""Kellerlichtschacht. Die Vorderseite zeigt nach -Y, die Öffnung nach oben."""
+"""Betonfertigteil mit Drehkippfenster, verzinkter Rostauflage und Hofablauf."""
 
-from functools import partial
-from math import cos, sin
+from math import cos, sin, tau
 from random import Random
 
-from lib import mesh
-from lib.ausstattung_c import hof_farbmaterial, vorderansicht
-from lib.moebel_a import panel
-from lib.moebel_b import glass, levels
-from models.hof_fassade import Hof, linear
+from lib.geometry import box, empty
+from lib.materials import material
+from lib.neu_kulisse import Baugruppe, preview_view, suffix
+
+BEVEL = .0008
 
 
-def schacht(lod):
-    beton = Hof()
-    beton.mauer(0, .151, 0, .8, .048, .5, 0x8F918B)
-    beton.mauer(0, .029, 0, .8, .196, .044, 0x686860)
-    for x in (-.368, .368):
-        beton.mauer(x, .029, .044, .064, .196, .456, 0x81847C)
-    stufen = ((.044, 0x666961), (.13, 0x77796F), (.236, 0x888C83),
-              (.333, 0x969990), (.439, 0xA1A59C), (.5, 0xBEC1B7))
-    for (z, unten), (oben, hell) in zip(stufen, stufen[1:]):
-        beton.schild(0, .126, z, .672, oben-z, unten)
-        beton.farben[-2:] = [(*linear(hell), 1)]*2
-    beton.schild(0, .125, .243, .672, .005, 0x71766F)
-    if lod < 2:
-        beton.schild(0, .125, .102, .672, .004, 0x58574F)
-        beton.schild(-.16, .125, .111, .003, .13, 0x717064)
-        beton.schild(.19, .125, .249, .004, .149, 0x9B9787)
-
-    rng = Random(880)
-    for i in range((18, 9, 1)[lod]):
-        x, y = rng.uniform(-.305,.31), rng.uniform(-.041,.103)
-        z = .046+i*.00012
-        a = rng.uniform(0,6.28)
-        r, w = rng.uniform(.009,.028), rng.uniform(.003,.011)
-        dx, dy = cos(a), sin(a)
-        beton.teil([(x-r*dx,y-r*dy,z), (x+w*dy,y-w*dx,z), (x+r*dx,y+r*dy,z+.002),
-                    (x-w*dy,y+w*dx,z), (x,y,z+.004)], [(0,1,4),(1,2,4),(2,3,4),(3,0,4)],
-                   (0x936E42,0x60462F,0x996B46,0x766737)[i % 4])
-    suffix = f"_lod{lod}" if lod else ""
-    return beton.objekt("Schachtbeton" + suffix)
-
-
-def detail(lod, stage):
-    b = partial(panel, lod)
-    schacht(lod).parent = stage
-    for z in (.025, .475):
-        b("Fensterrahmen", (0, -.129, z), (.8, .092, .050), "kunststoff_weiss", .004)
-        b("Dichtung", (0, -.113, z + (.023 if z < .25 else -.023)),
-          (.716, .021, .010), "gummi", .001)
-    for x in (-.375, .375):
-        b("Seitliches Fensterprofil", (x, -.129, .250), (.050, .092, .40), "kunststoff_weiss", .004)
-        b("Seitliche Dichtung", (x*.931, -.113, .250), (.010, .021, .40), "gummi", .001)
-    glass(b("Fensterglas", (0, -.096, .250), (.708, .005, .400), "glas", 0))
-    for z in (.114, .383):
-        b("Gitterquerriegel", (0, -.056, z), (.725, .019, .025), "stahl", .002)
-    for i in range(-4, 5, 1 if lod == 0 else 2):
-        b("Gitterstab", (i*.077, -.055, .250), (.015, .015, .403), "stahl", .002)
-    punkte, flaechen = [], []
-    for i in range(-3, 4, 1 if lod < 2 else 3):
-        x, start = i*.094, len(punkte)
-        punkte.extend([(x-.006, -.067, .469), (x+.006, -.067, .469),
-                       (x+.006, .127, .469), (x-.006, .127, .469),
-                       (x-.006, -.067, .481), (x+.006, -.067, .481),
-                       (x+.006, .127, .481), (x-.006, .127, .481)])
-        flaechen.extend([(start+3, start+2, start+1, start),
-                         (start, start+1, start+5, start+4),
-                         (start+4, start+5, start+6, start+7)])
-    mesh("Schachtrost", punkte, flaechen, "stahl")
-    if lod < 2:
-        b("Fenstergriff", (.302, -.160, .243), (.018, .021, .097), "alu", .003)
+def innenraum(lod):
+    shell = Baugruppe()
+    # Nach hinten auskragender Schacht mit konischen Wangen.
+    shell.box((0, .151, .25), (.8, .048, .50), 0x92948A)
+    for side in (-1, 1):
+        rings = [[(side*x, y, z) for x, y in ((.40, -.082), (.40, .128),
+                  (inner, .128), (inner, -.082))] for z, inner in ((.035, .333), (.5, .365))]
+        shell.loft([row if side == 1 else row[::-1] for row in rings], 0x9E9E93, False)
+    shell.box((0, .025, .02), (.8, .215, .04), 0x716C5F)
+    for row in range((5, 3, 1)[lod]):
+        h = .44/(5, 3, 1)[lod]
+        shell.pane(0, .126, .04+row*h, .74, h-.002, (0x85867B, 0x93958B, 0x999B90,
+                                                       0xA1A59A, 0xACADA2)[row])
+    rng = Random(63)
+    for i in range((19, 8, 3)[lod]):
+        x, y = rng.uniform(-.305, .31), rng.uniform(-.043, .101)
+        if abs(x-.22) < .04 and abs(y-.03) < .04:
+            continue
+        a, r = rng.random()*tau, rng.uniform(.011, .028)
+        direction = (cos(a), sin(a))
+        shell.add([(x + r*(u*direction[0]-v*direction[1]), y+r*(u*direction[1]+v*direction[0]),
+                    .041+rise*r) for u, v, rise in ((-1, 0, 0), (-.15, -.4, .10), (1, 0, .12),
+                    (.14, .44, .09), (0, 0, .28))], [(0, 1, 4), (1, 2, 4), (2, 3, 4), (3, 0, 4)],
+                  (0x875B39, 0xAA8450, 0x705238)[i % 3])
+    return shell
 
 
 def build():
-    hof_farbmaterial()
-    levels("light_well", detail)
+    glas = material("glas")
+    glas.node_tree.nodes["Principled BSDF"].inputs["Alpha"].default_value = .18
+    for lod in range(3):
+        end = suffix(lod)
+        root = empty("light_well" + end)
+        innenraum(lod).object("Schachtbeton"+end, parent=root)
+        grille = Baugruppe()
+        for x in (-.377, .377):
+            grille.box((x, -.133, .25), (.046, .084, .414), "kunststoff_weiss")
+        for z in (.022, .478):
+            grille.box((0, -.133, z), (.8, .084, .044), "kunststoff_weiss")
+        for x in (-.349, .349):
+            grille.box((x, -.106, .25), (.015, .020, .412), "gummi")
+        for z in (.05, .45):
+            grille.box((0, -.106, z), (.686, .020, .012), "gummi")
+        pane = box("Fensterglas", (0, -.096, .25), (.697, .004, .408), "glas", 0)
+        pane.parent = root
+        # Der Randwinkel trägt den Pressrost auf vier Seiten.
+        for x in (-.355, .355):
+            grille.box((x, .024, .471), (.02, .203, .020), "zink")
+        for y in (-.072, .122):
+            grille.box((0, y, .471), (.69, .009, .020), "zink")
+        for i in range(-(7, 5, 3)[lod], (7, 5, 3)[lod]+1):
+            grille.box((i*(.047, .065, .104)[lod], .025, .466), (.004, .19, .030), "stahl")
+        for y in ((-.045, .023, .087) if lod == 0 else (.050,)):
+            grille.box((0, y, .473), (.697, .004, .010), "zink")
+        grille.box((.361, -.166, .272), (.026, .018, .064), "edelstahl")
+        grille.box((.334, -.168, .253), (.064, .014, .012), "edelstahl")
+        for z in (.043, .457):
+            grille.box((0, -.149, z), (.709, .039, .015), "kunststoff_weiss")
+        for x in (-.351, .351):
+            grille.box((x, -.149, .25), (.015, .039, .40), "kunststoff_weiss")
+        if lod < 2:
+            for z in (.115, .389):
+                grille.pipe((-.353, -.167, z-.026), (-.353, -.167, z+.026), .008, .008, 8, "zink")
+            grille.pipe((.22, .029, .040), (.22, .029, .043), .028, .028, 12, "gusseisen")
+            for dx in (-.012, 0, .012):
+                grille.box((.22+dx, .029, .0435), (.006, .030, .001), "stahl")
+        grille.object("Gehäuse"+end, (0, -.129, .025), root)
 
 
 def preview(engine):
-    vorderansicht("light_well", engine, (-.19, -1, .17), .85, vertexfarben=True)
+    preview_view("light_well", engine, (-.44, -1.32, .87), (0, 0, .26), 1.06, (800, 600))

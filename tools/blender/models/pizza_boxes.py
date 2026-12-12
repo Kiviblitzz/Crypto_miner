@@ -1,43 +1,47 @@
-from lib import box, empty
-from lib.moebel_b import levels
-from lib.raum_b import panels, studio
+"""Zwei geschlossene Lieferkartons und ein aufgeklappter mit Tomatenstempel."""
+from math import cos, sin, tau
+from lib.geometry import empty
+from lib.neu_wohnen import levels, relief, studio
 
 
-def detail(lod, stage):
-    p = panels(lod)
-    for x, y, z, angle in ((0, 0, .012, 0), (.002, -.001, .036, -.022)):
-        base = p("Pizzakarton", (x, y, z), (.333, .333, .024), "karton")
-        base.rotation_euler.z = angle
-        seam = p("Deckelfalz", (x, -.166, z + .004), (.287, .004, .003), "holz", .001)
-        seam.rotation_euler.z = angle
-    p("Boden", (0, 0, .051), (.336, .336, .006), "karton")
-    for x in (-.165, .165):
-        p("Seitenlasche", (x, 0, .062), (.006, .332, .017), "karton")
+def detail(stage):
+    for i, (x, y, a) in enumerate(((0, 0, 0), (.002, -.001, -.022))):
+        for label, z, w, h, mat in (("Faltschale", .010, .33, .020, "karton"), ("Deckelrand", .021, .333, .006, "karton")):
+            part = stage.box(label, (x, y, .024*i+z), (w, w, h), mat)
+            part.rotation_euler.z = a
+        if stage.lod<2:
+            stage.box("Papiersiegel", (x-.084, y-.165, .024*i+.014), (.046, .001, .012), "papier", 0)
+    stage.box("Schachtelboden", (0, 0, .050), (.336, .336, .005), "karton")
+    for x in (-.166, .166):
+        stage.box("Faltwand", (x, 0, .061), (.004, .331, .019), "karton")
     for y in (-.166, .166):
-        p("Kartonfalz", (0, y, .062), (.330, .006, .017), "karton")
-
-    deckel = empty("Deckelfalz oben", (0, .164, .068), stage)
-    deckel.rotation_euler.x = -.235
-    parts = [p("Geöffneter Deckel", (0, -.164, .002), (.330, .328, .005), "karton")]
-    for x in (-.162, .162):
-        parts.append(p("Randlasche", (x, -.163, -.006), (.006, .322, .014), "karton"))
-    parts.append(p("Vorderlasche", (0, -.326, -.005), (.319, .007, .015), "karton"))
-    if lod < 2:
+        stage.box("Steckwand", (0, y, .061), (.33, .004, .019), "karton")
+    hinge = empty("Deckelfalz oben", (0, .164, .068), stage.root)
+    hinge.rotation_euler.x = -.235
+    lid = stage.box("Geöffneter Deckel", (0, -.164, .002), (.330, .328, .005), "karton")
+    lid.parent = hinge
+    for side in (-1, 1):
+        stage.box("Randlasche", (side*.162, -.163, -.006), (.006, .322, .014), "karton").parent = hinge
+    stage.box("Vorderlasche", (0, -.326, -.005), (.319, .007, .015), "karton").parent = hinge
+    if stage.lod<2:
         for x in (-.142, .142):
-            parts.append(p("Geprägter Rahmen", (x, -.164, .0048), (.003, .271, .001), "holz", 0))
+            stage.box("Geprägter Rahmen", (x, -.164, .0048), (.002, .273, .001), "lack_rot", 0).parent = hinge
         for y in (-.029, -.299):
-            parts.append(p("Geprägter Rahmen", (0, y, .0048), (.286, .003, .001), "holz", 0))
-    if lod == 0:
+            stage.box("Geprägter Rahmen", (0, y, .0048), (.286, .002, .001), "lack_rot", 0).parent = hinge
+    segments = (24, 12, 8)[stage.lod]
+    tomato = relief("Tomatenstempel", [(.061*cos(tau*i/segments), -.168+.052*sin(tau*i/segments), .0054) for i in range(segments)], "lack_rot")
+    tomato.parent = hinge
+    star = [(.038*(1 if i%2 else .35)*cos(tau*i/10), -.141+.027*(1 if i%2 else .35)*sin(tau*i/10), .0061) for i in range(10)]
+    relief("Kelchblätter", star, "lack_gruen").parent = hinge
+    if not stage.lod:
         for x in (-.071, 0, .071):
-            parts.append(box("Dampfprägung", (x, -.090, .005), (.038, .005, .001), "holz", .0004))
-        parts.append(p("Unterseite der Lasche", (0, -.327, -.010), (.048, .004, .008), "holz"))
-    for part in parts:
-        part.parent = deckel
+            stage.box("Dampfprägung", (x, -.090, .005), (.037, .004, .001), "lack_rot", 0).parent = hinge
+        stage.box("Unterseite der Lasche", (0, -.327, -.01), (.052, .004, .008), "papier").parent = hinge
 
 
 def build():
-    levels("pizza_boxes", detail)
+    levels("pizza_boxes", detail, (0, 0, .012))
 
 
 def preview(engine):
-    studio("pizza_boxes", engine, margin=1.12)
+    studio("pizza_boxes", engine, (-.7, -1, .72))

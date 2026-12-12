@@ -1,70 +1,67 @@
-from lib.geometry import box, cylinder, empty, slats, tube
-from lib.hardware import build_levels
-from lib.technik_a import panel, socket
+from lib import cylinder, empty, slats
+from lib.neu_hardware import block, brace, cut_plate, levels
+
+CARDS = (-.153, -.051, .051, .153)
+PLASTIC = "kunststoff_blau"
 
 
-_CARDS = (-.153, -.051, .051, .153)
-
-
-def _crate(lod):
-    plastic = "kunststoff_grau"
-
-    def part(name, at, size, material=plastic):
-        panel(lod, name, at, size, material, .003)
-
-    part("Kistenboden", (0, 0, .012), (.431, .431, .016))
-    for x in (-.215, .215):
-        for y in (-.215, .215):
-            part("Kistenecke", (x, y, .132), (.032, .032, .264))
-    for s in (-1, 1):
-        side = s * .220
-        for z in (.023, .248):
-            part("Kistenwulst", (side, 0, z), (.026, .418, .032))
-            part("Kistenwulst", (0, side, z), (.418, .026, .032))
-        bars = (15, 9, 3)[lod]
-        for z in ((.058, .097, .136, .175, .208) if lod < 2 else (.084, .171)):
-            box("Gittersteg", (side, 0, z), (.015, .415, .008), plastic, 0)
-            box("Gittersteg", (0, side, z), (.415, .015, .008), plastic, 0)
-        pitch = .390 / (bars - 1)
-        slats("Gitterrippe", (side, 0, .131), (.011, .009, .187), plastic,
-              bars, pitch, axis=1)
-        slats("Gitterrippe", (0, side, .131), (.009, .011, .187), plastic,
-              bars, pitch)
-        # Formrand der Griffmulde. Innen bleiben die Gitteröffnungen sichtbar.
+def detail(lod):
+    cut_plate("Spritzgussboden", (0, 0, .012), (.446, .446, .016), .021, PLASTIC)
+    for x in (-.211, .211):
+        for y in (-.211, .211):
+            block("Hohleckholm", (x, y, .132), (.037, .037, .264), PLASTIC, .003 if lod == 0 else 0)
+    for side in (-1, 1):
+        for along_x in (True, False):
+            def point(u, z):
+                return (u, side*.222, z) if along_x else (side*.222, u, z)
+            def rail(name, u, z, length, depth, height, mat=PLASTIC):
+                size = (length, depth, height) if along_x else (depth, length, height)
+                block(name, point(u, z), size, mat, .0012 if lod == 0 else 0)
+            for z, h in ((.019, .026), (.148, .014), (.255, .018)):
+                rail("Stapelrand", 0, z, .444, .022, h)
+            rail("Griffunterkante", 0, .190, .402, .015, .013)
+            for u in (-.139, .139):
+                if lod < 2:
+                    rail("Griffwange", u, .220, .125, .015, .061)
+            for i in range((8, 5, 3)[lod]):
+                n = (8, 5, 3)[lod]
+                u = -.201+i*.402/n
+                brace("Diagonale Gussrippe", point(u, .031), point(u+.402/n, .147),
+                      .012, .012, PLASTIC)
+                if lod < 2:
+                    brace("Kreuzrippe", point(u, .147), point(u+.402/n, .032),
+                          .009, .009, PLASTIC)
+            if lod == 0:
+                rail("Geprägtes Markenfeld", 0, .163, .088, .018, .036)
+                rail("Einleger", 0, .164, .069, .0188, .021, "kunststoff_beige")
+    cut_plate("Montagebrett", (-.036, .016, .026), (.345, .268, .016), .009, "holz_hell")
+    for y, z in ((-.136, .260), (.134, .249)):
+        block("Kartenlatte", (0, y, z), (.455, .034, .023), "holz_hell")
+    for x in CARDS:
+        block("Blechclip", (x, -.136, .274), (.025, .038, .006), "zink")
         if lod < 2:
-            for y in (-.052, .052):
-                part("Griffwange", (side, y, .219), (.020, .014, .029))
-            part("Griffsteg", (side, 0, .209), (.020, .10, .010))
-
-    part("Holzbrett", (-.050, .010, .025), (.313, .256, .016), "holz")
-    part("Kartenleiste", (0, -.136, .261), (.451, .032, .024), "holz")
-    part("Hintere Kartenauflage", (0, .133, .250), (.444, .024, .022), "holz")
-    part("Mainboard", (-.051, .007, .040), (.283, .229, .003), "pcb_gruen")
-    part("Netzteil", (.148, .049, .067), (.119, .163, .094), "blech_schwarz")
-    part("CPU-Kühlkörper", (-.103, .061, .055), (.058, .065, .027), "alu")
+            cylinder("Spanplattenschraube", (x, -.145, .278), .004, .006, "zink", 8)
     if lod < 2:
-        socket(lod, "Netzbuchse", (.150, .132, .060), (.028, .009, .020), side=1)
-        slats("Kühlrippe", (-.103, .061, .076), (.002, .062, .016),
-              "alu", (9, 5)[lod], (.006, .012)[lod])
-        for x in _CARDS:
-            part("Kartenwinkel", (x, -.136, .275), (.021, .034, .005), "stahl")
-        for x in (-.205, .205):
-            for y in (-.136, .133):
-                part("Kabelbinder", (x, y, .266), (.009, .046, .016), "gummi")
-        if lod == 0:
-            for x in _CARDS:
-                cylinder("Holzschraube", (x, -.142, .279), .0038, .004, "stahl", 8)
-                tube("Riser-Schlaufe", [(x, .109, .245), (x, .081, .230), (x, .076, .192),
-                     (x, .087, .154), (x * .66, .067, .099), (x * .60 - .045, .050, .043)],
-                     .003, "gummi", 6)
-            part("Netzteil-Typenschild", (.147, .054, .115), (.080, .072, .002), "blech_weiss")
-            for x in (-.060, -.048):
-                part("RAM", (x, .036, .064), (.004, .095, .039), "pcb_schwarz")
+        for x in (-.209, .209):
+            for y in (-.136, .134):
+                block("Kabelbinder", (x, y, .269 if y < 0 else .258), (.009, .038, .007), "gummi")
+    block("Probestück Platine", (-.051, .007, .036), (.277, .218, .004), "pcb_gruen")
+    block("Probestück Netzteil", (.148, .050, .064), (.123, .160, .088), "blech_schwarz")
+    if lod < 2:
+        block("Sockel", (-.022, .032, .045), (.049, .047, .014), "kunststoff_schwarz")
+        block("Wärmeverteiler", (-.022, .032, .054), (.036, .035, .004), "alu")
+        for x in (-.13, -.104, -.078):
+            block("Kartensteckplatz", (x, .040, .043), (.007, .082, .010), "kunststoff_schwarz")
+        slats("Speicherbank", (.027, -.004, .044), (.005, .103, .012), "pcb_schwarz", 3, .010)
+        for i in range(5):
+            cylinder("Elko", (-.053+i*.011, -.042, .045), .003, .015, "alu", 8)
+        block("Netzteilaufdruck", (.148, .052, .1083), (.084, .045, .0006), "blech_weiss")
+        slats("Kenndaten", (.144, .052, .1087), (.054, .002, .0003), "blech_schwarz", 4, .005, axis=1)
 
 
 def build():
-    build_levels("rig_crate", _crate)
+    levels("rig_crate", (0, 0, .012), detail)
+    for i, x in enumerate(CARDS):
+        empty(f"slot_gpu{i}", (x, -.136, .278))
     empty("slot_mobo", (-.051, .007, .034))
     empty("slot_psu", (.148, .049, .020))
-    for i, x in enumerate(_CARDS):
-        empty(f"slot_gpu{i}", (x, -.136, .278))

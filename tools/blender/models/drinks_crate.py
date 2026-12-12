@@ -1,73 +1,47 @@
-from lib import cylinder, join
-from lib.hardware import build_levels
-from lib.moebel_b import glass, profile
-from lib.raum_b import panels, studio
+"""Mehrwegkiste für zwölf Braunglasflaschen mit zwei freien Fächern."""
+from lib.neu_wohnen import collect, levels, studio
 
 
-def detail(lod):
-    p = panels(lod)
-    green, dark = "pcb_gruen", "kunststoff_schwarz"
-    p("Kistenboden", (0, 0, .012), (.394, .294, .024), green, .005)
-    if lod < 2:
-        for x in (-.191, .191):
-            for y in (-.141, .141):
-                p("Eckstütze", (x, y, .129), (.018, .018, .240), green, .004)
+def detail(stage):
+    blue = "kunststoff_blau"
+    stage.box("Boden", (0, 0, .012), (.395, .294, .024), blue, .005)
     for x in (-.191, .191):
-        p("Stirnwand", (x, 0, .083 if lod < 2 else .104), (.018, .300, .158 if lod < 2 else .200),
-          green, .003)
-        p("Griffsteg", (x, 0, .236), (.018, .300, .025), green, .004)
-        for y in (-.100, .100) if lod < 2 else (-.100,):
-            p("Stirnpfosten", (x, y, .197), (.018, .034, .065), green)
+        for y in (-.141, .141):
+            stage.box("Ecksäule", (x, y, .115), (.018, .018, .23), blue, .005)
+        for z, h in ((.064, .108), (.211, .038)):
+            stage.box("Querwand", (x, 0, z), (.018, .30, h), blue, .005)
+        if stage.lod<2:
+            for y in (-.106, .106):
+                stage.box("Griffwange", (x, y, .153), (.018, .042, .093), blue, .004)
     for y in (-.141, .141):
-        p("Seitenwand", (0, y, .074), (.400, .018, .123), green, .005)
-        p("Randwulst", (0, y, .236), (.400, .018, .025), green, .004)
-        if lod < 2:
-            for x in (-.137, -.069, 0, .069, .137):
-                p("Verstärkungsrippe", (x, y, .179), (.020, .018, .101), green, .002)
-            p("Schildmulde", (.004, y * 1.054, .081), (.206, .003, .056), dark, .002)
-    if lod == 0:
-        for i in range(4):
-            p("Flaschentrenner", ((i - 1.5) * .071, 0, .064), (.004, .267, .083), green, 0)
-        for i in range(3):
-            p("Flaschentrenner", (0, (i - 1) * .064, .064), (.354, .004, .083), green, 0)
-
-    if lod == 2:
-        # Aus der Ferne verdeckt das Gitter die Flaschenkörper.
-        for y in (-.064, 0, .064):
-            for x in (-.133, -.066, 0, .066, .133):
-                if (x, y) in ((0, 0), (-.066, -.064), (.133, .064)):
-                    continue
-                cylinder("Flaschenhals", (x, y, .260), .012, .073, "stahl", 5)
-                cylinder("Kronkorken", (x, y, .296), .013, .008, "gold", 6)
-        return
-    sides = (12, 7)[lod]
+        for z, h in ((.062, .104), (.204, .046)):
+            stage.box("Längswand", (0, y, z), (.40, .018, h), blue, .005)
+        for x in (-.119, 0, .119):
+            stage.box("Rippe", (x, y, .146), (.019, .017, .087), blue)
+        if stage.lod<2:
+            stage.box("Pfandschild", (0, y*1.058, .064), (.126, .001, .038), "kunststoff_beige", .001)
     bottles = []
-    for row in range(4):
-        for col in range(5):
-            if (row, col) in ((0, 1), (1, 3), (3, 0)):
+    for j in range(3):
+        for i in range(4):
+            if (i, j) in ((1, 0), (3, 2)):
                 continue
-            at = ((col - 2) * .071, (row - 1.5) * .064, .023)
-            bottles.append(glass(profile("Flasche", at,
-                                  [(.024, 0), (.028, .010), (.028, .161), (.025, .180),
-                                   (.012, .203), (.011, .268), (.012, .273)], "glas", sides)))
-            tint = ("holz", green)[(row + col) % 2]
-            if lod == 0:
-                profile("Getönte Innenwand", at, [(.023, .004), (.026, .019), (.026, .159),
-                                                   (.022, .177), (.009, .204), (.009, .269)],
-                        tint, 10)
-            else:
-                cylinder("Flaschenkörper innen", (at[0], at[1], .127), .024, .202, tint, sides)
-            cylinder("Kronkorken", (at[0], at[1], .296), .013, .008,
-                     ("stahl", "gold")[col % 2], sides)
-            if lod == 0:
-                cylinder("Papierbanderole", (at[0], at[1], .131),
-                         .0286, .048, "karton", sides)
-    join(bottles, "Flaschenglas")
+            x, y = (i-1.5)*.094, (j-1)*.095
+            if stage.lod == 2:
+                stage.turn("Flaschenkopf", (x, y, .181), [(.027, 0), (.011, .044), (.014, .119)], "holz_dunkel", 5)
+                continue
+            outline = [(.027, 0), (.034, .009), (.034, .138), (.031, .158), (.015, .183), (.012, .249), (.015, .257), (.014, .269)]
+            bottles.append(stage.turn("Flasche", (x, y, .023), outline, "glas_dunkel", (14, 8)[stage.lod]))
+            stage.turn("Malztrunk", (x, y, .029), [(.027, 0), (.032, .009), (.032, .132), (.027, .154), (.012, .179), (.010, .238)], "holz_dunkel", (12, 6)[stage.lod])
+            stage.disc("Kronkorken", (x, y, .295), .015, .010, "messing", sides=(16, 8)[stage.lod])
+            if not stage.lod:
+                stage.disc("Bauchbanderole", (x, y, .130), .0344, .044, "papier", sides=14)
+    if bottles:
+        stage.keep(collect(bottles, "Flaschenglas", (-.142, -.096, .023)))
 
 
 def build():
-    build_levels("drinks_crate", detail)
+    levels("drinks_crate", detail, (0, 0, .012))
 
 
 def preview(engine):
-    studio("drinks_crate", engine)
+    studio("drinks_crate", engine, (-1, -1.3, 1.05))

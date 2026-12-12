@@ -5,7 +5,7 @@ import { PLACEABLE } from '../data/hardware.js';
 import { needsCleaning } from '../sim/zustand.js';
 import { T, num } from '../i18n/index.js';
 import { dusty, M } from './materials.js';
-import { updateRackLights } from './models.js';
+import { LOD_U, lodMat, vcGeometry, updateRackLights } from './models.js';
 import { kbd, keyLabel } from '../keys.js';
 
 const hardware = kind => kind === 'rig' || kind === 'device' || kind === 'holder';
@@ -94,6 +94,131 @@ function instances(geo, mat, capacity) {
   return m;
 }
 
+const DUST = 0, SMOKE = 1, SPARK = 2, EXHAUST = 3, ROTOR = 4, LED = 5, LINT = 6;
+const PARTICLES = 80, DISCS = 64;
+
+// Ein Quad und ein Instanzpuffer für Flusen, Rauch, Funken und die Rotorschlieren.
+class Betriebspartikel {
+  constructor() {
+    const geo = new THREE.PlaneGeometry(1, 1);
+    this.style = new THREE.InstancedBufferAttribute(new Float32Array((PARTICLES + DISCS) * 3), 3);
+    this.style.setUsage(THREE.DynamicDrawUsage); geo.setAttribute('effect', this.style);
+    const mat = new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true,
+      vertexShader: `attribute vec3 effect;
+        varying vec3 vEffect; varying vec2 vPoint;
+        void main() {
+          vEffect = effect; vPoint = uv * 2. - 1.;
+          vec4 p = modelViewMatrix * instanceMatrix[3];
+          if (effect.x == 4. || effect.x == 6.) p = modelViewMatrix * instanceMatrix * vec4(position, 1.);
+          else p.xy += position.xy * vec2(instanceMatrix[0].x, instanceMatrix[1].y);
+          gl_Position = projectionMatrix * p;
+        }`,
+      fragmentShader: `varying vec3 vEffect; varying vec2 vPoint;
+        void main() {
+          float r = length(vPoint), seed = vEffect.z;
+          float edge = 1.-smoothstep(.10,1.,r);
+          vec3 color = vec3(.50,.45,.36);
+          if (vEffect.x < .5) {
+            edge *= .45 + .55 * smoothstep(-.4,.8,cos(vPoint.x*7.+seed)*sin(vPoint.y*5.-seed));
+          } else if (vEffect.x < 1.5) {
+            color = vec3(.072,.066,.059);
+            edge *= .68 + .32 * sin(vPoint.y*4.+cos(vPoint.x*6.+seed));
+          } else if (vEffect.x < 2.5) color = mix(vec3(5.,.66,.08),vec3(7.,4.,.9),edge);
+          else if (vEffect.x < 3.5) {
+            float wave = vPoint.x + .26*sin(vPoint.y*5.5+seed);
+            edge *= 1.-smoothstep(.06,.68,abs(wave));
+            color = vec3(.67,.62,.56);
+          }
+          else if (vEffect.x > 5.5) {
+            color = vec3(.54,.48,.39);
+            float fibers = sin(vPoint.x*24.+3.*sin(vPoint.y*5.+seed));
+            edge *= smoothstep(-.4,.75,fibers);
+          } else if (vEffect.x > 4.5) {
+            color = seed < .5 ? vec3(1.7,5.,2.8) : seed < 1.5 ? vec3(5.,2.8,.65) : vec3(6.,1.4,.85);
+            edge = (1.-smoothstep(.05,.46,r)) + .16*(1.-smoothstep(.24,1.,r));
+          } else {
+            edge = smoothstep(.29,.44,r)*(1.-smoothstep(.83,1.,r));
+            edge *= .72 + .28*cos(7.*atan(vPoint.y,vPoint.x+.00001)+r*5.);
+            color = vec3(.11,.12,.13);
+          }
+          gl_FragColor = vec4(color, edge*vEffect.y);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }`,
+    });
+    this.mesh = instances(geo, mat, PARTICLES + DISCS);
+    this.mesh.name = 'Betriebspartikel'; this.mesh.visible = false;
+    this.matrix = new THREE.Matrix4(); this.discMatrix = new THREE.Matrix4();
+    this.slots = Array.from({ length: PARTICLES }, () => ({
+      kind: 0, age: 0, life: 0, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, seed: 0,
+    }));
+    this.reset();
+  }
+  reset() { this.active = this.mesh.count = 0; this.mesh.visible = false; this.sequence = 0; }
+  emit(kind, x, y, z, flowX = 0, flowZ = 0) {
+    if (this.active === PARTICLES) return;
+    const p = this.slots[this.active++], a = ++this.sequence * 2.399963, k = Math.sin(a * 2.7);
+    const spread = kind === SPARK ? .34 : kind === DUST ? .19 : .046;
+    p.kind = kind; p.age = 0; p.seed = a % 6.283;
+    p.life = (kind === SPARK ? .34 : kind === SMOKE ? 1.65 : .64) * (1 + k * .16);
+    p.x = x; p.y = y; p.z = z;
+    p.vx = Math.cos(a) * spread + flowX; p.vz = Math.sin(a) * spread + flowZ;
+    p.vy = kind === SPARK ? .43 + k * .18 : .23 + k * .12;
+  }
+  advance(dt) {
+    const mesh = this.mesh, m = this.matrix;
+    mesh.count = 0;
+    for (let i = this.active - 1; i >= 0; i--) {
+      const p = this.slots[i];
+      p.age += dt;
+      if (p.age >= p.life) {
+        this.slots[i] = this.slots[--this.active]; this.slots[this.active] = p;
+        continue;
+      }
+      const k = p.age / p.life, spark = p.kind === SPARK, smoke = p.kind === SMOKE;
+      const size = spark ? .008 : smoke ? .055 + .23 * k : p.kind === EXHAUST ? .035 + .095 * k : .021 + .042 * k;
+      p.x += dt*p.vx; p.z += dt*p.vz; p.y += dt*p.vy;
+      if (spark) p.vy -= dt * 2.6;
+      const fade = Math.min(1, k * 7) * (1-k) ** 2;
+      const opacity = p.kind === EXHAUST ? .095 : smoke ? .50 : .88;
+      m.makeScale(size, spark ? size*2.7 : p.kind === EXHAUST ? size*1.6 : size, 1).setPosition(p.x,p.y,p.z);
+      this.style.setXYZ(mesh.count,p.kind,opacity*fade,p.kind === EXHAUST ? p.seed+6*k : p.seed);
+      mesh.setMatrixAt(mesh.count++,m);
+    }
+  }
+  rotor(fan, speed) {
+    const disc = fan.userData.disc, mesh = this.mesh;
+    if (!disc || mesh.count >= this.active + DISCS) return;
+    fan.updateWorldMatrix(true, false);
+    this.discMatrix.makeScale(disc[0], disc[0], 1).setPosition(0, 0, disc[1]);
+    this.matrix.multiplyMatrices(fan.matrixWorld, this.discMatrix);
+    this.style.setXYZ(mesh.count, ROTOR, .48 * speed ** 2, 0);
+    mesh.setMatrixAt(mesh.count++, this.matrix);
+  }
+  diode(pos, state, strength) {
+    const mesh = this.mesh;
+    if (mesh.count >= this.active + DISCS) return;
+    this.matrix.makeScale(.014,.014,1).setPosition(pos);
+    this.style.setXYZ(mesh.count, LED, strength, state);
+    mesh.setMatrixAt(mesh.count++, this.matrix);
+  }
+  lint(pos, dust, seed) {
+    const mesh = this.mesh;
+    if (mesh.count >= this.active + DISCS) return;
+    this.matrix.makeRotationX(-Math.PI/2);
+    this.matrix.elements[0] = .029; this.matrix.elements[6] = -.016;
+    this.matrix.setPosition(pos.x,pos.y+.0007,pos.z);
+    this.style.setXYZ(mesh.count,LINT,Math.min(1,dust),seed);
+    mesh.setMatrixAt(mesh.count++,this.matrix);
+  }
+  upload() {
+    this.mesh.visible = this.mesh.count > 0;
+    if (!this.mesh.visible) return;
+    this.style.needsUpdate = this.mesh.instanceMatrix.needsUpdate = true;
+  }
+}
+
 // Eine Zeichenfläche für alle zwölf Zahlen. Die Schilder drehen sich im Shader zur Kamera.
 function labels(count, map, width, height, atlas = false) {
   const geo = new THREE.PlaneGeometry(width, height);
@@ -136,7 +261,7 @@ export function batchByMaterial(source, target) {
     if (!node.isMesh) return;
     const g = node.geometry.index ? node.geometry.toNonIndexed() : node.geometry.clone();
     g.applyMatrix4(node.matrixWorld);
-    for (const name of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(name)) g.deleteAttribute(name);
+    for (const name of Object.keys(g.attributes)) if (!['position', 'normal', 'uv', 'color'].includes(name)) g.deleteAttribute(name);
     if (!g.attributes.uv) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
     if (!g.attributes.normal) g.computeVertexNormals();
     // GLTFLoader liefert pro glTF-Primitive ein Mesh mit einem Material.
@@ -145,6 +270,14 @@ export function batchByMaterial(source, target) {
     list.push(g);
   });
   for (const [material, list] of groups) {
+    if (list.some(g => g.attributes.color)) for (const g of list) {
+      const old = g.attributes.color, rgb = new Float32Array(g.attributes.position.count * 3);
+      if (old) for (let i = 0; i < old.count; i++) {
+        rgb[i*3] = old.getX(i); rgb[i*3+1] = old.getY(i); rgb[i*3+2] = old.getZ(i);
+      }
+      else rgb.fill(1);
+      g.setAttribute('color', new THREE.BufferAttribute(rgb, 3));
+    }
     const mesh = new THREE.Mesh(mergeGeometries(list), material);
     target.add(mesh); for (const g of list) g.dispose();
   }
@@ -175,11 +308,14 @@ export class Weltbetrieb {
     this.boxGreen = new THREE.MeshBasicMaterial({ color: 0x3ddc84, toneMapped: false });
     this.boxRed = new THREE.MeshBasicMaterial({ color: 0xff4d4f, toneMapped: false });
     this.markers = labels(20, w.icons.warn, MARKER_SIZE, MARKER_SIZE); this.root.add(this.markers);
+    this.particles = new Betriebspartikel();
+    this.puff = this.particles.mesh; this.root.add(this.puff);
+    this.collectEffects = this.deviceEffects.bind(this);
   }
   load() {
     const w = this.w;
     this.cancelHold(); this.nextHeat = 0; this.heatField = null;
-    if (this.puff) this.puff.visible = false;
+    this.particles.reset();
     if (this.hotLights) this.hotLights.count = 0;
     if (this.heat) this.heat.visible = false;
     if (this.heatScale) this.heatScale.hidden = true;
@@ -222,6 +358,14 @@ export class Weltbetrieb {
       if (led) led.traverse(n => { if (n.isMesh) n.material = c?.tripped ? this.boxRed : this.boxGreen; });
     }
     batchByMaterial(this.boxModel, this.box);
+    // Kleine massive Beschläge dürfen eine Zeichnung teilen, Glas und Schaltsignale bleiben separat.
+    const fittings = this.box.children.filter(m => m.material.isMeshStandardMaterial && !m.material.transparent
+      && !m.material.map && !m.material.emissive.getHex());
+    if (fittings.length > 1) {
+      const geo = vcGeometry(fittings.map(m => [m.geometry, m.material]));
+      for (const m of fittings) { m.removeFromParent(); m.geometry.dispose(); }
+      this.box.add(new THREE.Mesh(geo, lodMat()));
+    }
   }
   action(aim) {
     const w = this.w;
@@ -293,17 +437,46 @@ export class Weltbetrieb {
     this.advanceHold(elapsed, this.w.aim);
   }
   dustCloud() {
-    if (!this.puff) {
-      const pos = new Float32Array(40 * 3);
-      for (let i = 0; i < pos.length; i++) pos[i] = Math.random() - .5;
-      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-      const mat = new THREE.PointsMaterial({ size: .065, color: 0xcac0ad, transparent: true, depthWrite: false });
-      mat.onBeforeCompile = s => { s.fragmentShader = s.fragmentShader.replace('#include <alphamap_fragment>',
-        '#include <alphamap_fragment>\n diffuseColor.a *= 1.0 - smoothstep(.08,.5,length(gl_PointCoord-.5));'); };
-      this.puff = new THREE.Points(g, mat); this.root.add(this.puff);
+    const { x, y, z } = this.point, n = this.w.quality === 'low' ? 12 : 40;
+    for (let i = 0; i < n; i++) {
+      const a = i * 2.4;
+      this.particles.emit(DUST, x + Math.sin(a)*.06, y + Math.sin(i)*.055, z + Math.cos(a)*.06);
     }
-    this.puff.geometry.setDrawRange(0, this.w.quality === 'low' ? 12 : 40);
-    this.puff.position.copy(this.point); this.puff.visible = true; this.puffAge = 0;
+    this.particles.advance(0); this.particles.upload();
+  }
+  deviceEffects(e) {
+    const w = this.w, group = e.group;
+    if (!group?.visible || group.position.distanceToSquared(w.camera.position) > 64) return;
+    const speed = e.spinK || 0;
+    const sites = group.userData.dustSites;
+    if (e.obj.dust > .32 && sites && group.getCurrentLevel() === 0) {
+      for (let i = 0; i < sites.length; i++) {
+        const pos = this.markerPoint.copy(sites[i]).applyQuaternion(group.quaternion).add(group.position);
+        this.particles.lint(pos,e.obj.dust,i+e.obj.uid);
+      }
+    }
+    if (speed > .15 && (!group.isLOD || group.getCurrentLevel() === 0)) {
+      const fans = group.userData.fans;
+      for (let i = 0; fans && i < fans.length; i++) this.particles.rotor(fans[i], speed);
+    }
+    if (group.userData.ledPosition && e.lampState && e.lampState !== 'dark' && !group.rackLamps) {
+      const pos = this.markerPoint.copy(group.userData.ledPosition).applyQuaternion(group.quaternion).add(group.position);
+      this.forward.subVectors(w.camera.position, pos).normalize(); pos.addScaledVector(this.forward,.007);
+      this.particles.diode(pos, e.fxBroken || e.lampState === 'hot' ? 2 : e.running ? 0 : 1,
+        .56 + .23*Math.sin(w.t*7 + e.obj.uid));
+    }
+    if (w.t < (e.nextPuff || 0)) return;
+    const broken = e.fxBroken, hot = e.fxHot && e.running && !w.heatMode && !w.focusK, dustyVent = e.obj.dust > .52 && e.running;
+    if (!broken && !hot && !dustyVent) return;
+    const bb = group.userData.bbox;
+    if (!bb) return;
+    const pos = this.markerPoint.set((bb.max.x + bb.min.x)/2, bb.max.y*.8, bb.min.z);
+    pos.applyQuaternion(group.quaternion).add(group.position);
+    const phase = Math.sin(e.obj.uid * 1.7 + w.t * 7.);
+    e.nextPuff = w.t + (broken ? .42 : 1.20) + phase * .12;
+    const flow = this.forward.set(0,0,broken ? 0 : -.24).applyQuaternion(group.quaternion);
+    this.particles.emit(broken ? SMOKE : hot ? EXHAUST : DUST, pos.x, pos.y, pos.z, flow.x, flow.z);
+    if (broken && phase > .55) this.particles.emit(SPARK, pos.x, pos.y, pos.z);
   }
   incident(e) {
     const w = this.w;
@@ -442,16 +615,20 @@ export class Weltbetrieb {
     this.root.visible = !w.empire;
     this.fixedTime = fixedStep != null;
     if (this.hold) this.sampleHold(fixedStep);
+    if (w.vm) w.vm.actionReach = this.hold?.kind === 'breaker' && this.hold.active ? .6 + .4*this.hold.p :
+      w.install ? Math.sin(Math.PI * Math.min(1,w.install.t/.76)) : 0;
     if (w.t >= this.nextSound) {
       this.nextSound = w.t + .2;
       const quiet = !!(w.empire || w.mode === 'title' || this.companyOpen);
       if (!quiet) this.updateSources(); else if (!this.quiet) this.audio?.setSources(NO_SOURCES);
       this.quiet = quiet;
     }
-    if (this.puff?.visible) {
-      const t = this.puffAge += dt; this.puff.visible = t < .6;
-      this.puff.position.y += dt * .34; this.puff.scale.setScalar(.18 + t * .85); this.puff.material.opacity = Math.max(0, .64 - t);
-    }
+    if (!w.empire && w.mode !== 'title') {
+      LOD_U.time.value = w.game.s.paused ? LOD_U.time.value : w.t;
+      this.particles.advance(dt);
+      (w.farm?.details || w.entries).forEach(this.collectEffects);
+      this.particles.upload();
+    } else this.puff.visible = false;
     if (w.heatMode && w.t >= this.nextHeat) this.updateHeat();
     this.sizeBadges(cam);
     if (this.heat?.visible && this.temps?.count && !w.empire) this.layoutTemps(cam);
@@ -721,7 +898,9 @@ export class Weltbetrieb {
   status(e, a, sm) {
     if (!a) return;
     const off = sm.tripped || sm.circuits[a.ck]?.tripped, hot = !!e.obj.hotOff;
-    const stopped = this.w.farm && (e.obj.mode === 'off' || a.status === 'off' && !hot);
+    e.fxBroken = !off && e.obj.mode !== 'off' && (e.obj.broken || a.status === 'broken' || a.status === 'partial');
+    e.fxHot = a.tDev >= 38;
+    const stopped = e.obj.mode === 'off' || a.status === 'off' && !hot;
     const led = off || stopped ? 'dark' : hot ? 'hot' : a.status === 'idle' || a.status === 'full' ? 'amber' : 'on';
     this.appearance(e, led);
     updateRackLights(e.group, e.obj, a, off); // Leuchte je Einschub im Rack

@@ -1,100 +1,84 @@
-from math import cos, radians, sin, tau
-
+"""Angelehntes Stadtfahrrad mit Diamantrahmen, Schutzblechen und Gepäckträger."""
+from math import asin, cos, pi, radians, sin, tau
 import bpy
-
-from lib import cylinder, empty, join, ring, tube
-from lib.moebel_a import rod
-from lib.moebel_b import levels
-from lib.raum_b import panels, pivot
+from lib.geometry import empty, mesh
+from lib.neu_wohnen import collect, levels, studio
 
 
-def wheel(lod, frame, name, x):
-    p = panels(lod)
-    sides = (40, 24, 8)[lod]
-    hub = pivot(frame, "spin_" + name, (x, 0, .325), (0, -1, 0))
-    parts = [
-        ring("Reifen", (0, 0, 0), .325, .299, .034, "gummi", sides),
-        ring("Felge", (0, 0, 0), .305, .290, .021, "alu", sides),
-        cylinder("Nabe", (0, 0, 0), .021, .100, "stahl", (16, 10, 4)[lod]),
-    ]
-    spokes = (24, 12, 4)[lod]
-    for i in range(spokes):
-        a = tau * i / spokes
-        if lod < 2:
-            parts.append(rod("Speiche", (.017 * cos(a + .34), .017 * sin(a + .34), (-1)**i * .035),
-                             (.293 * cos(a), .293 * sin(a), 0), .0017, "stahl", (6, 4)[lod]))
-        elif i < 2:
-            spoke = p("Speichenpaar", (0, 0, 0), (.589, .005, .006), "stahl")
-            spoke.rotation_euler.z = a
-            parts.append(spoke)
-    if lod < 2 and name == "rear":
-        parts.append(cylinder("Ritzel", (0, 0, .045), .050, .013, "stahl", sides))
-    for part in parts:
-        part.parent = hub
-    join(parts, "Laufrad")
+def wheel(stage, frame, x, name):
+    pivot = empty("spin_"+name+stage.suffix, (x, 0, .325), frame)
+    pivot.rotation_euler.x = pi/2
+    n = (40, 24, 8)[stage.lod]
+    if stage.lod<2:
+        tire = stage.turn("Ballonreifen", (0, 0, 0), [(.296, -.009), (.302, -.017), (.315, -.017), (.3266, -.006),
+                   (.3266, .006), (.315, .017), (.302, .017), (.296, .009)], "gummi", n, True)
+        rim = stage.turn("Felgenbett", (0, 0, 0), [(.299, -.011), (.301, .011), (.286, .008), (.286, -.008)], "alu", n, True)
+        parts = [tire, rim]
+    else:
+        verts = [(r*cos(tau*i/n), r*sin(tau*i/n), z) for r, z in ((.326, -.01), (.326, .01), (.286, .01), (.286, -.01)) for i in range(n)]
+        faces = [(r*n+i, r*n+(i+1)%n, ((r+1)%4)*n+(i+1)%n, ((r+1)%4)*n+i) for r in range(4) for i in range(n)]
+        parts = [mesh("Bereifung", verts, faces, "gummi")]
+    parts.append(stage.disc("Nabenkörper", (0, 0, 0), .021, .096, "edelstahl", sides=(16, 8, 4)[stage.lod]))
+    for i in range((24, 12, 4)[stage.lod]):
+        a = tau*i/(24, 12, 4)[stage.lod]
+        parts.append(stage.rod("Drahtspeiche", (.018*cos(a+.58), .018*sin(a+.58), .032*(-1)**i),
+                           (.287*cos(a), .287*sin(a), 0), .0017, "zink", sides=4))
+    collect(parts, "Laufrad").parent = pivot
 
 
-def detail(lod, stage):
-    p = panels(lod)
-    lean = radians(8)
-    frame = empty("Geneigtes Fahrrad", (0, -.325 * sin(lean), .017 * sin(lean)), stage)
-    frame.rotation_euler.x = -lean
-    wheel(lod, frame, "front", .550)
-    wheel(lod, frame, "rear", -.550)
+def detail(stage):
+    frame = empty("Geneigtes Fahrrad", (0, -.04523126, .00236594), stage.root)
+    frame.rotation_euler.x = radians(-8)
+    wheel(stage, frame, .55, "front")
+    wheel(stage, frame, -.55, "rear")
     before = set(bpy.context.scene.objects)
-    blue, dark = "pcb_gruen", "kunststoff_schwarz"
-    sides = (12, 8, 4)[lod]
-    rear, front = (-.550, 0, .325), (.550, 0, .325)
-    crank, seat, upper, crown = (-.135, 0, .302), (-.285, 0, .776), (.338, 0, .848), (.397, 0, .659)
-    for label, a, b, r in (
-        ("Sitzrohr", crank, seat, .021), ("Oberrohr", seat, upper, .018),
-        ("Unterrohr", crank, crown, .024), ("Steuerrohr", upper, crown, .024),
-        ("Sattelstütze", seat, (-.317, 0, .889), .013),
-    ):
-        rod(label, a, b, r, blue if label != "Sattelstütze" else "alu", sides)
+    crank = (-.135, 0, .3)
+    saddle = (-.28, 0, .762)
+    head = (.305, 0, .838)
+    fork = (.38, 0, .657)
+    blue = "lack_blau"
+    for a, b, r in ((crank, saddle, .025), (saddle, head, .021), (crank, fork, .027), (head, fork, .028)):
+        stage.rod("Rahmenrohr", a, b, r, blue)
     for side in (-1, 1):
-        end_rear = (rear[0], side * .058, rear[2])
-        end_front = (front[0], side * .051, front[2])
-        rod("Kettenstrebe", (-.127, side * .038, .304), end_rear, .012, blue, sides)
-        rod("Sitzstrebe", (-.285, side * .018, .741), end_rear, .009, blue, sides)
-        tube("Gabelscheide", [(.393, side * .027, .670), (.458, side * .043, .457),
-                             end_front], .010, blue, sides)
-    p("Sattel", (-.321, 0, .912), (.223, .141, .034), dark, .016)
-    p("Sattelnase", (-.187, 0, .911), (.106, .065, .030), dark, .013)
-    rod("Lenkervorbau", upper, (.327, 0, .993), .016, "alu", sides)
-    tube("Gebogener Lenker", [(.284, -.258, .994), (.327, -.180, 1.012),
-                              (.350, -.090, .997), (.327, 0, .979),
-                              (.350, .090, .997), (.327, .180, 1.012),
-                              (.284, .258, .994)], .011, "alu", sides)
-    for y in (-1, 1):
-        rod("Lenkergriff", (.284, y * .265, .994), (.323, y * .166, 1.011),
-            .017, "gummi", sides)
-    if lod < 2:
-        for i in (-1, 1):
-            r = .337
-            points = [(i * .55 + r * cos(a), 0, .325 + r * sin(a))
-                      for a in [(.22 + j * 2.67 / (10, 6)[lod]) for j in range((10, 6)[lod] + 1)]]
-            tube("Schutzblech", points, .018, "stahl", sides)
-        cylinder("Kettenblatt", (-.135, -.058, .302), .080, .012, "stahl", sides, (0, -1, 0))
-        rod("Kettenlauf", (-.545, -.056, .371), (-.135, -.058, .382), .006, dark, sides)
-        rod("Kettenrücklauf", (-.545, -.056, .280), (-.135, -.058, .222), .006, dark, sides)
-        for y, z in ((-.111, .409), (.111, .190)):
-            rod("Tretkurbel", (-.135, y, .302), (-.178, y, z), .011, "stahl", sides)
-            p("Pedal", (-.178, y * 1.39, z), (.065, .080, .015), dark)
-        p("Heckreflektor", (-.683, -.003, .568), (.021, .049, .029), "kupfer", .004)
-    if lod == 0:
+        rear = (-.55, side*.052, .325)
+        stage.rod("Sitzstrebe", saddle, rear, .011, blue)
+        stage.rod("Kettenstrebe", (-.135, side*.03, .3), rear, .013, blue)
+        stage.pipe("Gabelscheide", [(.378, side*.024, .668), (.426, side*.052, .491), (.55, side*.052, .325)], .013, blue)
+    stage.rod("Sattelstütze", saddle, (-.324, 0, .897), .015, "chrom")
+    seat = stage.pad("Satteldecke", (-.305, 0, .917), (.222, .15, .046), "leder_schwarz", .57)
+    for vertex in seat.data.vertices:
+        vertex.co.y *= 1-.6*max(0, vertex.co.x/.111)
+    stage.rod("Vorbau", head, (.303, 0, .980), .017, "chrom")
+    stage.pipe("Tourenlenker", [(.269, -.249, .994), (.322, -.143, 1.005), (.335, -.069, .979), (.303, 0, .98),
+                          (.335, .069, .979), (.322, .143, 1.005), (.269, .249, .994)], .010, "chrom")
+    for side in (-1, 1):
+        grip_y = .265 if side == 1 else -.2615
+        stage.rod("Lenkergriff", (.261, grip_y, .996), (.31, side*.161, 1.006), .017, "gummi")
+    if stage.lod<2:
+        for sign in (-1, 1):
+            radius = .339 if sign == 1 else .3375
+            pts = [(sign*.55+radius*cos(a), 0, .325+radius*sin(a)) for a in
+                 [(.08 if sign>0 else .30)+j*(2.76 if sign>0 else 2.71)/(14, 8)[stage.lod] for j in range((14, 8)[stage.lod]+1)]]
+            stage.pipe("Schutzblechrücken", pts, .008, "zink")
+        stage.disc("Kettenrad", (-.135, -.059, .3), .084, .009, "edelstahl", (0, -1, 0))
+        stage.disc("Ritzel", (-.55, -.059, .325), .047, .015, "stahl", (0, -1, 0))
+        stage.pipe("Kette", [(-.55, -.068, .372), (-.138, -.068, .384), (-.072, -.068, .35), (-.051, -.068, .30),
+                         (-.078, -.068, .238), (-.135, -.068, .216), (-.55, -.068, .278), (-.595, -.068, .325), (-.55, -.068, .372)], .0045, "gusseisen")
         for side in (-1, 1):
-            rod("Bremshebel", (.324, side * .181, 1.001), (.402, side * .234, .986),
-                .005, "stahl", 6)
-            tube("Bowdenzug", [(.384, side * .188, .985), (.428, side * .133, .923),
-                               (.438, side * .057, .821), (.399, side * .028, .671)], .003, dark, 6)
-        for x in (-.550, .550):
-            for y in (-1, 1):
-                rod("Schutzblechstrebe", (x, y * .056, .325), (x - .283, y * .010, .523),
-                    .003, "alu", 6)
-    parts = [obj for obj in bpy.context.scene.objects if obj not in before]
-    join(parts, "Fahrradrahmen").parent = frame
+            stage.rod("Tretkurbel", (-.135, .084*side, .3), (-.135+.086*side, .084*side, .3+.106*side), .009, "chrom")
+            stage.box("Blockpedal", (-.135+.086*side, .122*side, .3+.106*side), (.083, .084, .019), "gummi", .004)
+            stage.pipe("Gepäckbügel", [(-.55, side*.05, .325), (-.694, side*.064, .711), (-.407, side*.064, .711), (-.32, side*.023, .765)], .005, "zink")
+            stage.rod("Bremshebel", (.309, side*.164, 1.005), (.379, side*.223, .99), .006, "alu")
+            stage.pipe("Bowdenzug", [(.361, side*.204, .991), (.425, side*.15, .936), (.419, side*.064, .831), (.38, side*.036, .673)], .003, "gummi")
+        for x in (-.667, -.57, -.473):
+            stage.rod("Trägersteg", (x, -.064, .71), (x, .064, .71), .004, "zink")
+    parts = [o for o in bpy.context.scene.objects if o not in before]
+    collect(parts, "Fahrradrahmen", (-.21, 0, .539), (0, -2*asin(.1526432186), 0)).parent = frame
 
 
 def build():
     levels("bicycle", detail)
+
+
+def preview(engine):
+    studio("bicycle", engine, (.62, -1.7, .50))

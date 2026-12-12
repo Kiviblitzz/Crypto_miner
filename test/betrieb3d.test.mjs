@@ -205,7 +205,7 @@ test('Zielwechsel bricht Druckluft ab. Nur fertiges Putzen entfernt den Staubvor
   b.beginHold(w.aim); b.advanceHold(2.5, w.aim);
   assert.deepEqual(blast, [true, false, true, false]);
   assert.equal(o.dust, 0); assert.equal(g.s.inc[0].open, false); assert.equal(b.hold, null);
-  assert.equal(b.puff.geometry.drawRange.count, 12); assert.ok(b.puff.visible);
+  assert.equal(b.puff.count, 12); assert.ok(b.puff.visible);
 });
 
 test('Raumton folgt der Kamera pro Bild und meldet die Geräte höchstens fünfmal pro Sekunde', () => {

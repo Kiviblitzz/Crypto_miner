@@ -1,38 +1,24 @@
-import bpy
-
-from lib import cylinder, ring
-from lib.hardware import build_levels
-from lib.moebel_b import glass, profile
-from lib.raum_b import studio
+"""Kleine Hängelampe mit Opalglas, gerolltem Rand und Porzellanfassung."""
+from lib.neu_wohnen import levels
 
 
-def detail(lod):
-    sides = (40, 24, 12)[lod]
-    cylinder("Montageteller", (0, 0, -.019), .101, .038, "blech_weiss", sides)
-    profile("Sockelknauf", (0, 0, 0), [(.076, -.119), (.077, -.099), (.050, -.074),
-                                      (.035, -.037), (.035, -.023)], "kunststoff_weiss", sides)
-    ring("Glashalter", (0, 0, -.125), .112, .080, .019, "stahl", sides)
-    outline = [(.052, -.250), (.108, -.243), (.151, -.224), (.172, -.197),
-               (.175, -.178), (.172, -.164), (.154, -.144), (.111, -.126)]
-    if lod == 2:
-        outline = [outline[i] for i in (0, 2, 4, 6, 7)]
-    glass(profile("Glasschirm", (0, 0, 0), outline, "glas", sides))
-    profile("Opaler Innenkolben", (0, 0, 0), [(.057, -.235), (.089, -.222), (.092, -.196),
-                                             (.073, -.163), (.051, -.141)], "kunststoff_weiss", sides)
-    cylinder("led_bulb", (0, 0, -.227), .069, .014, "led_gelb", sides)
-    if lod < 2:
-        ring("Zierfalz", (0, 0, -.145), .155, .150, .005, "alu", sides)
-    if lod == 0:
-        for x in (-.091, .091):
-            cylinder("Schirmklemme", (x, 0, -.138), .011, .018, "stahl", 12, (1, 0, 0))
+def detail(stage):
+    stage.turn("Baldachin", (0, 0, 0), [(.022, -.042), (.053, -.031), (.069, -.011), (.069, 0)], "blech_weiss")
+    stage.disc("Textilkabel", (0, 0, -.063), .004, .045, "gummi")
+    stage.turn("Fassung", (0, 0, -.1), [(.028, -.02), (.032, -.01), (.027, .012), (.018, .022)], "keramik")
+    shade = stage.turn("Glasschirm", (0, 0, 0), [(.17, -.223), (.175, -.218), (.171, -.207), (.142, -.18),
+                   (.124, -.151), (.076, -.119), (.029, -.111), (.025, -.119), (.069, -.126),
+                   (.118, -.156), (.165, -.212)], "glas", hollow=True)
+    stage.keep(shade)
+    stage.hoop("Messingreif", (0, 0, -.218), .175, .169, .004, "messing")
+    stage.keep(stage.turn("Birne", (0, 0, -.227), [(.008, -.023), (.023, -.015), (.031, 0), (.030, .019), (.017, .039), (.013, .052)], "led_gelb"), "led_bulb")
+    stage.turn("Birnenhals", (0, 0, -.176), [(.014, 0), (.021, .014), (.021, .045), (.015, .058)], "keramik")
 
 
 def build():
-    build_levels("ceiling_lamp", detail)
+    levels("ceiling_lamp", detail, (0, 0, -.019))
 
 
 def preview(engine):
-    # Beim Rendern hängt die Leuchte über dem Studioboden.
-    for suffix in ("", "_lod1", "_lod2"):
-        bpy.data.objects["ceiling_lamp" + suffix].location.z = .54
-    studio("ceiling_lamp", engine, direction=(-1.30, -2, -.60))
+    from lib.neu_wohnen import studio
+    studio("ceiling_lamp", engine, (1, -2, -.8), floor=False)

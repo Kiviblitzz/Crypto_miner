@@ -1,37 +1,34 @@
-from functools import partial
-
-from lib.geometry import cylinder
-from lib.hardware import build_levels
-from lib.moebel_a import beam, cushion, panel, rod
+"""Schreibtischstuhl mit Doppellaufrollen, Gaslift und zwei Stoffschalen."""
+from math import cos, sin, tau
+from lib.neu_wohnen import levels, plank
 
 
-def _chair(lod):
-    p = partial(panel, lod)
-    dark = "kunststoff_schwarz"
-    sides = (16, 10, 6)[lod]
-    cylinder("Nabe", (0, 0, .097), .052, .063, dark, sides)
-    for x, y in ((-.18, -.270), (.18, -.270), (-.267, .090), (.267, .090), (0, .270)):
-        beam(lod, "Sternarm", (0, 0, .114), (x, y, .064), .043, .032, dark)
-        p("Rollengabel", (x, y, .046), (.032, .034, .047), dark)
-        for offset in ((-.021, .021) if lod < 2 else (0,)):
-            cylinder("Rolle", (x + offset, y, .030), .030, .024 if lod < 2 else .057,
-                     "gummi", sides, (1, 0, 0))
-    for z, r, h, mat in ((.220, .031, .25, dark), (.382, .017, .102, "stahl")):
-        cylinder("Gasfeder", (0, 0, z), r, h, mat, sides)
-    p("Sitzträger", (0, .008, .425), (.430, .374, .052), dark)
-    cushion("Sitzpolster", (0, -.015, .467), (.467, .444, .111), lod, sag=.016)
-    beam(lod, "Lehnenträger", (0, .093, .408), (0, .216, .815), .08, .045, "stahl")
-    shell = cushion("Lehnenschale", (0, .205, .846), (.443, .090, .509), lod, dark)
-    shell.rotation_euler.x = -.105
-    back = cushion("Rückenpolster", (0, .161, .845), (.415, .113, .494), lod)
-    back.rotation_euler.x = -.105
-    for x in (-.257, .257):
-        beam(lod, "Armstütze", (x * .80, .108, .421), (x, .087, .663), .036, .037, dark)
-        p("Armauflage", (x, -.020, .675), (.070, .253, .038), dark, .010)
-    if lod < 2:
-        rod("Sitzhebel", (.112, .013, .411), (.231, -.031, .396), .008, "stahl", sides)
-        p("Hebelgriff", (.229, -.035, .396), (.066, .027, .019), dark, .004)
+def detail(stage):
+    for i in range(5):
+        a = tau*i/5
+        x, y = .253*cos(a), .253*sin(a)
+        plank(stage, "Fußausleger", (.025*cos(a), .025*sin(a), .123), (x, y, .067), .040, .033, "lack_grau")
+        for offset in (-.013, .013) if stage.lod < 2 else (0,):
+            stage.disc("Laufrolle", (x-offset*sin(a), y+offset*cos(a), .030), .030, .018,
+                   "gummi", (-sin(a), cos(a), 0), (16, 10, 6)[stage.lod])
+        if stage.lod < 2:
+            stage.disc("Rollenzapfen", (x, y, .056), .011, .036, "stahl")
+    stage.turn("Gasfeder", (0, 0, 0), [(.04, .082), (.041, .114), (.028, .145), (.028, .287), (.017, .292), (.017, .407)], "stahl")
+    stage.box("Wippmechanik", (0, .015, .409), (.233, .214, .046), "kunststoff_schwarz", .008)
+    stage.pad("Sitz", (0, -.045, .464), (.503, .510, .107), "stoff_blau", .37, .012)
+    stage.box("Rückenbügel", (0, .215, .65), (.080, .047, .473), "kunststoff_schwarz", .016)
+    back = stage.pad("Rückenlehne", (0, .241, .877), (.462, .104, .470), "stoff_blau", .48, .014)
+    back.rotation_euler.x = -.064
+    for side in (-1, 1):
+        stage.pipe("Armstütze", [(side*.205, .119, .436), (side*.267, .116, .474), (side*.272, .097, .634)], .014, "lack_grau")
+        stage.box("Armpolster", (side*.272, -.004, .643), (.056, .241, .035), "kunststoff_schwarz", .015)
+    if stage.lod < 2:
+        stage.rod("Verstellhebel", (.078, .06, .403), (.202, -.054, .383), .005, "stahl")
+        stage.pad("Griffstück", (.211, -.059, .382), (.069, .034, .02), "kunststoff_schwarz")
+    if not stage.lod:
+        for z in (.80, .84, .88):
+            stage.pipe("Quernaht", [(-.17, .193, z), (-.08, .188, z-.004), (0, .188, z-.005), (.17, .193, z)], .0018, "stoff")
 
 
 def build():
-    build_levels("chair_office", _chair)
+    levels("chair_office", detail, (0, 0, .097))

@@ -1,23 +1,23 @@
-from lib import box, build_levels, fan, slats, tube
-from lib.nachtrag import card_base
+from lib.neu_hardware import UP, block, card_base, fan, heatpack, levels, power_header, prism, shroud_rail
 
 
 def detail(lod):
-    edge = card_base(lod, .30)
-    box("Kühlerbasis", (.004, 0, .013), (.280, .090, .007), "alu", edge)
-    if lod < 2:
-        slats("Alulamelle", (.005, 0, .020), (.0015, .096, .016), "alu",
-              (36, 16)[lod], (.0077, .017)[lod])
-        tube("Heatpipe", [(-.127, -.030, .019), (-.109, -.043, .020),
-                         (.115, -.043, .020), (.135, -.031, .019)], .003, "kupfer", 6)
-    for y in (-.048, .048):
-        box("Haubenschiene", (.006, y, .033), (.288, .012, .014), "blech_schwarz", edge)
-        if lod < 2:
-            for x in (-.091, 0, .091):
-                box("Zierkante", (x, y, .039), (.066, .006, .002), "stahl", 0)
+    card_base(lod, .300)
+    heatpack(lod, .002, .276, 2)
+    for sign in (-1, 1):
+        shroud_rail(-.145, .150, sign, lod, "zink")
     for i, x in enumerate((-.089, .004, .097)):
-        fan(f"f{i}", (x, 0, .033), .091, .011, (0, 0, 1), lod, blades=8, frame=lod < 2)
+        fan(f"f{i}", (x, 0, .033), .091, .011, UP, lod, blades=7, bare_far=True)
+    if lod == 2:
+        return
+    for x in (-.138, -.0425, .0505, .145):
+        block("Querjoch", (x, 0, .032), (.010, .091, .012), "lack_grau")
+        for side in (-1, 1):
+            shape = [(-.009, .042), (-.005, .020), (.008, .041), (.002, .048)]
+            prism("Facettenspange", (x if abs(x) < .1 else x*.93, 0, .0374),
+                  shape if side > 0 else [(u, -v) for u, v in reversed(shape)], .002, "zink")
+    power_header(.093, .042, .017, lod)
 
 
 def build():
-    build_levels("gpu_triple", detail)
+    levels("gpu_triple", (.002, 0, .003), detail)

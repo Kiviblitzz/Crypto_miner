@@ -65,6 +65,7 @@ export class FloorReflection {
       new THREE.MeshBasicMaterial({ vertexColors:true,side:THREE.DoubleSide })));
     this.scene.add(...this.parts);
     this.target.texture.name = 'Bodenspiegelung';
+    this.view = new THREE.Matrix4(); this.projection = new THREE.Matrix4();
   }
   prepare(room, id) {
     // Ist selbst die glatteste Gebrauchsspur matt, liest der Boden keine Spiegelkarte.
@@ -76,17 +77,26 @@ export class FloorReflection {
       const geometry = fixtures(room, id);
       this.parts.forEach((m,i) => { m.geometry.dispose(); m.geometry = geometry[i]; m.visible = !!geometry[i].drawRange.count; });
       this.roomKey = room.root.uuid;
+      this.valid = false;
     }
   }
   resize(width,height) {
+    this.valid = false;
     this.target.setSize(Math.max(1,Math.ceil(width/2)),Math.max(1,Math.ceil(height/2)));
   }
-  render(w) {
-    if (w.empire || w.heatMode || w.camera.position.y<=0 || this.roomKey !== w.room.root.uuid) return;
+  render(w, allow = true) {
+    if (w.empire || w.heatMode || w.camera.position.y<=0 || this.roomKey !== w.room.root.uuid) {
+      floorView.mirrorOn.value = 0; return false;
+    }
     const r = w.renderer, source = w.camera, camera = this.camera;
     const devices = w.deviceLights?.reflected;
     if (devices && devices.parent !== this.scene) this.scene.add(devices);
     source.updateMatrixWorld();
+    const power = w.pw ?? 1, daylight = w.sunUp || 0, version = devices?.instanceMatrix.version;
+    if (!allow || (this.valid && this.view.equals(source.matrixWorld) && this.projection.equals(source.projectionMatrix) &&
+      this.power === power && this.daylight === daylight && this.version === version && this.devices === devices)) {
+      floorView.mirrorOn.value = this.valid ? 1 : 0; return false;
+    }
     camera.position.setFromMatrixPosition(source.matrixWorld); camera.position.y *= -1;
     source.getWorldDirection(point); point.y *= -1; point.add(camera.position);
     camera.up.set(0,1,0).transformDirection(source.matrixWorld); camera.up.y *= -1;
@@ -99,6 +109,9 @@ export class FloorReflection {
     try { r.setRenderTarget(this.target); r.render(this.scene,camera); }
     finally { r.setRenderTarget(old); }
     floorView.mirrorMap.value = this.target.texture; floorView.mirrorOn.value = 1;
+    this.view.copy(source.matrixWorld); this.projection.copy(source.projectionMatrix);
+    this.power = power; this.daylight = daylight; this.version = version; this.devices = devices; this.valid = true;
+    return true;
   }
   dispose() {
     this.target.dispose();

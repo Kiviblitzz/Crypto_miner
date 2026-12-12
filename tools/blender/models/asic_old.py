@@ -1,48 +1,35 @@
-from lib.geometry import cylinder, slats, tube
-from lib.hardware import build_levels, fan
-from lib.technik_a import panel, socket
+from lib import cable, fasteners, folded_sheet
+from lib.neu_hardware import BLACK, FRONT, block, fan, fins, levels, port
 
 
-def _old(lod):
-    def part(name, at, size, material="stahl"):
-        panel(lod, name, at, size, material)
-
+def detail(lod):
     for x in (-.052, .052):
-        part("Gummischiene", (x, 0, .005), (.018, .246, .010), "gummi")
-        part("Blechfalz", (x * 1.29, .003, .022), (.00584, .278, .024))
-        part("Oberer Holm", (x * 1.29, .003, .126), (.00584, .278, .011))
-    part("Blechwanne", (0, .012, .012), (.14, .276, .004))
-    for side in (-1, 1):
-        for x in (-.065, .065):
-            part("Montagewinkel", (x, side * .139, .078), (.010, .022, .118))
-        part("Stirnfalz", (0, side * .139, .138), (.14, .022, .010))
-    for x in (-.036, .010, .056):
-        part("Hashboard", (x, .009, .075), (.003, .245, .107), "pcb_gruen")
-        part("Kühlkörperbasis", (x - .008, .015, .077), (.014, .226, .094), "alu")
+        block("Gleitschiene", (x, 0, .005), (.024, .279, .010), "gummi")
+    folded_sheet("Offene Trägerwanne", (0, 0, .010), (.140, .300, .002), "zink", flange=.023, bead=.003)
+    for y in (-.115, .141):
+        for x in (-.067, .067):
+            block("Eckfalte", (x, y, .089), (.006, .013, .142), "lack_grau")
+        block("Kantbrücke", (0, y, .156), (.14, .013, .008), "lack_grau")
+    fan("in", (0, -.133, .075), .12, .024, FRONT, lod, guard=True)
+    for i, x in enumerate((-.044, 0, .044)):
+        block("Hashplatine", (x, .009, .083), (.003, .229, .127), "pcb_gruen")
+        for y in ((-.061, .008, .077) if lod < 2 else (.009,)):
+            length = .055 if lod < 2 else .207
+            block("Wärmespreizer", (x-.004, y, .085), (.005, length, .087), "alu")
+            if lod < 2:
+                fins("Kühlkamm", (x-.014, y, .085), (.016, length, .084), (9, 4)[lod], 2)
+                block("Leistungsdrossel", (x+.004, y, .131), (.006, .018, .013), BLACK)
         if lod < 2:
-            slats("Kühlrippen", (x - .023, .015, .077), (.017, .226, .003),
-                  "alu", (11, 5)[lod], (.0084, .021)[lod], axis=2)
-            for z in (.042, .108):
-                part("Hashboard-Stromstecker", (x, .132, z), (.019, .019, .013),
-                     "kunststoff_schwarz")
-    part("Controller-Träger", (0, .056, .135), (.13, .146, .006))
-    part("Controller-Platine", (0, .059, .143), (.115, .130, .003), "pcb_gruen")
-    socket(lod, "RJ45", (-.041, -.002, .151), (.022, .019, .018))
+            block("Stromleiste", (x, .10, .145), (.015, .033, .011), "kunststoff_beige")
+            cable("Versorgung", [(x, .105, .148), (x+.008, .123, .149), (x+.010, .132, .121),
+                  (x+.006, .135, .040)], .0024, "lack_gelb", bend=.007, sides=5)
     if lod < 2:
-        part("Controller", (.006, .041, .148), (.029, .031, .006), "kunststoff_schwarz")
-        part("Spannungsregler", (-.033, .047, .148), (.013, .021, .006), "kunststoff_schwarz")
-        for x in (-.036, 0, .036):
-            part("Pfostenstecker", (x, .092, .150), (.023, .015, .011), "kunststoff_weiss")
+        port("Seriell", (-.035, -.125, .146), .024, .012, .023, lod)
+        block("Schnittstellenkarte", (-.028, -.106, .138), (.057, .041, .002), "pcb_gruen")
         if lod == 0:
-            for x in (-.046, 0, .046):
-                tube("Controller-Kabel", [(x, .093, .153), (x, .114, .154),
-                     (x, .135, .147), (x, .142, .134), (x, .141, .120)],
-                     .003, "gummi", 6)
-            for x in (-.046, .047):
-                for y in (.012, .110):
-                    cylinder("Schraube", (x, y, .146), .0028, .003, "alu", 8)
-    fan("in", (0, -.133, .075), .12, .024, (0, -1, 0), lod, grill=True)
+            fasteners("Deckelschraube", [(x, y, .157) for x in (-.059, .059)
+                      for y in (-.115, .141)], .004, "stahl")
 
 
 def build():
-    build_levels("asic_old", _old)
+    levels("asic_old", (-.052, 0, .005), detail)
