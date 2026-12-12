@@ -1,6 +1,6 @@
 # Für mich – Umbau am 10.12.2026
 
-Start 11:37 Uhr, Ende 20:00 Uhr. Branch `umbau`, nichts gepusht. Der Stand vor dem Umbau hat den Git-Tag `vor-umbau` (Commit 35d1307), damit lässt sich alles zurückdrehen.
+Start 11:37 Uhr am 10.12. Branch `umbau`. Seit dem 12.12. ist der Stand auf `main` gepusht. Der Stand vor dem Umbau hat den Git-Tag `vor-umbau` (Commit 35d1307), damit lässt sich alles zurückdrehen.
 
 ## Das brauche ich von dir
 
@@ -8,6 +8,28 @@ Start 11:37 Uhr, Ende 20:00 Uhr. Branch `umbau`, nichts gepusht. Der Stand vor d
 2. **Blender-MCP einschalten** (erst wenn Blender installiert ist), siehe Abschnitt „Werkzeuge“.
 3. **Vier Fragen zum Umfang** stehen am Ende unter „Offene Fragen“. Ich habe für jede die empfohlene Antwort gebaut.
 4. **Bildzeit sauber messen (Nacht 10./11.12.):** Mit offenem Chrome schwankt die Messung um 2 bis 4 ms, das ist mehr als der gesuchte Unterschied. Sag mir Bescheid, wenn Chrome und andere Grafik-Programme zu sind, dann messe ich Halle und Rechenzentrum bei 2560×1440 auf Ultra noch einmal. Liegt das Rechenzentrum dann über 16,7 ms, nehme ich dort Licht oder Effekte zurück.
+
+## 3D-Neubau (12.12.), auf deinen Wunsch abgebrochen und auf `main` gepusht
+
+**Modell:** Astra 6.3 gibt es für dein Konto nicht („not supported when using Codex with a ChatGPT account“). Alle 3D-Arbeiten hat Astra 6.2 gemacht.
+
+**Drin (Commit 07c8cf1, auf `main`):**
+- Blender-Grundlage: weiche Kanten und eingebackene Verschattung für jedes Modell, neuer Formen-Baukasten.
+- Alle 107 Modelle neu gebaut (16,4 MB, Budget 25 MB). Vorschauen: `playtest-out/modelle-neu/`.
+- Alle sechs Standorte, die Außenwelt und der Geräte-Aufbau (Kabel, Hände, Betriebseffekte) neu.
+- Leistungskern: Laden hinter der Blende, teure Pässe auf einzelne Bilder verteilt, Messung über `world.perf()`.
+
+**Geprüft:** 764 Node-Tests grün. Bildzeit auf der RX 6800 bei 2560×1440, Ultra (GPU-Median vorher → nachher): Wohnung 4,75 → 4,75 ms, Keller 4,03 → 4,13, Werkstatt 3,61 → 3,99, Halle 3,98 → 5,45, RZ 3,97 → 4,31, Fjord 4,01 → 4,39, Halle mit 600 S19 7,24 → 8,27, Fjord mit 3.000 S19 7,59 → 7,81. Draw-Calls: Wohnung 694 → 411, Keller 363 → 178.
+
+**Offen (bekannte Fehler im gepushten Stand):**
+1. Nahe Geräte in großen Farmen sind ab der zweiten Reihe grobe Klötze (Detailstufe hängt an der Stückzahl statt an der Entfernung).
+2. Halle und Fjord haben einzelne langsame Bilder: Halle mit 600 S19 P95 19,2 ms (vorher 10,2), leere Halle 11,1 (vorher 5,3). Ursache nicht gefunden, die CPU ist es nicht.
+3. Kleine Farmen über 400 Draw-Calls: Keller mit 16 S19 494, Werkstatt mit 40 S19 583, Halle mit 40 S19 523.
+4. Szenarien rot: `raum-deko-budget`, `fjord-panorama`, `deniz-abstand`, `welt-nacht` (die letzten zwei brechen mit „Cannot read properties of null (reading 'children')“ ab). Vom Volllauf sind nur 165 von 278 Szenarien gelaufen.
+5. Optik: RZ weiß in weiß, zu viele Deckenstangen in Fjord und RZ, Kellerwand geht rund in die Decke über, Monitor und Steckerleiste noch nicht aus den neuen Modellen.
+6. Das gepackte Programm ist mit dem Neubau weder gebaut noch gemessen.
+
+**Abgebrochene Nacharbeit:** Drei Worker waren an den Punkten 1 bis 5, als du gestoppt hast. Ihr halber Stand liegt lokal im Zweig `nacharbeit-unfertig` (13 Node-Tests rot, nicht gepusht, nicht benutzen). Die Briefe dazu: `70-leistung-nah.md`, `71-raeume-nach.md`, `72-modelle-nach.md` im Scratchpad-Ordner `harness`.
 
 ## Geführter Anfang (12.12.)
 
