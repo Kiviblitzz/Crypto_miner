@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import * as THREE from 'three';
 import { World } from '../src/world/world.js';
+import { Ziellicht } from '../src/world/ziellicht.js';
 import { preloadAssets, hasAsset } from '../src/world/assets.js';
 import { buildHolder, farmModel, objectModel, updateRackLights, disposeTree } from '../src/world/models.js';
 import { farmOverview } from '../src/world/instanzen.js';
@@ -187,7 +188,7 @@ test('Zielstrahl trifft die einzelne Ferninstanz. Drehen und Abbau behalten die 
   assert.ok(rec.slot >= 0);
   const y = rec.group.userData.bbox.getCenter(new THREE.Vector3()).y;
   cam.position.set(o.x, 1.62, o.z + 5.5); cam.lookAt(o.x, y, o.z); cam.updateMatrixWorld();
-  Object.assign(w, { raycaster: new THREE.Raycaster(), outline: {}, selBox: {}, doorGroup: new THREE.Group(), drops: new Map(), unpackOk: () => false });
+  Object.assign(w, { raycaster: new THREE.Raycaster(), zielzeichen: new Ziellicht(), outline: {}, selBox: {}, doorGroup: new THREE.Group(), drops: new Map(), unpackOk: () => false });
   w.updateAim();
   assert.equal(w.aim?.uid, o.uid);
   const d = w.entries.get(o.uid);

@@ -154,7 +154,7 @@ export class Tipps {
     const ui = this.ui, s = ui.g?.s; if (!s?.unlocked) return;
     const t = this.st(); if (!t) return;
     const now = performance.now();
-    const stop = !$('#modal')?.classList.contains('hidden') || !!ui.mk?.where; // Fenster, bei denen die Uhr steht
+    const stop = !ui.spultVor() && (!$('#modal')?.classList.contains('hidden') || !!ui.mk?.where); // „Die Uhr steht“ nur nach einer echten Lesepause
     if (stop) { if (!this.win.since) this.win.since = now; } else if (this.win.since) { if (now - this.win.since > 8000) this.win.closedAt = now; this.win.since = 0; }
     if ((s.speed || 0) >= 3) t.did.fast = 1;
     if (ui.w.placing?.carried) t.did.carry = 1;

@@ -52,9 +52,9 @@ export const TIPPS = [
   },
   {
     id: 'fenster', thema: 'zeit', titel: 'Die Uhr steht',
-    wann: (c) => c.mining && c.has('speed2') && c.closedLong,
+    wann: (c) => c.mining && c.s.flags.usedVorspulen && c.has('speed2') && c.closedLong,
     halten: 1,
-    text: () => 'Solange Shop, Börse oder Handy offen sind, steht die Uhr still. In Ruhe stöbern kostet also keine Zeit.',
+    text: (c) => T`Beim Stöbern im Shop, an der Börse oder am Handy steht die Uhr still. Mit ${c.k('speed')} kannst du auch hier vorspulen.`,
   },
   // ---------- Geld ----------
   {

@@ -28,9 +28,9 @@ export const ACTIONS = [
   { id: 'company', name: 'Bude / Firma', group: 'win', def: ['KeyC'] },
   { id: 'ranking', name: 'Logbuch', group: 'win', def: ['KeyL'] },
   { id: 'map', name: 'Karte', group: 'win', def: ['KeyK'] },
-  { id: 'speed', name: 'Schneller', group: 'time', def: ['Space'] },
+  { id: 'speed', name: 'Vorspulen', group: 'time', def: ['Space'] },
   { id: 'halt', name: 'Zeit anhalten', group: 'time', def: ['Digit0', 'Numpad0'] },
-  // Tempostufen wie in main.js (SEC_PER_DAY): Name sagt, wie schnell
+  // Direkte Tempostufen aus SEC_PER_DAY in sim/game.js.
   ...['Echtzeit', '60×', '1 h/s', '6 h/s', '2 Tage/s', '8 Tage/s'].map((l, i) => ({ id: 'sp' + (i + 1), name: `Tempo: ${l}`, group: 'time', def: ['Digit' + (i + 1), 'Numpad' + (i + 1)] })),
 ];
 export const ACTION = Object.fromEntries(ACTIONS.map((a) => [a.id, a]));

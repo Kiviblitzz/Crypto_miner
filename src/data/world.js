@@ -407,15 +407,15 @@ export const FEATURES = {
   bills: { title: 'Kontoauszug', key: '', pseudo: true, by: 'konto', text: '' }, // am PC → Bank (mit Handy: Konto)
   market: { title: 'Börse', key: 'M', by: 'market', text: '', from: 'Deniz', msg: () => `Was die Coins wert sind, siehst du am Monitor unter Börse. Oder drück ${K('market')}.` },
   build: { title: 'Shop', key: 'B', text: '', from: 'Deniz', msg: (s, g) => `Dein Prozessor schafft gerade mal ${centsDay(s, g)} am Tag. Mit einer Grafikkarte locker vierzigmal so viel! Gibt’s im Shop, am Monitor oder mit ${K('build')}.` },
-  sleep: { title: 'Schlafen', key: 'E', pseudo: true, text: '', from: 'Deniz', msg: 'Bestellt? Dann ab 20 Uhr ins Bett. Morgen früh steht das Paket vor deiner Tür.', stale: (s) => !s.orders?.length || !!s.flags.boughtGpu },
+  sleep: { title: T`Schlafen`, key: 'E', pseudo: true, text: '', from: 'Deniz', msg: T`Ab acht kannst du auch ins Bett. Dein PC schürft weiter, bis du aufwachst.`, stale: (s) => !s.orders?.length || !!s.flags.boughtGpu },
   parcel: { title: 'Paket holen', key: 'E', pseudo: true, text: '', stale: (s) => !s.parcels?.length },
   install: { title: 'Grafikkarte einbauen', key: 'E', pseudo: true, text: '', from: 'Deniz', msg: () => `So kommt eine Grafikkarte rein: PC anschauen, ${K('use')}, einbauen. Und nie an die goldenen Kontakte fassen!`, stale: (s) => !!s.flags.boughtGpu }, // als Anleitung formuliert: stimmt auch, wenn man die Nachricht erst nach dem Einbau liest
   skills: { title: 'Fähigkeiten', key: 'T', by: 'skills', text: '', from: 'Opa Heinz', msg: () => `Selbst eingebaut? Sauber, Junge. Drück mal ${K('skills')}.` },
-  speed2: { title: 'Tempo', key: 'Leertaste', by: 'speed2', text: '', from: 'Deniz', msg: () => `Läuft? ${K('speed')} drücken, dann vergeht die Zeit schneller.` },
+  speed2: { title: T`Vorspulen`, key: 'Leertaste', by: 'speed2', text: '', from: 'Deniz', msg: () => T`Du wartest aufs Paket? Drück ${K('speed')}, dann spulst du bis morgen früh vor. Sobald es da ist, geht’s von selbst normal weiter.` },
   heat: { title: 'Wärmebild', key: 'I', by: 'heat', text: '', from: 'Deniz', msg: () => `Bei dir wird’s warm! Mit ${K('heat')} siehst du, wo die Hitze steht. Lüfter gibt’s im Shop.` },
   rigs: { title: 'Mehr PCs', key: 'B', by: 'build', text: '', from: 'Deniz', msg: 'Ein PC ist gut, zwei sind besser. Im Shop unter „Rigs“ gibt’s Gehäuse als Bausatz.' },
   autosell: { title: 'Auto-Verkauf', key: 'M', by: 'market', text: '', from: 'Deniz', msg: 'Keine Lust, jeden Tag selbst zu verkaufen? An der Börse geht jetzt Auto-Verkauf.' },
-  speed3: { title: 'Vorspulen', key: 'Leertaste', by: 'speed3', text: '', from: 'Deniz', msg: () => `Du wartest eh nur noch? ${K('speed')}, dann rauschen die Tage vorbei.` },
+  speed3: { title: T`Schneller vorspulen`, key: 'Leertaste', by: 'speed3', text: '', from: 'Deniz', msg: () => T`Noch Wochen hin? Mit ${K('speed')} gehen jetzt auch lange Wartezeiten schneller rum.` },
   company: { title: 'Meine Bude', key: 'C', by: 'company', text: '', from: 'Opa Heinz', msg: () => `Noch ein paar Rechner, und die Sicherung fliegt. Drück ${K('company')}, dann leg ich dir einen eigenen Stromkreis.` },
   coins: { title: 'Mehr Coins', key: 'E', by: 'inspect', text: '', from: 'Deniz', msg: () => `Es gibt jetzt mehr als Bitcoin! Schau dir deine Rechner an (${K('use')}), da stellst du den Coin ein.` },
   cold: { title: 'Cold-Wallet', key: 'M', by: 'market', text: '', from: 'Deniz', msg: 'Lass nicht alles auf der Börse liegen! Leg deine Coins in die Cold-Wallet, da kommt kein Hacker ran.' },

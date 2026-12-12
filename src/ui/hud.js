@@ -40,20 +40,38 @@ function monitorEdge(world, prop) {
 export const HUD_METHODS = {
   // ---------- Topbar ----------
   speedBar() {
-    const el = $('#speed'); el.innerHTML = '';
-    SPEEDS.forEach((s) => {
-      const label = s.v === 0 ? icon('pause', 16) : s.v === 1 ? `<span class="speed-symbol">${icon('play', 16)}<span>${s.l}</span></span>` : s.l;
-      const b = h(`<button type="button" title="${esc(`${s.t} (Taste ${K(s.v ? 'sp' + s.v : 'halt')})`)}">${label}</button>`);
-      b.onclick = () => this.setSpeed(s.v); if (!this.speedOk(s.v)) b.style.display = 'none'; el.append(b);
+    const el = $('#speed'), s = this.g.s;
+    el.innerHTML = '';
+    el.classList.toggle('hidden', !!s.flags.tutor && !this.g.has('speed2'));
+    for (const [level, name, key, symbol] of [[0, T`Pause`, 'halt', 'pause'], [1, T`Normal`, 'sp1', 'play'], [3, T`Vorspulen`, 'speed', 'schnell']]) {
+      const b = h(`<button type="button" title="${esc(name)} (${KH(key)})" aria-label="${esc(name)}">${icon(symbol, 16)}<span>${esc(name)}</span>${key === 'speed' ? kbd(key) : ''}<small></small></button>`);
+      b.onclick = () => key === 'speed' ? this.vorspulen() : this.setSpeed(level);
+      if (!this.speedOk(level)) b.classList.add('hidden');
+      el.append(b);
+    }
+    s.speed ??= 0;
+    if (s.speed) this.lastSpeed = s.speed;
+    this.paintSpeed();
+  },
+  paintSpeed() {
+    const speed = this.g.s.speed, run = this.spultVor();
+    [...$('#speed').children].forEach((b, i) => {
+      const active = i === (run ? 2 : speed ? 1 : 0);
+      b.classList.toggle('on', active);
+      b.setAttribute('aria-pressed', active);
+      b.querySelector('small').textContent = active && speed > 1 ? SPEEDS[speed].l : '';
     });
-    el.style.display = this.g.s.flags?.tutor && !this.g.has('speed2') ? 'none' : ''; // Anlernen: Tempo-Knöpfe erst mit dem Zeitraffer
-    this.setSpeed(this.g.s.speed ?? 0);
+    const band = $('#wait-band');
+    band.classList.toggle('hidden', !run);
+    if (run) {
+      band.innerHTML = `${icon('schnell', 20)}<b>${T`Vorspulen`}</b><span>${esc(this.waitRun.target.text)}</span><span class="wait-stop">${kbd('speed')} ${T`Stopp`}</span>`;
+    }
   },
   top() {
     const g = this.g, s = g.s;
     const vf = s.frac ?? 0.5, day = vf > 0.27 && vf < 0.79; // Spielzeit, nicht das nachziehende Licht (world.visFrac)
     const mins = Math.floor((vf - Math.floor(vf)) * 1440 + 1e-8) % 1440;
-    const clk = s.speed >= 5 && !this.mk?.where ? '' : `${String(Math.floor(mins / 60)).padStart(2, '0')}:${String(mins % 60).padStart(2, '0')}`;
+    const clk = s.speed >= 5 && !this.mk?.where && !this.spultVor() ? '' : `${String(Math.floor(mins / 60)).padStart(2, '0')}:${String(mins % 60).padStart(2, '0')}`;
     const hot = inHeatwave(s.day), dk = `${s.day}|${clk}|${day}|${hot}`;
     if (dk !== this.dateKey) { // nur bei Minutenwechsel ins DOM schreiben
       this.dateKey = dk;
@@ -420,7 +438,8 @@ export const HUD_METHODS = {
     const fin = () => {
       jobRows(this, el); this.evPill(el); el.classList.toggle('empty', !el.childElementCount);
     };
-    const line = (txt, cls = '', title = '', extra = '') => (this.goalLine = txt, el.append(h(`<div class="goal ${cls}" ${title ? `title="${esc(title)}"` : ''}><div class="ck"></div><div><span class="goal-text">${esc(txt)}</span>${extra}</div></div>`)));
+    const waitHint = () => g.has('speed2') ? `<span class="wait-key">${kbd('speed')} ${T`Vorspulen`}</span>` : '';
+    const line = (txt, cls = '', title = '', extra = '') => (this.goalLine = txt, el.append(h(`<div class="goal ${cls}" ${title ? `title="${esc(title)}"` : ''}><div class="ck"></div><div><span class="goal-text">${esc(txt)}</span>${extra}${cls.includes('wait') ? waitHint() : ''}</div></div>`)));
     // Hindernis (offene Rechnung, Strom gesperrt, Papas Umschlag): ersetzt die Zeile, statt angehängt zu werden
     const blk = g.blocker?.();
     if (blk?.text) {
@@ -432,7 +451,7 @@ export const HUD_METHODS = {
     }
     // Freischaltbarer Standort: eine Zeile – reicht das Konto nicht, erst sparen
     const fu = FACILITIES.find((f) => g.canUnlock(f.id));
-    if (fu) { if (fu.cost > 0 && s.cash < fu.cost) line(`Spar ${this.money(fu.cost)} für ${FAC_ACC[fu.id] || fu.short}`, 'next', 'Kostet beim Einzug – dann durch die Tür', `<span class="cnt">${fmtNum(Math.max(0, Math.floor(s.cash)), 0)} / ${this.money(fu.cost)}</span>`); else line(`${fu.short} frei · ${this.unlockDoorText(fu.id)}`, 'next'); fin(); return; }
+    if (fu) { if (fu.cost > 0 && s.cash < fu.cost) line(`Spar ${this.money(fu.cost)} für ${FAC_ACC[fu.id] || fu.short}`, 'next wait', 'Kostet beim Einzug – dann durch die Tür', `<span class="cnt">${fmtNum(Math.max(0, Math.floor(s.cash)), 0)} / ${this.money(fu.cost)}</span>`); else line(`${fu.short} frei · ${this.unlockDoorText(fu.id)}`, 'next'); fin(); return; }
     const mc = g.moveCrates().filter((e) => g.liveSites().some((id) => g.placeableAllowed(PLACEABLE[e.type], id) && g.slotOk(id, PLACEABLE[e.type]))).length; if (mc) { this.goalLine = 'Umzugskisten auspacken'; el.append(h(`<div class="goal next"><div class="ck"></div><div>Umzugskisten auspacken <span class="cnt">${mc}</span></div></div>`)); fin(); return; } // nach dem Umzug: erst die Kisten
     if (!ch) {
       endlessGoals(this, el);
@@ -446,14 +465,13 @@ export const HUD_METHODS = {
       fin(); return;
     }
     const first = ch.goals.find((x) => !s.goals[x.id]);
-    let go = null; for (const x of ch.goals) { if (s.goals[x.id]) continue; if (this.goalVisible(x)) { go = x; break; } if (!x.skip) break; } // der Reihe nach; nur „Fülle …“ unter 70 % wird übersprungen
+    const go = g.visibleGoal(ch);
     if (!go) {
       // Wartezeit: bis das Kapitel weitergeht – Wartedatum = spätestes aus minDate und den orDates der offenen „Fülle …“-Ziele (Grund im Tooltip)
-      const wd = ch.goals.filter((x) => !s.goals[x.id] && x.skip && x.orDate).reduce((d, x) => (g.orDate(ch, x) > d ? g.orDate(ch, x) : d), g.chMinDate?.(ch) || ch.minDate);
-      const ww = first ? this.goalWait(first) : '', wdD = Math.max(toDay(wd), g.chReadyDay?.(ch) || 0); // Kapitel-Sperre: höchstens ein Wechsel pro 30 Tage (Game.chReadyDay)
+      const ww = first ? this.goalWait(first) : '', wdD = g.chapterWaitDay(ch);
       if (first?.id === 'gpuorder' && g.lesson() === 'market') { this.goalLesson = 'market'; line('Börse ansehen'); } // Anlernen: zwischen Einschalten und Shop – erst die Börse ansehen
       else if (ww) line(ww, 'wait'); // z. B. „Noch keine ASICs im Handel“
-      else if (s.flags.miningStarted && s.day < wdD && ch.goals.every((x) => s.goals[x.id] || x.skip)) { const wi = new Date(wdD * 864e5).toISOString().slice(0, 10); line(ch.unlock ? `${FACILITY[ch.unlock].short} ab ${this.monthYear(wi)}` : `Finale ab ${this.monthYear(wi)}`, 'wait', toDay(wd) > s.day ? ch.waitText || '' : ''); }
+      else if (s.flags.miningStarted && wdD != null) { const wi = new Date(wdD * 864e5).toISOString().slice(0, 10); line(ch.unlock ? `${FACILITY[ch.unlock].short} ab ${this.monthYear(wi)}` : `Finale ab ${this.monthYear(wi)}`, 'wait', toDay(g.chMinDate(ch)) > s.day ? ch.waitText || '' : ''); }
       else { const les = g.lesson(), lt = les ? (les === 'parcel' && this.w.carry ? 'Paket am PC auspacken' : LESSON_LINE[les] || FEATURES[les]?.title) : ''; if (lt) { this.goalLesson = les; line(lt); } else if (s.flags.miningStarted) line('PC schürfen lassen', 'wait'); } // nie leer: die laufende Lektion (ohne Taste), sonst weiter schürfen
       fin(); return;
     }
@@ -468,7 +486,8 @@ export const HUD_METHODS = {
     const step = this.goalStep(go);
     const gtext = step || ((go.id === 'sell' && !g.has('market') ? 'PC schürfen lassen' : go.id === 'pcbuild' && this.w.facId === 'keller' ? 'Zurück in die Wohnung' : go.text) + (go.skip && ch.unlock && !ch.hard ? ` → ${FACILITY[ch.unlock].short} sofort` : '')); // kurz: höchstens ein paar Wörter; „sofort“ nur, wenn ein voller Standort das Wartedatum wirklich aufhebt (Game.chSkip)
     this.goalLine = gtext;
-    const summary = `<span class="goal-text">${esc(gtext)}</span>${step ? '' : prog}`;
+    const waiting = go.action && !g.canPayGoal(go) || step === 'Abends ins Bett' || gtext === 'PC schürfen lassen' || g.goalWaitDay(go) != null;
+    const summary = `<span class="goal-text">${esc(gtext)}</span>${step ? '' : prog}${waiting ? waitHint() : ''}`;
     const row = h(`<div class="goal ${enter ? 'enter' : ''}" ${go.orDate && !go.skip ? `title="Sonst ab ${this.monthYear(g.orDate(ch, go))} auch so"` : ''}><div class="ck"></div><div>${bag ? `<div class="goal-line">${summary}</div>${bag}` : summary}</div></div>`);
     if (go.action && g.canPayGoal(go)) { const b = h(`<button class="btn small">${esc(paid > 0 && left > 0 ? `Rest überweisen · ${fmtUSD(left)}` : go.action.label)}${kbd('goal')}</button>`); b.onclick = () => { if (g.goalAction(go)) { this.toast(T`Erledigt!`, 'good'); this.goals(); } }; row.lastElementChild.append(b); }
     this.goalPlace = null;
@@ -477,19 +496,7 @@ export const HUD_METHODS = {
     el.append(row); fin();
   },
   // Grund schon da? Ziele erscheinen erst nach ihrer Nachricht bzw. Freischaltung; „Fülle …“ erst ab etwa 70 %
-  goalVisible(go) {
-    const g = this.g, s = g.s, tut = !!s.flags?.tutor, unread = (id) => s.messages.some((m) => m?.from && m.id === id && !m.read);
-    if (go.skip) { if (!go.progress) return true; const [cur, tgt] = go.progress(s, g.helpers(), g); return tgt > 0 && cur / tgt >= 0.7; }
-    if (go.id === 'papa1') return !!s.flags.papa1 || s.messages.some((m) => m?.from && m.id === 'mKrause'); // Herr Krause meldet sich wegen der Nachzahlung
-    if (go.id === 'asic' && !s.flags.boughtAsic && !this.asicOk()) return false; // erste ASICs erst ab Februar 2013 (Warte-Zeile: goalWait)
-    if (go.id === 'sell' && g.has('market') && !this.sellWorth()) return false; // erst, wenn sich ein Verkauf lohnt – die Börse sagt bis dahin „komm in ein paar Tagen wieder“
-    if (!tut) return true;
-    if (go.id === 'settle') return !unread('m0p'); // erst Papas Nachricht lesen
-    if (go.id === 'collect') return (!g.ideaPending?.() && !unread('m0b')) || Object.keys(s.loose || {}).length < (s.looseN || 4); // Deniz' Idee gelesen (oder schon ein Teil gefunden)
-    if (go.id === 'gpuorder') return g.has('build'); // Deniz' Shop-Nachricht
-    if (go.id === 'rig2') return g.has('rigs'); // „Mehr PCs“
-    return true;
-  },
+  goalVisible(go) { return this.g.goalVisible(go); },
   // Was ist gerade der nächste Handgriff? Ersetzt den Zieltext, statt eine zweite Zeile aufzumachen
   goalStep(go) {
     const g = this.g, s0 = g.s;
@@ -497,7 +504,7 @@ export const HUD_METHODS = {
     if (go.id === 'tech' && !s0.flags.robiGift && PLACEABLE.robi && g.skillLock?.(PLACEABLE.robi) && !g.s.unlocked.some((id) => (s0.fac[id]?.objects || []).some((o) => o.type === 'robi'))) return 'Robi-Fähigkeit lernen'; // ohne Fähigkeit gibt es Robi nicht im Shop
     if (go.id === 'wfpga') { const f1 = PLACEABLE.fpga1, ww = this.goalWait(go); if (ww) return ww; if (f1 && g.skillLock?.(f1)) return 'FPGA-Fähigkeit lernen'; if (s0.unlocked.some((id) => (s0.fac[id]?.objects || []).some((o) => g.bitNeed?.(o)))) return 'Bitstream laden'; return ''; } // zählt erst mit geladenem Bitstream
     if (go.id === 'rzfw' && g.skOn?.() && !g.knows?.('firmware')) return 'Firmware-Fähigkeit lernen';
-    if (go.id === 'rzhalv' && s0.day < toDay('2016-07-10')) return 'Halving im Juli 2016 abwarten'; // Ziele mit Datum: kurze Wartezeile statt einer Aufgabe, die noch nicht geht
+    if (go.id === 'rzhalv' && g.goalWaitDay(go)) return 'Halving im Juli 2016 abwarten';
     if (go.id === 'rzboom' && (g.price('BTC') || 0) < 1e4) return 'Bitcoin noch unter 10.000 $';
     const site = { rig2: 'kinder', openrig: 'keller' }[go.id]; if (!site || !g.has('rigs') || !g.s.unlocked.includes(site)) return '';
     if (this.rigStock(site)) return g.s.current === site ? 'Gehäuse aufstellen' : `Gehäuse ${site === 'kinder' ? 'in der Wohnung' : 'im Keller'} aufstellen`; // ausgepackter Bausatz wartet: erst hinstellen (Knopf an der Ziel-Zeile)

@@ -11,6 +11,7 @@ import * as THREE from 'three';
 import { TEX, M, mat, textTexture } from './materials.js';
 import { instance, X } from './models.js';
 import { hasAsset } from './assets.js';
+import { T as tr } from '../i18n/index.js';
 
 export const HOUSE_OFF = { kinder: [0, 0, 0], keller: [-3.0, -2.7, 0] }; // Haus = lokal + Versatz
 export const isHouse = (id) => !!HOUSE_OFF[id];
@@ -23,6 +24,8 @@ const HF = { zs: 0.2, R: 5, run: 0.28, rise: 0.17 };            // Halbtreppe Ei
 const KT = { zs: 0.2, R: 11, run: 0.27, rise: (LE - LK) / 11 };  // Kellertreppe
 const UP = { zs: 3.3, R: 17, run: 0.25, rise: 0.17 };           // Treppe ins 1. OG (Richtung −z)
 const HF_END = HF.zs + (HF.R - 1) * HF.run, KT_END = KT.zs + (KT.R - 1) * KT.run, UP_END = UP.zs - (UP.R - 1) * UP.run;
+const APT_MAT = [4.28, 5.5, 2.675, 3.375];
+export const PAKET_TIEFE = .17;
 // Umriss des Gebäudes (für das Loch im Hofboden), gegen den Uhrzeigersinn in x/z
 export const FOOTPRINT = [[-3.15, -0.15], [4.0, -0.15], [4.0, -2.35], [7.0, -2.35], [7.0, 7.75], [4.0, 7.75], [4.0, 5.15], [-3.15, 5.15]];
 
@@ -181,6 +184,15 @@ function wallX(g, z0, z1, x0, x1, y0, y1, m, holes = [], us = 1) {
 }
 const label = (lines, w, h, bg, opts = {}) => { const t = textTexture(lines, { w, h, bg, ...opts }); t.userData.shared = true; const m = new THREE.MeshStandardMaterial({ map: t, roughness: 0.6 }); m.userData.shared = true; return m; };
 function sign(g, w, h, m, x, y, z, ry = 0) { const p = new THREE.Mesh(new THREE.PlaneGeometry(w, h), m); p.position.set(x, y, z); p.rotation.y = ry; g.add(p); return p; }
+function hausSchild(g, name, lines, w, h, x, y, z, ry) {
+  const W = 512, H = Math.round(W * h / w);
+  const m = label(lines, W, H, '#f3ecda', {
+    fg: '#2a2015', font: `bold ${Math.round(H / (lines.length === 1 ? 1.65 : 2.8))}px Georgia, serif`,
+    deco: (c) => { c.strokeStyle = '#5a4630'; c.lineWidth = 6; c.strokeRect(4, 4, W - 8, H - 8); },
+  });
+  m.name = name;
+  sign(g, w, h, m, x, y, z, ry);
+}
 
 // Treppenlauf entlang z: erste Stufenkante zs, Richtung dir (±1), R Steigungen, Auftritt run, Steigung rise (± = hoch/runter), Startniveau y0
 function steps(g, { x0, x1, zs, dir, R, run, rise, y0 }, T, { tread = T.tread, riser = T.riser, nose = true, conc = false } = {}) {
@@ -212,6 +224,7 @@ function aptLeaf(T) {
   }
   // Türspion (Flurseite)
   const sp = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.05, 12), T.brass); sp.rotation.z = Math.PI / 2; sp.position.set(0, 1.5, -0.395); g.add(sp);
+  hausSchild(g, 'Namensschild Wohnung', [tr`Brandt`], .24, .068, .034, 1.66, -.395, Math.PI / 2);
   return g;
 }
 function kellerLeaf(T) {
@@ -225,6 +238,7 @@ function kellerLeaf(T) {
     rod(g, [s * 0.045, 1.02, -LW + 0.05], [s * 0.045, 1.02, -LW + 0.16], 0.009, T.steel, 8);
     rod(g, [s * 0.03, 1.02, -LW + 0.05], [s * 0.045, 1.02, -LW + 0.05], 0.008, T.steel, 8);
   }
+  hausSchild(g, 'Türschild Keller', [tr`Keller`], .28, .085, .036, 1.55, -.42, Math.PI / 2);
   return g;
 }
 
@@ -386,11 +400,11 @@ function buildStatic(T, glass) {
   // Treppenhausfenster (Milchglas mit Sprossen)
   { const gl = B(g, 5.85, 6.6, 3.3, 4.95, NZ - 0.08, NZ - 0.07, glass); gl.userData.frost = true; rod(g, [6.225, 3.3, NZ - 0.06], [6.225, 4.95, NZ - 0.06], 0.012, T.frame, 6); rod(g, [5.85, 4.1, NZ - 0.06], [6.6, 4.1, NZ - 0.06], 0.012, T.frame, 6); B(g, 5.8, 6.65, 3.24, 3.3, NZ - 0.02, NZ + 0.1, T.frame); }
   // Wohnungstür: Fußmatte, Klingelschild, Lichtschalter
-  doorMat(g, WX + 0.05, WX + 0.5, 2.68, 3.38, L0, T.mat);
+  doorMat(g, ...APT_MAT, L0, T.mat);
   sign(g, 0.1, 0.06, label([{ text: '2', font: 'bold 60px Georgia, serif', color: '#3a2a12' }], 128, 80, '#c9a24a'), WX + 0.021, 1.62, 3.66, Math.PI / 2);
   lightSwitch(g, WX + 0.01, 1.05, 3.68, Math.PI / 2, T); lightSwitch(g, WX + 0.01, LE + 1.05, NZ + 0.35, Math.PI / 2, T);
   lightSwitch(g, EX - 0.01, LE + 1.05, -0.05, -Math.PI / 2, T); lightSwitch(g, WX + 0.01, LK + 1.05, 3.3 + 0.03, Math.PI / 2, T);
-  // Briefkästen am Podest (Südwand), darunter landen die Pakete
+  // Briefkästen am Podest (Südwand)
   { const x0 = 4.32, y0 = 0.98, bw = 0.34, bh = 0.24; B(g, x0 - 0.02, x0 + 3 * bw + 0.02, y0 - 0.02, y0 + 2 * bh + 0.02, SZ - 0.13, SZ, T.mboxD);
     const names = ['Yilmaz', 'Hübner', 'Kowalczyk', 'Braun', '—', 'Wohnung 2'];
     for (let i = 0; i < 6; i++) { const cx = x0 + (i % 3) * bw + bw / 2, cy = y0 + Math.floor(i / 3) * bh + bh / 2;
@@ -398,9 +412,8 @@ function buildStatic(T, glass) {
       B(g, cx - 0.1, cx + 0.1, cy + 0.04, cy + 0.06, SZ - 0.15, SZ - 0.14, T.mboxD);
       sign(g, 0.11, 0.028, label([{ text: names[i], font: 'bold 26px Arial', color: '#1d1d1d' }], 192, 48, i === 5 ? '#fff6c8' : '#e8e8e2'), cx, cy - 0.05, SZ - 0.151, Math.PI);
     } }
-  // Schild „Keller“ über dem Abgang, Hausordnung im Eingang
-  sign(g, 0.36, 0.12, label([{ text: 'KELLER ↓', font: 'bold 64px Arial', color: '#f2f2f2' }], 320, 110, '#24402f'), 6.25, 1.72, 0.25, Math.PI);
-  for (const x of [6.12, 6.38]) rod(g, [x, 1.78, 0.25], [x, line(0.25) - 0.19, 0.25], 0.003, M.black(), 4);
+  // Wegweiser über den Briefkästen, Hausordnung im Eingang
+  hausSchild(g, 'Wegweiser Podest', [tr`Wohnung` + ' ↑', tr`Keller` + ' ↓'], .74, .36, 4.86, 1.78, SZ - .012, Math.PI);
   { const c = document.createElement('canvas'); c.width = 256; c.height = 340; const x = c.getContext('2d'); x.fillStyle = '#f3ecda'; x.fillRect(0, 0, 256, 340); x.fillStyle = '#2a2015'; x.font = 'bold 26px Georgia, serif'; x.textAlign = 'center'; x.fillText('Hausordnung', 128, 42); x.font = '14px Georgia, serif'; x.textAlign = 'left'; const L = ['§1 Ruhezeiten 13–15 und', '     ab 22 Uhr einhalten.', '§2 Treppenhaus wöchentlich', '     reinigen (siehe Plan).', '§3 Kinderwagen und Fahrräder', '     nicht im Flur abstellen.', '§4 Kellertür stets', '     verschlossen halten.', '§5 Mülltrennung beachten!', '', '       Die Hausverwaltung']; L.forEach((l, i) => x.fillText(l, 18, 82 + i * 22)); x.strokeStyle = '#5a4630'; x.lineWidth = 6; x.strokeRect(3, 3, 250, 334);
     const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.userData.shared = true; const m = new THREE.MeshStandardMaterial({ map: t, roughness: 0.7 }); m.userData.shared = true; sign(g, 0.3, 0.4, m, WX + 0.012, LE + 1.65, -0.9, Math.PI / 2); }
   // Kinderwagen der Nachbarn am Fuß der Treppe nach oben, Fahrrad im Eingang
@@ -430,20 +443,21 @@ function buildStatic(T, glass) {
     const lock = new THREE.Mesh(new THREE.TorusGeometry(0.02, 0.005, 6, 12), T.steel); lock.position.set(6.33, LK + 0.98, KZ - 0.03); g.add(lock); B(g, 6.31, 6.35, LK + 0.91, LK + 0.96, KZ - 0.04, KZ - 0.02, T.brass);
     const card = mat('hCarton', { color: 0xa8865c, roughness: 0.95 });
     for (const [x, y, z, w, h, d] of [[5.95, LK, 7.1, 0.5, 0.4, 0.4], [6.45, LK, 7.25, 0.45, 0.55, 0.4], [6.0, LK + 0.4, 7.15, 0.4, 0.3, 0.35], [6.4, LK, 6.85, 0.35, 0.25, 0.3]]) B(g, x - w / 2, x + w / 2, y, y + h, z - d / 2, z + d / 2, card);
-    sign(g, 0.18, 0.06, label([{ text: '1. OG re.', font: 'bold 30px Arial', color: '#222' }], 192, 64, '#f0ead8'), 6.0, LK + 1.6, KZ - 0.002, Math.PI);
-    sign(g, 0.2, 0.07, label([{ text: 'HP links', font: 'bold 30px Arial', color: '#222' }], 192, 64, '#f0ead8'), WX + 0.025, LK + 1.65, 3.85, Math.PI / 2); }
+    sign(g, 0.18, 0.06, label([{ text: '1. OG re.', font: 'bold 30px Arial', color: '#222' }], 192, 64, '#f0ead8'), 6.0, LK + 1.6, KZ - 0.002, Math.PI); }
   return g;
 }
 
 // ---------- Paket (gelb-brauner Karton, Klebeband, Etikett) ----------
-const parcelBase = () => mat('hParcel', { map: ctex('hParcelTex', 256, 256, (g, W) => { g.fillStyle = '#c49a5e'; g.fillRect(0, 0, W, W); for (let k = 0; k < 2000; k++) { g.fillStyle = rnd() < 0.5 ? 'rgba(90,60,30,.08)' : 'rgba(255,230,180,.08)'; g.fillRect(rnd() * W, rnd() * W, 2, 1); } g.fillStyle = '#f2c230'; g.fillRect(0, W * 0.72, W, W * 0.14); g.fillStyle = '#b8201c'; g.font = 'bold 30px Arial'; g.fillText('SCHNELLPAKET', 14, W * 0.83); }), roughness: 0.92 });
+const parcelBase = () => mat('hParcel', { map: ctex('hParcelTex', 256, 256, (g, W) => { g.fillStyle = '#e5c595'; g.fillRect(0, 0, W, W); for (let k = 0; k < 2000; k++) { g.fillStyle = rnd() < 0.5 ? 'rgba(90,60,30,.08)' : 'rgba(255,230,180,.08)'; g.fillRect(rnd() * W, rnd() * W, 2, 1); } g.fillStyle = '#f2c230'; g.fillRect(0, W * 0.72, W, W * 0.14); g.fillStyle = '#b8201c'; g.font = 'bold 30px Arial'; g.fillText('SCHNELLPAKET', 14, W * 0.83); }), roughness: 0.92 });
 // kind: Kartongröße nach Inhalt (World.parcelKind): 's' Kleinteil, 'm' Karte/Netzteil/Board, 'l' Miner oder viele Teile,
 // 'xl' PC-Gehäuse (hoher Karton), 'kit' Gehäuse plus Teile-Karton obendrauf; ohne kind entscheidet der Aufschrift-Text
-export function parcelModel(text, seed = 0, kind = null) {
+export function parcelModel(text, seed = 0, kind = null, vorDerTuer = false) {
   const g = new THREE.Group(), r = (n) => ((Math.sin(seed * 12.9898 + n * 78.233) * 43758.5453) % 1 + 1) % 1;
   kind ||= /grafik|gpu|karte|netzteil|mainboard/i.test(text || '') ? 'm' : 's';
   const dims = { s: [0.34 + r(1) * 0.12, 0.16 + r(2) * 0.12, 0.26 + r(3) * 0.1], m: [0.5, 0.2, 0.34], l: [0.46, 0.3, 0.38], xl: [0.48, 0.5, 0.27], kit: [0.48, 0.5, 0.27] }[kind] || [0.4, 0.2, 0.3];
-  const [w, h0, d] = dims, tape = mat('hTape', { color: 0xd9c08a, roughness: 0.35 });
+  const [w, hoehe, tiefe] = dims, tape = mat('hTape', { color: 0xd9c08a, roughness: 0.35 });
+  const h0 = vorDerTuer ? Math.max(hoehe, tiefe) + (kind === 'kit' ? .13 : 0) : hoehe;
+  const d = vorDerTuer ? PAKET_TIEFE : tiefe;
   const carton = (bw, bh, bd, x, y, z, ry = 0) => {
     const b = new THREE.Group(); b.position.set(x, y, z); b.rotation.y = ry; g.add(b);
     const body = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, bd), parcelBase()); body.position.y = bh / 2; body.castShadow = body.receiveShadow = true; b.add(body);
@@ -453,14 +467,16 @@ export function parcelModel(text, seed = 0, kind = null) {
   };
   carton(w, h0, d, 0, 0, 0);
   let h = h0, top = { w, d, x: 0, z: 0 };
-  if (kind === 'kit') { const tw = 0.3, td = 0.2, th = 0.13; carton(tw, th, td, -0.06, h0, 0.01, 0.12); h = h0 + th; top = { w: tw, d: td, x: -0.06, z: 0.01 }; } // Teile im zweiten Karton auf dem Gehäuse
+  if (kind === 'kit' && !vorDerTuer) { const tw = 0.3, td = 0.2, th = 0.13; carton(tw, th, td, -0.06, h0, 0.01, 0.12); h = h0 + th; top = { w: tw, d: td, x: -0.06, z: 0.01 }; } // Teile im zweiten Karton auf dem Gehäuse
   const c = document.createElement('canvas'); c.width = 256; c.height = 160; const x = c.getContext('2d');
   x.fillStyle = '#fbfaf5'; x.fillRect(0, 0, 256, 160); x.fillStyle = '#111'; x.font = 'bold 20px Arial'; x.fillText('An: Wohnung 2, HP links', 10, 28); x.font = '18px Arial'; x.fillText('Lindental · Hinterhaus', 10, 52);
   x.font = 'bold 26px Arial'; x.fillStyle = '#b8201c'; x.fillText(String(text || 'Paket').slice(0, 16), 10, 88);
   x.fillStyle = '#111'; let px = 10; while (px < 240) { const bw = 1 + Math.floor(r(px) * 3); if (r(px + 0.5) > 0.35) x.fillRect(px, 104, bw, 44); px += bw + 1; }
   const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
   const lab = new THREE.Mesh(new THREE.PlaneGeometry(Math.min(0.2, top.w * 0.5), Math.min(0.125, top.w * 0.31)), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.6 }));
-  lab.rotation.x = -Math.PI / 2; lab.rotation.z = 0.1 - r(4) * 0.2; lab.position.set(top.x + top.w * 0.18, h + 0.004, top.z - top.d * 0.12); g.add(lab);
+  if (vorDerTuer) lab.position.set(0, h0 * .55, d / 2 + .004);
+  else { lab.rotation.x = -Math.PI / 2; lab.rotation.z = 0.1 - r(4) * 0.2; lab.position.set(top.x + top.w * 0.18, h + 0.004, top.z - top.d * 0.12); }
+  g.add(lab);
   const hit = new THREE.Mesh(new THREE.BoxGeometry(w + 0.16, h + 0.14, d + 0.16), parcelHit()); hit.position.y = (h + 0.14) / 2 - 0.02; g.add(hit); // größere, unsichtbare Trefferfläche fürs Fadenkreuz (Kollision: userData.size)
   // Schrift und Etikett zur Wohnungstür hin lesbar (man kommt von −z): Inhalt um 180° drehen, die Grundfläche bleibt gleich
   const inner = new THREE.Group(); inner.rotation.y = Math.PI; for (const ch of [...g.children]) inner.add(ch); g.add(inner);
@@ -537,7 +553,7 @@ export function buildHouse() {
     haustuerSpawn: { x: 5.5, y: LE, z: -1.45, look: [4.9, 1.6] },
     aptDoor: [4.25, L0 + 1.3, 3.025], kellerDoor: [4.3, LK + 1.3, 3.85], haustuer: [5.5, LE + 1.35, NZ + 0.05],
     stairTop: [6.25, LE + 0.75, 0.35], stairBottom: [6.25, LK + 1.0, 2.95], landing: [4.9, L0 + 0.9, 1.9],
-    parcels: [4.52, L0, 4.1],
+    parcels: [(APT_MAT[0] + APT_MAT[1]) / 2, L0 + .012, (APT_MAT[2] + APT_MAT[3]) / 2],
     kellerNiche: [5.6, LK + 1.3, 3.85], // Eingang der Nische zur Kellertür (rechts am Ende der Kellertreppe)
   };
   const glassMats = [glass];

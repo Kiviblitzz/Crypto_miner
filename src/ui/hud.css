@@ -132,7 +132,7 @@ body.showrun #top #st-wallet { visibility: hidden; }
   box-shadow: none;
   font: 800 var(--fs-xs)/1.35 var(--font-ui);
 }
-#top #speed {
+#hud #top #speed {
   position: static;
   grid-area: 3 / 1 / auto / -1;
   justify-self: stretch;
@@ -148,10 +148,13 @@ body.showrun #top #st-wallet { visibility: hidden; }
   box-shadow: none;
 }
 #top #speed button {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(var(--sp-1) / 2);
   font: 600 var(--fs-sm)/1 var(--font-num);
   min-width: 0;
-  height: 28px;
-  padding-inline: var(--sp-1);
+  height: var(--sp-6);
+  padding-inline: calc(var(--sp-1) / 2);
   border: 0;
   border-radius: var(--r-sm);
   background: transparent;
@@ -162,10 +165,33 @@ body.showrun #top #st-wallet { visibility: hidden; }
 }
 #top #speed button:hover { background: var(--surface-2); }
 #top #speed button.on { background: var(--accent); color: var(--ink); }
-#speed .speed-symbol { display: inline-flex; align-items: center; gap: var(--sp-1); }
+#speed small { font: 600 var(--fs-xs)/1 var(--font-num); }
+#speed small:empty { display: none; }
 #top #speed button:focus-visible { box-shadow: var(--focus); }
-body:not([data-mode="ui"]) #top #speed,
-body.at-monitor #top :is(#speed, #st-btc, #pausetag, .tod, .hw-ic) { display: none; }
+@media (prefers-reduced-motion: no-preference) {
+  #speed.learn-speed { animation: hud-pop var(--slow) var(--ease-back); }
+}
+#wait-band {
+  grid-area: dock;
+  position: relative;
+  justify-self: center;
+  align-self: start;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  max-width: 100%;
+  padding: var(--sp-2) var(--sp-3);
+  border-radius: var(--r-md);
+  background: var(--glass-raised);
+  box-shadow: var(--hl), var(--sh-1);
+  font: 700 var(--fs-sm)/1.35 var(--font-ui);
+}
+#wait-band > svg { flex: none; color: var(--accent); }
+#wait-band b { font-family: var(--font-num); }
+#wait-band .wait-stop, #goals .wait-key { white-space: nowrap; }
+#goals .wait-key { color: var(--text2); font-size: var(--fs-sm); }
+body:not(.at-monitor):is([data-mode="ui"], :has(#inspector:not(.hidden))) #top #wait-band { grid-area: 2 / 2; }
+body.at-monitor #top :is(#st-btc, #pausetag, .tod, .hw-ic) { display: none; }
 body.at-monitor #top #date { grid-column: 1 / -1; }
 body.at-monitor #top #rbox { gap: 0; }
 /* Vier Spalten im freien Streifen über der Sitzansicht (monitorPose). */
@@ -201,11 +227,16 @@ body.at-monitor #hud #toasts {
   width: calc(var(--pc-lane) - 2 * var(--sp-2));
 }
 body.at-monitor[data-mode] #hud #toasts .toast { block-size: var(--sp-6); }
-body.at-monitor #hud #top #rbox { max-width: calc(var(--pc-lane) - 2 * var(--edge-gap)); padding-block: 0; }
+body.at-monitor #hud #top #rbox { max-width: calc(var(--pc-lane) - 2 * var(--edge-gap)); padding: 0 var(--sp-1); }
+body.at-monitor #top #speed button { height: var(--sp-4); padding-inline: 0; font-size: var(--fs-xs); }
+body.at-monitor #speed :is(svg, kbd) { height: var(--fs-xs); min-height: 0; }
+body.at-monitor #speed svg { width: var(--fs-xs); }
+body.at-monitor #speed kbd { padding-inline: var(--sp-1); }
+body.at-monitor #wait-band { padding-block: var(--sp-1); }
 body.at-monitor #top #date { font-size: var(--fs-sm); }
 body.at-monitor #date .date-day { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 body.at-monitor #xpbox {
-  inset: calc(var(--sp-4) + var(--sp-3)) var(--edge-gap) auto auto;
+  inset: calc(var(--pc-band-h) + var(--sp-2)) var(--edge-gap) auto auto;
   align-items: flex-end;
   width: calc(var(--pc-lane) - 2 * var(--edge-gap));
   transform: none;

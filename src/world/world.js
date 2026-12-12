@@ -31,7 +31,8 @@ import { OutlinePass } from 'three/examples/jsm/postprocessing/OutlinePass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 
 import { buildRoom, buildOutside, buildDustyClutter } from './rooms.js';
-import { buildHouse, HOUSE_OFF, parcelModel, openParcelModel } from './house.js';
+import { buildHouse, HOUSE_OFF, PAKET_TIEFE, parcelModel, openParcelModel } from './house.js';
+import { Ziellicht, ZIELLICHT_LAYER, zielhilfe } from './ziellicht.js';
 // Raumlicht-Profile je Aufenthaltsort (Himmel, Sonne, Mond, Umgebung); fließend überblendet, unabhängig von der geladenen Szene
 const AMB = { room: { hemi: 1, sun: 1, moon: 1, env: 1 }, dusty: { hemi: 0.22, sun: 0.25, moon: 0.4, env: 0.2 }, hall: { hemi: 0.3, sun: 0.6, moon: 0.3, env: 0.32 } };
 const NIGHT_ROOM = {
@@ -178,6 +179,8 @@ export class World {
     // Ego-Spieler
     this.player = new Player(this.camera, canvas);
     this.mode = 'title';
+    this.zielzeichen = new Ziellicht(window.matchMedia?.('(prefers-reduced-motion: reduce)'));
+    this.scene.add(this.zielzeichen);
     this.touchMode = window.matchMedia?.('(pointer: coarse)').matches || false;
     // Esc-Regel „ein Druck, eine Handlung“ (Auftraggeber 06.12., Video: Esc am PC → aufgestanden UND Pause):
     // Schließt ein Esc ein Fenster, fängt das Spiel die Maus wieder ein. Passierte das noch während Esc gedrückt ist, gab der echte Browser
@@ -243,7 +246,7 @@ export class World {
     const renderScene = scenePass.render.bind(scenePass);
     scenePass.render = (renderer,write,read,...args) => {
       this.gtao.sceneTarget = this.gtao.enabled ? this.msaaScene : null;
-      renderScene(renderer,write,this.gtao.sceneTarget || read,...args);
+      this.renderZiellicht(() => renderScene(renderer,write,this.gtao.sceneTarget || read,...args));
     };
     this.composer.addPass(scenePass);
     // Kontaktschatten auf halber Auflösung.
@@ -460,6 +463,7 @@ export class World {
     const t0 = performance.now();
     if (this.fpsMon) this.fpsMon.skipUntil = t0 + 2500; // Shader übersetzen und Aufbau verfälschen die Messung
     this.cancelPlacement(); this.select(null); this.onHover?.(null);
+    this.zielLicht(null); this.zielObjekt(null);
     this.clearCableBatch();
     this.farm?.dispose(); this.farm = null; this.buildQueue = []; this.cablesLeft = false;
     if (this.room) {
@@ -723,22 +727,29 @@ export class World {
     if (target === 'keller') return where === 'kel' ? null : where === 'apt' ? L(P.aptDoor) : where === 'up' ? L(P.stairTop) : L(inNiche || (z >= 3.35 && z <= 4.4) ? P.kellerDoor : P.kellerNiche);
     const up = () => L(inNiche ? P.kellerNiche : z > 2.7 ? P.stairBottom : P.stairTop); // aus der Nische erst in den Gang, dann zur Treppe
     if (target === 'kinder') return where === 'apt' ? null : where === 'kel' ? L(P.kellerDoor) : where === 'low' ? up() : L(P.aptDoor);
-    const dst = target === 'haustuer' ? P.haustuer : [P.parcels[0], P.parcels[1] + 0.45, P.parcels[2]];
-    return where === 'apt' ? L(P.aptDoor) : where === 'kel' ? L(P.kellerDoor) : where === 'low' ? up() : L(dst);
+    const dst = target === 'haustuer' ? L(P.haustuer) : this.parcelPos() ?? L([P.parcels[0], P.parcels[1] + .45, P.parcels[2]]);
+    return where === 'apt' ? L(P.aptDoor) : where === 'kel' ? L(P.kellerDoor) : where === 'low' ? up() : dst;
   }
   // Teile-Suche am Anfang: Kapitel 0, Teile liegen noch im verstaubten Keller
   searchActive() { const s = this.game.s; return !!(s?.feat && !s.unlocked.includes('keller') && !s.flags.miningStarted && Object.keys(s.loose || {}).length); }
   kellerOpenable() { const s = this.game.s; if (!s) return false; return s.unlocked.includes('keller') || this.searchActive() || (this.facId === 'keller' && this.playerInRoom()); }
   // Begehbarer Boden unter (x,z) nahe der Höhe yRef (null = kein Boden)
-  groundAt(x, z, yRef) {
-    let best = null, bd = 0.6;
+  groundAt(x, z, yRef, unterZiel = false) {
+    let best = null, bd = unterZiel ? Infinity : 0.6;
     for (const w of this.hwalk || []) {
       if (x < w.x0 || x > w.x1 || z < w.z0 || z > w.z1) continue;
-      if (w.door && !(this.house.doors[w.door].t > 0.8)) continue;
+      if (w.door && !unterZiel && !(this.house.doors[w.door].t > 0.8)) continue;
       let y = w.y; if (w.ramp) { const [za, ya, zb, yb] = w.ramp, t = Math.max(0, Math.min(1, (z - za) / (zb - za))); y = ya + (yb - ya) * t; }
+      if (unterZiel && y > yRef + .08) continue;
       const d = Math.abs(y - yRef); if (d < bd) { bd = d; best = y; }
     }
     return best;
+  }
+  zielHoehe([x, y, z]) {
+    const imRaum = x >= 0 && x <= this.def.w && z >= 0 && z <= this.def.d && y >= -.08;
+    const boden = this.groundAt(x, z, y, true) ?? (imRaum ? 0 : y);
+    const delta = boden - this.player.pos.y;
+    return delta < -1.2 ? -1 : delta > 1.2 ? 1 : 0;
   }
   canStand(x, z, r, yRef) {
     const g = this.groundAt(x, z, yRef); if (g == null) return false;
@@ -821,7 +832,7 @@ export class World {
   // Boden (this.drops; im Haus Haus-Koordinaten, sonst Raum-Koordinaten) und lässt sich wieder aufheben. Man trägt immer nur einen.
   parcelSeed(id) { return typeof id === 'number' ? id : [...String(id)].reduce((a, c) => (a * 31 + c.charCodeAt(0)) % 9973, 7); } // gleiche Kartongröße vor der Tür, in der Hand und abgestellt
   parcelOf(id) { return (this.game.s?.parcels || []).find((p) => p.id === id) || null; }
-  parcelMesh(p) { const g = parcelModel(p.label, this.parcelSeed(p.id), this.parcelKind(p.items)); g.userData.pid = p.id; g.traverse((m) => { m.userData.parcel = p.id; m.userData.parcelLabel = p.label; }); return g; }
+  parcelMesh(p, vorDerTuer = false) { const g = parcelModel(p.label, this.parcelSeed(p.id), this.parcelKind(p.items), vorDerTuer); g.userData.pid = p.id; g.traverse((m) => { m.userData.parcel = p.id; m.userData.parcelLabel = p.label; }); return g; }
   carrying() { return this.carry ? { id: this.carry.id, label: this.carry.label } : null; } // für die Oberfläche (Ziel-Zeile, Marker, Tastenleiste)
   syncParcels() {
     const s = this.game.s, list = Array.isArray(s?.parcels) ? s.parcels : [];
@@ -835,16 +846,32 @@ export class World {
     const want = new Set(pile.map((p) => p.id));
     for (const g of [...h.parcels.children]) if (!want.has(g.userData.pid)) { h.parcels.remove(g); disposeTree(g); }
     const have = new Map(h.parcels.children.map((g) => [g.userData.pid, g]));
-    const [bx, , bz] = h.points.parcels, slots = [[-0.05, 0.12, 0.05], [0.5, 0.14, -0.08], [-0.03, -0.32, 0.1], [0.52, -0.3, -0.05]]; // je 0,55 m Raster: große Pakete (0,5 m) stoßen nicht aneinander; links ≥ 4,20 (Flurwand 4,18), rechts ≤ 5,30 (Brüstung), vorne ≥ 3,6 (Türzarge)
-    let x0 = 9, x1 = -9, z0 = 9, z1 = -9, top = 0; const heights = [0, 0, 0, 0];
-    pile.forEach((p, i) => {
+    const [x, boden, mitte] = h.points.parcels;
+    const spalten = [0, .52, -.52, 1.04, -1.04].map(dz => ({ z: mitte + dz, hoehe: 0, kartons: [] }));
+    const kartons = pile.map(p => {
       let g = have.get(p.id);
-      if (!g) { g = this.parcelMesh(p); h.parcels.add(g); }
-      const sI = i % 4, [sx, sz, ry] = slots[sI], [w, hh, d] = g.userData.size;
-      g.position.set(bx + sx, heights[sI], bz + sz); g.rotation.y = ry + (i >= 4 ? (sI % 2 ? -0.1 : 0.1) : 0); heights[sI] += hh; // obere Lage leicht verdreht, ragt aber nicht ins Nachbarpaket
-      x0 = Math.min(x0, bx + sx - w / 2); x1 = Math.max(x1, bx + sx + w / 2); z0 = Math.min(z0, bz + sz - d / 2); z1 = Math.max(z1, bz + sz + d / 2); top = Math.max(top, heights[sI]);
-    });
-    h.parcelSolid = pile.length ? { x0: x0 - 0.04, x1: x1 + 0.04, z0: z0 - 0.04, z1: z1 + 0.04, y0: -0.1, y1: top } : null;
+      if (!g) { g = this.parcelMesh(p, true); h.parcels.add(g); }
+      return g;
+    }).sort((a, b) => b.userData.size[0] - a.userData.size[0] || b.userData.size[1] - a.userData.size[1]);
+    for (const g of kartons) {
+      const hh = g.userData.size[1];
+      const passend = spalten.find(s => s.hoehe + hh <= 1.42);
+      const spalte = passend ?? spalten.reduce((a, b) => a.hoehe <= b.hoehe ? a : b);
+      spalte.kartons.push(g); spalte.hoehe += hh;
+    }
+    h.parcelSolid = []; h.parcelTop = null;
+    for (const { z, hoehe, kartons } of spalten) {
+      if (!kartons.length) continue;
+      // shortcut: übervolle Stapel werden flacher dargestellt, bei Lieferlager mit eigener Fläche entfällt das.
+      const skala = Math.min(1, 2.15 / hoehe), breite = kartons[0].userData.size[0] / 2;
+      let y = boden;
+      for (const g of kartons) {
+        g.position.set(x, y, z); g.rotation.y = Math.PI / 2; g.scale.y = skala;
+        y += g.userData.size[1] * skala;
+      }
+      if (!h.parcelTop || y > h.parcelTop[1]) h.parcelTop = [x, y, z];
+      h.parcelSolid.push({ x0: x - PAKET_TIEFE / 2, x1: x + PAKET_TIEFE / 2, y0: boden, y1: y, z0: z - breite, z1: z + breite });
+    }
   }
   // Kartongröße nach Inhalt: Gehäuse kommt im hohen Karton (mit Teilen: zweiter Karton obendrauf), Miner und viele Teile im großen
   parcelKind(items) {
@@ -959,6 +986,10 @@ export class World {
     if (this.drops.size) this.updateDrops();
   }
   parcelsLying() { return this.house?.parcels.children.length || 0; } // Stapel vor der Wohnungstür (ohne Karton in der Hand, ohne abgestellte)
+  parcelPos() {
+    const p = this.house?.parcelTop, o = this.hoff;
+    return p && o ? [p[0] - o[0], p[1] + .05 - o[1], p[2] - o[2]] : null;
+  }
   // Für Marker der Oberfläche: abgestellte Kartons in dieser Szene ({ id, pos: Oberkante in Szenen-Koordinaten }), nächster zuerst
   dropMarks() {
     const out = [], c = this.camera.position;
@@ -970,6 +1001,7 @@ export class World {
     const wk = this.room?.wake;
     if (this.cine || this.facId !== 'kinder' || !wk) { cb?.(); return; }
     this.visFrac = this.game.s?.frac ?? this.visFrac;
+    this.updatePower(0); this.updateDaylight(this.visFrac);
     let ov = document.getElementById('wake');
     if (!ov) { ov = document.createElement('div'); ov.id = 'wake'; ov.innerHTML = '<div class="lid top"></div><div class="lid bot"></div>'; document.body.append(ov); }
     ov.classList.remove('hidden'); document.body.classList.add('cine'); this.player.keys = {}; this.player.touch.x = this.player.touch.y = 0;
@@ -1721,22 +1753,24 @@ export class World {
     const s = this.game.s, spots = this.room?.looseSpots, want = spots && s?.loose ? Object.keys(s.loose).filter((t) => spots[t]) : [];
     this.looseItems ||= {};
     // Raum ohne Fundstellen (Wohnung beim Gang über die Treppe): Teile nur ausblenden, nicht neu modellieren
-    if (!spots && this.hoff && s?.loose && Object.keys(s.loose).length) { this.looseGroup.visible = false; this.glow.selectedObjects = []; this.glow.enabled = false; return; }
+    if (!spots && this.hoff && s?.loose && Object.keys(s.loose).length) {
+      this.looseGroup.visible = false; this.looseGlow = []; this.updateZielUmriss(); return;
+    }
     for (const [t, g] of Object.entries(this.looseItems)) if (!want.includes(t) && !g.userData.flying) { this.looseGroup.remove(g); if (g.userData.haloMesh) { this.looseGroup.remove(g.userData.haloMesh); disposeTree(g.userData.haloMesh); } disposeTree(g); delete this.looseItems[t]; }
     for (const t of want) {
       if (this.looseItems[t]) continue;
       const [x, y, z, ry] = spots[t], g = loosePartModel(t, s.loose[t]);
       { const bb = new THREE.Box3().setFromObject(g), sz = bb.getSize(new THREE.Vector3()), c = bb.getCenter(new THREE.Vector3()); // größere, unsichtbare Trefferfläche fürs Fadenkreuz
-        const hit = new THREE.Mesh(new THREE.BoxGeometry(sz.x + 0.12, sz.y + 0.1, sz.z + 0.12), this.hitMat()); hit.position.copy(c); g.add(hit); }
+        const hit = new THREE.Mesh(new THREE.BoxGeometry(sz.x + 0.12, sz.y + 0.1, sz.z + 0.12), this.hitMat()); hit.position.copy(c); g.add(hit); g.userData.zielY = c.y; }
       g.position.set(x, y, z); g.rotation.y = ry; g.traverse((m) => { m.userData.loose = t; if (m.isMesh && m.material.visible) { m.castShadow = true; } });
       // Weicher Lichtfleck flach auf der Ablagefläche (kein zur Kamera gedrehtes Sprite mit harten Schnittkanten)
       const halo = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.5), new THREE.MeshBasicMaterial({ map: this.haloTex(), color: 0xffb547, transparent: true, opacity: 0.3, depthWrite: false, blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -4 }));
       halo.rotation.x = -Math.PI / 2; halo.position.set(x, y + 0.004, z); halo.raycast = () => {}; halo.renderOrder = 2; this.looseGroup.add(halo); g.userData.haloMesh = halo; g.userData.y0 = y;
       this.looseGroup.add(g); this.looseItems[t] = g;
     }
-    const left = Object.values(this.looseItems).filter((g) => !g.userData.flying);
+    this.looseGlow = Object.values(this.looseItems).filter((g) => !g.userData.flying);
     this.looseGroup.visible = this.mode !== 'title';
-    this.glow.selectedObjects = left; this.glow.enabled = left.length > 0 && this.mode !== 'title';
+    this.updateZielUmriss();
   }
   hitMat() { if (!this._hitMat) { this._hitMat = new THREE.MeshBasicMaterial({ visible: false }); this._hitMat.userData.shared = true; } return this._hitMat; }
   haloTex() {
@@ -1956,6 +1990,30 @@ export class World {
   }
 
   // ---------- Modi & Pointer Lock ----------
+  zielLicht(pos, { klein = false } = {}) { this.zielzeichen.set(pos, klein, this.mode === 'play'); }
+  zielObjekt(obj) { this.zielUmriss = obj; this.updateZielUmriss(); }
+  updateZielUmriss() {
+    const loose = this.looseGlow;
+    let ziel = null;
+    if (this.mode === 'play' && this.zielUmriss && !loose?.includes(this.zielUmriss)) {
+      const obj = this.zielUmriss;
+      for (let p = obj; p?.visible && !p.userData.flying; p = p.parent) if (p === this.scene) { ziel = obj; break; }
+    }
+    if (loose !== this.leuchtendeTeile || ziel !== this.leuchtendesZiel) {
+      this.leuchtendeTeile = loose; this.leuchtendesZiel = ziel;
+      this.glow.selectedObjects = ziel ? [...(loose || []), ziel] : loose || [];
+    }
+    this.glow.enabled = this.mode !== 'title' && this.glow.selectedObjects.length > 0;
+    this.glow.pulsePeriod = this.zielzeichen.reduziert?.matches ? 0 : 2.6;
+  }
+  // Nur im Farbpass zeichnen, damit die Säule keine Konturen oder Kontaktschatten verdeckt.
+  renderZiellicht(render) {
+    if (!this.zielzeichen.visible) { render(); return; }
+    const layers = this.camera.layers;
+    layers.enable(ZIELLICHT_LAYER);
+    try { render(); } finally { layers.disable(ZIELLICHT_LAYER); }
+  }
+
   setMode(m) {
     this.mode = m;
     if (m !== 'play') this.betrieb?.cancelHold();
@@ -1963,7 +2021,9 @@ export class World {
     this.controls.enabled = m === 'map';
     if (m === 'play') { clearTimeout(this.lockT); this.lockT = setTimeout(() => { if (this.mode === 'play' && !this.paused) this.requestLock(); }, 0); } // erst nach dem laufenden Tastendruck: öffnet der gleich ein Fenster (resume → openUI), wird die Maus gar nicht erst eingefangen
     else if (document.pointerLockElement) { this.expectUnlock = true; document.exitPointerLock(); }
-    if (this.looseGroup) { this.looseGroup.visible = m !== 'title' && !!this.room?.looseSpots; this.glow.enabled = m !== 'title' && this.glow.selectedObjects.length > 0; }
+    if (this.looseGroup) this.looseGroup.visible = m !== 'title' && !!this.room?.looseSpots;
+    this.zielzeichen.visible = m === 'play' && this.zielzeichen.aktiv;
+    this.updateZielUmriss();
     if (m !== 'play') { this.aim = null; this.onAim?.(null); if (!this.selected) this.selBox.visible = false; this.popups?.forEach((p) => (p.visible = false)); }
     this.onModeChange?.(m);
     if (m !== 'play') this.onLockChange?.(!!document.pointerLockElement); // Hinweis „Klicken zum Spielen“ hängt auch am Modus: Fenster auf, ohne dass sich der Mausfang ändert (Maus war schon frei) → Hinweis weg
@@ -1991,7 +2051,7 @@ export class World {
     if (this.hsolid) {
       const y0 = py + 0.3, y1 = py + 1.75, o = this.hoff;
       for (const s of this.hsolid) if (s.y1 > y0 && s.y0 < y1 && hitRect(s)) return true;
-      const ps = this.house.parcelSolid; if (ps && ps.y1 - o[1] > y0 && ps.y0 - o[1] < y1 && hitRect({ x0: ps.x0 - o[0], x1: ps.x1 - o[0], z0: ps.z0 - o[2], z1: ps.z1 - o[2] })) return true;
+      for (const ps of this.house.parcelSolid || []) if (ps.y1 - o[1] > y0 && ps.y0 - o[1] < y1 && hitRect({ x0: ps.x0 - o[0], x1: ps.x1 - o[0], z0: ps.z0 - o[2], z1: ps.z1 - o[2] })) return true;
     }
     if (this.drops.size) for (const q of this.dropRects()) if (Math.abs(q.y - py) < 0.6 && hitRect(q)) return true; // abgestellte Kartons
     return false;
@@ -2059,8 +2119,11 @@ export class World {
     this.updateFarmDetails();
     this.camera.updateMatrixWorld(); this.raycaster.setFromCamera(crosshair, this.camera);
     this.raycaster.far = this.reach() + 1.5;
-    const hits = this.raycaster.intersectObjects([...this.aimObjects(), ...this.doorGroup.children, ...(this.looseGroup?.children || []), this.room.root, ...(this.hoff && this.house ? this.house.aimables : []), ...(this.drops.size ? [this.dropGroup] : [])], true);
-    { const extra = [...(this.keepGroup?.children || []), ...(this.letterGroup?.children || []), ...(this.papaGroup?.children || []), ...(this.people?.children || []).map((p) => p.userData.hit).filter(Boolean)]; if (extra.length) { hits.push(...this.raycaster.intersectObjects(extra, true)); hits.sort((a, b) => a.distance - b.distance); } } // Fundstücke und ansprechbare Personen
+    const ziele = [...this.aimObjects(), ...this.doorGroup.children, ...(this.looseGroup?.children || []), this.room.root,
+      ...(this.hoff && this.house ? this.house.aimables : []), ...(this.drops.size ? [this.dropGroup] : []),
+      ...(this.keepGroup?.children || []), ...(this.letterGroup?.children || []), ...(this.papaGroup?.children || []),
+      ...(this.people?.children || []).map((p) => p.userData.hit).filter(Boolean)];
+    const hits = this.raycaster.intersectObjects(ziele, true);
     this.raycaster.far = Infinity;
     const shown = hits.filter((x) => !x.object.isSprite && shownTree(x.object)); // ausgeblendete Gruppen (Kellerteile, solange man in der Wohnung ist) nicht greifbar – der Raycaster prüft „visible“ nicht
     let aim = null; const looseHit = shown.some((x) => x.object.userData.loose);
@@ -2085,6 +2148,7 @@ export class World {
       if (o.userData.uid) { aim = { uid: o.userData.uid, dist: h.distance }; break; }
       if (o.isMesh && o.visible) break; // Wand/Möbel verdeckt
     }
+    aim = this.zielhilfeAim(aim, ziele);
     const akey = (a) => (a ? a.uid || (a.loose && 'loose:' + a.loose) || (a.keep && 'keep:' + a.keep) || (a.letter && 'letter:' + a.letter) || (a.parcel != null && 'parcel:' + a.parcel) || (a.door || a.prop)?.label : null), key = akey(aim), prev = akey(this.aim);
     this.aim = aim;
     if (this.farm && key !== prev) this.farm.dirty = true;
@@ -2093,6 +2157,73 @@ export class World {
     this.outline.selectedObjects = e ? [e.group] : lp ? [lp] : pp ? [pp] : [];
     if (aim?.keep && this.keepItems?.[aim.keep]) this.outline.selectedObjects = [this.keepItems[aim.keep]]; else if (aim?.letter && this.letterItems?.[aim.letter]) this.outline.selectedObjects = [this.letterItems[aim.letter]]; else if (aim?.prop?.npc) this.outline.selectedObjects = [aim.prop.npc];
     if (!this.selected) this.selBox.visible = false;
+  }
+  zielhilfeAim(direkt, ziele) {
+    const licht = this.zielzeichen;
+    if (!licht.visible) return direkt;
+    const { origin, direction } = this.raycaster.ray, pos = licht.position;
+    const dist = zielhilfe(origin, direction, pos, licht.saeule.scale.y, direkt);
+    if (dist == null) return direkt;
+
+    // Positionsmarker einer vorhandenen Interaktion zuordnen. Wegpunkte bleiben Wegpunkte.
+    let best = null, abstand = Infinity;
+    const pruefe = (art, id, x, y, z, treffY, minY = y) => {
+      const seitlich = (pos.x - x) ** 2 + (pos.z - z) ** 2, dy = Math.max(minY - pos.y, pos.y - y, 0);
+      if (seitlich > .3 ** 2 || dy > .48 || seitlich + dy * dy >= abstand) return;
+      abstand = seitlich + dy * dy; best = { art, id, x, y: treffY, z };
+    };
+    if (this.looseGroup?.visible) for (const [id, g] of Object.entries(this.looseItems)) {
+      if (g.userData.flying) continue;
+      const { x, y, z } = g.position;
+      pruefe('loose', id, x, y + .10, z, y + g.userData.zielY);
+    }
+    for (const [id, g] of Object.entries(this.letterItems || {})) {
+      const { x, y, z } = g.position;
+      pruefe('letter', id, x, y + .06, z, y + .035);
+    }
+    for (const e of this.entries.values()) if (e.obj.type === 'tower' && e.group.visible) {
+      const { x, y, z } = e.group.position;
+      const bb = e.group.userData.bbox;
+      pruefe('uid', e.obj.uid, x, y + .78, z, y + (bb ? (bb.min.y + bb.max.y) / 2 : .3), y);
+    }
+    const bett = this.room.props?.find(p => p.action === 'sleep');
+    if (bett && (!this.game.s.feat || this.game.s.flags.miningStarted)) {
+      const [x, y, z] = bett.c;
+      pruefe('prop', bett, x, y + bett.s[1] / 2 + .35, z, y, y - bett.s[1] / 2);
+    }
+    if (this.hoff) for (const g of this.house.parcels.children) {
+      const x = g.position.x - this.hoff[0], y = g.position.y - this.hoff[1], z = g.position.z - this.hoff[2];
+      const h = g.userData.size[1] * g.scale.y;
+      pruefe('parcel', g.userData.pid, x, y + h + .05, z, y + h / 2);
+    }
+    for (const [id, d] of this.drops) if (this.dropHere(d)) {
+      const [x, y, z] = this.dropPos(d), h = d.g.userData.size[1];
+      pruefe('parcel', id, x, y + h + .05, z, y + h / 2);
+    }
+    if (!best) return direkt;
+
+    // Zweiter Strahl zur echten Trefferfläche: keine Interaktion durch Wände, Möbel oder geschlossene Türen.
+    const sicht = this.zielRay ||= new THREE.Raycaster();
+    sicht.camera = this.camera; // Sprites im Zielbaum brauchen die Kamera, sonst wirft ihr raycast
+    sicht.ray.origin.copy(origin);
+    sicht.ray.direction.set(best.x, best.y, best.z).sub(origin);
+    sicht.far = sicht.ray.direction.length() + .04;
+    sicht.ray.direction.normalize();
+    for (const h of sicht.intersectObjects(ziele, true)) {
+      const o = h.object;
+      if (!o.isMesh || !shownTree(o)) continue;
+      if (o.userData[best.art] === best.id) {
+        if (best.art !== 'parcel') {
+          if (best.art === 'uid' && this.unpackOk()) return { prop: UNPACK, unpack: true, unpackUid: best.id, dist };
+          return { [best.art]: best.id, dist };
+        }
+        return this.carry ? { prop: { label: 'swap:' + best.id, hint: 'Karton tauschen' }, swap: best.id, dist }
+          : { parcel: best.id, label: o.userData.parcelLabel, dist };
+      }
+      const mat = Array.isArray(o.material) ? o.material[h.face?.materialIndex] : o.material;
+      if (o.userData.occ || mat?.visible && !mat.transparent) break;
+    }
+    return direkt;
   }
   detailFor(uid) {
     const record = uid && this.farm?.records.get(uid);
@@ -2593,6 +2724,7 @@ export class World {
   renderFrame() {
     this.updateFarmDetails();
     this.updateBulbGlows();
+    this.zielzeichen.update(this.t); this.updateZielUmriss();
     this.vmCam.position.copy(this.camera.position); this.vmCam.quaternion.copy(this.camera.quaternion);
     deviceShadows(this.farm ? { quality: this.quality, camera: this.camera, entries: this.farm.details } : this); updateShadows(this);
     if (this.deviceLights) {
@@ -2618,7 +2750,7 @@ export class World {
     u.detail.value = low || monitor ? 0 : 1; u.vignette.value = monitor ? 0 : 0.14;
     u.maskOut.value = low || monitor ? 0 : 1;
     if (low) {
-      r.render(this.scene,this.camera);
+      this.renderZiellicht(() => r.render(this.scene,this.camera));
       if (this.vm.root.visible) { r.autoClear = false; r.clearDepth(); r.render(this.vm.scene,this.vmCam); r.autoClear = true; }
       this.directGrade.render(r);
     } else {

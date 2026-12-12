@@ -24,9 +24,10 @@ test('Die vier HUD-Spalten enden vor der projizierten Monitorfläche', t => {
   assert.match(css, /body\.at-monitor #hud #top \.stats \{[^}]*max-height: var\(--pc-band-h\)/);
   assert.match(css, /body\.at-monitor #hud #notices \{[^}]*left: calc\(var\(--pc-lane\) \+ var\(--sp-2\)\)/);
   assert.match(css, /body\.at-monitor #hud #toasts \{[^}]*--top-h: calc\(var\(--sp-1\) \+ var\(--pc-band-h\)\);[^}]*margin-left: calc\(var\(--pc-lane\) \/ 2\)/);
-  assert.match(css, /body\.at-monitor #xpbox \{[^}]*inset: calc\(var\(--sp-4\) \+ var\(--sp-3\)\) var\(--edge-gap\)/);
-  const xpTop = token('--sp-4') + token('--sp-3');
-  assert.ok(xpTop - (pad + token('--fs-sm') * 1.1 + 2) >= 6);
+  assert.match(css, /body\.at-monitor #xpbox \{[^}]*inset: calc\(var\(--pc-band-h\) \+ var\(--sp-2\)\) var\(--edge-gap\)/);
+  const clockHeight = token('--fs-sm') * 1.1 + token('--sp-4');
+  assert.ok(clockHeight <= strip);
+  assert.ok(strip + token('--sp-2') > pad + clockHeight + 2);
   assert.match(css, /#xpbox \.xp:not\(:last-child\) \{ display: none/);
   const mesh = new Mesh(new PlaneGeometry(.49, .285));
   const restore = ['innerWidth', 'innerHeight'].map(name => Object.getOwnPropertyDescriptor(globalThis, name));
@@ -74,23 +75,28 @@ function withDocument(t, doc) {
   globalThis.document = doc;
 }
 
-test('Pause hat ein Symbol und nur die gewählte Stufe ist gedrückt', async t => {
+test('Drei Zeitknöpfe zeigen Symbole, die belegte Taste und das aktive Tempo', async t => {
   const ui = Object.assign(Object.create(await loadUi()), { g: { s: { speed: 0, flags: {} } }, speedOk: () => true });
-  const bar = { children: [], style: {}, append(button) { this.children.push(button); } };
+  const bar = { children: [], classList: { toggle() {} }, append(button) { this.children.push(button); } };
   withDocument(t, {
     querySelector: () => bar,
     createElement() {
-      const b = { style: {}, classList: { toggle: (_, on) => on }, setAttribute(name, val) { this[name] = val; } };
+      const b = { small: {}, querySelector() { return this.small; }, classList: { toggle() {} }, setAttribute(name, val) { this[name] = val; } };
       return { set innerHTML(html) { b.html = html; }, content: { firstElementChild: b } };
     },
   });
   ui.speedBar();
-  assert.equal(bar.children[0].html.match(/<svg\b/g)?.length, 1);
+  assert.equal(bar.children.length, 3);
+  for (const b of bar.children) assert.equal(b.html.match(/<svg\b/g)?.length, 1);
+  assert.match(bar.children[2].html, /<kbd>Leertaste<\/kbd>/);
   assert.doesNotMatch(bar.children[0].html, />II</);
   assert.match(bar.children[0].html, /title="Pause/);
   assert.equal(bar.children[0]['aria-pressed'], true);
   ui.setSpeed(1);
-  assert.deepEqual(bar.children.map(b => b['aria-pressed']), [false, true, false, false, false, false, false]);
+  assert.deepEqual(bar.children.map(b => b['aria-pressed']), [false, true, false]);
+  ui.setSpeed(2);
+  assert.deepEqual(bar.children.map(b => b.small.textContent), ['', '60×', '']);
+  assert.equal(ui.spultVor(), false);
 });
 
 test('Chat und Börsenziel sitzen auf der Oberkante des gedrehten Werkstattmonitors', async t => {

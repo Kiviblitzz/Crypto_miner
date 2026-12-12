@@ -1,5 +1,5 @@
 // HASHWERK – Einstiegspunkt: Spielschleife, Zeit, Tastatur (Ego-Perspektive), Titelbild
-import { Game } from './sim/game.js';
+import { Game, SEC_PER_DAY } from './sim/game.js';
 import { SaveStore } from './sim/saves.js';
 import { preloadAssets } from './world/assets.js';
 import { World } from './world/world.js';
@@ -31,8 +31,6 @@ import { installTestHooks } from './testhooks.js';
     ziel.querySelectorAll('[id]').forEach(teil => teil.removeAttribute('id'));
   }
 }
-
-const SEC_PER_DAY = [Infinity, 86400, 1440, 24, 4, 0.5, 0.12]; // 1 = Echtzeit, 2 = 1 Min/s, 3 = 1 Std/s, 4 = 6 Std/s, 5 = 2 Tage/s, 6 = 8 Tage/s
 
 // Absturzschutz zuerst (src/ui/crash.js): Fehler werden protokolliert; bis window.__hwBoot zeigt index.html die Startmeldung
 const crash = new Crash({
@@ -204,7 +202,7 @@ function onKey(e) {
   if (act === 'use' && e.repeat) return;
   if (ui.sleeping) { e.preventDefault(); return; } // Schlafszene
   if (ui.paused && e.key !== 'Escape') return; // Pause-Menü: nur Esc
-  if (act === 'speed') { e.preventDefault(); if (e.target?.tagName === 'BUTTON') e.target.blur(); ui.speedNext(); return; } // Leertaste: nächste freigeschaltete Tempo-Stufe (ein angeklickter Knopf verliert den Fokus, sonst löst ihn das Loslassen noch mal aus)
+  if (act === 'speed') { e.preventDefault(); if (!e.repeat) { if (e.target?.tagName === 'BUTTON') e.target.blur(); ui.vorspulen(); } return; }
   if (act === 'halt') { ui.setSpeed(game.s.speed ? 0 : (ui.lastSpeed || 1)); return; }
   if (act && /^sp[1-6]$/.test(act)) { ui.setSpeed(+act[2]); return; }
   if (e.key === 'Escape') {
@@ -253,7 +251,7 @@ const lastBrake = new Map();
 game.on('incident', (e) => {
   const s = game.s;
   world.betrieb.incident(e);
-  if (s.speed <= 3 || s.flags.noBrake || e.fac !== s.current || !game.incidentNeedsHand(e)) return;
+  if (ui.spultVor() || s.speed <= 3 || s.flags.noBrake || e.fac !== s.current || !game.incidentNeedsHand(e)) return;
   if (brakeSave !== s) { brakeSave = s; lastBrake.clear(); }
   const hour = e.day * 24 + e.hour;
   for (const [key, since] of lastBrake) if (hour - since >= 6) lastBrake.delete(key);
@@ -274,23 +272,28 @@ function loop(now) {
 function frame(now, dtFix) {
   const dt = dtFix ?? Math.max(0, Math.min(0.1, (now - last) / 1000)); last = now; // nie rückwärts: Der Zeitstempel des ersten Bilds nach einem langen Start (Neuladen, langsame Grafik) liegt oft vor `last` – sonst lief die Spielzeit bis zu Sekunden zurück
   const s = game.s;
+  if (ui.waitRun?.changed) ui.checkVorspulen();
   if (splashOrbit) {
     // Langsamer Blick durch die erste Wohnung hinter dem Titelbild
     const t = now / 1000 * 0.12;
     world.camera.position.set(3.3, 1.6, 3.05);
     world.controls.target.set(2.35 + Math.sin(t) * 0.4, 1.0 + Math.sin(t * 0.7) * 0.1, 0.4 + Math.cos(t) * 0.25);
     s.frac = 0.83;
-  } else if (s.speed && document.getElementById('modal').classList.contains('hidden') && !ui.paused && !ui.mg && !ui.sleeping && !ui.mk?.where && (s.flags.miningStarted || !s.feat)) { // Zeit steht, bis der erste PC läuft – und wie bei jedem Fenster, solange Shop/Börse offen sind (Fenster oder Monitor), und beim Schlafen
-    const slow = ui.showRun && performance.now() < (ui.slowUntil || 0);
+  } else if (s.speed && !ui.paused && !ui.mg && !ui.sleeping && (s.flags.miningStarted || !s.feat) &&
+      (ui.spultVor() || (!ui.mk?.where && document.getElementById('modal').classList.contains('hidden')))) {
+    const slow = !ui.spultVor() && ui.showRun && performance.now() < (ui.slowUntil || 0);
     let remaining = dt;
     while (remaining > 1e-9 && s.speed) {
       const seconds = slow ? Math.max(60, SEC_PER_DAY[s.speed]) : SEC_PER_DAY[s.speed];
       // Nach jedem Stundenwechsel kann ein Alarm das Tempo für den Rest des Bilds ändern.
       const next = Math.min(1, (Math.floor(s.frac * 24 + 1e-9) + 1) / 24);
       const step = Math.min(remaining, Math.max(0, next - s.frac) * seconds);
-      s.frac += step / seconds; remaining -= step;
-      game.opsStep(s.frac * 24 - s.opsHours);
-      if (s.frac >= 1 - 1e-10) { s.frac = 0; game.advanceDay(); }
+      game.stepClock(s.frac + step / seconds);
+      remaining -= step;
+      if (ui.spultVor()) {
+        ui.checkVorspulen();
+        if (!ui.spultVor()) break;
+      }
     }
   }
   screenTimer -= dt; if (world.screensDirty) { world.screensDirty = false; screenTimer = 0; } if (screenTimer <= 0) { screenTimer = s.speed >= 3 ? 0.4 : 1.0; world.updateStatus(); world.drawScreens(); if (!splashOrbit) ui.tutorial(); const sm = game.summary[s.current]; if (sm) audio.setLoad(sm.watt, !sm.tripped && !splashOrbit); if (world.aim) ui.prompt(world.aim); }

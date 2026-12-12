@@ -1,6 +1,6 @@
 // Spielzustand + tägliche Simulation (Mining, Strom, Hitze, Defekte, Markt, Story)
 import { COINS, COIN } from '../data/coins.js';
-import { PLACEABLE, PART, PLACEABLES, PARTS, GPUS } from '../data/hardware.js';
+import { PLACEABLE, PART, PLACEABLES, PARTS, GPUS, FIRST_ASIC_DAY } from '../data/hardware.js';
 import { FACILITIES, FACILITY, CHAPTERS, MESSAGES, NEWS, START_DAY, TECHS } from '../data/world.js'; // TECHS: nur noch für alte Spielstände
 import { EVENTS, EVENT, REL_PERK } from '../data/events.js';
 import { ACHIEVEMENTS } from '../data/achievements.js';
@@ -40,6 +40,21 @@ const round2 = (v) => Math.round(v * 100) / 100;
 const isoPlus = (iso, n) => (n && typeof iso === 'string' ? new Date((toDay(iso) + n) * 864e5).toISOString().slice(0, 10) : iso); // Datum (JJJJ-MM-TT) + n Tage
 const FAC_TO = { keller: 'in den Keller', werkstatt: 'in die Werkstatt', halle: 'in die Halle', rz: 'ins Rechenzentrum', fjord: 'in die Fjordhalle' }; // Richtung für Nachrichten
 const CH_GAP = 30; // höchstens ein Kapitelwechsel in so vielen Tagen (ab Kapitel 2)
+export const DELIVERY_TIME = 7 / 24;
+export const SEC_PER_DAY = [Infinity, 86400, 1440, 24, 4, 0.5, 0.12];
+
+export function waitSpeed(days, max, gpu) {
+  if (max < 3) return 1;
+  if (!Number.isFinite(days)) return Math.min(max, gpu ? 4 : 3);
+  if (days > 30) return Math.min(max, 5);
+  let best = 3, distance = Infinity;
+  for (let level = 3; level <= Math.min(max, 5); level++) {
+    const seconds = days * SEC_PER_DAY[level];
+    const outside = Math.max(0, 5 - seconds, seconds - 20);
+    if (outside < distance) { best = level; distance = outside; }
+  }
+  return best;
+}
 const FAC_THE = { keller: 'der Keller', werkstatt: 'die Werkstatt', halle: 'die Halle', rz: 'das Rechenzentrum', fjord: 'die Fjordhalle' }, FAC_PRON = { keller: 'ihn', werkstatt: 'sie', halle: 'sie', rz: 'es', fjord: 'sie' }, FAC_IN = { keller: 'im Keller', werkstatt: 'in der Werkstatt', halle: 'in der Halle', rz: 'im Rechenzentrum', fjord: 'in der Fjordhalle' }; // Bank-Nachricht: „die Werkstatt bleibt eingemottet … fahr sie wieder an“
 const PAPA_MAX = 5000; // Papas Darlehen höchstens (Startgeld + ausgelegte Rechnungen), dann hilft er nicht mehr – Entspannt mehr (Game.papaMax, DIFFICULTY.papa)
 export const BUILD_FEE = 0.1; // Montageaufschlag für fertig montierte PCs/Rigs (Neukunde; Stammkunden zahlen weniger: FEE_TIERS in contacts.js)
@@ -54,7 +69,14 @@ function rnd(seed) { const x = Math.sin(seed * 12.9898 + 78.233) * 43758.5453; r
 function gauss() { let u = 0, v = 0; while (!u) u = Math.random(); while (!v) v = Math.random(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); }
 
 export class Game {
-  constructor() { this.listeners = {}; this.newGame(); }
+  constructor() {
+    this.listeners = {};
+    this.on('vorspulen', on => {
+      this.waitStart = on ? { state: this.s, goals: { ...this.s.goals }, chapter: this.s.chapter, jobs: this.s.jobs?.on.map(j => j.id) || [] } : null;
+    });
+    this.on('offer', () => { this.offerState = this.s; });
+    this.newGame();
+  }
 
   on(ev, fn) { (this.listeners[ev] ||= []).push(fn); }
   emit(ev, ...a) { (this.listeners[ev] || []).forEach((f) => f(...a)); }
@@ -1158,7 +1180,7 @@ export class Game {
     s.stats.parcels = (s.stats.parcels || 0) + out.length;
     const txt = `Paket ist da – liegt vor deiner Wohnungstür${out.length === 1 ? ` (${out[0].label})` : ` (${out.length} Pakete)`}`;
     this.toast(txt, 'good', first ? 8000 : 6000); // Paketdienst ist keine Person: eine Zeile statt Chat
-    this.learned('sleep'); this.emit('parcels'); return out;
+    this.learned('sleep'); this.checkFeatures(); this.emit('parcels'); return out;
   }
   // Paket aufheben: Teile ins Lager, Platzierbares in den Bestand, Regal-Geräte gleich ins Regal. Gibt eine Übersicht zurück (oder null)
   pickupParcel(id) {
@@ -1583,7 +1605,121 @@ export class Game {
   }
 
   // ---------- Zeit ----------
-  advanceDay() {
+  sellWorth() {
+    const s = this.s;
+    if (s.stats.sold > 0) return true;
+    const coins = (s.wallet.BTC?.ex || 0) + (s.payoutCold ? 0 : this.pendingToday('BTC'));
+    return coins * this.price('BTC') * (1 - this.tradeFee()) >= 5;
+  }
+  goalVisible(go) {
+    const s = this.s, unread = id => s.messages.some(m => m?.from && m.id === id && !m.read);
+    if (go.skip && go.progress) { const [cur, tgt] = go.progress(s, this.helpers(), this); return tgt > 0 && cur / tgt >= 0.7; }
+    if (go.id === 'papa1') return !!s.flags.papa1 || s.messages.some(m => m?.from && m.id === 'mKrause');
+    if (go.id === 'asic' && !s.flags.boughtAsic) return PLACEABLES.some(d => d.kind === 'device' && d.look !== 'fpga' && d.look !== 'usb' && this.available(d));
+    if (go.id === 'sell' && this.has('market')) return this.sellWorth();
+    if (!s.flags.tutor) return true;
+    if (go.id === 'settle') return !unread('m0p');
+    if (go.id === 'collect') return (!this.ideaPending() && !unread('m0b')) || Object.keys(s.loose || {}).length < (s.looseN || 4);
+    if (go.id === 'gpuorder') return this.has('build');
+    if (go.id === 'rig2') return this.has('rigs');
+    return true;
+  }
+  visibleGoal(ch) {
+    for (const go of ch?.goals || []) {
+      if (this.s.goals[go.id]) continue;
+      if (this.goalVisible(go)) return go;
+      if (!go.skip) break;
+    }
+    return null;
+  }
+  chapterWaitDay(ch) {
+    let day = this.chReadyDay(ch);
+    for (const go of ch.goals) {
+      if (this.s.goals[go.id]) continue;
+      if (!go.skip) return null;
+      if (go.orDate) day = Math.max(day, toDay(this.orDate(ch, go)));
+    }
+    return day > this.s.day ? day : null;
+  }
+  goalWaitDay(go) {
+    const release = { wfpga: PLACEABLE.fpga1.releaseDay, asic: FIRST_ASIC_DAY, rzhalv: toDay('2016-07-10') }[go?.id];
+    return release > this.s.day ? release : null;
+  }
+  waitTarget() {
+    const s = this.s;
+    if (s.parcels?.length) return null;
+    if (s.orders?.length) {
+      const due = Math.min(...s.orders.map(o => o.due));
+      const when = due === s.day + 1 ? T`morgen früh` : due <= s.day ? T`heute früh` : fmtDate(due);
+      return { kind: 'parcel', text: T`bis das Paket kommt (${when})`, day: due + DELIVERY_TIME,
+        done: state => !!state.parcels?.length || !state.orders?.some(o => o.due === due) };
+    }
+    if (!s.flags.miningStarted && s.feat) return null;
+    if (s.flags.bedWaitDay === s.day && s.frac >= 5 / 24 && s.frac < 20 / 24) {
+      const day = s.day + 20 / 24;
+      return { kind: 'sleep', text: T`bis du um 20 Uhr schlafen kannst`, day, done: state => state.day + state.frac >= day };
+    }
+    const money = (amount, done) => ({ kind: 'money', text: T`bis ${fmtUSD(amount)} zusammen sind`, done });
+    const site = FACILITIES.find(f => this.canUnlock(f.id));
+    if (site) return s.cash < site.cost ? money(site.cost, state => state.cash >= site.cost) : null;
+    const ch = CHAPTERS[s.chapter], first = ch?.goals.find(go => !s.goals[go.id]);
+    const go = this.visibleGoal(ch);
+    const payment = go?.action ? go : this.saving(ch) ? first : null;
+    if (payment) return this.canPayGoal(payment) ? null : money(this.payLeft(payment),
+      (state, g) => !!state.goals[payment.id] || g.canPayGoal(payment));
+    if (go && (go.id.startsWith('nw') || go.id === 'bn1')) {
+      const [worth, amount] = go.progress(s, this.helpers(), this);
+      return worth >= amount ? null : { kind: 'money', text: T`bis dein Vermögen ${fmtUSD(amount)} erreicht`,
+        done: (state, g) => !!state.goals[go.id] || g.netWorth() >= amount };
+    }
+    if (first?.id === 'sell' && this.has('market') && !this.sellWorth()) {
+      return { kind: 'sell', text: T`bis die Coins 5 $ wert sind`, done: (state, g) => !!state.goals.sell || g.sellWorth() };
+    }
+    const day = this.goalWaitDay(go || first) ?? (!go && ch ? this.chapterWaitDay(ch) : null);
+    if (day != null) {
+      const month = new Date(day * 864e5).toLocaleDateString('de-DE', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+      return { kind: 'date', text: T`bis ${month}`, day, done: state => state.day >= day };
+    }
+    const tomorrow = s.day + 1;
+    return { kind: 'mine', text: T`bis zur nächsten Tagesabrechnung`, day: tomorrow, done: state => state.day >= tomorrow };
+  }
+  needsPlayer() {
+    const s = this.s;
+    if (s.parcels?.length) return { kind: 'parcel', text: T`Paket ist da` };
+    const block = this.blocker();
+    if (block) return block.kind === 'trip' ? { kind: 'trip', text: T`Sicherung gefallen` } : block;
+    const e = EVENT[s.ev?.open?.id];
+    if (e?.choices?.length) return e.job ? { kind: 'job', text: T`Neuer Auftrag von ${e.from}` }
+      : { kind: 'event', text: T`${e.from} wartet auf Antwort` };
+    if (this.offerState === s && !s.flags.offerDeclined && !s.flags.soldOut) return { kind: 'offer', text: T`Krals Angebot ist da` };
+    const start = this.waitStart;
+    if (start?.state === s) {
+      if (s.chapter !== start.chapter) return { kind: 'goal', text: T`Kapitel geschafft` };
+      if (s.jobs?.on.some(j => !start.jobs.includes(j.id))) return { kind: 'job', text: T`Neuer Auftrag` };
+      const goal = CHAPTERS[s.chapter]?.goals.find(go => s.goals[go.id] && !start.goals[go.id]);
+      if (goal) return { kind: 'goal', text: goal.doneText || T`Ziel erreicht · ${goal.text}` };
+    }
+    if (!(s.flags.opsGrace > s.day)) {
+      const incident = s.inc?.find(i => i.fac === s.current && this.incidentNeedsHand(i));
+      if (incident) {
+        const text = { breaker: T`Sicherung gefallen`, hot: T`Gerät zu heiß`, fan: T`Lüfter schleift`, unstable: T`Gerät instabil`, dust: T`Gerät stark verstaubt` };
+        return { kind: 'alarm', text: text[incident.kind] || T`Betriebsalarm` };
+      }
+      const sm = this.summary[s.current];
+      if (sm && !sm.heatPauseSoon && sm.temp < 46 && sm.tempTarget > 46 &&
+          [...sm.per.values()].some(a => a.watt > 0 && a.units.length)) return { kind: 'alarm', text: T`Standort wird zu heiß` };
+    }
+    return null;
+  }
+  // Ein Zeitschritt der laufenden Uhr endet spätestens um Mitternacht.
+  stepClock(frac) {
+    const s = this.s;
+    s.frac = frac;
+    this.opsStep(frac * 24 - s.opsHours);
+    if (frac >= DELIVERY_TIME - 1e-10 && s.orders?.length && s.orders[0].due <= s.day) this.deliverDue();
+    if (frac >= 1 - 1e-10) { s.frac = 0; this.advanceDay(false); }
+  }
+  advanceDay(deliver = true) {
     const s = this.s, rest = 24 - s.opsHours, keepHeat = s.speed <= 2 && rest < 1e-9;
     this.opsStep(rest, !keepHeat); s.opsHours = 0;
     this.advancing = true; // Tageswechsel: keine Abschnitte merken (mineMark), frac gehört hier noch zum alten Tag
@@ -1659,7 +1795,7 @@ export class Game {
     this.billsDay(day); // offene Rechnungen: automatisch zahlen, sobald das Konto reicht, sonst Mahnstufen
     this.idleSiteDay(day);
     this.ekDay(day); // Einkauf: Vorbestellungen liefern (Paket-Modus: als Paket gleich mit), C-Ware nach der Reparatur, Schwemme-Nachricht
-    this.deliverDue(day); // Online-Shop: gestrige Bestellungen liegen jetzt vor der Wohnungstür
+    if (deliver) this.deliverDue(day); // Ganztagsschritte liefern mit, die laufende Uhr liefert um sieben.
     this.skDay(day); // Fähigkeiten: Lernen, Lehrstunden, Skript-Profile, Roboter, Limit-Orders
     this.stromDay(day); // Umbau mit Opa fertig, Neukundentarif ausgelaufen, Sensor-Warnungen (src/sim/skills_strom.js)
     // News & Ereignisse

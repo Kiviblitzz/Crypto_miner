@@ -2,7 +2,7 @@
 import { ALGO_LABEL } from '../data/coins.js';
 import { PLACEABLE, PLACEABLES } from '../data/hardware.js';
 import { FACILITIES, FACILITY, CHAPTERS, yearTitle, FAMILY_MOOD, moodTier, FULL_TALK } from '../data/world.js';
-import { fmtUSD, fmtNum, fmtCoin, fmtHash, fmtDate, fmtWatt } from '../sim/game.js';
+import { fmtUSD, fmtNum, fmtCoin, fmtHash, fmtDate, fmtWatt, waitSpeed, DELIVERY_TIME } from '../sim/game.js';
 import { skillsMenu, skRefresh, skCloseDetail, osAbort, skillCard } from './skills.js'; // Fähigkeiten 2.0 (Taste T)
 import { SKILL } from '../data/skills.js';
 import { toDay } from '../data/history.js';
@@ -34,6 +34,7 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 const focusable = 'button, a[href], input, select, textarea, [tabindex]';
 const controls = root => [...root.querySelectorAll(focusable)].filter(el =>
   !el.matches(':disabled, [tabindex="-1"]') && !el.closest('[inert]') && el.checkVisibility({ visibilityProperty: true }));
+const STORY_MODALS = new Set(['story', 'won', 'year', 'intro']);
 
 // Dock und Reiter bauen ihre Knöpfe neu. Auch deren Ersatz kann den Fokus zurückbekommen.
 function focusTarget(el) {
@@ -95,7 +96,6 @@ function amountKeys(e) {
 // Standorte im Satz: „steht jetzt in der Lagerhalle“, „Spar … für die Halle“
 const FAC_IN = { kinder: 'in der Wohnung', keller: 'im Keller', werkstatt: 'in der Werkstatt', halle: 'in der Lagerhalle', rz: 'im Rechenzentrum', fjord: 'in der Fjordhalle' };
 const RENT_NAME = { keller: 'Kellermiete', werkstatt: 'Werkstattmiete', halle: 'Hallenmiete', rz: 'RZ-Miete', fjord: 'Hallenmiete' };
-const SELL_MIN = 5; // erster Verkauf lohnt sich ab etwa 5 $ (Ziel-Zeile und Börse reden gleich: UI.sellWorth)
 
 export class UI {
   constructor(game, world) {
@@ -180,11 +180,20 @@ export class UI {
     // Ton, Grafik, Maus, Tasten: Einstellungen (settings.js, prefs.js) – hier nur noch der Jahresrückblick-Schalter (pref.year)
     Object.defineProperty(this, 'pref', { get: () => getPrefs(), configurable: true }); this.savePref = () => savePrefs(); // immer die aktuellen Einstellungen
     $('#clickhint').onclick = () => this.w.requestLock();
-    game.on('toast', (t, k, ms) => { if (!String(t).startsWith('Sicherung raus!')) this.toast(t, k, ms); }); // Der Hauptanschluss hat seine eigene Alarmzeile.
+    game.on('toast', (t, k, ms) => {
+      if (String(t).startsWith('Sicherung raus!') || (this.spultVor() && String(t).startsWith('Paket ist da –'))) return;
+      this.toast(t, k, ms);
+    });
     this.flushMsgs = this.flushMsgs.bind(this);
     game.on('message', (m) => this.onMessage(m));
     game.on('news', () => this.ticker());
-    game.on('feature', (f) => { this.featureCard(f); this.goals(); this.sites(); }); // neue Funktion: Ziele und Standort-Leiste zeigen sie gleich
+    game.on('feature', (f) => {
+      if (f === 'speed2') { this.speedBar(); $('#speed').classList.add('learn-speed'); }
+      this.featureCard(f); this.goals(); this.sites();
+    });
+    for (const event of ['goal', 'jobs', 'event', 'offer', 'parcels', 'incident', 'bill', 'update']) {
+      game.on(event, () => { if (this.waitRun) this.waitRun.changed = true; });
+    }
     game.on('lesson', (f) => { if (!f) this.lessonDone(); this.goals(); }); // Lektion benutzt: Hinweiskarte weg (die nächste kommt über 'feature')
     game.on('milestone', (t, sub) => { if (t !== 'Bonus') this.milestone(t, sub); }); // Bonusziele: eigene Überraschungskarte ('bonus')
     game.on('bonus', (b) => this.bonusDone(b));
@@ -196,7 +205,7 @@ export class UI {
     game.on('release', (it, text) => { if (it.type !== 'psu' && it.type !== 'mobo') this.toast(`${esc(text)}`, 'info', 6000); this.ticker(); this.lastBuildDay = -99; });
     game.on('update', () => this.onDay());
     game.on('refresh', () => this.refresh());
-    game.on('goal', () => { this.audio?.cash(); });
+    game.on('goal', () => { if (!this.spultVor()) this.audio?.cash(); });
     game.on('cashIn', (amt, src) => { this.flashCash(amt); this.audio?.cash?.(); if (src === 'papa' && this.modalKind === 'letter') this.toast(`+${this.money(amt)} von Papa`, 'good', 3000); this.goals(); this.dock(); }); // Umschlag eingesteckt (beim Ein-Klick-Einstecken ohne Brief meldet sich das Spiel selbst)
     game.on('bill', (b) => this.onBill(b)); // Monatsabrechnung gebucht (b) oder offene Rechnung bezahlt (null)
     game.on('idea', () => { if (this.g.has('phone') && !this.g.s.letters) this.ringCard('Deniz'); }); // Anlernen (alte Stände mit Handy): Deniz schreibt von Bitcoin – mit Briefen kommt seine Idee am PC
@@ -218,12 +227,7 @@ export class UI {
   money(v) { return v >= 10 ? Math.ceil(v - 1e-9).toLocaleString('de-DE') + ' $' : fmtUSD(v); }
   // „Dir fehlen …“ – und wenn Coins auf der Börse liegen, die das decken: verkaufen (M)
   missText(p, ex = null) { const g = this.g, gap = p - g.s.cash; if (!(gap > 0)) return ''; ex ??= g.has('market') ? g.exchangeValue() : 0; const lim = ex < gap && g.has('loan') && g.has('company') ? g.loanLimit?.() || 0 : 0; return `Dir fehlen ${this.money(gap)}${ex >= gap ? ` – verkauf Bitcoin an der Börse (${KH('market')})` : ''}${lim >= gap ? `\nBankkredit bis ${this.money(lim)} (${K('company')})` : ''}`; } // zweite Zeile: der Kredit reicht (sonst hängt man fest, ohne dass etwas auf ihn zeigt)
-  // Lohnt sich ein Verkauf? Vor dem ersten Verkauf erst ab etwa SELL_MIN $ auf der Börse – das Ziel „Bitcoin verkaufen“ und die Börse (market.js) reden gleich
-  sellWorth() {
-    const g = this.g, s = g.s; if (s.stats.sold > 0) return true;
-    const w = s.wallet.BTC || { ex: 0 }, n = w.ex + (s.payoutCold ? 0 : this.pendingBtc());
-    return n * (g.price('BTC') || 0) * (1 - (g.tradeFee?.() || 0)) >= SELL_MIN;
-  }
+  sellWorth() { return this.g.sellWorth(); }
   refresh() { this.top(); this.sites(); this.build(true); this.goals(); this.dock(); if (this.inspUid) this.inspect(this.inspUid, true); }
   onDay() {
     this.jumpBase(); // Ertrag ändert sich täglich (Schwierigkeit): Vergleichsbasis für Sprünge neu
@@ -241,13 +245,67 @@ export class UI {
   speedMax() { const g = this.g, s = g.s; if (!s.feat || g.has('speed3')) return 6; if (!g.has('speed2')) return 1; return s.flags.boughtGpu ? 4 : 3; }
   speedOk(v) { return v === 0 ? this.speedMax() > 1 || !this.g.s.speed : v <= this.speedMax(); } // 0 (Pause) erst mit dem Zeitraffer – vorher hielte sie die Zeit unsichtbar an
   tooEarly() { const hr = (this.g.s.frac ?? 0.5) * 24; return hr >= 5 && hr < 20; } // Bett: erst ab 20 Uhr Spielzeit (bis 5 Uhr morgens geht es auch)
-  speedNext() { const s = this.g.s, max = this.speedMax(); if (max <= 1) return; this.setSpeed(!s.speed ? Math.min(max, this.lastSpeed || 1) : s.speed >= max ? 1 : s.speed + 1); this.toast(`Tempo: ${SPEEDS.find((x) => x.v === this.g.s.speed)?.l}`, 'info', 1200); } // aus der Pause: zurück aufs Tempo davor
+  spultVor() { return !!this.waitRun && this.waitRun.state === this.g.s; }
+  vorspulen(on = !this.spultVor()) {
+    if (!!on === this.spultVor()) return !!on;
+    if (!on) return this.stopVorspulen({ kind: 'manual', text: T`Vorspulen gestoppt` });
+    const g = this.g, s = g.s, max = this.speedMax();
+    if (max < 3 || this.paused || this.sleeping || this.mg || this.stickyModal()) return false;
+    const need = g.needsPlayer(), target = !need && g.waitTarget();
+    if (!target) { this.toast(esc(need?.text || T`Hier gibt’s gerade nichts abzuwarten`), 'info', 2200); return false; }
+    const lesson = g.lesson();
+    this.waitRun = { state: s, target, day: s.day, changed: true, pin: this.brakeAlarm };
+    s.flags.usedVorspulen = true;
+    g.emit('vorspulen', true, target);
+    this.applySpeed(waitSpeed(target.day - s.day - s.frac, max, s.flags.boughtGpu));
+    if (lesson === 'speed3') g.learned('speed3');
+    return this.spultVor();
+  }
+  stopVorspulen(reason, speed = 1) {
+    this.waitRun = null;
+    this.applySpeed(speed);
+    this.g.emit('vorspulen', false, reason);
+    this.toast(esc(reason.text), 'msg', 2200);
+    return false;
+  }
+  checkVorspulen() {
+    if (!this.spultVor()) return;
+    const run = this.waitRun, { target } = run, g = this.g, s = g.s;
+    // Inventar und Alarme nur bei Änderungen prüfen. Die Live-Coins wachsen zwischen zwei Abrechnungen.
+    const story = STORY_MODALS.has(this.modalKind);
+    const sellReady = target.kind === 'sell' && target.done(s, g);
+    if (!story && !run.changed && run.cash === s.cash && run.summary === g.summary && run.site === s.current &&
+        !(target.day <= s.day + s.frac) && !sellReady) return;
+    run.changed = false; run.cash = s.cash; run.summary = g.summary; run.site = s.current;
+    const need = g.needsPlayer() || run.alarm;
+    if (need) this.stopVorspulen(need);
+    else if (story) this.stopVorspulen({ kind: 'event', text: T`Du bist dran` });
+    else if (sellReady || target.done(s, g)) {
+      const text = { parcel: T`Paket ist da`, sleep: T`Du kannst jetzt schlafen`, money: T`Sparziel erreicht`,
+        sell: T`Die Coins sind bereit zum Verkauf`, date: T`Wartedatum erreicht`, mine: T`Tagesabrechnung ist da` }[target.kind];
+      this.stopVorspulen({ kind: target.kind, text });
+    } else if (target.kind === 'parcel' && run.day !== s.day) {
+      run.day = s.day; run.target = g.waitTarget(); this.paintSpeed();
+    }
+  }
   setSpeed(v) {
     if (!this.speedOk(v)) return;
+    if (this.spultVor()) {
+      if (v === 3 && this.brakeAlarm && this.brakeAlarm !== this.waitRun.pin) {
+        this.waitRun.pin = this.brakeAlarm;
+        this.waitRun.alarm = { kind: 'alarm', text: T`Standort wird zu heiß` };
+        this.waitRun.changed = true;
+        return;
+      }
+      return this.stopVorspulen({ kind: 'manual', text: T`Vorspulen gestoppt` }, v);
+    }
+    this.applySpeed(v);
+  }
+  applySpeed(v) {
     this.g.s.speed = v; if (v) this.lastSpeed = v; this.g.s.paused = v === 0;
     if (v >= 2) this.g.learned?.('speed2'); if (v >= 5) this.g.learned?.('speed3');
-    [...$('#speed').children].forEach((b, i) => b.setAttribute('aria-pressed', b.classList.toggle('on', SPEEDS[i].v === this.g.s.speed)));
-    if (v > 3) updateBetriebAlarm(this); // Vor dem ersten stationären Wärmeschritt prüfen.
+    this.paintSpeed();
+    if (v > 3 && !this.spultVor()) updateBetriebAlarm(this); // Beim Vorspulen prüft needsPlayer den Standort vor dem Start.
   }
   // Bitcoin-Bestand im HUD: zählt zwischen den Tagesabrechnungen live mit. gross: was alle Geräte schürfen (wie Monitor und Inspektor) –
   // sonst nur, was auf der Börse ankommt (ohne den Auto-Verkauf; für den Live-Zähler)
@@ -374,7 +432,7 @@ export class UI {
   // ---------- Ego-Steuerung: Panels öffnen/schließen ----------
   anyPanelOpen() { return !$('#modal').classList.contains('hidden') || !!this.inspUid || document.body.classList.contains('show-build'); }
   openUI() { this.pause(false); if (this.w.mode === 'play') this.w.setMode('ui'); }
-  stickyModal() { return !$('#modal').classList.contains('hidden') && ['story', 'won', 'year', 'intro'].includes(this.modalKind); }
+  stickyModal() { return STORY_MODALS.has(this.modalKind) && !$('#modal').classList.contains('hidden'); }
   resume() {
     this.pause(false);
     if (this.mk?.where) this.mk.left(); // Browser „Shop | Börse“ sofort zu, nicht erst im nächsten Bild (echtes Chrome unter Last: Bild kam Sekunden später, das Fenster stand im Spiel)
@@ -402,6 +460,7 @@ export class UI {
   }
   // Neues Spiel / Laden: UI-Zustand aus der alten Sitzung verwerfen
   resetSession() {
+    this.waitRun = null; this.swLast = false; $('#speed').classList.remove('learn-speed');
     this.marketCoin = 'BTC'; this.trade = null; this.lastSpeed = null; this.evSnooze = null; this.delArmed = null;
     clearTimeout(this.jumpNumberT); this.jumpNumber?.remove(); this.jumpNumber = null;
     clearTimeout(this.featT); this.featQ = []; this.msgQ = []; this.xpQ = []; this.lvQ = null; this.lvBusy = false; $('#featcards').innerHTML = '';
@@ -443,7 +502,7 @@ export class UI {
   // Tastenbelegung geändert (Einstellungen): alles mit Tasten-Hinweis neu zeichnen
   refreshKeys() {
     const om = document.querySelector('#objmark kbd'); if (om) om.textContent = K('use');
-    [...($('#speed')?.children || [])].forEach((b, i) => { const sp = SPEEDS[i]; if (sp) b.title = `${sp.t} (Taste ${K(sp.v ? 'sp' + sp.v : 'halt')})`; });
+    this.speedBar();
     const les = this.g.lesson(); if (les && document.querySelector('#featcards .featcard.lesson')) this.lessonCard(les, true); // Lektionskarte mit der neuen Taste
     document.querySelectorAll('#featcards .featcard.ring2 kbd').forEach((k) => { k.textContent = K('phone'); });
     if (this.hintKind) this.modeHint();
@@ -463,20 +522,25 @@ export class UI {
       const s = this.g.s;
       if (s.feat && !s.flags.miningStarted) { this.toast('Erst den PC bauen.', 'info', 2500); return; }
       const hr = (s.frac ?? 0) * 24; // Spielzeit, nicht das geglättete Licht (sonst „nicht müde“ um 20:30)
-      if (this.tooEarly()) { this.toast(this.speedMax() > 1 ? `Noch nicht müde – ab 20 Uhr. ${kbd('speed')} spult vor.` : 'Noch nicht müde – ab 20 Uhr.', 'info', 2600); return; }
+      if (this.tooEarly()) {
+        if (this.speedMax() > 1) s.flags.bedWaitDay = s.day;
+        this.toast(this.speedMax() > 1 ? `Noch nicht müde – ab 20 Uhr. ${kbd('speed')} spult vor.` : 'Noch nicht müde – ab 20 Uhr.', 'info', 2600); return;
+      }
       this.sleepScene(hr >= 20); // nach Mitternacht: bis 7 Uhr am selben Tag
     }
   }
   // Schlafen: Augen zu, Uhr tickt, Morgenlicht und Wecker; die Zeit steht währenddessen (main.js)
   sleepScene(nextDay) {
     if (this.sleeping) return; this.sleeping = true; const g = this.g, s = g.s;
+    if (this.spultVor()) this.stopVorspulen({ kind: 'sleep', text: T`Schlaf gut` });
     const btc = () => { const w = s.wallet.BTC || { ex: 0, cold: 0 }; return (g.coinsHeld ? g.coinsHeld('BTC') : w.ex + w.cold) + (this.pendingBtc?.() || 0); }, b0 = btc();
     const fx = h('<div id="sleepfx"><div class="zz">Zzz</div><div class="clk"><i></i><i></i></div></div>'); document.body.append(fx);
     requestAnimationFrame(() => fx.classList.add('in'));
     let n = 0; const tk = setInterval(() => { this.audio?.clockTick?.(); if (++n >= 8) clearInterval(tk); }, 280);
     setTimeout(() => {
       if (nextDay) g.advanceDay();
-      s.frac = 7 / 24; this.w.visFrac = s.frac;
+      s.frac = DELIVERY_TIME; this.w.visFrac = s.frac;
+      if (!nextDay && s.orders?.length) g.deliverDue();
       g.opsStep(s.frac * 24 - s.opsHours, true);
       g.learned?.('sleep');
       const mined = btc() - b0, day = new Date(s.day * 864e5).toLocaleDateString('de-DE', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
@@ -584,7 +648,7 @@ export class UI {
   asicOk() { const g = this.g; return PLACEABLES.some((d) => d.kind === 'device' && d.look !== 'fpga' && d.look !== 'usb' && g.available(d)); }
   // Warte-Zeile für ein Ziel, das noch nicht gehen kann (sonst '')
   goalWait(go) {
-    if (go.id === 'wfpga') { const f1 = PLACEABLE.fpga1; if (f1 && f1.releaseDay > this.g.s.day) return `FPGAs gibt es ab ${this.monthYear(f1.release.length === 7 ? f1.release + '-01' : f1.release)}`; } // Entspannt: Werkstatt schon vor Juli 2011
+    if (go.id === 'wfpga' && this.g.goalWaitDay(go)) return `FPGAs gibt es ab ${this.monthYear(PLACEABLE.fpga1.release)}`;
     if (go.id === 'asic' && !this.g.s.flags.boughtAsic && !this.asicOk()) return 'Noch keine ASICs im Handel';
     return '';
   }

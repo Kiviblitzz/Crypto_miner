@@ -9,7 +9,7 @@ const read = (path) => readFileSync(new URL('../' + path, import.meta.url), 'utf
 // Eigene Namen von UI.prototype vor Schritt A, einschließlich constructor.
 const originalMethods = `
 constructor money missText sellWorth buildAfford buildPrices refresh onDay speedBar speedMax
-speedOk tooEarly speedNext setSpeed top pauseTag btcRate objMarker msgMark pendingBtc liveWallet
+speedOk tooEarly vorspulen spultVor setSpeed top pauseTag btcRate objMarker msgMark pendingBtc liveWallet
 bumpWallet hashCap devClass clsCount jumpBase jumpCheck jumpToast jumpFly classCard siteBits
 sites goSite switchSite fade build decorOk buyLabel parcelLabel shopOffer shopTop placeFromStock
 pickParcel ordered orderItem openShop anyPanelOpen openUI stickyModal resume toTitle pause
