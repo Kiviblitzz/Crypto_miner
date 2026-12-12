@@ -140,7 +140,7 @@ body.showrun #top #st-wallet { visibility: hidden; }
   flex-wrap: wrap;
   min-height: 0;
   min-width: 0;
-  gap: 0;
+  gap: var(--sp-1);
   padding: 0;
   border: 0;
   background: var(--well);
@@ -154,7 +154,7 @@ body.showrun #top #st-wallet { visibility: hidden; }
   font: 600 var(--fs-sm)/1 var(--font-num);
   min-width: 0;
   height: var(--sp-6);
-  padding-inline: calc(var(--sp-1) / 2);
+  padding-inline: var(--sp-1);
   border: 0;
   border-radius: var(--r-sm);
   background: transparent;
@@ -228,7 +228,7 @@ body.at-monitor #hud #toasts {
 }
 body.at-monitor[data-mode] #hud #toasts .toast { block-size: var(--sp-6); }
 body.at-monitor #hud #top #rbox { max-width: calc(var(--pc-lane) - 2 * var(--edge-gap)); padding: 0 var(--sp-1); }
-body.at-monitor #top #speed button { height: var(--sp-4); padding-inline: 0; font-size: var(--fs-xs); }
+body.at-monitor #top #speed button { height: var(--sp-4); padding-inline: var(--sp-1); font-size: var(--fs-xs); }
 body.at-monitor #speed :is(svg, kbd) { height: var(--fs-xs); min-height: 0; }
 body.at-monitor #speed svg { width: var(--fs-xs); }
 body.at-monitor #speed kbd { padding-inline: var(--sp-1); }
@@ -599,6 +599,7 @@ body[data-modal="intro"] #top { visibility: hidden; }
   border-radius: var(--r-pill);
   background: var(--accent);
 }
+#objmark .om-in { font-size: var(--fs-md); }
 #objmark kbd, .om-dist:empty { display: none; }
 :is(#objmark, #msgmark) .om-in::after {
   content: "";

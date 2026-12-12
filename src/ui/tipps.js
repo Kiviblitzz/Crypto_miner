@@ -153,6 +153,7 @@ export class Tipps {
   tick() {
     const ui = this.ui, s = ui.g?.s; if (!s?.unlocked) return;
     const t = this.st(); if (!t) return;
+    if (ui.g.schritt?.()) { if (this.card) this.closeCard(true); return; }
     const now = performance.now();
     const stop = !ui.spultVor() && (!$('#modal')?.classList.contains('hidden') || !!ui.mk?.where); // „Die Uhr steht“ nur nach einer echten Lesepause
     if (stop) { if (!this.win.since) this.win.since = now; } else if (this.win.since) { if (now - this.win.since > 8000) this.win.closedAt = now; this.win.since = 0; }
@@ -179,6 +180,7 @@ export class Tipps {
 
   // ---------- Karte ----------
   show(id, c = this.ctx()) {
+    if (this.ui.g.schritt?.()) return false;
     const tipp = TIPP[id], t = this.st(); if (!tipp || !t) return false;
     const body = safe(() => tipp.text(c), ''); if (!body) return false;
     this.closeCard(true); t.seen[id] = this.ui.g.s.day || 1; delete this.held[id];
@@ -383,7 +385,7 @@ function hashTip(ui) {
 function dateTip(ui) {
   const g = ui.g, s = g.s, mx = ui.speedMax?.() || 1, sp = ui.tipps?.speeds?.find((x) => x.v === (s.speed || 0));
   let h2 = `<div class="ht-h">Spielzeit</div><p>${s.speed === 0 ? 'Die Zeit steht gerade.' : `Tempo <b>${esc(sp?.l || '')}</b>${sp?.t ? `: ${esc(sp.t.split(' – ')[0])}` : ''}`}</p>`;
-  if (mx > 1) h2 += `<p class="ht-keys">${kbd('speed')} schneller · ${kbd('sp1')}–${kbd('sp' + mx)} Stufe · ${kbd('halt')} anhalten</p>`;
+  if (mx > 1) h2 += `<p class="ht-keys">${kbd('speed')} Vorspulen</p>`;
   if (inHeatwave(s.day)) h2 += '<p class="neg">Hitzewelle: bis zu 6 °C wärmer – auch bei den Rechnern.</p>';
   if (g.has('sleep') || !s.feat) h2 += '<p class="ht-dim">Ab 20 Uhr kannst du schlafen – dann ist es gleich 7 Uhr früh.</p>';
   return h2;

@@ -1,3 +1,4 @@
+import { auftragskarte, schrittHinweis, teileChips, warteHinweis, zeigeAuftrag } from './auftrag.js';
 import { ALGO_LABEL } from '../data/coins.js';
 import { PLACEABLE, PART } from '../data/hardware.js';
 import { FACILITIES, FACILITY, CHAPTERS, FEATURES } from '../data/world.js';
@@ -16,7 +17,7 @@ import { stromBadge } from './strom.js';
 import { updateBetriebHUD, circuitLoad, powerOutText, siteTemperatureText } from './betrieb.js';
 import { T } from '../i18n/index.js';
 import { uiSkala } from './skala.js';
-import { PNAME, partSvg } from './inspektor.js';
+import { PNAME } from './inspektor.js';
 import { Vector3 } from 'three';
 import { pcScreen } from '../world/monitor.js';
 
@@ -26,8 +27,8 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 const featureIcons = { build: 'shop', market: 'boerse', phone: 'handy', bills: 'konto', company: 'bude', skills: 'baum', ranking: 'logbuch', map: 'karte', heat: 'waermebild', speed2: 'schnell', speed3: 'schnell', rigs: 'rigs', autosell: 'verkauf', coins: 'btc', cold: 'schloss', loan: 'bank', buycoins: 'kauf' };
 export const SPEEDS = [{ l: 'II', v: 0, t: 'Pause' }, { l: '1×', v: 1, t: 'Echtzeit – eine Sekunde ist eine Sekunde' }, { l: '60×', v: 2, t: '1 Minute pro Sekunde' }, { l: '1 h/s', v: 3, t: '1 Stunde pro Sekunde – ein Tag in 24 s' }, { l: '6 h/s', v: 4, t: '6 Stunden pro Sekunde – ein Tag in 4 s' }, { l: '2 Tage/s', v: 5, t: '2 Tage pro Sekunde' }, { l: '8 Tage/s', v: 6, t: '8 Tage pro Sekunde' }];
 export const FAC_ACC = { kinder: 'die Wohnung', keller: 'den Keller', werkstatt: 'die Werkstatt', halle: 'die Halle', rz: 'das RZ', fjord: 'die Fjordhalle' };
-// Ziel-Zeile ohne sichtbares Ziel: die laufende Lektion als kurzer Satz (ohne Taste – die steht auf der Karte bzw. am Fadenkreuz)
-const LESSON_LINE = { letter: 'Brief lesen', walk: 'Runter in den Keller', take: 'Teile nehmen', pcbuild: 'Teile einbauen', phone: 'Handy ansehen', bills: 'Kontoauszug ansehen', market: 'Börse ansehen', build: 'Shop ansehen', sleep: 'Abends ins Bett', parcel: 'Paket holen', install: 'Grafikkarte einbauen', skills: 'Fähigkeiten ansehen', speed2: 'Zeit vorspulen', speed3: 'Zeit vorspulen', heat: 'Wärmebild ansehen', rigs: 'Rigs im Shop ansehen', autosell: 'Auto-Verkauf ansehen', company: 'Meine Bude ansehen', coins: 'Coin am Rechner einstellen', cold: 'Cold-Wallet ansehen', map: 'Karte ansehen', ranking: 'Logbuch ansehen', loan: 'Bankkredit ansehen', buycoins: 'Börse ansehen' };
+// Spätere Lektionen haben ihren Platz auf derselben Auftragskarte.
+const LESSON_LINE = { phone: 'Handy ansehen', bills: 'Kontoauszug ansehen', speed3: 'Zeit vorspulen', heat: 'Wärmebild ansehen', rigs: 'Rigs im Shop ansehen', autosell: 'Auto-Verkauf ansehen', company: 'Meine Bude ansehen', coins: 'Coin am Rechner einstellen', cold: 'Cold-Wallet ansehen', map: 'Karte ansehen', ranking: 'Logbuch ansehen', loan: 'Bankkredit ansehen', buycoins: 'Börse ansehen' };
 const potSvg = (k, size = 22) => `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${POT_SVG[k] || POT_SVG.w}</svg>`; // Erfahrungstöpfe (Werkstatt, Rechner, Geschäft)
 
 function monitorEdge(world, prop) {
@@ -128,71 +129,82 @@ export const HUD_METHODS = {
   // Zielhinweis direkt am Objekt: wo der nächste Handgriff wartet
   objMarker() {
     const el = $('#objmark'); if (!el) return;
-    const g = this.g, s = g.s, w = this.w; let pos = null, label = '', kind = '', aimed = false, final = false, tdoor = null; // Marker: 1–2 Wörter, nur am echten Ziel
-    const play = w.mode === 'play' && !this.paused && !w.cine, where = w.houseWhere?.() || null; // Haus: 'apt' | 'up' | 'low' | 'kel'
-    const route = (t, lab, k = 'walk') => { const p = w.houseRoute(t); if (p) { pos = p; label = lab; kind = k; final = (t === 'haustuer' || t === 'parcels') && where === 'up'; } };
-    const lying = Object.keys(s.loose || {});
-    const monPos = pr => monitorEdge(w, pr);
-    const blk = g.blocker?.() || null, home = where === 'apt' || (!where && w.facId === 'kinder'); // Hindernis der Ziel-Zeile: Marker zeigt dorthin
-    const ls = w.room?.letterSpots?.deniz; // Start ohne Handy: erst Deniz' Brief auf dem Schreibtisch
-    if (s.letters && !s.letters.deniz && !s.flags.idea && play && (where === 'apt' || (!where && w.facId === 'kinder')) && ls) { pos = [ls[0], ls[1] + 0.06, ls[2]]; label = 'Brief'; kind = 'letter'; aimed = w.aim?.letter === 'deniz'; }
-    else if (s.chapter === 0 && play && !s.flags.miningStarted && where) { // Anfang: zu Fuß in den Keller, Teile suchen, wieder hoch zum PC
-      if (lying.length && where !== 'kel') route('keller', 'Keller');
-      else if (lying.length) {
-        const spots = w.room?.looseSpots || {}, here = lying.filter((t) => spots[t]);
-        if (here.length) { const cp = w.camera.position, d = (t) => Math.hypot(spots[t][0] - cp.x, spots[t][2] - cp.z) + (w.toScreen(spots[t][0], spots[t][1] + 0.1, spots[t][2]).on ? 0 : 100); const keep = here.includes(this.markLoose) && w.toScreen(spots[this.markLoose][0], spots[this.markLoose][1] + 0.1, spots[this.markLoose][2]).on; const t = keep ? this.markLoose : here.sort((a, b) => d(a) - d(b))[0]; this.markLoose = w.markLoose = t; pos = [spots[t][0], spots[t][1] + 0.1, spots[t][2]]; label = PNAME[t]; kind = 'loose:' + t; aimed = w.aim?.loose === t; }
-      } else if (where !== 'apt') route('kinder', 'Wohnung');
-      else { const pc = g.facObjects('kinder').find((o) => o.type === 'tower'); if (pc) { pos = [pc.x, 0.78, pc.z]; label = 'Dein PC'; kind = 'pc'; aimed = w.aim?.uid === pc.uid; } }
-    } else if (s.chapter === 0 && play && !where && w.facId === 'kinder') { // (ohne Treppenhaus)
-      const pc = g.facObjects('kinder').find((o) => o.type === 'tower'); if (pc && !s.flags.miningStarted) { pos = [pc.x, 0.78, pc.z]; label = 'Dein PC'; kind = 'pc'; aimed = w.aim?.uid === pc.uid; }
+    const g = this.g, s = g.s, w = this.w, step = this.auftragSchritt?.id, gl = this.goalLine || '';
+    const play = w.mode === 'play' && !this.auftragView?.timer && !this.paused && !this.sleeping && !this.morningOff && !w.cine && !this.modalKind && !this.inspUid && !this.mk?.where;
+    const where = w.houseWhere?.(), home = where === 'apt' || (!where && w.facId === 'kinder');
+    const weg = this.walkGoal;
+    if (weg && (performance.now() > weg.until || where === (weg.id === 'keller' ? 'kel' : 'apt'))) {
+      this.walkGoal = null;
+      if (this.auftragView?.id === 'weg:' + weg.id) this.goals();
     }
-    if (!pos && play && blk?.kind === 'envelope' && home && w.room?.letterSpots?.papa) { const lp = w.room.letterSpots.papa; pos = [lp[0], lp[1] + 0.06, lp[2]]; label = 'Umschlag'; kind = 'letter:papa'; aimed = w.aim?.letter === 'papa'; } // Papas Startgeld liegt noch auf dem Tisch
-    if (!pos && play && (blk?.kind === 'bill' || blk?.kind === 'cut') && home && !g.has('phone')) { const pr = w.room?.props?.find((p) => p.action === 'market'); if (pr) { pos = monPos(pr); label = 'PC'; kind = 'monitor'; aimed = w.aim?.prop === pr; } } // ohne Handy: Rechnung am PC unter „Konto“
-    const gl = this.goalLine || '', parcelFirst = !!(where && w.parcelsLying?.()); // Marker folgt der Ziel-Zeile; ein Paket vor der Tür geht vor (Börse/Freischalten können warten)
-    if (!pos && play && (where || !this.visiting) && s.flags.miningStarted && gl.includes(' frei · ')) { // neuer Standort frei (Ziel-Zeile): im Haus an der Haustür bzw. Kellertür, sonst am Rolltor/Ausgang
-      const fu = FACILITIES.find((f) => g.canUnlock(f.id)), door = this.exitDoor();
-      if (fu && where) { if (fu.id === 'keller') { route('keller', fu.short, 'unlock'); final = where === 'low'; tdoor = { kind: 'kellertuer', label: 'Kellertür' }; } else { route('haustuer', fu.short, 'unlock'); tdoor = { kind: 'haustuer', label: 'Haustür' }; } }
-      else if (fu && door) { pos = [door.c[0], Math.min(1.7, door.c[1] + 0.5), door.c[2]]; label = fu.short; kind = 'unlock'; aimed = w.aim?.door === door; }
-    }
-    if (!pos && play && w.carry && (where || home)) { if (where === 'up' || where === 'low') route('kinder', 'Wohnung'); else { const pc = g.facObjects(w.facId).find((o) => o.type === 'tower'), u = w.room?.unpack?.[0]; const at = pc ? [pc.x, 0.78, pc.z] : u && [u.c[0], u.c[1] + u.s[1] / 2 + 0.1, u.c[2]]; if (at) { pos = at; label = 'Auspacken'; kind = 'unpack'; aimed = !!w.aim?.unpack; } } } // Karton in der Hand: zum PC (Auspack-Platz)
-    if (!pos && play && !w.carry && (where || home) && g.s.parcels?.length && !w.parcelsLying?.()) { const m = w.dropMarks?.()[0]; if (m) { pos = m.pos; label = 'Paket'; kind = 'parcel'; aimed = w.aim?.parcel === m.id; } } // abgestellter Karton
-    if (!pos && play && where && gl === 'Paket holen' && parcelFirst) { route('parcels', 'Paket', 'parcel'); { const q = pos && w.toScreen(...pos); if (q && q.dist < 1.7 && q.on) pos = null; } }
-    if (!pos && play && home && gl === 'Abends ins Bett') { const pr = w.room?.props?.find((p) => p.action === 'sleep'); if (pr) { pos = [pr.c[0], pr.c[1] + (pr.s?.[1] || 0.4) / 2 + 0.35, pr.c[2]]; label = 'Bett'; kind = 'bed'; aimed = w.aim?.prop === pr; } }
-    if (!pos && play && (home || where) && (gl === 'Grafikkarte einbauen' || gl === 'Stärkeres Netzteil einbauen') && !(home || where === 'up')) route('kinder', 'Wohnung'); // Paket im Treppenhaus/Keller ausgepackt: erst zurück in die Wohnung
-    if (!pos && play && (home || where === 'up') && (gl === 'Grafikkarte einbauen' || gl === 'Stärkeres Netzteil einbauen')) { const pc = g.facObjects('kinder').find((o) => o.type === 'tower' && o.parts); if (pc) { pos = [pc.x, 0.78, pc.z]; label = 'Dein PC'; kind = 'pc'; aimed = w.aim?.uid === pc.uid; } }
-    const msgMain = !this.shownGoal && !this.goalLesson; // ungelesene Nachricht als Hauptmarker nur, wenn die Ziel-Zeile auf sie wartet (nicht bei „Karte ansehen“ & Co.) – sonst kleines Symbol am Monitor (msgMark)
-    if (!pos && !parcelFirst && play && gl === LESSON_LINE.market) {
+    let pos = null, obj = null, label = '', kind = '', aimed = false, final = false, tdoor = null, parcelId;
+    const route = (target, name) => { pos = w.houseRoute(target); label = name; kind = 'walk'; };
+    const pc = (name, unpack = false) => {
+      if (!home && where) { route('kinder', T`Wohnung`); return; }
+      const tower = g.facObjects(w.facId).find(o => o.type === 'tower');
+      if (!tower) return;
+      pos = [tower.x, .78, tower.z]; obj = w.entries?.get(tower.uid)?.group;
+      label = name; kind = unpack ? 'unpack' : 'pc'; aimed = unpack ? !!w.aim?.unpack : w.aim?.uid === tower.uid;
+    };
+    const monitor = name => {
+      if (!home && where) { route('kinder', T`Wohnung`); return; }
       const pr = w.room?.props?.find(p => p.label === 'PC-Monitor');
-      if (pr) { pos = monPos(pr); label = 'Börse'; kind = 'monitor'; aimed = w.aim?.prop === pr; }
+      if (pr) { pos = monitorEdge(w, pr); obj = pcScreen(w)?.mesh; label = name; kind = 'monitor'; aimed = w.aim?.prop === pr; }
+    };
+    const go = this.shownGoal?.id;
+    if (play && step !== 'look') {
+      if (['move', 'letter', 'envelope'].includes(step) || gl === 'Papas Umschlag einstecken') {
+        if (!home && where) route('kinder', T`Wohnung`);
+        else {
+          const papa = step === 'envelope' || !step, who = papa ? 'papa' : 'deniz', p = w.room?.letterSpots?.[who];
+          if (p) { pos = [p[0], p[1] + .06, p[2]]; obj = w.letterItems?.[who]; label = papa ? T`Umschlag` : T`Brief`; kind = papa ? 'letter:papa' : 'letter'; aimed = w.aim?.letter === who; }
+        }
+      } else if (step === 'parts' || go === 'collect') {
+        if (where && where !== 'kel') route('keller', T`Keller`);
+        else {
+          const spots = w.room?.looseSpots || {}, parts = Object.keys(s.loose || {}).filter(t => spots[t]);
+          const t = parts.includes(this.markLoose) ? this.markLoose : parts[0];
+          if (t) { this.markLoose = w.markLoose = t; const p = spots[t]; pos = [p[0], p[1] + .1, p[2]]; obj = w.looseItems?.[t]; label = PNAME[t]; kind = 'loose:' + t; aimed = w.aim?.loose === t; }
+        }
+      } else if (['carry', 'build', 'power', 'install', 'unpack'].includes(step) || ['pcbuild', 'look'].includes(go) || gl === 'Grafikkarte einbauen' || gl === 'Paket am PC auspacken') {
+        const unpack = step === 'unpack' || gl === 'Paket am PC auspacken';
+        pc(unpack ? T`Auspacken` : T`Dein PC`, unpack);
+      } else if (step === 'parcel' || gl === 'Paket holen') {
+        const gpuPaket = step === 'parcel' && s.parcels.find(p => p.items.some(it => g.itemGpus(it)));
+        const dropped = w.dropMarks?.().find(p => !gpuPaket || p.id === gpuPaket.id);
+        if (dropped) { pos = dropped.pos; parcelId = dropped.id; final = true; }
+        else { pos = w.parcelPos(); parcelId = gpuPaket?.id; final = where === 'up'; }
+        if (pos) { kind = 'parcel'; label = T`Paket`; aimed = !!w.aim?.parcel; }
+      } else if (!step && this.walkGoal && this.auftragView?.id === 'weg:' + this.walkGoal.id) {
+        route(this.walkGoal.id, this.walkGoal.id === 'keller' ? T`Keller` : T`Wohnung`);
+      } else if (step === 'chat') monitor(T`Nachricht`);
+      else if (step === 'market' || step === 'sell' || gl === LESSON_LINE.buycoins || go === 'sell') monitor(T`Börse`);
+      else if (step === 'order' || go === 'gpuorder' || (gl === this.shownGoal?.text && this.shownGoal.how?.key === 'build')) monitor(T`Shop`);
+      else if (!step && gl.includes(' frei · ')) {
+        const fu = FACILITIES.find(f => g.canUnlock(f.id)), door = this.exitDoor();
+        if (fu && where) {
+          const kel = fu.id === 'keller'; route(kel ? 'keller' : 'haustuer', fu.short);
+          kind = 'unlock'; final = where === (kel ? 'low' : 'up'); tdoor = { kind: kel ? 'kellertuer' : 'haustuer', label: kel ? 'Kellertür' : 'Haustür' };
+        } else if (fu && door) { pos = [door.c[0], Math.min(1.7, door.c[1] + .5), door.c[2]]; label = fu.short; kind = 'unlock'; aimed = w.aim?.door === door; }
+      } else if (!step && gl === 'Umzugskisten auspacken') {
+        const crate = Object.entries(w.papaCrates || {}).find(([sid]) => g.stockFind(sid));
+        if (crate) { const [sid, mesh] = crate; pos = [mesh.position.x, .62, mesh.position.z]; obj = mesh; label = T`Kiste`; kind = 'crate:' + sid; aimed = w.aim?.prop?.key === sid; }
+      } else if (!step && !go && !this.goalLesson && (gl.includes('bezahlen') || gl.includes('Rechnung zahlen')) && !g.has('phone')) monitor(T`Konto`);
     }
-    if (!pos && play && !where && w.facId === 'werkstatt') { // Werkstatt: Umzugskisten, Papas Miner, Papa selbst (Quest), ohne Handy der PC in Papas Ecke
-      const fitsHere = (sid) => { const e = g.stockFind(sid), d = e && PLACEABLE[e.type]; return !!d && g.placeableAllowed(d, 'werkstatt') && g.slotOk('werkstatt', d); }; // volle Werkstatt: kein Dauer-Marker auf Kisten
-      const cr = Object.entries(w.papaCrates || {}).filter(([sid]) => fitsHere(sid)), cp = w.camera.position, st = g.papaSt();
-      if (cr.length) { const [sid, c] = cr.sort((a, b) => Math.hypot(a[1].position.x - cp.x, a[1].position.z - cp.z) - Math.hypot(b[1].position.x - cp.x, b[1].position.z - cp.z))[0]; pos = [c.position.x, 0.62, c.position.z]; label = 'Kisten'; kind = 'crate:' + sid; aimed = w.aim?.prop?.key === sid; }
-      else if ((st === 'psu' || st === 'heat') && w.papaEntry) { const A = w.papaEntry.obj; pos = [A.x, A.y + 0.62, A.z]; label = 'Papas Miner'; kind = 'papaRig'; aimed = w.aim?.prop?.action === 'papaRig'; }
-      else if ((st === 'panic' || st === 'proud') && w.people?.userData?.papa) { const pp = w.people.userData.papa.position; pos = [pp.x, 1.95, pp.z]; label = 'Papa'; kind = 'papaTalk'; aimed = w.aim?.prop?.who === 'papa'; }
-      else if (msgMain && g.homeOut() && !g.has('phone') && unreadChats(s) > 0) { const pr = w.room?.props?.find((p) => p.label === 'PC-Monitor'); if (pr) { pos = monPos(pr); label = 'Nachricht'; kind = 'monitor'; aimed = w.aim?.prop === pr; } }
-    }
-    if (!pos && msgMain && play && (where === 'apt' || (!where && w.facId === 'kinder')) && s.flags.miningStarted && !g.has('phone') && unreadChats(s) > 0) { const pr = w.room?.props?.find((p) => p.action === 'market'); if (pr) { pos = monPos(pr); label = 'Nachricht'; kind = 'monitor'; aimed = w.aim?.prop === pr; } } // ohne Handy: Ungelesenes wartet im Messenger am PC
-    if (!pos && s.chapter === 0 && play && (where === 'apt' || (!where && w.facId === 'kinder')) && s.flags.miningStarted && s.flags.cpuStart && g.has('build') && !s.flags.gpuOrdered && !s.flags.boughtGpu && !blk) { const pr = w.room?.props?.find((p) => p.action === 'market'); if (pr) { pos = monPos(pr); label = 'Shop'; kind = 'monitor'; aimed = w.aim?.prop === pr; } } // erstes Ziel nach dem Einschalten (Grafikkarte bestellen): der Shop am Monitor
-    if (!pos && !parcelFirst && !blk && s.chapter === 0 && play && (where === 'apt' || (!where && w.facId === 'kinder')) && s.flags.miningStarted && g.has('market') && !(s.stats.sold > 0) && (g.lesson() === 'market' || (s.flags.boughtGpu && this.sellWorth()))) { const pr = w.room?.props?.find((p) => p.action === 'market'); if (pr) { pos = monPos(pr); label = 'Börse'; kind = 'monitor'; aimed = w.aim?.prop === pr; } } // nur, wenn die Ziel-Zeile auch „Börse ansehen“ bzw. „Bitcoin verkaufen“ sagt
-    if (!pos && play && where && w.parcelsLying?.()) { // Pakete vor der Wohnungstür
-      route('parcels', 'Paket', 'parcel'); { const q = pos && w.toScreen(...pos); if (q && q.dist < 1.7 && q.on) pos = null; }
-    }
-    if (!pos && play && where && this.walkGoal) { // Klick auf Wohnung/Keller oben: Weg zeigen
-      const done = this.walkGoal.id === 'keller' ? where === 'kel' : where === 'apt';
-      if (done || performance.now() > this.walkGoal.until) this.walkGoal = null; else route(this.walkGoal.id, this.walkGoal.id === 'keller' ? 'Keller' : 'Wohnung');
-    }
-    this.msgMark(play && kind !== 'monitor' && s.flags.miningStarted && !g.has('phone') && unreadChats(s) > 0 && (home || (!where && w.facId === 'werkstatt' && g.homeOut())));
+    w.zielLicht?.(pos, { klein: kind.startsWith('letter') });
+    w.zielObjekt?.(obj || null);
+    this.msgMark(play && !step && kind !== 'monitor' && s.flags.miningStarted && !g.has('phone') && unreadChats(s) > 0 && (home || w.facId === 'werkstatt' && g.homeOut()));
     const sp = pos && w.toScreen(...pos);
-    this.objTarget = sp && sp.dist < 2.0 ? { label, kind, pos, final, door: tdoor } : null;
-    if (!sp || aimed || (w.aim && !aimed)) { el.classList.add('hidden'); return; }
+    this.objTarget = sp && sp.dist <= 2.2 ? { label, kind, pos, final, door: tdoor, parcelId } : null;
+    if (!sp || aimed) { el.classList.add('hidden'); return; }
     el.classList.toggle('far', sp.dist > 8);
     el.classList.remove('hidden'); el.classList.toggle('edge', !sp.on); el.classList.toggle('left', !sp.on && sp.side < 0);
-    const t = el.querySelector('.om-t'); if (t.textContent !== label) t.textContent = label;
+    const hoehe = w.zielHoehe(pos);
+    const wort = (hoehe > 0 ? '↑ ' : hoehe < 0 ? '↓ ' : '') + label;
+    const t = el.querySelector('.om-t'); if (t.textContent !== wort) t.textContent = wort;
     let dist = el.querySelector('.om-dist');
     if (!dist) { dist = h('<span class="om-dist"></span>'); t.after(dist); }
-    const meters = sp.dist > 8 ? T`${Math.round(sp.dist)} m` : '';
+    const meters = sp.dist >= 3 || !sp.on ? T`${Math.round(sp.dist)} m` : '';
     if (dist.textContent !== meters) dist.textContent = meters;
     const scale = uiSkala(), fc = sp.side >= 0 && document.querySelector('#featcards .featcard');
     const fcTop = fc ? fc.getBoundingClientRect().top - 40 * scale : innerHeight;
@@ -426,20 +438,42 @@ export const HUD_METHODS = {
   },
 
   // ---------- Ziele ----------
-  // Eine Zeile: das erste offene Ziel, dessen Grund schon da ist (goalVisible). Bonusziele bleiben unsichtbar, bis man sie schafft (bonusDone).
+  // Eine Karte für den nächsten Handgriff, dazu laufende Aufträge und Ereignisse.
   goals() {
     const el = $('#goals'), g = this.g, s = g.s;
     const ch = CHAPTERS[s.chapter];
-    if (this.goalState === s && this.shownGoal && s.goals[this.shownGoal.id]) {
-      this.toast(esc(this.goalLine), 'good', 1200);
-    }
-    this.goalState = s;
-    el.innerHTML = ''; this.shownGoal = null; this.goalLine = ''; this.goalLesson = null; // goalLesson: Ziel-Zeile ist eine Lektion („Karte ansehen“) – der Marker zeigt dann nicht auf Nachrichten
+    const step = g.schritt?.();
+    this.auftragSchritt = step; this.shownGoal = null; this.goalLine = ''; this.goalLesson = null; this.goalPlace = null;
+    let row = null, id, erledigt;
     const fin = () => {
+      zeigeAuftrag(this, el, row, id || this.goalLine, erledigt);
       jobRows(this, el); this.evPill(el); el.classList.toggle('empty', !el.childElementCount);
     };
-    const waitHint = () => g.has('speed2') ? `<span class="wait-key">${kbd('speed')} ${T`Vorspulen`}</span>` : '';
-    const line = (txt, cls = '', title = '', extra = '') => (this.goalLine = txt, el.append(h(`<div class="goal ${cls}" ${title ? `title="${esc(title)}"` : ''}><div class="ck"></div><div><span class="goal-text">${esc(txt)}</span>${extra}${cls.includes('wait') ? waitHint() : ''}</div></div>`)));
+    const line = (txt, cls = '', title = '', extra = '') => {
+      this.goalLine = txt;
+      const hint = cls.includes('wait') ? warteHinweis(g) : '';
+      row = auftragskarte(txt, [extra, hint].filter(Boolean).join(' · '), { cls, title });
+    };
+    if (step) {
+      this.goalLine = step.text; this.goalLesson = step.id;
+      id = 'start:' + step.id; erledigt = () => step.done(s, g);
+      row = auftragskarte(step.text, schrittHinweis(this, step), { step, g });
+      const block = g.blocker();
+      if (block && block.kind !== 'envelope') row.lastElementChild.append(h(`<small class="block">${esc(block.text)}</small>`));
+      fin(); return;
+    }
+    if (this.auftragAbschluss?.state === s) {
+      id = 'start:fertig';
+      line(this.auftragAbschluss.text, 'auftrag-fertig', '', esc(this.auftragAbschluss.reward));
+      fin(); return;
+    }
+    if (this.walkGoal && this.walkGoal.until > performance.now()) {
+      const keller = this.walkGoal.id === 'keller';
+      id = 'weg:' + this.walkGoal.id;
+      erledigt = () => this.w.houseWhere?.() === (keller ? 'kel' : 'apt');
+      line(keller ? T`Geh in den Keller` : T`Geh in deine Wohnung`, '', '', keller ? T`Treppe runter` : T`Treppe hoch`);
+      fin(); return;
+    }
     // Hindernis (offene Rechnung, Strom gesperrt, Papas Umschlag): ersetzt die Zeile, statt angehängt zu werden
     const blk = g.blocker?.();
     if (blk?.text) {
@@ -447,20 +481,29 @@ export const HUD_METHODS = {
       const fac = blk.kind === 'trip' && s.unlocked.find((id) => !s.fac[id].mothball && g.summary[id]?.tripped);
       const sm = fac && g.summary[fac];
       const txt = sm ? `${powerOutText(sm)} (${FACILITY[fac].short}) · ${sm.mainTrip ? 'Gerät ausschalten' : 'Kasten öffnen'}` : blk.text;
-      line(txt, `next block ${blk.kind || ''}`); fin(); return;
+      const konto = blk.kind === 'bill' || blk.kind === 'cut';
+      const ort = konto ? T`Konto öffnen` : blk.kind === 'envelope' ? T`Am Schreibtisch` : blk.kind === 'trip' ? T`Am Gerät` : T`Am PC`;
+      line(txt, `next block ${blk.kind || ''}`, '', `${kbd(konto && g.has('phone') ? 'phone' : 'use')} ${ort}`); fin(); return;
     }
     // Freischaltbarer Standort: eine Zeile – reicht das Konto nicht, erst sparen
     const fu = FACILITIES.find((f) => g.canUnlock(f.id));
-    if (fu) { if (fu.cost > 0 && s.cash < fu.cost) line(`Spar ${this.money(fu.cost)} für ${FAC_ACC[fu.id] || fu.short}`, 'next wait', 'Kostet beim Einzug – dann durch die Tür', `<span class="cnt">${fmtNum(Math.max(0, Math.floor(s.cash)), 0)} / ${this.money(fu.cost)}</span>`); else line(`${fu.short} frei · ${this.unlockDoorText(fu.id)}`, 'next'); fin(); return; }
-    const mc = g.moveCrates().filter((e) => g.liveSites().some((id) => g.placeableAllowed(PLACEABLE[e.type], id) && g.slotOk(id, PLACEABLE[e.type]))).length; if (mc) { this.goalLine = 'Umzugskisten auspacken'; el.append(h(`<div class="goal next"><div class="ck"></div><div>Umzugskisten auspacken <span class="cnt">${mc}</span></div></div>`)); fin(); return; } // nach dem Umzug: erst die Kisten
+    if (fu) { if (fu.cost > 0 && s.cash < fu.cost) line(`Spar ${this.money(fu.cost)} für ${FAC_ACC[fu.id] || fu.short}`, 'next wait', 'Kostet beim Einzug – dann durch die Tür', `<span class="cnt">${fmtNum(Math.max(0, Math.floor(s.cash)), 0)} / ${this.money(fu.cost)}</span>`); else line(`${fu.short} frei · ${this.unlockDoorText(fu.id)}`, 'next', '', kbd('use') + ' ' + T`Tür öffnen`); fin(); return; }
+    const mc = g.moveCrates().filter((e) => g.liveSites().some((id) => g.placeableAllowed(PLACEABLE[e.type], id) && g.slotOk(id, PLACEABLE[e.type]))).length; if (mc) { line(T`Umzugskisten auspacken`, '', '', kbd('use') + ' · ' + mc); fin(); return; } // nach dem Umzug: erst die Kisten
     if (!ch) {
-      endlessGoals(this, el);
-      const goal = el.firstElementChild, invest = goal?.nextElementSibling;
+      const box = document.createElement('div'); endlessGoals(this, box);
+      const goal = box.firstElementChild, invest = goal?.nextElementSibling;
       const action = invest?.querySelector('button:not(:disabled)');
       if (action) goal.lastElementChild.append(action);
       invest?.remove();
-      for (const button of el.querySelectorAll('.btn')) {
+      for (const button of box.querySelectorAll('.btn')) {
         if (button.disabled) button.remove(); else button.classList.remove('primary');
+      }
+      const body = goal?.lastElementChild, name = [...(body?.childNodes || [])].find(n => n.nodeType === 3);
+      if (name) {
+        line(name.textContent.trim(), goal.classList.contains('wait') ? 'wait' : '');
+        for (const child of body.querySelectorAll('.eg-prog, .bar, button')) row.lastElementChild.append(child);
+        const egoal = g.endlessGoal?.(); id = 'endlos:' + (egoal?.id || this.goalLine);
+        erledigt = () => !!s.egoals?.done[egoal?.id];
       }
       fin(); return;
     }
@@ -469,10 +512,16 @@ export const HUD_METHODS = {
     if (!go) {
       // Wartezeit: bis das Kapitel weitergeht – Wartedatum = spätestes aus minDate und den orDates der offenen „Fülle …“-Ziele (Grund im Tooltip)
       const ww = first ? this.goalWait(first) : '', wdD = g.chapterWaitDay(ch);
-      if (first?.id === 'gpuorder' && g.lesson() === 'market') { this.goalLesson = 'market'; line('Börse ansehen'); } // Anlernen: zwischen Einschalten und Shop – erst die Börse ansehen
-      else if (ww) line(ww, 'wait'); // z. B. „Noch keine ASICs im Handel“
+      if (ww) line(ww, 'wait'); // z. B. „Noch keine ASICs im Handel“
       else if (s.flags.miningStarted && wdD != null) { const wi = new Date(wdD * 864e5).toISOString().slice(0, 10); line(ch.unlock ? `${FACILITY[ch.unlock].short} ab ${this.monthYear(wi)}` : `Finale ab ${this.monthYear(wi)}`, 'wait', toDay(g.chMinDate(ch)) > s.day ? ch.waitText || '' : ''); }
-      else { const les = g.lesson(), lt = les ? (les === 'parcel' && this.w.carry ? 'Paket am PC auspacken' : LESSON_LINE[les] || FEATURES[les]?.title) : ''; if (lt) { this.goalLesson = les; line(lt); } else if (s.flags.miningStarted) line('PC schürfen lassen', 'wait'); } // nie leer: die laufende Lektion (ohne Taste), sonst weiter schürfen
+      else {
+        const les = g.lesson(), feature = FEATURES[les];
+        if (feature) {
+          this.goalLesson = les;
+          const key = feature.key ? '<kbd>' + esc(keyFor(feature.key)) + '</kbd>' : kbd('use');
+          line(LESSON_LINE[les] || feature.title, '', '', key);
+        } else if (s.flags.miningStarted) line(T`Warte auf den nächsten Ertrag`, 'wait');
+      }
       fin(); return;
     }
     this.shownGoal = go;
@@ -481,26 +530,31 @@ export const HUD_METHODS = {
     // Bezahl-Ziele: Fortschritt aus Konto + verkaufbaren Coins (Börse und Cold-Wallet) bis zum offenen Rest
     const left = go.action ? g.payLeft(go) : 0, paid = go.action ? g.payPaid(go) : 0;
     if (go.action) { const fund = Math.min(g.payFunds(), left); prog = `<span class="cnt" title="Konto und Coins (nach Gebühr) – was auf dem Konto fehlt, wird beim Bezahlen aus den Coins verkauft">${fmtNum(Math.floor(fund), 0)} / ${this.money(left)}</span>`; }
-    const gk = s.chapter + ':' + go.id, enter = gk !== this.goalKey; this.goalKey = gk;
-    const bag = s.loose && !s.flags.miningStarted && go.id === 'collect' ? `<span class="bag">${g.firstNeed().map((t) => `<i class="${s.loose[t] ? 'miss' : 'got'}" title="${PNAME[t]}${s.loose[t] ? ' – noch nicht gefunden' : ' – eingesammelt'}">${partSvg(t, 16)}<em>${{ mobo: 'Mainboard', cpu: 'Prozessor', gpu: 'Grafikkarte', psu: 'Netzteil' }[t]}</em>${s.loose[t] ? '' : `<b class="tk">${icon('ok', 12)}</b>`}</i>`).join('')}</span>` : '';
-    const step = this.goalStep(go);
-    const gtext = step || ((go.id === 'sell' && !g.has('market') ? 'PC schürfen lassen' : go.id === 'pcbuild' && this.w.facId === 'keller' ? 'Zurück in die Wohnung' : go.text) + (go.skip && ch.unlock && !ch.hard ? ` → ${FACILITY[ch.unlock].short} sofort` : '')); // kurz: höchstens ein paar Wörter; „sofort“ nur, wenn ein voller Standort das Wartedatum wirklich aufhebt (Game.chSkip)
-    this.goalLine = gtext;
-    const waiting = go.action && !g.canPayGoal(go) || step === 'Abends ins Bett' || gtext === 'PC schürfen lassen' || g.goalWaitDay(go) != null;
-    const summary = `<span class="goal-text">${esc(gtext)}</span>${step ? '' : prog}${waiting ? waitHint() : ''}`;
-    const row = h(`<div class="goal ${enter ? 'enter' : ''}" ${go.orDate && !go.skip ? `title="Sonst ab ${this.monthYear(g.orDate(ch, go))} auch so"` : ''}><div class="ck"></div><div>${bag ? `<div class="goal-line">${summary}</div>${bag}` : summary}</div></div>`);
+    const bag = go.id === 'collect' && s.loose ? teileChips(g) : '';
+    const handgriff = this.goalStep(go);
+    const gtext = handgriff || (go.text + (go.skip && ch.unlock && !ch.hard ? ` → ${FACILITY[ch.unlock].short} sofort` : ''));
+    const waiting = go.action && !g.canPayGoal(go) || g.goalWaitDay(go) != null || handgriff === 'Auf das Paket warten' ||
+      (go.id === 'sell' && !g.has('market')) || go.id.startsWith('nw') || go.id === 'bn1';
+    const how = handgriff ? (handgriff.includes('Fähigkeit') ? { key: 'skills', text: T`Im Baum lernen` } :
+      { key: handgriff === 'Gehäuse aufstellen' ? 'goal' : 'use', text: '' }) : go.how;
+    const hint = waiting ? warteHinweis(g) : how ? [how.key && kbd(how.key), esc(how.text)].filter(Boolean).join(' ') : '';
+    this.goalLine = gtext; id = s.chapter + ':' + go.id + ':' + handgriff;
+    erledigt = () => !!s.goals[go.id];
+    row = auftragskarte(gtext, [hint, prog, bag].filter(Boolean).join(' '), {
+      title: go.orDate && !go.skip ? `Sonst ab ${this.monthYear(g.orDate(ch, go))} auch so` : '',
+    });
     if (go.action && g.canPayGoal(go)) { const b = h(`<button class="btn small">${esc(paid > 0 && left > 0 ? `Rest überweisen · ${fmtUSD(left)}` : go.action.label)}${kbd('goal')}</button>`); b.onclick = () => { if (g.goalAction(go)) { this.toast(T`Erledigt!`, 'good'); this.goals(); } }; row.lastElementChild.append(b); }
     this.goalPlace = null;
-    if (step === 'Gehäuse aufstellen') { const st = this.rigStock(s.current); if (st) { this.goalPlace = st.key; const pb = h(`<button class="btn small">${T`Aufstellen`}${kbd('goal')}</button>`); pb.onclick = () => this.placeFromStock(st.key); row.lastElementChild.append(pb); } }
+    if (handgriff === 'Gehäuse aufstellen') { const st = this.rigStock(s.current); if (st) { this.goalPlace = st.key; const pb = h(`<button class="btn small">${T`Aufstellen`}${kbd('goal')}</button>`); pb.onclick = () => this.placeFromStock(st.key); row.lastElementChild.append(pb); } }
     if (go.open === 'company' && g.has('company')) { const cb = h(`<button class="btn small">${T`Ausbauten`}${kbd('company')}</button>`); cb.onclick = () => this.company('expansions'); row.lastElementChild.append(cb); } // z. B. Opas Nachtstromzähler
-    el.append(row); fin();
+    fin();
   },
   // Grund schon da? Ziele erscheinen erst nach ihrer Nachricht bzw. Freischaltung; „Fülle …“ erst ab etwa 70 %
   goalVisible(go) { return this.g.goalVisible(go); },
   // Was ist gerade der nächste Handgriff? Ersetzt den Zieltext, statt eine zweite Zeile aufzumachen
   goalStep(go) {
     const g = this.g, s0 = g.s;
-    if (go.id === 'gpu') { const bag = g.bagList('gpu'), pc0 = g.facObjects('kinder').find((x) => x.type === 'tower' && x.parts); if (bag.length) return !pc0 || bag.some((b) => !g.psuWhy(pc0, b.id)) ? '' : 'Stärkeres Netzteil einbauen'; if (s0.parcels?.length) return this.w.carry ? 'Paket am PC auspacken' : 'Paket holen'; if (s0.orders?.length) return 'Abends ins Bett'; return ''; } // Hindernis ersetzt die Zeile (das Wie steht im Inspektor)
+    if (go.id === 'gpu') { const bag = g.bagList('gpu'), pc0 = g.facObjects('kinder').find((x) => x.type === 'tower' && x.parts); if (bag.length) return !pc0 || bag.some((b) => !g.psuWhy(pc0, b.id)) ? '' : 'Stärkeres Netzteil einbauen'; if (s0.parcels?.length) return this.w.carry ? 'Paket am PC auspacken' : 'Paket holen'; if (s0.orders?.length) return T`Auf das Paket warten`; return ''; } // Hindernis ersetzt die Zeile (das Wie steht im Inspektor)
     if (go.id === 'tech' && !s0.flags.robiGift && PLACEABLE.robi && g.skillLock?.(PLACEABLE.robi) && !g.s.unlocked.some((id) => (s0.fac[id]?.objects || []).some((o) => o.type === 'robi'))) return 'Robi-Fähigkeit lernen'; // ohne Fähigkeit gibt es Robi nicht im Shop
     if (go.id === 'wfpga') { const f1 = PLACEABLE.fpga1, ww = this.goalWait(go); if (ww) return ww; if (f1 && g.skillLock?.(f1)) return 'FPGA-Fähigkeit lernen'; if (s0.unlocked.some((id) => (s0.fac[id]?.objects || []).some((o) => g.bitNeed?.(o)))) return 'Bitstream laden'; return ''; } // zählt erst mit geladenem Bitstream
     if (go.id === 'rzfw' && g.skOn?.() && !g.knows?.('firmware')) return 'Firmware-Fähigkeit lernen';
@@ -515,6 +569,12 @@ export const HUD_METHODS = {
   // Bonusziel geschafft: Überraschung mit Belohnung (vorher nirgends angekündigt)
   bonusDone(b) {
     const rw = this.g.rewardText(b.reward);
+    if (b.id === 'ersteSchritte') {
+      this.auftragAbschluss = { state: this.g.s, text: b.text, reward: rw };
+      this.goals();
+      this.abschlussTimer = setTimeout(() => { this.auftragAbschluss = null; this.goals(); }, 3200);
+      return;
+    }
     this.milestone(b.text, rw, 'Bonus geschafft');
     this.toast(`<b>Bonus geschafft:</b> ${esc(b.text)}${rw ? ` – ${esc(rw)}` : ''}`, 'good', 8000);
   },

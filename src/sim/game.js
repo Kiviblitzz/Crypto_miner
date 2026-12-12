@@ -1,7 +1,7 @@
 // Spielzustand + tägliche Simulation (Mining, Strom, Hitze, Defekte, Markt, Story)
 import { COINS, COIN } from '../data/coins.js';
 import { PLACEABLE, PART, PLACEABLES, PARTS, GPUS, FIRST_ASIC_DAY } from '../data/hardware.js';
-import { FACILITIES, FACILITY, CHAPTERS, MESSAGES, NEWS, START_DAY, TECHS } from '../data/world.js'; // TECHS: nur noch für alte Spielstände
+import { FACILITIES, FACILITY, CHAPTERS, ERSTE_SCHRITTE, MESSAGES, NEWS, START_DAY, TECHS } from '../data/world.js'; // TECHS: nur noch für alte Spielstände
 import { EVENTS, EVENT, REL_PERK } from '../data/events.js';
 import { ACHIEVEMENTS } from '../data/achievements.js';
 import { UPGRADES, DIFFICULTY, FULL_TALK, FEATURES } from '../data/world.js';
@@ -67,6 +67,21 @@ const minedFraction = s => Math.min(1, Math.max(0, s.frac || 0, (s.opsHours || 0
 const curveSolar = curve([['2010-01', 3200], ['2013-01', 1900], ['2016-01', 1500], ['2020-01', 1100], ['2023-01', 1000], ['2026-01', 750]], { log: false });
 function rnd(seed) { const x = Math.sin(seed * 12.9898 + 78.233) * 43758.5453; return x - Math.floor(x); }
 function gauss() { let u = 0, v = 0; while (!u) u = Math.random(); while (!v) v = Math.random(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); }
+
+const schrittFeatures = new Set(ERSTE_SCHRITTE.flatMap(step => step.unlock || []));
+const startBonus = { id: 'ersteSchritte', text: T`Erste Schritte geschafft`, reward: { xp: { trade: 25 }, text: T`+25 Erfahrung` } };
+
+// Für Deniz bleiben zwei Plätze frei, bis er vom laufenden PC schreibt.
+function startpostVoll(s) {
+  if (!s.flags.tutor || !s.learn?.mitWelt || s.learn.abgeschlossen || s.stats.sold > 0) return false;
+  const reserviert = ['m0', 'm0b'].filter(id => !s.messages.some(m => m.id === id)).length;
+  return reserviert + s.messages.filter(m => !m.read).length >= 3;
+}
+
+function zustellen(g, m) {
+  if (m.id !== 'm0' && m.id !== 'm0b' && startpostVoll(g.s)) (g.s.learn.post ||= []).push(m);
+  else { g.s.messages.push(m); g.emit('message', m); }
+}
 
 export class Game {
   constructor() {
@@ -174,6 +189,20 @@ export class Game {
       s.rel ||= { papa: 0, mama: 0, opa: 0, deniz: 0 }; s.mods ||= []; s.ach ||= {}; s.flags ||= {};
       if (!s.flags.tempo6) { s.speed = { 0: 0, 1: 4, 2: 4, 3: 5, 4: 6 }[s.speed] ?? 4; s.flags.tempo6 = true; } // Tempo neu: 1 = Echtzeit; alte Stufen auf die passenden neuen
       s.stats ||= { minedUSD: 0, sold: 0, spentHW: 0, elec: 0, history: [] }; s.stats.history ||= [];
+      if (s.flags.tutor) {
+        const L = s.learn ||= { done: {}, q: [], cur: null, day: s.day };
+        L.done ||= {}; L.q = (L.q || []).filter(f => !schrittFeatures.has(f));
+        if (schrittFeatures.has(L.cur)) L.cur = null;
+        if (schrittFeatures.has(L.back)) L.back = null;
+        if (L.blick == null) {
+          L.mitWelt = true;
+          const amTisch = s.letters?.deniz || s.letters?.papa || s.flags.idea || s.flags.miningStarted || !s.letters;
+          L.blick = amTisch ? 60 : 0; L.amTisch = !!amTisch;
+          L.teileOben = !!(s.flags.pcBuilt || s.flags.miningStarted || (s.inv?.length && s.inv.length < s.looseN && !Object.keys(s.loose || {}).length));
+          if (s.flags.gpuOrdered || s.flags.boughtGpu) L.done.market = s.day;
+          if (s.stats.sold > 0 || s.chapter > 0) L.abgeschlossen = true;
+        }
+      }
       this.migrateBills(s); // Monatsabrechnung, Papas Darlehen, entfallene Bankfrist
       s.futureHW ||= []; s.netEff ||= 1; s.egoals ||= { done: {}, st: {}, cur: null }; s.egoals.done ||= {}; s.egoals.st ||= {}; s.fin ||= {}; s.ngPlus ||= 0; s.enews ||= {};
       s.keep ||= {}; s.talk ||= { last: {}, week: {}, joy: {}, got: {}, seen: {}, line: {} };
@@ -197,6 +226,7 @@ export class Game {
       if (oldContacts) this.migrateContacts(s); // alte Stände: Kontakte, die man nach dem Spielstand schon hätte, still freischalten
       this.migrateOps(s);
       this.s = s; this.cache = {}; this.summary = {}; this.broke = null;
+      if (s.flags.tutor && s.flags.miningStarted && !s.learn.abgeschlossen && !s.bonus.ersteSchritte) this.pcIdea();
       this.robiMigrate(); // keine Techniker mehr: alte Stände bekommen einen Robi samt Station (src/sim/skills.js)
       if (oldFull) { this.summary = {}; for (const id of s.unlocked) this.summary[id] = this.facSummary(id); this.checkFull(true); } // alte Stände: schon volle Standorte ohne Story-Moment merken
       this.achQuiet = true; try { this.dayUpdate(true); } finally { this.achQuiet = false; } // alter Stand: schon Erreichtes still eintragen, danach kommen Erfolge sofort
@@ -357,6 +387,7 @@ export class Game {
   grant(f) {
     if (this.has(f)) return false;
     const L = this.s.flags?.tutor && this.s.learn;
+    if (L && schrittFeatures.has(f)) return this.introduce(f);
     if (L && FEATURES[f]) { if (L.cur !== f && !L.q.includes(f)) { L.q.push(f); this.tutorTick(); } return false; }
     return this.introduce(f);
   }
@@ -365,8 +396,8 @@ export class Game {
   // s.learn = { cur: laufende Lektion, q: Warteschlange, day: Start der Lektion, done: { f: Tag } }.
   // Die nächste Lektion kommt, sobald die laufende benutzt wurde (learned, z. B. Handy geöffnet) – oder nach LESSON_DAYS Spieltagen
   // (vor dem ersten Mining steht die Zeit: dann wartet die Lektion). Bots, Tests und alte Spielstände (ohne tutor): alles sofort wie bisher.
-  startTutor() {
-    const s = this.s; s.flags.tutor = 1; s.flags.sk2 = 1; s.feat = {}; /* sk2: Betriebssystem, Bitstream und Shop-Sperren der Fähigkeiten */ s.learn = { cur: null, q: [], day: s.day, done: {} };
+  startTutor(mitWelt = false) {
+    const s = this.s; s.flags.tutor = 1; s.flags.sk2 = 1; s.feat = {}; /* sk2: Betriebssystem, Bitstream und Shop-Sperren der Fähigkeiten */ s.learn = { cur: null, q: [], day: s.day, done: {}, blick: 0, mitWelt };
     s.frac = 0.3; s.opsHours = s.frac * 24; // Aufwachen am Morgen
     s.messages = s.messages.filter((m) => m.id !== 'm0' && m.id !== 'm0b' && m.id !== 'm0p'); s.flags.idea = 0; delete s.goals.settle; // kein Handy am Anfang: Papas Geld und Deniz' Plan liegen als Briefe auf dem Tisch
     s.letters = { deniz: 0, papa: 0 }; // 0 = liegt noch da, sonst der Tag, an dem man ihn gelesen hat
@@ -399,9 +430,35 @@ export class Game {
     this.emit('idea'); this.checkGoals(); this.emit('refresh'); return true;
   }
   pcIdea() { const s = this.s; for (const id of ['m0', 'm0b']) { const m = MESSAGES.find((x) => x.id === id); if (!m || s.messages.some((x) => x.id === id)) continue; const x = { id, day: s.day, from: m.from, text: m.text, read: false }; s.messages.push(x); this.emit('message', x); } }
+  schritt() {
+    const s = this.s;
+    if (!s.flags.tutor || !s.learn || s.learn.abgeschlossen || s.bonus?.ersteSchritte) return null;
+    return ERSTE_SCHRITTE.find(step => !step.done(s, this)) || null;
+  }
+  // Nur tatsächlich beobachtete Handgriffe merken. Die Szene kennt Blick und Position.
+  schrittUmgebung(grad, abstand, wohnung) {
+    const s = this.s, L = s.learn;
+    if (!s.flags.tutor || !L) return false;
+    L.mitWelt = true;
+    let erreicht = false;
+    if (L.blick < 60) {
+      L.blick = Math.min(60, L.blick + Math.abs(grad));
+      erreicht = L.blick === 60;
+    }
+    if (wohnung && !L.amTisch && abstand < 1.6) { L.amTisch = true; erreicht = true; }
+    if (wohnung && !L.teileOben && s.inv?.length && !Object.keys(s.loose || {}).length) { L.teileOben = true; erreicht = true; }
+    if (erreicht) this.checkFeatures();
+    return erreicht;
+  }
+  paketTragen(id) { this.paketInHand = this.s.parcels?.find(p => p.id === id); }
+  nachrichtenLesen(nachrichten) {
+    const deniz = nachrichten.some(m => !m.read && (m.id === 'm0' || m.id === 'm0b'));
+    for (const m of nachrichten) m.read = true;
+    if (deniz && this.s.flags.tutor) this.checkFeatures();
+  }
   lesson() { return this.s.flags?.tutor ? this.s.learn?.cur || null : null; }
   tutorTick() {
-    const s = this.s, L = s.learn; if (!s.flags?.tutor || !L) return;
+    const s = this.s, L = s.learn; if (!s.flags?.tutor || !L || (L.mitWelt && this.schritt())) return;
     if (L.cur) { if (!(s.flags.miningStarted && s.day - L.day >= LESSON_DAYS)) return; L.done[L.cur] = 'zeit'; L.cur = null; this.emit('lesson', null); }
     if (L.back) { const b = L.back; L.back = null; if (!L.done[b]) { L.cur = b; L.day = s.day; this.emit('feature', b); this.emit('lesson', b); return; } } // nach „Handy“ geht die unterbrochene Lektion weiter (phoneNow)
     while (L.q.length) {
@@ -415,22 +472,39 @@ export class Game {
   }
   // Der Spieler hat es benutzt (Oberfläche: Handy geöffnet, Shop geöffnet …; Spiel: bestellt, Paket aufgehoben, Karte eingebaut)
   learned(key) {
-    const s = this.s, L = s.learn; if (!s.flags?.tutor || !L?.cur) return false;
+    const s = this.s, L = s.learn;
+    if (key === 'market' && s.flags.tutor && L && this.has('market') && !(L.done.market > 0)) {
+      L.done.market = s.day || 1; this.checkFeatures(); return true;
+    }
+    if (!s.flags?.tutor || !L?.cur) return false;
     if (L.cur !== key && FEATURES[L.cur]?.by !== key) { if (L.back && (L.back === key || FEATURES[L.back]?.by === key)) { L.done[L.back] = s.day || 1; L.back = null; } return false; } // die unterbrochene Lektion zählt auch so
     L.done[L.cur] = s.day || 1; L.cur = null; this.emit('lesson', null); this.tutorTick(); if (!L.cur) this.checkFeatures(); return true; // gleich prüfen, ob die nächste schon dran ist
   }
   checkFeatures() {
     const s = this.s; if (!s.feat) return;
     const btc = this.coinsHeld('BTC');
-    if (s.flags.tutor) { // Anlernen: Laufen/Benutzen, PC bauen, dann Börse und Shop gleich nach dem Einschalten, Schlafen, Paket, Einbau, Fähigkeiten
-      if (s.letters && !s.flags.miningStarted) { if (!s.flags.idea) this.grant('letter'); else if (Object.keys(s.loose || {}).length) { this.grant('walk'); this.grant('take'); } else if (s.inv?.length) this.grant('pcbuild'); } // ohne Handy: Brief, Keller, Teile, PC
-      else if (!s.letters && this.has('phone') && !s.flags.miningStarted) { if (Object.keys(s.loose || {}).length) this.grant('walk'); else if (s.inv?.length) this.grant('pcbuild'); } // alte Stände mit Handy
-      if (s.letters && !this.has('phone') && s.unlocked.includes('keller') && !s.flags.phoneHint) { s.flags.phoneHint = s.day || 1; this.pushMsg({ from: 'Deniz', text: 'Hol dir mal ein Handy, ich erreich dich nie.' }); this.pushMsg({ from: 'Deniz', text: 'Gibt’s im Shop. Kostet nicht die Welt.' }); }
-      if (s.flags.cpuStart && s.flags.miningStarted) { this.grant('market'); this.grant('build'); }
-      if (s.flags.gpuOrdered && !s.flags.boughtGpu && s.orders?.length) { this.grant('speed2'); this.grant('sleep'); } // erst Tempo (Leertaste), dann ab 20 Uhr schlafen
-      if (!s.flags.boughtGpu && s.parcels?.length) this.grant('parcel');
-      if (!s.flags.boughtGpu && s.flags.miningStarted && this.bagList('gpu').length) this.grant('install');
-      if (s.flags.boughtGpu) { this.learned('install'); this.grant('skills'); }
+    if (s.flags.tutor && s.learn) {
+      const step = this.schritt();
+      // Simulationsläufe ohne Kamera bauen den PC direkt und verwenden die bisherigen Freischaltungen.
+      const direkt = !s.learn.mitWelt && s.flags.miningStarted;
+      if (step && !direkt) {
+        for (const entry of ERSTE_SCHRITTE) {
+          for (const f of entry.unlock || []) this.grant(f);
+          if (entry === step) break;
+        }
+        this.skDue();
+        return;
+      }
+      if (direkt) {
+        this.grant('market');
+        if (s.flags.gpuOrdered) this.grant('speed2');
+      }
+      if (!step && !s.learn.abgeschlossen && !s.bonus.ersteSchritte && s.stats.sold > 0) this.grantBonus(startBonus);
+      if (s.flags.boughtGpu) this.grant('skills');
+      if (s.letters && !this.has('phone') && s.unlocked.includes('keller') && !s.flags.phoneHint) {
+        s.flags.phoneHint = s.day || 1;
+        this.pushMsg({ from: 'Deniz', text: T`Hol dir mal ein Handy aus dem Shop, ich erreich dich nie.` });
+      }
     }
     if (s.flags.miningStarted && btc * this.price('BTC') >= 12) this.grant('market');
     if (!s.flags.tutor && s.flags.miningStarted) this.grant('speed2'); // Tempo: sobald der PC läuft (im Anlernen: mit der ersten Bestellung, vor dem Schlafen)
@@ -1607,9 +1681,11 @@ export class Game {
   // ---------- Zeit ----------
   sellWorth() {
     const s = this.s;
-    if (s.stats.sold > 0) return true;
-    const coins = (s.wallet.BTC?.ex || 0) + (s.payoutCold ? 0 : this.pendingToday('BTC'));
-    return coins * this.price('BTC') * (1 - this.tradeFee()) >= 5;
+    return s.stats.sold > 0 || this.sellValue() >= 5;
+  }
+  sellValue() {
+    const s = this.s, coins = (s.wallet.BTC?.ex || 0) + (s.payoutCold ? 0 : this.pendingToday('BTC'));
+    return coins * this.price('BTC') * (1 - this.tradeFee());
   }
   goalVisible(go) {
     const s = this.s, unread = id => s.messages.some(m => m?.from && m.id === id && !m.read);
@@ -1655,6 +1731,7 @@ export class Game {
         done: state => !!state.parcels?.length || !state.orders?.some(o => o.due === due) };
     }
     if (!s.flags.miningStarted && s.feat) return null;
+    if (this.schritt()?.id === 'wait') return { kind: 'sell', text: T`bis die Coins 5 $ wert sind`, done: (_, g) => g.sellWorth() };
     if (s.flags.bedWaitDay === s.day && s.frac >= 5 / 24 && s.frac < 20 / 24) {
       const day = s.day + 20 / 24;
       return { kind: 'sleep', text: T`bis du um 20 Uhr schlafen kannst`, day, done: state => state.day + state.frac >= day };
@@ -1955,7 +2032,7 @@ export class Game {
   // Neue Nachricht in den Chat der Person. „Gelernt: …“ am Ende ist kein Chat-Text, sondern ein kurzer Hinweis (Toast)
   pushMsg(m) {
     const s = this.s; let text = String(m.text || ''); const lm = /\s*Gelernt: ([^.]+)\.?\s*$/.exec(text); if (lm) { text = text.slice(0, lm.index).trim(); this.toast(`Gelernt: ${lm[1]}`, 'good', 4000); }
-    const x = { id: 'eg' + s.day + Math.random().toString(36).slice(2, 6), day: s.day, from: m.from, text, read: false }; s.messages.push(x); this.emit('message', m.quiet ? { ...x, quiet: true } : x); // quiet: ohne Toast (steht schon in einer anderen Meldung)
+    zustellen(this, { id: 'eg' + s.day + Math.random().toString(36).slice(2, 6), day: s.day, from: m.from, text, read: false, ...(m.quiet && { quiet: true }) });
   }
   // Chat-Verlauf ohne Meldung (UI.eventChat: Ereignis, eigene Antwort, Reaktion) – schon gelesen; doppelte Zeile (wie die letzte der Person) entfällt
   chatLog(from, items) {
@@ -2050,13 +2127,16 @@ export class Game {
   }
   checkMessages() {
     const s = this.s, h = this.helpers();
+    const post = s.learn?.post;
+    while (post?.length && !startpostVoll(s)) zustellen(this, post.shift());
     const away = !!s.flags.denizLeft && !s.flags.denizReturned, txt = (m) => (away && m.away ? m.away : m.text); // away: Deniz arbeitet gerade bei MONOLITH – kein „uns“
     const have = new Set(s.messages.map((m) => m.id)), hold = !!s.flags?.tutor && !s.flags.miningStarted; // Anlernen: Deniz' Bitcoin-Idee (m0, m0b) kommt erst über denizIdea/pcIdea
+    for (const m of post || []) have.add(m.id);
     for (const m of MESSAGES) {
       if (have.has(m.id) || (hold && (m.id === 'm0' || m.id === 'm0b'))) continue;
       const ok = m.date ? s.day >= toDay(m.date) && s.day - toDay(m.date) < 40 : m.cond(s, h);
       if (m.date && s.day - toDay(m.date) >= 40) { have.add(m.id); s.messages.push({ id: m.id, day: toDay(m.date), from: m.from, text: txt(m), read: true, old: true }); continue; }
-      if (ok) { const x = { id: m.id, day: s.day, from: m.from, text: txt(m), read: false }; s.messages.push(x); this.emit('message', m.away ? { ...m, text: x.text } : m); }
+      if (ok) zustellen(this, { id: m.id, day: s.day, from: m.from, text: txt(m), read: false });
     }
   }
   // ---------- Ereignisse mit Entscheidungen ----------
@@ -2178,7 +2258,8 @@ export class Game {
       if (s.goals[g.id] || (g.eod && !eod)) continue;
       if (!g.check(s, h, this)) { if (g.orDate && s.day >= toDay(this.orDate(ch, g))) { s.goals[g.id] = 'date'; fresh = true; } continue; } // orDate: ab dem Datum auch so erledigt (still)
       fresh = true; s.goals[g.id] = true; const again = g.live && s.flags['goal:' + g.id]; if (g.live) s.flags['goal:' + g.id] = s.day || 1; // erneut erreicht: keine zweite Meldung
-      if (g.doneText !== '' && !again) this.toast(g.doneText || `Geschafft: ${g.text}`, 'good'); if (!again) this.emit('goal', g);
+      if (g.doneText && !again && !(s.flags.tutor && s.chapter === 0 && ['settle', 'collect', 'pcbuild', 'look', 'gpuorder', 'gpu', 'sell'].includes(g.id))) this.toast(g.doneText, 'good');
+      if (!again) this.emit('goal', g);
     }
     this.checkBonus(ch);
     const done = ch.goals.every((g) => s.goals[g.id]);

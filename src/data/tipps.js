@@ -34,13 +34,11 @@ export const TIPPS = [
   // ---------- Zeit ----------
   {
     id: 'vorspulen', thema: 'zeit', titel: 'Vorspulen',
-    // Wartet man (Paket kommt morgen, Ziel erst ab einem Datum) und schleicht mit 1× oder 60×: die Tempo-Stufen erklären.
-    // Das Anlernen zeigt nur „Leertaste“ (Lektion speed2/speed3) – hier kommen die Stufen, Zifferntasten und Anhalten dazu.
     wann: (c) => c.mining && c.speedMax >= 3 && c.speed > 0 && c.speed < 3 && (c.waitParcel || c.waitDate) && !['speed2', 'speed3'].includes(c.lesson),
     halten: 12,
     kennt: (c) => !!c.did.fast,
-    text: (c) => `${c.waitParcel ? 'Das Paket kommt erst morgen früh.' : 'Bis dahin dauert’s noch.'} ${c.k('speed')} macht die Zeit schneller: ${c.stufen}. ${c.k('sp1')} bis ${c.k('sp' + c.speedMax)} wählen direkt, ${c.k('halt')} hält an.`,
-    hilfe: (c) => `${c.k('speed')} macht die Zeit schneller: ${c.stufen}. ${c.k('sp1')} bis ${c.k('sp' + c.speedMax)} wählen direkt, ${c.k('halt')} hält an. Praktisch, wenn du auf ein Paket oder ein Datum wartest.`,
+    text: c => T`${c.k('speed')} spult bis zum Warteziel vor. Noch mal drücken zum Stoppen.`,
+    hilfe: c => T`${c.k('speed')} spult bis zum Warteziel vor. Noch mal drücken zum Stoppen.`,
   },
   {
     id: 'nacht', thema: 'zeit', titel: 'Schlafen',

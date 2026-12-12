@@ -159,10 +159,14 @@ export class Market {
       this.closePicker(true); this.hostShop();
       if (was !== 'shop') this.shopCat();
       document.body.classList.add('show-build'); ui.build(true); g.learned?.('build');
-    } else if (tab === 'msgs') { document.body.classList.remove('show-build'); if (was !== 'msgs') this.chat.who = null; this.renderChat(); }
+    } else if (tab === 'msgs') {
+      document.body.classList.remove('show-build');
+      if (was !== 'msgs') this.chat.who = g.schritt()?.id === 'chat' ? 'Deniz' : null;
+      this.renderChat();
+    }
     else if (tab === 'bank') { document.body.classList.remove('show-build'); g.learned?.('konto'); this.renderBank(); }
     else { document.body.classList.remove('show-build'); g.learned?.('market'); this.render(); requestAnimationFrame(() => this.chart()); }
-    ui.dock?.(); this.renderTabs(); // benutzt → evtl. kommt gerade der nächste Reiter dazu (Anlernen: erst Börse, dann Shop)
+    ui.dock?.(); ui.goals(); this.renderTabs(); // benutzt → evtl. kommt gerade der nächste Reiter dazu (Anlernen: erst Börse, dann Shop)
     if (hadFocus && (!this.el.contains(document.activeElement) || !document.activeElement?.checkVisibility({ visibilityProperty: true }))) {
       this.el.querySelector('.mkb-tab.on')?.focus({ preventScroll: true });
     }
@@ -243,7 +247,7 @@ export class Market {
   // Unterkante der HUD-Anzeigen oben (Kontostand links, Datum rechts): die Seite beginnt darunter, damit nichts überlappt
   topEdge() {
     const root = getComputedStyle(document.documentElement);
-    return parseFloat(root.getPropertyValue('--top-h')) * (parseFloat(root.getPropertyValue('--ui-skala')) || 1);
+    return 2 * parseFloat(root.getPropertyValue('--top-h')) * (parseFloat(root.getPropertyValue('--ui-skala')) || 1);
   }
   // Browser genau so groß wie der Bildschirm nach der Kamerafahrt (dann ist er gestochen scharf, Maßstab 1)
   size(P) { const el = this.el; el.style.width = `${P.W}px`; el.style.height = `${P.H}px`; }
@@ -297,7 +301,7 @@ export class Market {
     if (this.tab === 'bank') this.renderBank();
     else { this.renderTabs(); if (this.tab === 'market') this.render(); }
   }
-  read() { this.renderTabs(); this.ui.dock?.(); this.ui.keysHint?.(); this.w.screensDirty = true; }
+  read() { this.ui.goals(); this.renderTabs(); this.ui.dock?.(); this.ui.keysHint?.(); this.w.screensDirty = true; }
   // Shop: das Handy (Anlernen ohne Handy, nach Deniz' Tipp) – kommt als Paket, mit dem Aufheben gilt H
   shopExtra(list) {
     const g = this.g, ui = this.ui; if (!g.phoneOffer?.()) return; const p = PHONE.price;
@@ -452,7 +456,7 @@ export class Market {
       const cr = coinRate(g, c.id), r = cr.perDay, cold = hd.cold * p >= 0.01, who = cr.devices > 1 ? 'Deine Rechner schürfen' : 'Dein PC schürft';
       const t = cold ? 'Deine Coins liegen in der Cold-Wallet. Hol sie auf die Börse, dann kannst du verkaufen.'
         : hd.lim * p >= 0.01 ? 'Deine Coins stecken in der Limit-Order. Streichen kannst du sie unten.'
-        : r > 0 ? (s.stats.sold > 0 ? `Alles verkauft. ${who} weiter.` : 'Dein PC schürft gerade. Komm in ein paar Tagen wieder, dann lohnt sich das Verkaufen.')
+        : r > 0 ? (s.stats.sold > 0 ? `Alles verkauft. ${who} weiter.` : (g.has('speed2') ? T`Mit ${kbd('speed')} spulst du bis zum Verkauf vor.` : T`Nach deiner Bestellung kannst du mit ${kbd('speed')} vorspulen.`))
           : c.id === 'BTC' ? 'Noch keine Bitcoin da. Sobald dein PC schürft, landen sie hier.' : `Noch kein ${esc(c.name)} da.`;
       box.classList.add('mkp-msg'); box.innerHTML = `${icon('uhr')}<p>${t}</p>`; return;
     }

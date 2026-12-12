@@ -1,0 +1,104 @@
+/* Die Breite und alle HUD-Abstände beziehen sich auf die eingestellte UI-Skala. */
+.hud-goal-slot {
+  --auftrag-breite: min(420px, calc(var(--ui-breite) - var(--hud-toast-width) - 3 * var(--edge-gap)));
+  width: var(--auftrag-breite);
+}
+#hud #goals .auftrag {
+  display: grid;
+  justify-items: stretch;
+  width: 100%;
+  min-width: 0;
+  gap: var(--sp-1);
+  padding: var(--sp-2) var(--sp-3);
+  border-radius: var(--r-md);
+  background: var(--glass-raised);
+  box-shadow: var(--hl), var(--sh-1);
+}
+#hud #goals .auftrag .auftrag-inhalt { display: grid; justify-items: start; gap: var(--sp-1); }
+#goals .auftrag .goal-text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: normal;
+  font: 700 var(--fs-xl)/1.12 var(--font-ui);
+}
+.auftrag-kopf {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  color: var(--text2);
+  font: 600 var(--fs-xs)/1 var(--font-num);
+}
+.auftrag-kopf progress {
+  flex: 1;
+  min-width: 0;
+  height: var(--sp-1);
+  border: 0;
+  border-radius: var(--r-pill);
+  overflow: hidden;
+  appearance: none;
+  background: var(--well);
+}
+.auftrag-kopf progress::-webkit-progress-bar { background: var(--well); }
+.auftrag-kopf progress::-webkit-progress-value { background: var(--status-good); }
+.auftrag-kopf progress::-moz-progress-bar { background: var(--status-good); }
+.auftrag-hilfe { color: var(--text2); font: 600 var(--fs-md)/1.25 var(--font-ui); }
+.auftrag-hilfe:empty { display: none; }
+.auftrag-raus { display: none; }
+body[data-mode="ui"] .auftrag-raus { display: inline; }
+.auftrag-hilfe kbd { color: var(--paper-ink); background: var(--paper); }
+.auftrag-hilfe .vorspul-taste kbd { font-size: var(--fs-lg); }
+#hud #goals .auftrag.auftrag-fertig { background: color-mix(in srgb, var(--status-good) 18%, var(--glass-raised)); box-shadow: inset 0 0 0 1px var(--status-good); }
+.auftrag-fertig .goal-text svg { margin-right: var(--sp-2); color: var(--status-good); vertical-align: middle; }
+.auftrag .block { color: var(--status-warn); }
+
+body.cine .hud-goal-slot, body[data-modal="intro"] #hud { visibility: hidden; }
+body[data-modal="intro"] #modal { background: var(--well); padding: var(--edge-gap); }
+body[data-modal="intro"] #modal .modal-card > .modal-x { display: none; }
+
+/* PC und Browserfenster reservieren links den Auftrag und rechts die Uhr. */
+body:is(.at-monitor, .mk-win, [data-modal]:not([data-modal=""], [data-modal="intro"])) .hud-goal-slot {
+  --auftrag-breite: min(420px, calc(var(--ui-breite) * .30 - var(--sp-2)));
+  inset: var(--sp-1) auto auto var(--edge-gap);
+  z-index: 31;
+}
+body:is(.at-monitor, .mk-win):not(:has(#pause:not(.hidden), #modal:not(.hidden))) #hud .hud-goal-slot #goals:not(.empty) { display: block !important; }
+body:is(.at-monitor, .mk-win, [data-modal]:not([data-modal=""], [data-modal="intro"])) #hud #goals .auftrag { padding-block: var(--sp-1); }
+body.mk-win #mkwin .mkw-card { top: calc(var(--top-h) + var(--sp-6) + var(--edge-gap)); }
+body:is(.at-monitor, .mk-win, [data-modal]:not([data-modal=""], [data-modal="intro"])) #hud #top {
+  left: calc(var(--ui-breite) * .30 + var(--edge-gap));
+}
+body.at-monitor #hud #top .stats { width: calc(var(--ui-breite) * .18); }
+body.at-monitor #hud #top #wait-band {
+  position: absolute;
+  grid-area: auto;
+  top: calc(var(--pc-band-h) + var(--sp-2));
+  left: 0;
+}
+body.at-monitor #hud #notices {
+  top: calc(2 * var(--pc-band-h) + var(--sp-4));
+  left: calc(var(--ui-breite) * .30 + var(--edge-gap));
+}
+body:is(.at-monitor, .mk-win, [data-modal]:not([data-modal=""], [data-modal="intro"])) #hud #goals {
+  max-height: calc(var(--top-h) + var(--sp-6));
+  overflow-y: auto;
+  pointer-events: auto;
+}
+body:has(#inspector:not(.hidden)):not(:has(#modal:not(.hidden), #pause:not(.hidden))) #hud .hud-goal-slot #goals:not(.empty) { display: block; }
+body[data-modal]:not([data-modal=""], [data-modal="intro"]):not(:has(#pause:not(.hidden))) #hud .hud-goal-slot #goals:not(.empty) { display: block; }
+body[data-modal]:not([data-modal=""], [data-modal="intro"]) #modal:not(.hidden) { padding-top: calc(var(--top-h) + var(--sp-6) + var(--edge-gap)); }
+body[data-modal="skills"]:has(.auftrag-kopf) #hud #toasts { inset: auto auto var(--edge-gap) var(--edge-gap); }
+
+@media (prefers-reduced-motion: no-preference) {
+  body[data-mode="play"]:not(.cine, .lowfx) .auftrag-neu { animation: auftrag-ein 1.3s var(--ease) both; }
+  body[data-mode="ui"]:not([data-modal="intro"], .lowfx) .auftrag-neu { animation: auftrag-lokal 1.3s var(--ease) both; }
+  body:not(.lowfx) .taste-pulst kbd { animation: taste-puls 1s ease-in-out infinite alternate; }
+}
+@keyframes auftrag-lokal { from { opacity: .4; } to { opacity: 1; } }
+@keyframes auftrag-ein {
+  0%, 62% { transform: translate(calc(var(--ui-breite) / 2 - var(--edge-gap) - 50%), var(--sp-2)) scale(1.08); }
+  0% { opacity: 0; }
+  12%, 100% { opacity: 1; }
+  100% { transform: none; }
+}
+@keyframes taste-puls { to { opacity: .65; transform: scale(1.06); } }

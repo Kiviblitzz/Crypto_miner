@@ -5,6 +5,18 @@ const pos = (t) => t.hw(() => { const p = window.__hw.world.player.pos; return {
 const site = (t, id) => t.hw((fid) => { const { game, ui } = window.__hw; if (!game.s.unlocked.includes(fid)) game.s.unlocked.push(fid); ui.switchSite(fid); return game.s.current === fid; }, id);
 const pose = (t, x, z, yaw, pitch = 0) => t.hw(([a, b, c, d]) => { window.__hw.world.player.setPose(a, b, c, d); }, [x, z, yaw, pitch]);
 const playMode = async (t) => { const st = await t.state(); if (st.screen !== 'play') { await t.press('Escape'); await t.wait(400); } };
+const lookParcel = (t, bild = false) => t.hw((ausschnitt) => {
+  const w = window.__hw.world, P = w.player, ziel = w.parcelPos();
+  if (!ziel) return;
+  const dx = ziel[0] - P.pos.x, dz = ziel[2] - P.pos.z;
+  const boden = w.house.points.parcels[1] - w.hoff[1];
+  const y = ausschnitt ? boden + (ziel[1] - boden) * .55 : ziel[1];
+  P.yaw = Math.atan2(-dx, -dz); P.pitch = Math.atan2(y - P.pos.y - P.eye, Math.hypot(dx, dz)); P.apply();
+}, bild);
+const shotParcels = async (t, name) => {
+  await pose(t, 4.52, 1.73, 0);
+  await lookParcel(t, true); await t.advance(200); await t.shot(name);
+};
 
 export const SCENARIOS_WELT = [
   {
@@ -87,18 +99,21 @@ export const SCENARIOS_WELT = [
         const { game, world } = window.__hw;
         game.s.parcels = ['Grafikkarte', 'Netzteil', 'Kabel', 'Mainboard', 'Grafikkarte', 'Lüfter', 'Netzteil', 'RAM'].map((l, i) => ({ id: 'pt' + i, label: l, items: [], day: 1 }));
         world.parcelKey = null; world.syncParcels();
-        const P = world.house.parcels.children.filter((g) => !g.userData.flying).map((g) => { const [w, h, d] = g.userData.size, c = Math.cos(g.rotation.y), s = Math.sin(g.rotation.y), x = g.position.x, z = g.position.z; return { id: g.userData.pid, y0: g.position.y, y1: g.position.y + h, pts: [[-w / 2, -d / 2], [w / 2, -d / 2], [w / 2, d / 2], [-w / 2, d / 2]].map(([a, b]) => [x + a * c + b * s, z - a * s + b * c]) }; });
+        const P = world.house.parcels.children.filter((g) => !g.userData.flying).map((g) => { const [w, h, d] = g.userData.size, c = Math.cos(g.rotation.y), s = Math.sin(g.rotation.y), x = g.position.x, z = g.position.z; return { id: g.userData.pid, x, z, y0: g.position.y, y1: g.position.y + h * g.scale.y, pts: [[-w / 2, -d / 2], [w / 2, -d / 2], [w / 2, d / 2], [-w / 2, d / 2]].map(([a, b]) => [x + a * c + b * s, z - a * s + b * c]) }; });
         const proj = (pts, ax) => { const v = pts.map((p) => p[0] * ax[0] + p[1] * ax[1]); return [Math.min(...v), Math.max(...v)]; };
         const sat = (A, B) => { for (const Q of [A, B]) for (let i = 0; i < 4; i++) { const p = Q[i], q = Q[(i + 1) % 4], ax = [q[1] - p[1], p[0] - q[0]], [a0, a1] = proj(A, ax), [b0, b1] = proj(B, ax); if (a1 <= b0 + 1e-6 || b1 <= a0 + 1e-6) return false; } return true; };
         const bad = []; for (let i = 0; i < P.length; i++) for (let j = i + 1; j < P.length; j++) { const A = P[i], B = P[j]; if (A.y1 > B.y0 + 1e-4 && B.y1 > A.y0 + 1e-4 && sat(A.pts, B.pts)) bad.push(A.id + '/' + B.id); }
         const xs = P.flatMap((p) => p.pts.map((q) => q[0])), zs = P.flatMap((p) => p.pts.map((q) => q[1]));
-        return { n: P.length, bad, x0: Math.min(...xs), x1: Math.max(...xs), z0: Math.min(...zs) };
+        const [x, y, z] = world.house.points.parcels;
+        const aufMatte = P.some(p => Math.hypot(p.x - x, p.y0 - y, p.z - z) < 1e-6);
+        const tiefe = Math.max(...xs.map(a => Math.abs(a - x)));
+        const breite = Math.max(...zs.map(b => Math.abs(b - z)));
+        return { n: P.length, bad, aufMatte, tiefe, breite };
       });
       t.check(r.n === 8, `8 Pakete modelliert (${r.n})`);
       t.check(!r.bad.length, `Keine Überlappung (${r.bad.join(', ') || 'keine'})`);
-      t.check(r.x0 >= 4.18 && r.x1 <= 5.32 && r.z0 >= 3.55, `Stapel bleibt zwischen Flurwand, Brüstung und Türzarge (x ${r.x0.toFixed(2)}–${r.x1.toFixed(2)}, z ab ${r.z0.toFixed(2)})`);
-      await pose(t, 4.75, 2.6, Math.PI, -0.6);
-      await t.shot('pakete');
+      t.check(r.aufMatte && r.tiefe <= .086 && r.breite <= 1.291, `Stapel beginnt auf der Matte und bleibt im Lieferstreifen (±${r.tiefe.toFixed(2)} m in x, ±${r.breite.toFixed(2)} m in z)`);
+      await shotParcels(t, 'pakete');
     },
   },
   {
@@ -310,8 +325,7 @@ SCENARIOS_WELT.push(
         return { sz, kinds: game.s.parcels.map((p) => world.parcelKind(p.items)) }; });
       t.check(r.kinds.join(',') === 's,kit,xl,l,s' || r.kinds.join(',') === 'm,kit,xl,l,s', `Größen nach Inhalt (${r.kinds.join(', ')})`);
       t.check(r.sz.pk2[1] > r.sz.pk1[1] * 2, `Bausatz deutlich höher als die Grafikkarte (${r.sz.pk2} vs. ${r.sz.pk1})`);
-      await pose(t, 4.75, 2.6, Math.PI, -0.6);
-      await t.shot('paketgroessen');
+      await shotParcels(t, 'paketgroessen');
     },
   },
   {
@@ -404,10 +418,11 @@ SCENARIOS_WELT.push(
       await t.newGame('normal'); await playMode(t);
       t.note('Abkürzung: Paket per window.__hw angelegt, Spieler vor die Wohnungstür gesetzt (Blick aufs Paket)');
       await t.hw(() => { const { game, world } = window.__hw; game.s.parcels = [{ id: 'pe1', label: 'Grafikkarte', items: [{ k: 'part', id: 'rhd5770', n: 1 }], day: 1 }]; world.parcelKey = null; world.syncParcels(); });
-      await t.hw(() => { const w = window.__hw.world, P = w.player; P.setPose(4.55, 3.0, 0, 0); const dx = 4.52 - 4.55, dz = 4.1 - 3.0, dy = 0.2 - (P.pos.y + P.eye); P.yaw = Math.atan2(-dx, -dz); P.pitch = Math.atan2(dy, Math.hypot(dx, dz)); P.apply(); });
+      await pose(t, 4.49, 3.55, 0);
+      await lookParcel(t, true);
       await t.advance(200);
-      const r = await t.hw(() => { const w = window.__hw.world, g = w.house.parcels.children.find((c) => c.userData.pid === 'pe1'); const inner = g?.children[0]; return { n: g ? 1 : 0, rot: inner ? +inner.rotation.y.toFixed(2) : null }; });
-      t.check(r.n === 1 && Math.abs(r.rot - Math.PI) < 0.02, `Paket liegt da, Inhalt zur Tür gedreht (${JSON.stringify(r)})`);
+      const r = await t.hw(() => { const w = window.__hw.world, g = w.house.parcels.children.find((c) => c.userData.pid === 'pe1'); const inner = g?.children[0]; return { n: g ? 1 : 0, rot: inner ? g.rotation.y + inner.rotation.y : null }; });
+      t.check(r.n === 1 && Math.abs(r.rot - 3 * Math.PI / 2) < 0.02, `Paket liegt da, Etikett zur Tür gedreht (${JSON.stringify(r)})`);
       await t.shot('paket-von-der-tuer');
     },
   },
@@ -647,7 +662,7 @@ const putParcels = (t, list) => t.hw((L) => { const { game, world } = window.__h
 const pickAtDoor = async (t) => {
   for (let i = 0; i < 40 && (await t.hw(() => !!window.__hw.world.cine)); i++) await t.advance(250); // Aufwachen abwarten
   let a = null;
-  for (let i = 0; i < 12; i++) { await lookH(t, 4.52, 0.12, 4.1); await t.advance(150); a = await carryInfo(t); if (a.aim != null && !/^tausch:/.test(a.aim)) break; } // Aufwachen/Kamerafahrt abwarten
+  for (let i = 0; i < 12; i++) { await lookParcel(t); await t.advance(150); a = await carryInfo(t); if (a.parcels.includes(a.aim)) break; }
   await t.press('KeyE'); await t.advance(450);
   a.after = (await carryInfo(t)).carry; a.dbg = await t.hw(() => { const w = window.__hw.world; return { cine: !!w.cine, mode: w.mode, x: +w.player.pos.x.toFixed(2), z: +w.player.pos.z.toFixed(2) }; });
   return a;
@@ -722,7 +737,7 @@ SCENARIOS_WELT.push(
       const c = await carryInfo(t);
       t.check(c.carry === first && c.drops === 0, `Vor der Wand: kein Platz, Karton bleibt in der Hand (${c.carry}, abgestellt ${c.drops})`);
       await walkH(t, [[3.4, 3.0], [4.55, 3.0], [4.55, 3.3]]);
-      await lookH(t, 4.52, 0.12, 4.1); await t.advance(200);
+      await lookParcel(t); await t.advance(200);
       const d0 = await carryInfo(t);
       t.check(/^tausch:/.test(d0.aim || '') && /tauschen/.test(d0.prompt), `Mit Karton am Stapel: „${d0.prompt}“`);
       await t.press('KeyE'); await t.advance(400);

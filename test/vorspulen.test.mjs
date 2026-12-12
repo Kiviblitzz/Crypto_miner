@@ -23,13 +23,14 @@ function controls(g) {
 
 function orderFirstGpu() {
   const g = new Game(), s = g.s;
-  g.startTutor();
+  g.startTutor(true); g.schrittUmgebung(60, 1, true);
   g.readLetter('deniz'); g.readLetter('papa');
   for (const part of Object.keys(s.loose)) g.pickUp(part);
   const pc = g.facObjects('kinder')[0];
   for (const part of [...s.inv]) g.installLoose(pc.uid, part);
   assert.ok(g.startMining(pc.uid));
-  g.learned('market');
+  for (const m of s.messages) m.read = true;
+  g.checkFeatures(); g.learned('market');
   assert.equal(g.orderPart('rhd5770'), 1);
   return g;
 }
@@ -37,14 +38,14 @@ function orderFirstGpu() {
 test('Erste Bestellung: ein Tastendruck bis zur Zustellung um sieben', () => {
   const g = orderFirstGpu(), s = g.s, ui = controls(g);
   const target = g.waitTarget(), due = s.day + 1;
-  assert.equal(g.lesson(), 'speed2');
+  assert.equal(g.schritt().id, 'ffwd');
   assert.equal(target.kind, 'parcel');
   assert.match(target.text, /^bis .*Paket.*morgen früh/);
   assert.equal(target.day, due + DELIVERY_TIME);
   assert.equal(target.done(s, g), false);
   assert.equal(ui.vorspulen(), true);
   assert.equal(s.speed, 3);
-  assert.ok(s.learn.done.speed2);
+  assert.ok(s.flags.usedVorspulen);
   for (let hour = Math.ceil(s.frac * 24); hour <= 24; hour++) {
     g.stepClock(hour / 24); ui.checkVorspulen();
   }

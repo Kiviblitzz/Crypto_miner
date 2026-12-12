@@ -301,7 +301,7 @@ export class ChatView {
           if (saved) saved.read = true;
           if (this.g.s.ev?.open?.id === 'mahnung') this.g.s.ev.open.seen = true;
         }
-        for (const m of chosen.msgs) m.read = true;
+        this.g.nachrichtenLesen(chosen.msgs);
         if (chosen.pending) chosen.pending.o.seen = true;
         dismissChatToasts(chosen.who);
       }

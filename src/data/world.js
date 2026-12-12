@@ -64,6 +64,31 @@ const halvPlus = (s, g) => s.day >= toDay('2016-07-10') && s.day < toDay('2017-0
 // Anteil an der Bitcoin-Netz-Hashrate (eigene SHA-256-Leistung gegen das Netz samt dir)
 const btcShare = (s, h, g) => { const own = h.algoHash('sha256'), net = g.netHash('BTC'); return own > 0 ? own / (net + own) : 0; };
 
+// Der erste offene Handgriff führt. Alte Stände können bereits Teile eingebaut haben.
+const teileDa = s => s.flags.miningStarted || !Object.keys(s.loose || {}).length;
+const gpuDa = (s, g) => s.flags.boughtGpu || g.bagList('gpu').length > 0;
+const ohneLieferung = s => !s.flags.cpuStart || !s.flags.parcels;
+export const ERSTE_SCHRITTE = [
+  { id: 'look', text: T`Sieh dich in deiner Bude um`, hint: T`Maus bewegen`, done: s => s.learn.blick >= 60 },
+  { id: 'move', text: T`Geh zum Schreibtisch`, keys: ['fwd', 'left', 'back', 'right'], done: s => s.learn.amTisch },
+  { id: 'letter', unlock: ['letter'], text: T`Lies Deniz’ Brief am Schreibtisch`, key: 'use', hint: T`Lesen`, done: s => !s.letters || s.letters.deniz },
+  { id: 'envelope', text: T`Steck Papas Umschlag am Tisch ein`, key: 'use', hint: T`Einstecken`, done: s => !(s.envelope > 0) },
+  { id: 'parts', unlock: ['walk','take'], text: T`Hol deine PC-Teile aus dem Keller`, key: 'use', done: teileDa },
+  { id: 'carry', text: T`Bring die Teile hoch zu deinem PC`, done: s => s.learn.teileOben || s.flags.pcBuilt || s.flags.miningStarted },
+  { id: 'build', unlock: ['pcbuild'], text: T`Bau die Teile in deinen PC ein`, key: 'use', done: s => s.flags.pcBuilt || s.flags.miningStarted },
+  { id: 'power', text: T`Schalte deinen PC am Tisch ein`, key: 'use', hint: T`Einschalten`, done: s => s.flags.miningStarted },
+  { id: 'chat', text: T`Lies Deniz’ Nachricht am PC`, key: 'use', hint: T`Hinsetzen`, done: s => ['m0', 'm0b'].every(id => s.messages.some(m => m.id === id && m.read)) },
+  { id: 'market', unlock: ['market'], text: T`Schau dir die Börse an`, key: 'market', hint: T`Öffnen`, done: s => s.learn.done.market && s.learn.done.market !== 'zeit' },
+  { id: 'order', unlock: ['build'], text: T`Bestell eine Grafikkarte im Shop`, key: 'build', hint: T`Dein Prozessor verdient weniger, als Miete und Strom kosten.`, done: (s, g) => gpuDa(s, g) || [...s.orders, ...s.parcels].some(p => p.items.some(it => g.itemGpus(it))) },
+  { id: 'ffwd', unlock: ['speed2','sleep'], text: T`Spul an der Uhr bis zum Paket vor`, key: 'speed', done: (s, g) => ohneLieferung(s) || gpuDa(s, g) || s.parcels.some(p => p.items.some(it => g.itemGpus(it))) },
+  { id: 'parcel', unlock: ['parcel'], text: T`Hol das Paket vor deiner Wohnungstür`, key: 'use', hint: T`Aufheben`, done: (s, g) => ohneLieferung(s) || gpuDa(s, g) || s.parcels.some(p => p === g.paketInHand && p.items.some(it => g.itemGpus(it))) },
+  { id: 'unpack', text: T`Pack das Paket an deinem PC aus`, key: 'use', hint: T`Auspacken`, done: (s, g) => ohneLieferung(s) || gpuDa(s, g) },
+  { id: 'install', unlock: ['install'], text: T`Bau die Grafikkarte in deinen PC ein`, key: 'use', hint: T`Einbauen`, done: s => s.flags.boughtGpu },
+  { id: 'skill', unlock: ['skills'], text: T`Lern im Baum deine erste Fähigkeit`, key: 'skills', hint: T`Punkt ausgeben`, done: s => s.sk?.spent > 0 },
+  { id: 'wait', text: T`Spul an der Uhr bis zum Verkauf vor`, key: 'speed', done: (s, g) => g.sellWorth() },
+  { id: 'sell', text: T`Verkauf deine Bitcoin an der Börse`, key: 'market', hint: T`Verkaufen`, done: s => s.stats.sold > 0 },
+];
+
 // Kapitel & Ziele (check bekommt den Spielzustand + Hilfsfunktionen)
 const BETRIEBSBONUS = [
   { id: 'b2pflege', text: T`Alle Geräte über 80 % Zustand am Monatsende`, check: (s, h, g) => g.advancing && new Date(s.day * 864e5).getUTCDate() === 1 && g.fleetIntact(g.liveSites(), 80), reward: { xp: { hw: 25 }, text: T`Papa: „Hier schleift ja gar nichts mehr.“` } },
@@ -73,19 +98,19 @@ const BETRIEBSBONUS = [
 export const CHAPTERS = [
   {
     title: 'Kapitel 1 – Die erste Bude', unlock: 'keller', minDate: '2011-01-01', site: 'kinder', // volle Wohnung: Herr Krause gibt den Hobbyraum im Keller sofort frei, sonst über die Feiertage
-    intro: 'Oktober 2010. Du bist 19 und gerade in deine erste eigene Bude gezogen: ein Zimmer im Hinterhaus, feucht, die Tapete löst sich. Papa hat dir das Geld für den Umzug geliehen. Einen Plan hast du noch nicht – nur ein leeres PC-Gehäuse, das seit dem Umzug in der Ecke steht.',
+    intro: T`Im Oktober 2010 ziehst du in deine erste eigene Bude. Aus deinen alten PC-Teilen baust du eine Mining-Farm.`,
     goals: [
-      { id: 'settle', text: 'In der Bude umsehen', doneText: '', check: (s) => !s.flags.tutor || !!s.flags.idea || !!s.flags.miningStarted }, // Anlernen: erst Papas Nachricht, nach kurzer Zeit schreibt Deniz von Bitcoin (Game.denizIdea)
-      { id: 'collect', text: 'PC-Teile im Keller suchen', doneText: 'Alle Teile gefunden!', check: (s) => s.flags.miningStarted || !s.loose || !Object.keys(s.loose).length, progress: (s) => [(s.looseN || 4) - Object.keys(s.loose || {}).length, s.looseN || 4, 'parts'] }, // looseN: 3 Startteile (CPU-Start), alte Stände 4
-      { id: 'pcbuild', text: 'Teile einbauen', doneText: '', check: (s) => s.flags.miningStarted || !!s.flags.pcBuilt, progress: (s) => { const pc = s.fac.kinder.objects.find((o) => o.type === 'tower'); const p = pc?.parts || {}, need = s.flags.cpuStart ? [p.mobo, p.cpu, p.psu] : [p.mobo, p.cpu, p.gpus?.length, p.psu]; return [need.filter(Boolean).length, need.length, 'parts']; } },
-      { id: 'look', text: 'PC einschalten', doneText: 'Dein PC läuft!', check: (s) => s.flags.miningStarted },
+      { id: 'settle', how: { text: T`Am Schreibtisch umsehen` }, text: 'In der Bude umsehen', doneText: '', check: (s) => !s.flags.tutor || !!s.flags.idea || !!s.flags.miningStarted }, // Anlernen: erst Papas Nachricht, nach kurzer Zeit schreibt Deniz von Bitcoin (Game.denizIdea)
+      { id: 'collect', how: { key: 'use', text: T`Im Kellerregal` }, text: 'PC-Teile im Keller suchen', doneText: 'Alle Teile gefunden!', check: (s) => s.flags.miningStarted || !s.loose || !Object.keys(s.loose).length, progress: (s) => [(s.looseN || 4) - Object.keys(s.loose || {}).length, s.looseN || 4, 'parts'] }, // looseN: 3 Startteile (CPU-Start), alte Stände 4
+      { id: 'pcbuild', how: { key: 'use', text: T`Am PC einbauen` }, text: 'Teile einbauen', doneText: '', check: (s) => s.flags.miningStarted || !!s.flags.pcBuilt, progress: (s) => { const pc = s.fac.kinder.objects.find((o) => o.type === 'tower'); const p = pc?.parts || {}, need = s.flags.cpuStart ? [p.mobo, p.cpu, p.psu] : [p.mobo, p.cpu, p.gpus?.length, p.psu]; return [need.filter(Boolean).length, need.length, 'parts']; } },
+      { id: 'look', how: { key: 'use', text: T`Am PC einschalten` }, text: 'PC einschalten', doneText: 'Dein PC läuft!', check: (s) => s.flags.miningStarted },
       // CPU-Start: die erste Grafikkarte im Shop bestellen (Monitor oder B), Paket am nächsten Morgen vor der Wohnungstür, einbauen
-      { id: 'gpuorder', text: 'Grafikkarte bestellen', doneText: '', check: (s) => !s.flags.cpuStart || !!s.flags.gpuOrdered || !!s.flags.boughtGpu },
-      { id: 'gpu', text: 'Grafikkarte einbauen', doneText: 'Die Grafikkarte schürft mit!', check: (s) => s.flags.boughtGpu },
-      { id: 'sell', text: 'Bitcoin verkaufen', orDate: '2011-06-01', doneText: 'Erste Bitcoin verkauft!', check: (s) => s.stats.sold > 0 }, // orDate: wer nur hält, hängt nicht für immer in Kapitel 1
-      { id: 'rig2', text: 'Zweiten PC bauen', orDate: '2011-06-01', doneText: 'Zwei PCs schürfen!', check: (s, h) => h.rigsAt('kinder') >= 2, progress: (s, h) => [h.rigsAt('kinder'), 2, 'n'] }, // Shop → Rigs → „Als Bausatz“ (selbst einbauen); danach stellt Deniz Kemal vor (fertig bestückt, contacts.js). orDate: ohne Einkommen kein Hängen in Kapitel 1
-      { id: 'fill1', text: 'Wohnung mit PCs füllen', orDate: true, skip: true, doneText: 'Deine Wohnung ist voll!', check: (s) => !!s.full?.kinder, progress: (s, h) => [h.fill('kinder'), 1, 'fill', 'kinder'] }, // alle Plätze belegt oder Strom am Limit
-      { id: 'papa1', text: 'Strom-Nachzahlung überweisen', orDate: '2011-06-01', action: { label: '2.000 $ überweisen', cost: 2000, flag: 'papa1' }, check: (s) => s.flags.papa1 }, // Flag-Name aus alten Ständen (früher: Papas Stromrechnung). orDate: dann legt Papa das Geld aus (events.js papakeller)
+      { id: 'gpuorder', how: { key: 'build', text: T`Shop → Grafikkarten` }, text: 'Grafikkarte bestellen', doneText: '', check: (s) => !s.flags.cpuStart || !!s.flags.gpuOrdered || !!s.flags.boughtGpu },
+      { id: 'gpu', how: { key: 'use', text: T`Am PC einbauen` }, text: 'Grafikkarte einbauen', doneText: 'Die Grafikkarte schürft mit!', check: (s) => s.flags.boughtGpu },
+      { id: 'sell', how: { key: 'market', text: T`Börse → Verkaufen` }, text: 'Bitcoin verkaufen', orDate: '2011-06-01', doneText: 'Erste Bitcoin verkauft!', check: (s) => s.stats.sold > 0 }, // orDate: wer nur hält, hängt nicht für immer in Kapitel 1
+      { id: 'rig2', how: { key: 'build', text: T`Shop → Rigs` }, text: 'Zweiten PC bauen', orDate: '2011-06-01', doneText: 'Zwei PCs schürfen!', check: (s, h) => h.rigsAt('kinder') >= 2, progress: (s, h) => [h.rigsAt('kinder'), 2, 'n'] }, // Shop → Rigs → „Als Bausatz“ (selbst einbauen); danach stellt Deniz Kemal vor (fertig bestückt, contacts.js). orDate: ohne Einkommen kein Hängen in Kapitel 1
+      { id: 'fill1', how: { key: 'build', text: T`Shop → Rigs` }, text: 'Wohnung mit PCs füllen', orDate: true, skip: true, doneText: 'Deine Wohnung ist voll!', check: (s) => !!s.full?.kinder, progress: (s, h) => [h.fill('kinder'), 1, 'fill', 'kinder'] }, // alle Plätze belegt oder Strom am Limit
+      { id: 'papa1', how: { key: 'goal', text: T`Hier überweisen` }, text: 'Strom-Nachzahlung überweisen', orDate: '2011-06-01', action: { label: '2.000 $ überweisen', cost: 2000, flag: 'papa1' }, check: (s) => s.flags.papa1 }, // Flag-Name aus alten Ständen (früher: Papas Stromrechnung). orDate: dann legt Papa das Geld aus (events.js papakeller)
     ],
     waitText: 'Herr Krause räumt mit Papa über die Feiertage das Gerümpel aus dem Hobbyraum im Keller – ab Januar darfst du ihn nutzen.',
     bonus: [
@@ -98,12 +123,12 @@ export const CHAPTERS = [
     title: 'Kapitel 2 – Der Hobbykeller', unlock: 'werkstatt', minDate: '2012-06-01', site: 'keller', // voller Keller: die Werkstatt sofort (Papa redet mit Herrn Öztürk), sonst ab Juni 2012
     intro: 'Das Gerümpel vom Vormieter ist raus, Papa hat den Sperrmüll gefahren. Herr Krause überlässt dir den alten Hobbyraum im Keller – für 50 $ im Monat und einen Kasten Bier zu Weihnachten. Und solange die Waschküche nebenan weiterläuft.',
     goals: [
-      { id: 'openrig', text: 'Erstes Rig im Keller bauen', orDate: '2013-03-01', check: (s, h, g) => h.rigsAt('keller') > 0 || (s.unlocked.includes('keller') && (s.fac.keller?.objects || []).some((o) => !o.parts && g.slotLive(o))) }, // Rig mit mindestens 1 GPU – oder ein Miner (FPGA, ASIC) im Keller; spätestens im März 2013 auch so (früher half dort die Bankfrist: nicht für immer im Keller festhängen)
+      { id: 'openrig', how: { key: 'build', text: T`Im Keller · Shop → Rigs` }, text: 'Erstes Rig im Keller bauen', orDate: '2013-03-01', check: (s, h, g) => h.rigsAt('keller') > 0 || (s.unlocked.includes('keller') && (s.fac.keller?.objects || []).some((o) => !o.parts && g.slotLive(o))) }, // Rig mit mindestens 1 GPU – oder ein Miner (FPGA, ASIC) im Keller; spätestens im März 2013 auch so (früher half dort die Bankfrist: nicht für immer im Keller festhängen)
       // Ausbauten kennenlernen: Opas Nachtstromzähler (UPGRADES.keller nightmeter, −30 % Strom im Keller) – Knopf im Ziel oder Firmenfenster → Ausbauten
-      { id: 'night', text: 'Nachtstromzähler anklemmen', orDate: '2011-10-01', open: 'company', doneText: 'Nachtstrom: Keller-Strom −30 %', check: (s) => !!s.fac.keller?.up?.nightmeter }, // open: Knopf im Ziel-Panel öffnet die Firma; orDate: kein Muss (sonst ab Oktober 2011)
+      { id: 'night', how: { key: 'company', text: T`Meine Bude → Ausbauten` }, text: 'Nachtstromzähler anklemmen', orDate: '2011-10-01', open: 'company', doneText: 'Nachtstrom: Keller-Strom −30 %', check: (s) => !!s.fac.keller?.up?.nightmeter }, // open: Knopf im Ziel-Panel öffnet die Firma; orDate: kein Muss (sonst ab Oktober 2011)
       // Abschlussziel: Papa vermietet dir die Werkstatt (450 $ im Monat), wenn sich das trägt – 30 $ Gewinn am Tag nach Strom und Miete (Tagesabschluss); spätestens ab März 2013 auch so
-      { id: 'earn2', text: '30 $ Gewinn am Tag', orDate: '2013-03-01', eod: true, doneText: 'Papa hält dir die Werkstatt frei.', check: (s, h, g) => g.dailyProfit().net >= 30, progress: (s, h, g) => [g.dailyProfit().net, 30, 'usd'] },
-      { id: 'fill2', text: 'Keller füllen', orDate: true, skip: true, doneText: 'Der Keller ist voll!', check: (s) => !!s.full?.keller, progress: (s, h) => [h.fill('keller'), 1, 'fill', 'keller'] }, // orDate: ab minDate auch ohne vollen Keller erledigt
+      { id: 'earn2', how: { key: 'company', text: T`Tagesgewinn prüfen` }, text: '30 $ Gewinn am Tag', orDate: '2013-03-01', eod: true, doneText: 'Papa hält dir die Werkstatt frei.', check: (s, h, g) => g.dailyProfit().net >= 30, progress: (s, h, g) => [g.dailyProfit().net, 30, 'usd'] },
+      { id: 'fill2', how: { key: 'build', text: T`Shop → Rigs` }, text: 'Keller füllen', orDate: true, skip: true, doneText: 'Der Keller ist voll!', check: (s) => !!s.full?.keller, progress: (s, h) => [h.fill('keller'), 1, 'fill', 'keller'] }, // orDate: ab minDate auch ohne vollen Keller erledigt
     ],
     waitText: 'Papas Untermieter Zweirad Öztürk zieht erst im Sommer 2012 aus der Werkstatt aus.', // Jahreszeit statt Monat: Schwer zieht 30 Tage später um (Game.chMinDate), die Zeile davor nennt den echten Monat
     bonus: [
@@ -119,16 +144,16 @@ export const CHAPTERS = [
     introLost: 'Elektro Brandt gibt es nicht mehr. Herr Öztürk hat das Haus ersteigert und vermietet dir die Werkstatt hinterm alten Laden. Papa trägt die erste Kiste hinein.', // nur alte Spielstände (früheres Ereignis „ladenzu“)
     goals: [
       // Bis zu den ersten ASICs (Februar 2013): die Werkstatt mit Rigs oder FPGA-Boards in Betrieb nehmen; danach auch so erledigt (alte Stände blockiert es nicht)
-      { id: 'wrigs', text: 'Drei Rigs in der Werkstatt', orDate: '2013-02-01', doneText: 'Die Werkstatt brummt!', check: (s, h) => wsRigs(s, h) >= 3, progress: (s, h) => [wsRigs(s, h), 3, 'n'] },
+      { id: 'wrigs', how: { key: 'build', text: T`Shop → Rigs` }, text: 'Drei Rigs in der Werkstatt', orDate: '2013-02-01', doneText: 'Die Werkstatt brummt!', check: (s, h) => wsRigs(s, h) >= 3, progress: (s, h) => [wsRigs(s, h), 3, 'n'] },
       // 2012 ohne Leerlauf bis zu den ASICs: ein FPGA-Board (ab Juli 2011, Fähigkeit „FPGA-Boards bedienen“, Grund: Deniz' Nachricht m10). Kein Muss: im Februar 2013 auch so erledigt
-      { id: 'wfpga', text: 'FPGA-Board in Betrieb nehmen', orDate: '2013-02-01', doneText: 'Das FPGA rechnet – leise und sparsam!', check: (s, h, g) => fpgaOn(s, g) },
-      { id: 'asic', text: 'Ersten ASIC-Miner kaufen', check: (s) => s.flags.boughtAsic },
-      { id: 'miners20', text: '20 ASIC-Miner betreiben', check: (s, h) => h.asics() >= 20, progress: (s, h) => [h.asics(), 20, 'n'] }, // einzeln oder im Regal; FPGAs zählen nicht (2012 viel zu teuer für ihren Ertrag)
-      { id: 'gmbh', text: 'Hashwerk GmbH gründen', action: { label: 'Gründen · 25.000 $', cost: 25000, flag: 'gmbh' }, check: (s) => s.flags.gmbh },
+      { id: 'wfpga', how: { key: 'use', text: T`Am Board Bitstream laden` }, text: 'FPGA-Board in Betrieb nehmen', orDate: '2013-02-01', doneText: 'Das FPGA rechnet – leise und sparsam!', check: (s, h, g) => fpgaOn(s, g) },
+      { id: 'asic', how: { key: 'build', text: T`Im Shop bestellen` }, text: 'Ersten ASIC-Miner kaufen', check: (s) => s.flags.boughtAsic },
+      { id: 'miners20', how: { key: 'build', text: T`Im Shop bestellen` }, text: '20 ASIC-Miner betreiben', check: (s, h) => h.asics() >= 20, progress: (s, h) => [h.asics(), 20, 'n'] }, // einzeln oder im Regal; FPGAs zählen nicht (2012 viel zu teuer für ihren Ertrag)
+      { id: 'gmbh', how: { key: 'goal', text: T`Hier gründen` }, text: 'Hashwerk GmbH gründen', action: { label: 'Gründen · 25.000 $', cost: 25000, flag: 'gmbh' }, check: (s) => s.flags.gmbh },
       // Vor der GoxBank-Pleite (24.02.2014, NEWS exchangeLoss): fast alles in die Cold-Wallet (Grund: Deniz' Nachricht mGox). Danach still erledigt
-      { id: 'wcold', text: 'Coins in die Cold-Wallet', orDate: '2014-02-24', fixDate: true, doneText: 'Deine Coins liegen sicher.', check: (s, h, g) => { const v = g.coinValue(); return v.cold > 0 && v.coldShare >= 0.9; } },
+      { id: 'wcold', how: { key: 'market', text: T`Börse → Cold-Wallet` }, text: 'Coins in die Cold-Wallet', orDate: '2014-02-24', fixDate: true, doneText: 'Deine Coins liegen sicher.', check: (s, h, g) => { const v = g.coinValue(); return v.cold > 0 && v.coldShare >= 0.9; } },
       // 2014: GoxBank-Pleite und Hashpreis-Absturz – trägt bis zum Jahresabschluss; bei Verlust am 2. Januar 2015 still erledigt
-      { id: 'wy14', text: '2014 mit Gewinn abschließen', orDate: '2015-01-02', fixDate: true, doneText: '2014 im Plus – trotz GoxBank!', check: (s) => yearPlus(s, 2014) },
+      { id: 'wy14', how: { key: 'company', text: T`Gewinn im Betrieb prüfen` }, text: '2014 mit Gewinn abschließen', orDate: '2015-01-02', fixDate: true, doneText: '2014 im Plus – trotz GoxBank!', check: (s) => yearPlus(s, 2014) },
     ],
     waitText: 'Die alte Halle in Lindental-Nord wird erst im Sommer 2015 frei – der Vormieter zieht später aus.',
     bonus: [
@@ -147,12 +172,12 @@ export const CHAPTERS = [
     intro: 'Die Hashwerk GmbH zieht ins Gewerbegebiet Lindental-Nord. Deniz hat sich im Büro-Container schon den Platz am Fenster gesichert.',
     goals: [
       // erst ein schneller Erfolg (Rack, 1.400 $; Grund: Deniz' Tipp t_halle), dann bestücken, dann Robi
-      { id: 'rack1', text: 'Erstes Rack aufstellen', doneText: 'Das erste Rack steht!', check: (s) => objsAll(s).some((o) => o.type === 'rack') },
-      { id: 'rack12', text: 'Ein Rack komplett bestücken', check: (s, h) => h.fullRack(), progress: (s) => [rackMax(s), 12, 'n'] }, // 12 Geräte in einem Serverrack
-      { id: 'tech', text: 'Robi in die Lagerhalle stellen', orDate: '2018-07-01', check: (s) => (s.fac.halle?.objects || []).some((o) => o.type === 'robi') || !!s.flags.robiGift }, // id bleibt (Spielstände); früher: Techniker einstellen. Ohne Punkte: ab Oktober 2017 bietet Deniz einen gebrauchten Robi an (events.js robigebraucht), im Notfall ab Juli 2018 auch so
-      { id: 'fill4', text: 'Lagerhalle zu 75 % auslasten', orDate: '2017-10-01', skip: true, check: (s, h) => h.use('halle') >= 0.75, progress: (s, h) => [h.use('halle'), 0.75, 'use', 'halle'] }, // volle Racks zählen ganz, halbe halb (Game.facUse); orDate: spätestens im Oktober 2017 ist das RZ trotzdem frei – mitten im Boom, nicht erst im Winter 2018
+      { id: 'rack1', how: { key: 'build', text: T`Im Shop bestellen` }, text: 'Erstes Rack aufstellen', doneText: 'Das erste Rack steht!', check: (s) => objsAll(s).some((o) => o.type === 'rack') },
+      { id: 'rack12', how: { key: 'use', text: T`Am Rack bestücken` }, text: 'Ein Rack komplett bestücken', check: (s, h) => h.fullRack(), progress: (s) => [rackMax(s), 12, 'n'] }, // 12 Geräte in einem Serverrack
+      { id: 'tech', how: { key: 'build', text: T`Robi im Shop bestellen` }, text: 'Robi in die Lagerhalle stellen', orDate: '2018-07-01', check: (s) => (s.fac.halle?.objects || []).some((o) => o.type === 'robi') || !!s.flags.robiGift }, // id bleibt (Spielstände); früher: Techniker einstellen. Ohne Punkte: ab Oktober 2017 bietet Deniz einen gebrauchten Robi an (events.js robigebraucht), im Notfall ab Juli 2018 auch so
+      { id: 'fill4', how: { key: 'use', text: T`Freie Rackplätze bestücken` }, text: 'Lagerhalle zu 75 % auslasten', orDate: '2017-10-01', skip: true, check: (s, h) => h.use('halle') >= 0.75, progress: (s, h) => [h.use('halle'), 0.75, 'use', 'halle'] }, // volle Racks zählen ganz, halbe halb (Game.facUse); orDate: spätestens im Oktober 2017 ist das RZ trotzdem frei – mitten im Boom, nicht erst im Winter 2018
       // Zwischenziel am echten Halving (Juli 2016) – bis Runde 3 im RZ-Kapitel, wo normale Spieler 2016 noch gar nicht waren. Hinter fill4: ab 70 % Füllstand steht dort „→ RZ sofort“
-      { id: 'rzhalv', text: 'Halving 2016 im Plus überstehen', orDate: '2017-01-01', fixDate: true, eod: true, get doneText() { return halvQuiet ? '' : 'Halving überstanden – du bist im Plus!'; }, check: (s, h, g) => { halvQuiet = !halvPlus(s, g); return !halvQuiet || h.use('halle') >= 0.75; } }, // später angekommen: still erledigt
+      { id: 'rzhalv', how: { key: 'company', text: T`Gewinn im Betrieb prüfen` }, text: 'Halving 2016 im Plus überstehen', orDate: '2017-01-01', fixDate: true, eod: true, get doneText() { return halvQuiet ? '' : 'Halving überstanden – du bist im Plus!'; }, check: (s, h, g) => { halvQuiet = !halvPlus(s, g); return !halvQuiet || h.use('halle') >= 0.75; } }, // später angekommen: still erledigt
     ],
     waitText: 'Ein Rechenzentrum in Frankfurt wird frei. Mit voller Halle bekommst du es früher, sonst ab Oktober 2017.',
     bonus: [
@@ -168,14 +193,14 @@ export const CHAPTERS = [
     title: 'Kapitel 5 – Das Rechenzentrum', unlock: 'fjord', minDate: '2020-06-01', site: 'rz', hard: true, // hart: eine Fjordhalle im Krypto-Winter 2018/19 (80.000 $ Miete) ruiniert fast jeden
     intro: 'Ein echtes Rechenzentrum in Frankfurt. In der Branche spricht sich herum, dass es Hashwerk gibt – sogar bei MONOLITH in Zug.',
     goals: [
-      { id: 'fill5', text: 'Rechenzentrum zu 75 % auslasten', orDate: true, skip: true, check: (s, h) => h.use('rz') >= 0.75, progress: (s, h) => [h.use('rz'), 0.75, 'use', 'rz'] }, // orDate: im Krypto-Winter 2018–2020 keine Pflicht; Norwegen trotzdem erst ab Juni 2020 (hard)
+      { id: 'fill5', how: { key: 'use', text: T`Freie Rackplätze bestücken` }, text: 'Rechenzentrum zu 75 % auslasten', orDate: true, skip: true, check: (s, h) => h.use('rz') >= 0.75, progress: (s, h) => [h.use('rz'), 0.75, 'use', 'rz'] }, // orDate: im Krypto-Winter 2018–2020 keine Pflicht; Norwegen trotzdem erst ab Juni 2020 (hard)
       // skip + Füllstand: der Ausbau erscheint erst, wenn das RZ zu etwa 70 % voll ist (Plätze oder Strom) – nicht schon vor dem Füllen. hard: kein vorzeitiger Umzug
-      { id: 'mw6', text: 'Rechenzentrum auf 6 MW ausbauen', orDate: true, skip: true, check: (s) => s.fac.rz.power >= 1, progress: (s, h) => [h.fill('rz'), 1, 'fill', 'rz'] }, // im Winter keine Pflicht
+      { id: 'mw6', how: { key: 'company', text: T`Anschluss ausbauen` }, text: 'Rechenzentrum auf 6 MW ausbauen', orDate: true, skip: true, check: (s) => s.fac.rz.power >= 1, progress: (s, h) => [h.fill('rz'), 1, 'fill', 'rz'] }, // im Winter keine Pflicht
       // Zwischenziele bis Norwegen (Juni 2020), an echten Ereignissen: Boom Dezember 2017, Krypto-Winter 2018, Jahr 2019 (das Halving 2016 steht seit Runde 3 in der Halle)
-      { id: 'rzboom', text: 'Bitcoin über 10.000 $ verkaufen', orDate: '2018-03-07', fixDate: true, doneText: 'Über 10.000 $ verkauft!', check: (s) => (s.stats.soldMaxP || 0) >= 1e4 }, // echte Tageskurse über 10.000 $: 01.12.2017 bis 06.03.2018 (mit Lücken)
+      { id: 'rzboom', how: { key: 'market', text: T`Börse → Verkaufen` }, text: 'Bitcoin über 10.000 $ verkaufen', orDate: '2018-03-07', fixDate: true, doneText: 'Über 10.000 $ verkauft!', check: (s) => (s.stats.soldMaxP || 0) >= 1e4 }, // echte Tageskurse über 10.000 $: 01.12.2017 bis 06.03.2018 (mit Lücken)
       // Krypto-Winter: Strom sparen mit eigener Firmware (Fähigkeit „ASIC-Firmware flashen“, Grund: Deniz' Tipp t_fw18). Kein Muss: Anfang 2020 auch so erledigt
-      { id: 'rzfw', text: 'ASIC-Firmware flashen', orDate: '2020-01-02', doneText: 'Geflasht: weniger Strom, mehr Hashrate!', check: (s) => objsAll(s).some((o) => !!o.fw) },
-      { id: 'rzy19', text: '2019 mit Gewinn abschließen', orDate: '2020-01-02', fixDate: true, doneText: '2019 im Plus – der Winter ist vorbei!', check: (s) => yearPlus(s, 2019) },
+      { id: 'rzfw', how: { key: 'use', text: T`Am ASIC flashen` }, text: 'ASIC-Firmware flashen', orDate: '2020-01-02', doneText: 'Geflasht: weniger Strom, mehr Hashrate!', check: (s) => objsAll(s).some((o) => !!o.fw) },
+      { id: 'rzy19', how: { key: 'company', text: T`Gewinn im Betrieb prüfen` }, text: '2019 mit Gewinn abschließen', orDate: '2020-01-02', fixDate: true, doneText: '2019 im Plus – der Winter ist vorbei!', check: (s) => yearPlus(s, 2019) },
     ],
     waitText: 'Das Wasserkraftwerk in Sogn liefert erst ab Sommer 2020 Strom für die Fjordhalle.',
     bonus: [
@@ -396,7 +421,6 @@ export const TECHS = [
 // Funktionen, die nach und nach freigeschaltet werden. Anlernen (neue Spiele, Game.tutorTick): jede kommt einzeln, wenn sie gebraucht wird –
 // mit Handy-Nachricht (from, msg) und einer Hinweiskarte mit der Taste, die stehen bleibt, bis man es benutzt hat (by: Aktion, die als „benutzt“ zählt).
 // pseudo: nur Lektion (Schlafen, Paket, Einbau), keine eigene Taste. stale(s, g): Lektion fällt weg, wenn sie sich schon erledigt hat.
-const centsDay = (s, g) => { const r = g.dailyProfit().rev; return r >= 1 ? `${r.toLocaleString('de-DE', { maximumFractionDigits: 2 })} $` : `${Math.max(1, Math.round(r * 100))} Cent`; };
 export const FEATURES = {
   // Anlernen ohne Handy: Brief auf dem Tisch, Keller, Teile, PC. Karten ganz kurz (Titel + Taste), die Erklärungen stehen in den Nachrichten am PC
   letter: { title: 'Brief lesen', key: 'E', pseudo: true, by: 'letter', text: '', stale: (s) => !!s.flags.idea || !!s.flags.miningStarted },
@@ -405,13 +429,13 @@ export const FEATURES = {
   pcbuild: { title: 'Teile einbauen', key: 'E', pseudo: true, text: '', stale: (s) => !!s.flags.miningStarted },
   phone: { title: 'Handy', key: 'H', text: '' }, // erst gekauft (Shop, Paket) – alte Spielstände und Spiele ohne Anlernen haben es von Anfang an
   bills: { title: 'Kontoauszug', key: '', pseudo: true, by: 'konto', text: '' }, // am PC → Bank (mit Handy: Konto)
-  market: { title: 'Börse', key: 'M', by: 'market', text: '', from: 'Deniz', msg: () => `Was die Coins wert sind, siehst du am Monitor unter Börse. Oder drück ${K('market')}.` },
-  build: { title: 'Shop', key: 'B', text: '', from: 'Deniz', msg: (s, g) => `Dein Prozessor schafft gerade mal ${centsDay(s, g)} am Tag. Mit einer Grafikkarte locker vierzigmal so viel! Gibt’s im Shop, am Monitor oder mit ${K('build')}.` },
-  sleep: { title: T`Schlafen`, key: 'E', pseudo: true, text: '', from: 'Deniz', msg: T`Ab acht kannst du auch ins Bett. Dein PC schürft weiter, bis du aufwachst.`, stale: (s) => !s.orders?.length || !!s.flags.boughtGpu },
+  market: { title: 'Börse', key: 'M', by: 'market', text: '' },
+  build: { title: 'Shop', key: 'B', text: '' },
+  sleep: { title: T`Schlafen`, key: 'E', pseudo: true, text: '', stale: (s) => !s.orders?.length || !!s.flags.boughtGpu },
   parcel: { title: 'Paket holen', key: 'E', pseudo: true, text: '', stale: (s) => !s.parcels?.length },
-  install: { title: 'Grafikkarte einbauen', key: 'E', pseudo: true, text: '', from: 'Deniz', msg: () => `So kommt eine Grafikkarte rein: PC anschauen, ${K('use')}, einbauen. Und nie an die goldenen Kontakte fassen!`, stale: (s) => !!s.flags.boughtGpu }, // als Anleitung formuliert: stimmt auch, wenn man die Nachricht erst nach dem Einbau liest
-  skills: { title: 'Fähigkeiten', key: 'T', by: 'skills', text: '', from: 'Opa Heinz', msg: () => `Selbst eingebaut? Sauber, Junge. Drück mal ${K('skills')}.` },
-  speed2: { title: T`Vorspulen`, key: 'Leertaste', by: 'speed2', text: '', from: 'Deniz', msg: () => T`Du wartest aufs Paket? Drück ${K('speed')}, dann spulst du bis morgen früh vor. Sobald es da ist, geht’s von selbst normal weiter.` },
+  install: { title: 'Grafikkarte einbauen', key: 'E', pseudo: true, text: '', stale: (s) => !!s.flags.boughtGpu }, // als Anleitung formuliert: stimmt auch, wenn man die Nachricht erst nach dem Einbau liest
+  skills: { title: 'Fähigkeiten', key: 'T', by: 'skills', text: '' },
+  speed2: { title: T`Vorspulen`, key: 'Leertaste', by: 'speed2', text: '' },
   heat: { title: 'Wärmebild', key: 'I', by: 'heat', text: '', from: 'Deniz', msg: () => `Bei dir wird’s warm! Mit ${K('heat')} siehst du, wo die Hitze steht. Lüfter gibt’s im Shop.` },
   rigs: { title: 'Mehr PCs', key: 'B', by: 'build', text: '', from: 'Deniz', msg: 'Ein PC ist gut, zwei sind besser. Im Shop unter „Rigs“ gibt’s Gehäuse als Bausatz.' },
   autosell: { title: 'Auto-Verkauf', key: 'M', by: 'market', text: '', from: 'Deniz', msg: 'Keine Lust, jeden Tag selbst zu verkaufen? An der Börse geht jetzt Auto-Verkauf.' },

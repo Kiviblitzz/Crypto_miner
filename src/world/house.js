@@ -412,8 +412,11 @@ function buildStatic(T, glass) {
       B(g, cx - 0.1, cx + 0.1, cy + 0.04, cy + 0.06, SZ - 0.15, SZ - 0.14, T.mboxD);
       sign(g, 0.11, 0.028, label([{ text: names[i], font: 'bold 26px Arial', color: '#1d1d1d' }], 192, 48, i === 5 ? '#fff6c8' : '#e8e8e2'), cx, cy - 0.05, SZ - 0.151, Math.PI);
     } }
-  // Wegweiser über den Briefkästen, Hausordnung im Eingang
-  hausSchild(g, 'Wegweiser Podest', [tr`Wohnung` + ' ↑', tr`Keller` + ' ↓'], .74, .36, 4.86, 1.78, SZ - .012, Math.PI);
+  // Wegweiser am Wohnungsabsatz, am Fuß der Kellertreppe und am Zwischenabsatz
+  hausSchild(g, 'Wegweiser Podest', [tr`Keller` + ' ↓'], .62, .2, 4.86, 1.78, SZ - .012, Math.PI);
+  hausSchild(g, 'Wegweiser Kellertreppe', [tr`Wohnung` + ' ↑'], .66, .2, EX - .012, LK + 1.48, KT_END - .07, -Math.PI / 2);
+  hausSchild(g, 'Wegweiser Eingang', [tr`Wohnung` + ' ↑'], .66, .2, WX + .012, LE + 1.98, HF.zs + .32, Math.PI / 2);
+  // Hausordnung im Eingang
   { const c = document.createElement('canvas'); c.width = 256; c.height = 340; const x = c.getContext('2d'); x.fillStyle = '#f3ecda'; x.fillRect(0, 0, 256, 340); x.fillStyle = '#2a2015'; x.font = 'bold 26px Georgia, serif'; x.textAlign = 'center'; x.fillText('Hausordnung', 128, 42); x.font = '14px Georgia, serif'; x.textAlign = 'left'; const L = ['§1 Ruhezeiten 13–15 und', '     ab 22 Uhr einhalten.', '§2 Treppenhaus wöchentlich', '     reinigen (siehe Plan).', '§3 Kinderwagen und Fahrräder', '     nicht im Flur abstellen.', '§4 Kellertür stets', '     verschlossen halten.', '§5 Mülltrennung beachten!', '', '       Die Hausverwaltung']; L.forEach((l, i) => x.fillText(l, 18, 82 + i * 22)); x.strokeStyle = '#5a4630'; x.lineWidth = 6; x.strokeRect(3, 3, 250, 334);
     const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.userData.shared = true; const m = new THREE.MeshStandardMaterial({ map: t, roughness: 0.7 }); m.userData.shared = true; sign(g, 0.3, 0.4, m, WX + 0.012, LE + 1.65, -0.9, Math.PI / 2); }
   // Kinderwagen der Nachbarn am Fuß der Treppe nach oben, Fahrrad im Eingang

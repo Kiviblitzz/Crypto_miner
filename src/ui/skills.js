@@ -207,9 +207,10 @@ export function skRefresh(ui) {
 
 function renderHead(ui) {
   const g = ui.g, e = g.epProgress(), free = g.fpFree(), pts = ui.skTree.body.querySelector('.skh-pts');
+  const einstieg = g.schritt?.()?.id === 'skill';
   pts.classList.toggle('has', free > 0);
   pts.title = T`${e.cur.toLocaleString('de-DE')} / ${e.need.toLocaleString('de-DE')} Erfahrung bis zum nächsten Punkt – Erfahrung gibt es fürs Selbermachen: bauen, einrichten, reparieren, verkaufen`;
-  pts.innerHTML = `${icon('punkt', 16)}<b>${esc(free === 1 ? T`1 Punkt frei` : T`${free} Punkte frei`)}</b><span class="skh-bar"><i style="width:${e.pc}%"></i></span><em>${esc(T`nächster Punkt`)}</em>`;
+  pts.innerHTML = `${icon('punkt', 16)}<b>${esc(free === 1 ? T`1 Punkt frei` : T`${free} Punkte frei`)}</b><span class="skh-bar"><i style="width:${e.pc}%"></i></span><em>${einstieg ? T`Ein Punkt schaltet einen neuen Handgriff frei.` : esc(T`nächster Punkt`)}</em>`;
 }
 
 function nodeBox(n, { k, tx, ty }) {
@@ -270,6 +271,7 @@ export function skPlaceLanes(ui) {
 
 function drawTree(ui) {
   const g = ui.g, { root, L } = ui.skTree, v = ui.skView, { N } = L, F = skFog(g, L, v);
+  const schritt = g.schritt?.();
   const prev = v.seen;
   const nodes = [...F.vis].map(id => N[id]);
   const learned = nodes.filter(n => prev && F.S[n.id].n > prev.S[n.id].n).map(n => n.id);
@@ -327,7 +329,8 @@ function drawTree(ui) {
       style: `--c:${branchColor(n.cat)}`, transform: `translate(${n.x},${n.y})`, tabindex: 0, role: 'button', 'aria-label': label });
     const inner = sv('g', { class: 'skn-in' });
     grp.append(inner);
-    if (!prev && st === 'open' && g.fpFree() > 0) inner.append(sv('circle', { r: r + 5, class: 'skn-pulse' }));
+    if (schritt?.id === 'skill' && n.id === 'wartung') inner.append(sv('circle', { r: r + 5, class: 'skn-empfohlen' }));
+    else if (!schritt && !prev && st === 'open' && g.fpFree() > 0) inner.append(sv('circle', { r: r + 5, class: 'skn-pulse' }));
     inner.append(sv('circle', { r, class: 'skn-c' }));
     const sym = sv('g', { transform: 'translate(-15,-15)', class: 'skn-sym' });
     sym.innerHTML = skSymbol(n.id);

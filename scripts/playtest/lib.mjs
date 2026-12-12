@@ -159,6 +159,7 @@ export async function newGame(page, diff = 'normal') {
     if (await yes.isVisible().catch(() => false)) await yes.click();
   }
   await page.click(`[data-diff="${diff}"]`, { timeout: 10000 });
+  await page.getByRole('button', { name: /Los/ }).click({ timeout: 10000 }).catch(() => {}); // Startkarte vor dem Aufwachen (Anlernen)
   for (let i = 0; i < 60; i++) { // Aufwachen (Kamerafahrt) durchlaufen lassen
     if (await page.evaluate(() => !window.__hw.world.cine && document.getElementById('splash').classList.contains('hidden'))) break;
     await advance(page, 500);

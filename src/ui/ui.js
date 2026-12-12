@@ -116,7 +116,7 @@ export class UI {
     world.onParcel = (id) => this.pickParcel(id); // Paket vor der Wohnungstür aufheben (die Welt zeigt die Kartons: world.syncParcels)
     world.onProp = (p) => this.useProp(p);
     world.onSnap = () => this.audio?.install?.();
-    world.onCarry = () => { this.keysHint(); this.goals(); }; // Paket tragen (World.carry): Tasten-Leiste und Ziel-Zeile („auspacken“ statt „holen“)
+    world.onCarry = carry => { game.paketTragen(carry?.id); this.keysHint(); this.goals(); }; // Paket tragen (World.carry): Tasten-Leiste und Ziel-Zeile („auspacken“ statt „holen“)
     world.onCarryNote = (txt) => this.toast(esc(txt), 'info', 2200);
     world.onNoAim = () => { // E ohne Ziel: das markierte Ziel in Reichweite benutzen
       const t = this.objTarget, g = this.g; if (!t) return;
@@ -127,13 +127,13 @@ export class UI {
       if (t.kind?.startsWith('crate:')) { this.placeFromStock(t.kind.slice(6)); return; } // Umzugskiste
       if (t.kind === 'papaRig') { papaRig(this); return; }
       if (t.kind === 'papaTalk') { this.talk('papa'); return; }
-      if (t.kind === 'parcel' && t.final) { const p = g.s.parcels?.[0]; if (p) world.pickParcel(p.id); return; }
+      if (t.kind === 'parcel' && t.final) { const id = t.parcelId || g.s.parcels?.[0]?.id; if (id) world.pickParcel(id); return; }
       if (t.kind === 'unlock') { if (world.hoff) { if (t.final) this.travel(t.door); } else if (world.room?.doors?.[0]) this.travel(world.room.doors[0]); }
     };
     // Haus (Wohnung ↔ Treppenhaus ↔ Keller): Standortwechsel zu Fuß, Türgeräusch, Hinweis auf die Taschenlampe
     world.onHouseMove = (id) => this.houseMove(id);
     world.onDoorSound = (key, open) => this.audio?.door?.(open);
-    world.onZone = (where) => { this.sites(); if (where === 'kel' && world.dusty && !world.vm?.lampOn && !this.lampHinted) { this.lampHinted = true; this.lampHint = this.toast(`Dunkel hier – ${kbd('lamp')} Taschenlampe`, 'info', 4500); } };
+    world.onZone = (where) => { this.sites(); if (this.auftragSchritt) this.goals(); if (where === 'kel' && world.dusty && !world.vm?.lampOn && !this.lampHinted) { this.lampHinted = true; this.lampHint = this.toast(`Dunkel hier – ${kbd('lamp')} Taschenlampe`, 'info', 4500); } };
     world.onInstalled = (uid) => { this.installing = false; this.flushXp(); if (this.inspUid === uid) this.inspect(uid); if (this.afterSnap) { this.toast(this.afterSnap, 'good', 2600); this.afterSnap = null; } };
     world.onLoose = (t) => { this.w.pickupFx(t); if (!this.g.s.loose?.[t]) return; this.toast(`${PNAME[t]} in der Tasche`, 'good', 2200); if (!this.g.pickUp(t)) return; this.lastPick = { t, at: performance.now() }; setTimeout(() => this.goals(), 1300); this.audio?.install?.(); this.goals(); };
     world.onKeep = (id) => this.pickKeep(id);
@@ -189,7 +189,8 @@ export class UI {
     game.on('news', () => this.ticker());
     game.on('feature', (f) => {
       if (f === 'speed2') { this.speedBar(); $('#speed').classList.add('learn-speed'); }
-      this.featureCard(f); this.goals(); this.sites();
+      if (!game.schritt()) this.featureCard(f);
+      this.keysHint(); this.dock(); this.goals(); this.sites();
     });
     for (const event of ['goal', 'jobs', 'event', 'offer', 'parcels', 'incident', 'bill', 'update']) {
       game.on(event, () => { if (this.waitRun) this.waitRun.changed = true; });
@@ -205,7 +206,7 @@ export class UI {
     game.on('release', (it, text) => { if (it.type !== 'psu' && it.type !== 'mobo') this.toast(`${esc(text)}`, 'info', 6000); this.ticker(); this.lastBuildDay = -99; });
     game.on('update', () => this.onDay());
     game.on('refresh', () => this.refresh());
-    game.on('goal', () => { if (!this.spultVor()) this.audio?.cash(); });
+    game.on('vorspulen', () => this.goals());
     game.on('cashIn', (amt, src) => { this.flashCash(amt); this.audio?.cash?.(); if (src === 'papa' && this.modalKind === 'letter') this.toast(`+${this.money(amt)} von Papa`, 'good', 3000); this.goals(); this.dock(); }); // Umschlag eingesteckt (beim Ein-Klick-Einstecken ohne Brief meldet sich das Spiel selbst)
     game.on('bill', (b) => this.onBill(b)); // Monatsabrechnung gebucht (b) oder offene Rechnung bezahlt (null)
     game.on('idea', () => { if (this.g.has('phone') && !this.g.s.letters) this.ringCard('Deniz'); }); // Anlernen (alte Stände mit Handy): Deniz schreibt von Bitcoin – mit Briefen kommt seine Idee am PC
@@ -327,6 +328,8 @@ export class UI {
     const on = (!s.feat || s.flags.miningStarted) && !document.getElementById('splash')?.offsetParent;
     el.style.display = on ? '' : 'none'; document.body.classList.toggle('has-wallet', on); document.body.classList.toggle('showrun', !!this.showRun); if (!on) return;
     if (!(s.stats.sold > 0) && g.has('market')) { const sw = this.sellWorth(); if (sw !== this.swLast) { this.swLast = sw; this.goals(); this.mk?.renderAct?.(); } } // erster Verkauf lohnt sich jetzt: Ziel-Zeile, Marker und Börse sofort, nicht erst am nächsten Tag
+    const wert = this.auftragSchritt?.id === 'wait' && $('#goals [data-verkaufswert]');
+    if (wert) { const txt = fmtUSD(g.sellValue()); if (wert.textContent !== txt) wert.textContent = txt; }
     if (this.rateDay !== s.day || !this.rateT || performance.now() - this.rateT > 1000) { this.rate = this.btcRate(); this.rateG = this.btcRate(true); this.rateDay = s.day; this.rateT = performance.now(); }
     const w = s.wallet.BTC, live = (g.coinsHeld ? g.coinsHeld('BTC') : w.ex + w.cold) + this.pendingBtc(), usd = live * g.price('BTC'), rate = s.flags.miningStarted ? this.rateG || 0 : 0; // Bruttozahl wie Monitor und Inspektor
     const as = Math.round((s.autoSell?.BTC || 0) * 100), tip = rate > 0 && as > 0 && g.has('autosell') ? `davon ${as} % Auto-Verkauf` : '';
@@ -372,16 +375,16 @@ export class UI {
     const w = this.w, home = id === 'kinder' || id === 'keller';
     if (home && w.hoff) { // schon im Haus: zu Fuß, auch aus der Karte heraus (kein Teleport im Haus)
       if (w.empire) { w.hideEmpire(); this.pause(false); w.setMode('play'); }
-      this.resume(); this.walkGoal = { id, until: performance.now() + 90000 };
+      this.resume(); this.walkGoal = { id, until: performance.now() + 90000 }; this.goals();
       this.toast(id === 'keller' ? 'Zu Fuß: raus in den Flur, die Kellertreppe runter.' : 'Zu Fuß: die Kellertreppe hoch.', 'info', 3800);
       return;
     }
     this.switchSite(id, { arrive: true, quiet: id === 'keller' });
-    if (id === 'keller') { this.walkGoal = { id, until: performance.now() + 90000 }; this.toast('Zu Hause an der Haustür. Zum Keller geht es die Treppe runter.', 'info', 3800); } // Ankunft an der Haustür wie bei der Wohnung
+    if (id === 'keller') { this.walkGoal = { id, until: performance.now() + 90000 }; this.goals(); this.toast('Zu Hause an der Haustür. Zum Keller geht es die Treppe runter.', 'info', 3800); } // Ankunft an der Haustür wie bei der Wohnung
   }
   // opt.arrive: Ankunft von einem anderen Standort – zu Hause beginnt man im Hausflur an der Haustür
   switchSite(id, opt = {}) {
-    this.fade();
+    if (!opt.start) this.fade();
     const fromMap = !!this.w.empire; if (fromMap) this.w.hideEmpire(false); // Raum wird gleich ohnehin neu geladen
     const wasHouse = !!this.w.hoff && !fromMap;
     this.g.s.current = id; this.visiting = null; document.body.classList.remove('visiting'); this.walkGoal = null;
@@ -460,6 +463,8 @@ export class UI {
   }
   // Neues Spiel / Laden: UI-Zustand aus der alten Sitzung verwerfen
   resetSession() {
+    clearTimeout(this.abschlussTimer); this.auftragAbschluss = null;
+    clearTimeout(this.auftragView?.timer); this.auftragView?.row.remove(); this.auftragView = null; this.auftragSchritt = null; this.blickYaw = null;
     this.waitRun = null; this.swLast = false; $('#speed').classList.remove('learn-speed');
     this.marketCoin = 'BTC'; this.trade = null; this.lastSpeed = null; this.evSnooze = null; this.delArmed = null;
     clearTimeout(this.jumpNumberT); this.jumpNumber?.remove(); this.jumpNumber = null;
@@ -476,9 +481,19 @@ export class UI {
   wakeUp() {
     this.w.visFrac = this.g.s.frac; // Morgenlicht sofort (sonst dämmert es erst langsam vom Titelbild-Abend herüber)
     this.w.setMode('play');
-    let done = false; const go = () => { if (done) return; done = true; if (this.g.s.letters) this.g.checkFeatures(); else this.g.grant('phone'); this.setSpeed(1); this.keysHint(); this.dock(); };
+    let done = false; const go = () => { if (done) return; done = true; if (this.g.s.letters) this.g.checkFeatures(); else this.g.grant('phone'); this.setSpeed(1); this.keysHint(); this.dock(); this.goals(); };
     if (this.w.wakeUp) { try { this.w.wakeUp(go); setTimeout(go, 15000); return; } catch (e) { /* ohne Kamerafahrt weiter */ } }
     setTimeout(go, 1400);
+  }
+  // Kamerafahrten zählen nicht als eigener Blick.
+  schrittBewegung() {
+    const step = this.auftragSchritt, w = this.w;
+    if (!step || !['look', 'move', 'carry'].includes(step.id) || w.mode !== 'play' || w.cine || this.paused) { this.blickYaw = null; return; }
+    const p = w.player, brief = w.room?.letterSpots?.deniz, wohnung = w.houseWhere() === 'apt';
+    const grad = this.blickYaw == null ? 0 : Math.hypot(p.yaw - this.blickYaw, p.pitch - this.blickPitch) * 180 / Math.PI;
+    this.blickYaw = p.yaw; this.blickPitch = p.pitch;
+    const abstand = wohnung && brief ? Math.hypot(p.pos.x - brief[0], p.pos.z - brief[2]) : Infinity;
+    if (this.g.schrittUmgebung(grad, abstand, wohnung)) this.goals();
   }
   // Wärmebild (Taste I – H ist jetzt das Handy)
   toggleHeat() { if (!this.g.has('heat')) return; const on = this.w.toggleHeat(); this.sites(); this.g.learned?.('heat'); this.toast(on ? 'Wärmebild an' : 'Wärmebild aus', 'info', 1500); }
@@ -671,7 +686,7 @@ export class UI {
     if ((id === 'keller' || id === 'kinder') && this.w.hoff) { // im Haus: kein Teleport, die Kellertür ist jetzt offen (auch nicht aus der Karte)
       if (this.w.empire) { this.w.hideEmpire(); this.pause(false); this.w.setMode('play'); }
       if (this.w.facId === 'keller') this.w.reloadHere(); else this.w.prewarmHouse?.(); // verstaubten Keller gegen den freien tauschen (unter der Story-Karte)
-      this.houseMove(this.w.facId); if (this.w.facId !== id) this.walkGoal = { id, until: performance.now() + 90000 };
+      this.houseMove(this.w.facId); if (this.w.facId !== id) { this.walkGoal = { id, until: performance.now() + 90000 }; this.goals(); }
     } else this.switchSite(id);
     const ci = CHAPTERS.findIndex((c) => c.unlock === id);
     const next = CHAPTERS[ci + 1];
@@ -758,10 +773,11 @@ export class UI {
     this.modalOpener = null;
     this.modalParent = null;
   }
-  story(title, html, btn = 'Los geht’s') {
+  story(title, html, btn = 'Los geht’s', kind = 'story') {
     const n = h(`<div class="story"><div class="ch">${esc(title)}</div><p>${html}</p><div class="row" style="justify-content:flex-end"><button class="btn primary">${btn}</button></div></div>`);
     n.querySelector('button').onclick = () => this.closeModal();
-    this.openModal(n, 'narrow', 'story');
+    this.openModal(n, 'narrow', kind);
+    if (kind === 'intro') n.querySelector('button').focus();
   }
   talk(who0) {
     if (who0 === 'papa' && papaTalk(this)) return; // Papas Miner: Kurssturz (halten oder verkaufen), Abschluss

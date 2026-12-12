@@ -18,6 +18,10 @@ test('Die vier HUD-Spalten enden vor der projizierten Monitorfläche', t => {
   const style = read('src/style.css');
   const token = name => Number(style.match(new RegExp(name + ':\\s*(\\d+)px'))[1]);
   const strip = token('--sp-6'), pad = token('--sp-1');
+  const auftrag = read('src/ui/auftrag.css');
+  assert.match(auftrag, /max-height: calc\(var\(--top-h\) \+ var\(--sp-6\)\)/);
+  assert.match(auftrag, /--auftrag-breite: min\(420px, calc\(var\(--ui-breite\) \* \.30 - var\(--sp-2\)\)\)/);
+  assert.match(read('src/ui/market.js'), /2 \* parseFloat\(root.getPropertyValue\('--top-h'\)\)/);
   assert.match(css, /--pc-band-h: var\(--sp-6\)/);
   assert.match(css, /--pc-lane: calc\(var\(--ui-breite\) \/ 4\)/);
   assert.match(css, /body\.at-monitor #hud #top \{ top: var\(--sp-1\)/);
@@ -37,11 +41,16 @@ test('Die vier HUD-Spalten enden vor der projizierten Monitorfläche', t => {
   for (const [width, height] of [[1366, 768], [1920, 1080], [2560, 1440]]) {
     Object.assign(globalThis, { innerWidth: width, innerHeight: height });
     const scale = skalaFaktor(height), camera = new PerspectiveCamera(65, width / height, .01, 100);
-    const pose = monitorPose({ camera, room: { screens: [{ mesh, kind: 'pc' }] } }, token('--top-h') * scale);
+    const pose = monitorPose({ camera, room: { screens: [{ mesh, kind: 'pc' }] } }, 2 * token('--top-h') * scale);
     camera.position.copy(pose.pos); camera.quaternion.copy(pose.q); camera.updateMatrixWorld();
     // Außenkante des 52 × 32 cm großen Monitorrahmens, vor seiner Rundung.
     const corner = new Vector3(-.26, .16, 0).project(camera);
-    assert.ok((pad + strip + 2) * scale < (1 - corner.y) * height / 2, width + ' px');
+    const unterkante = (pad + token('--top-h') + strip) * scale;
+    assert.ok(unterkante < (1 - corner.y) * height / 2, width + ' px');
+    const geldLinks = width * .30 + token('--edge-gap') * scale;
+    const karteRechts = geldLinks - token('--sp-2') * scale;
+    const geldRechts = geldLinks + .18 * width, toastLinks = .5 * width + token('--sp-2') * scale;
+    assert.ok(karteRechts < geldLinks && geldRechts < toastLinks);
     assert.ok(width / scale / 4 - 2 * token('--sp-2') >= 320);
   }
 });
@@ -252,7 +261,7 @@ test('Zielwechsel zeigt sofort Teile, Platzierknopf und die Wartezeit des aktuel
   const parser = new DOMParser();
   let row;
   const goals = {
-    append(node) { row = node; },
+    prepend(node) { row = node; },
     set innerHTML(_) { row = null; },
     get firstElementChild() { return row; },
     get childElementCount() { return Number(!!row); },
@@ -267,15 +276,22 @@ test('Zielwechsel zeigt sofort Teile, Platzierknopf und die Wartezeit des aktuel
       set innerHTML(html) {
         const node = parser.parseFromString(html, 'text/html').documentElement;
         this.content.firstElementChild = node;
-        node.replaceWith = replacement => { row = replacement; };
+        node.remove = () => { if (row === node) row = null; };
+        node.classList = { add() {}, remove() {} };
+        node.querySelector = () => null;
+        Object.defineProperty(node, 'innerHTML', { get: () => [...node.childNodes].join('') });
         node.lastElementChild = node.lastChild;
         if (node.lastChild) node.lastChild.append = child => node.lastChild.appendChild(child);
       },
     }),
   };
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   ui.goals();
+  game.schrittUmgebung(60, 1, true);
   game.readLetter('deniz'); game.readLetter('papa');
   ui.goals();
+  assert.match(row.textContent, /Sieh dich/);
+  t.mock.timers.tick(600);
   assert.deepEqual(Array.from(row.getElementsByTagName('em'), el => el.textContent), ['Mainboard', 'Prozessor', 'Netzteil']);
 
   for (const part of Object.keys(s.loose)) game.pickUp(part);
@@ -286,6 +302,7 @@ test('Zielwechsel zeigt sofort Teile, Platzierknopf und die Wartezeit des aktuel
   for (const goal of game.chapter().goals) { if (goal.id === 'rig2') break; s.goals[goal.id] = true; }
   game.stockAdd({ type: 'tower', kit: true, parts: { mobo: null, cpu: null, psu: null, gpus: [] } });
   ui.goals();
+  t.mock.timers.tick(600);
   const button = row.getElementsByTagName('button')[0];
   assert.match(button?.textContent || '', /Aufstellen/);
   button.onclick();
@@ -295,12 +312,13 @@ test('Zielwechsel zeigt sofort Teile, Platzierknopf und die Wartezeit des aktuel
   s.chapter = 3; s.day = day('2017-07-15'); s.unlocked.push('keller', 'werkstatt', 'halle');
   Object.assign(s.goals, { rig2: true, tech: true, rack12: true, rack1: true, rzhalv: true });
   ui.goals();
+  t.mock.timers.tick(600);
   assert.match(row.textContent, /Oktober 2017/);
   s.chapter = 2; s.day = day('2012-08-01'); s.unlocked = s.unlocked.filter(id => id !== 'halle');
   Object.assign(s.goals, { wrigs: true, wfpga: true });
   ui.goals();
   assert.match(row.textContent, /Noch keine ASICs im Handel/);
-  assert.doesNotMatch(row.textContent, /2013/);
+  assert.match(row.textContent, /Vorspulen bis Februar 2013/);
 });
 
 test('Alte Spielstände zeigen die ausstehende Nachricht vor dem Tutorialschritt', async t => {

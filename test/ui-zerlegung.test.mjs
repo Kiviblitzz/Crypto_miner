@@ -33,7 +33,7 @@ configurator likeMyPc partsView rigBuild armSell sellGpu gpuSale saleCovers facF
 `.trim().split(/\s+/);
 
 const mixins = ['hud', 'shop', 'nachrichten', 'inspektor', 'bude'];
-const windows = [...mixins, 'baum', 'menue'];
+const windows = ['hud', 'auftrag', ...mixins.slice(1), 'baum', 'menue'];
 
 test('Alle bisherigen UI-Methoden sind genau einmal definiert und am Prototyp erreichbar', async () => {
   // Doppelte Definitionen sieht man nur im Quelltext: Object.assign würde sie überschreiben.

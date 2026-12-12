@@ -7,6 +7,7 @@ import { UI } from './ui/ui.js';
 import { setHold, showBrakeAlarm } from './ui/betrieb.js';
 import { CHAPTERS, DIFFICULTY } from './data/world.js';
 import { ACHIEVEMENTS } from './data/achievements.js';
+import { T } from './i18n/index.js';
 import { PLACEABLE } from './data/hardware.js';
 import { Audio } from './ui/audio.js';
 import { initTouch } from './ui/touch.js';
@@ -147,9 +148,10 @@ function pickDifficulty(start, again) {
 const newGame = () => saves.newGame((slot) => pickDifficulty((diff) => {
   game.newGame(diff); ui.resetSession(); splash.classList.add('hidden'); splashOrbit = false;
   world.setMode('ui');
-  game.startTutor(); // Anlernen: alles kommt nach und nach – zuerst das Handy
-  ui.switchSite('kinder'); world.syncLoose(); world.syncParcels?.(); ui.speedBar(); ui.ticker(); ui.dock(); ui.keysHint();
-  ui.wakeUp(); // aufwachen, dann vibriert das Handy
+  game.startTutor(true);
+  ui.switchSite('kinder', { start: true, quiet: true }); world.syncLoose(); world.syncParcels?.(); ui.speedBar(); ui.ticker(); ui.dock(); ui.keysHint();
+  ui.story(CHAPTERS[0].title, CHAPTERS[0].intro, T`Los` + ' <kbd>Enter</kbd>', 'intro');
+  ui.onModalClose = () => ui.wakeUp();
   store.startNew(game, slot, { overwrite: true }); // Platz ist gewählt (belegt nur nach Rückfrage)
 }, store.hasAny() ? newGame : null));
 document.getElementById('btn-new').onclick = newGame;
@@ -196,6 +198,10 @@ function onKey(e) {
   else if (typing(e.target)) return;
   if (!splash.classList.contains('hidden')) return;
   if (saves.open || crash.open) return; // Spielstand-Liste, Rückfrage, Fehlerfenster: eigene Tasten
+  if (ui.modalKind === 'intro') {
+    if ((e.key === 'Enter' || e.key === 'Escape') && !e.repeat) ui.closeModal();
+    e.preventDefault(); return;
+  }
   if (world.cine) { e.preventDefault(); return; } // Aufwachen (World.wakeUp): keine Eingabe
   if (ui.mg) { e.preventDefault(); return; } // Mini-Spiel hat eigene Tasten (Esc bricht nur es ab)
   const act = actionOf(e);
@@ -298,7 +304,7 @@ function frame(now, dtFix) {
   }
   screenTimer -= dt; if (world.screensDirty) { world.screensDirty = false; screenTimer = 0; } if (screenTimer <= 0) { screenTimer = s.speed >= 3 ? 0.4 : 1.0; world.updateStatus(); world.drawScreens(); if (!splashOrbit) ui.tutorial(); const sm = game.summary[s.current]; if (sm) audio.setLoad(sm.watt, !sm.tripped && !splashOrbit); if (world.aim) ui.prompt(world.aim); }
   if (world.mode === 'play' && !splashOrbit && !ui.paused && !world.cine && ui.anyPanelOpen()) ui.openUI(); // Regel: Fenster offen ⇒ Maus frei (Fenster-Modus). Sonst schluckt der Browser das Esc, gibt nur die Maus frei, und das Spiel pausiert hinter dem offenen Fenster
-  if (now - (loop.lw || 0) > 100) { loop.lw = now; ui.liveWallet(); } ui.objMarker(); // Bitcoin-Zähler reicht 10× pro Sekunde (liest das Layout)
+  if (now - (loop.lw || 0) > 100) { loop.lw = now; ui.liveWallet(); } ui.schrittBewegung(); ui.objMarker(); // Bitcoin-Zähler reicht 10× pro Sekunde (liest das Layout)
   world.betrieb.companyOpen = ui.modalKind === 'company';
   world.update(dtFix);
   if (!splashOrbit) saves.tick(); // Autosave morgens und beim Standortwechsel

@@ -171,17 +171,18 @@ export const UI_SCENARIOS = [
     },
   },
   {
-    name: 'tempo-aus-pause', title: 'Leertaste aus der Pause: zurück aufs Tempo davor (nicht auf 60×)',
+    name: 'tempo-aus-pause', title: 'Vorspulen startet bei angehaltener Spielzeit',
     async run(t) {
       await t.newGame('normal');
-      t.note('Zeitraffer per window.__hw freigeschaltet.');
+      t.note('Abkürzung: PC gestartet, Grafikkarte bestellt und Vorspulen per window.__hw freigeschaltet.');
+      await tippStart(t, true);
       const r = await t.hw(() => {
-        const { game: g, ui } = window.__hw, s = g.s; s.feat ||= {}; for (const f of ['speed2', 'speed3']) s.feat[f] ||= 1;
-        const max = ui.speedMax(); if (max < 3) return { max };
-        ui.setSpeed(3); ui.setSpeed(0); ui.speedNext(); return { max, speed: s.speed };
+        const { game: g, ui } = window.__hw, s = g.s;
+        ui.setSpeed(0); const vorher = s.speed;
+        const gestartet = ui.vorspulen();
+        return { vorher, gestartet, speed: s.speed, ziel: ui.waitRun?.target.kind };
       });
-      if (r.max >= 3) t.check(r.speed === 3, `Pause → Leertaste → Tempo 3 (ist ${r.speed})`);
-      else t.note(`Zeitraffer nicht frei (max ${r.max}) – übersprungen`);
+      t.check(r.vorher === 0 && r.gestartet && r.speed === 3 && r.ziel === 'parcel', `Angehaltene Zeit → Vorspulen aufs Paket mit Tempo 3 (${JSON.stringify(r)})`);
     },
   },
 ];
@@ -700,12 +701,12 @@ UI_SCENARIOS.push(
       t.note('Abkürzung: Start per window.__hw, Paket angelegt, Spieler vor die Wohnungstür gesetzt (Blick weg vom Paket).');
       await start3(t);
       await t.hw(() => { const { game, world } = window.__hw; game.s.parcels = [{ id: 'pz1', label: 'Grafikkarte', items: [{ k: 'part', id: 'rhd5770', n: 1 }], day: 1 }]; world.parcelKey = null; world.syncParcels(); });
-      await t.hw(() => { const w = window.__hw.world, P = w.player; P.setPose(4.55, 3.0, 0, 0); const dx = 4.52 - 4.55, dz = 4.1 - 3.0; P.yaw = Math.atan2(-dx, -dz) + Math.PI; P.pitch = -0.05; P.apply(); });
+      await t.hw(() => { const w = window.__hw.world, P = w.player; P.setPose(4.48, 3.6, 0, 0); const [x, , z] = w.parcelPos(), dx = x - P.pos.x, dz = z - P.pos.z; P.yaw = Math.atan2(-dx, -dz) + Math.PI; P.pitch = -0.05; P.apply(); });
       await t.advance(300);
       const st = await t.hw(() => { const el = document.getElementById('objmark'); return { where: window.__hw.world.houseWhere?.(), mark: !el.classList.contains('hidden'), edge: el.classList.contains('edge'), txt: el.textContent.trim() }; });
       await t.shot('paket-nah');
-      t.check(st.mark && st.edge && /Paket/.test(st.txt), `Paket hinter mir, 1 m weg: Randpfeil (${JSON.stringify(st)})`);
-      await t.hw(() => { const w = window.__hw.world, P = w.player; const dx = 4.52 - 4.55, dz = 4.1 - 3.0, dy = 0.2 - (P.pos.y + P.eye); P.yaw = Math.atan2(-dx, -dz); P.pitch = Math.atan2(dy, Math.hypot(dx, dz)); P.apply(); });
+      t.check(st.mark && st.edge && /Paket/.test(st.txt), `Paket auf der Matte hinter mir: Randpfeil (${JSON.stringify(st)})`);
+      await t.hw(() => { const w = window.__hw.world, P = w.player; const [x, y, z] = w.parcelPos(), dx = x - P.pos.x, dz = z - P.pos.z, dy = y - (P.pos.y + P.eye); P.yaw = Math.atan2(-dx, -dz); P.pitch = Math.atan2(dy, Math.hypot(dx, dz)); P.apply(); });
       await t.advance(300);
       const st2 = await t.hw(() => ({ mark: !document.getElementById('objmark').classList.contains('hidden') }));
       t.check(!st2.mark, 'Paket im Blick und nah: kein Marker darüber');
@@ -748,7 +749,7 @@ UI_SCENARIOS.push(
       await t.wait(200);
       const month = await top();
       const speed = await t.hw(() => getComputedStyle(document.getElementById('speed')).display);
-      t.check(a.top === all && all === month && speed === 'none', `Oberkante bei „Gesamt“ und „30 Tage“ gleich (${a.top} → ${all} → ${month}), Tempo-Knöpfe im Fenster weg (${speed})`);
+      t.check(a.top === all && all === month && speed !== 'none', `Oberkante bei „Gesamt“ und „30 Tage“ gleich (${a.top} → ${all} → ${month}), Tempo-Knöpfe im Fenster sichtbar (${speed})`);
       const tr = await t.hw(() => {
         const toast = [...document.querySelectorAll('#toasts .toast')].find(e => e.innerText.includes('Prüfmeldung für die Börse'));
         const r = toast?.getBoundingClientRect(), bar = document.querySelector('#mkwin .mkb-bar')?.getBoundingClientRect();
@@ -1201,7 +1202,7 @@ UI_SCENARIOS.push(
       await t.page.click('#pause-help'); await t.wait(250);
       const h0 = await t.hw(() => { const b = document.querySelector('#hilfe .hl-body'), c = b.querySelector('.hl-ctl'); return { first: b.firstElementChild?.className, txt: c?.textContent.replace(/\s+/g, ' ') || '' }; });
       t.check(h0.first === 'hl-ctl' && /Steuerung/.test(h0.txt) && /WASD\s?Laufen/.test(h0.txt.replace(/ /g, '')) && /E ?Benutzen/.test(h0.txt) && /Esc ?Menü/.test(h0.txt), `Hilfe am Anfang nicht leer: oben „Steuerung“ mit der Belegung („${h0.txt}“)`);
-      t.check(!/Börse|Shop|Karte|Wärmebild|Schneller|Handy/.test(h0.txt), 'Steuerung zeigt noch nichts, was es noch nicht gibt');
+      t.check(!/Börse|Shop|Karte|Wärmebild|Vorspulen|Handy/.test(h0.txt), 'Steuerung zeigt noch nichts, was es noch nicht gibt');
       await t.shot('hilfe-anfang');
       await t.press('Escape'); await t.wait(250); await t.press('Escape'); await t.wait(400);
       t.note('Freischalten per window.__hw: Shop, Börse, Wärmebild, Zeitraffer (wie nach dem ersten laufenden PC).');
@@ -1217,7 +1218,7 @@ UI_SCENARIOS.push(
       await t.press('Escape'); await t.wait(250);
       await t.page.click('#pause-help'); await t.wait(250);
       const h1 = await t.hw(() => document.querySelector('#hilfe .hl-ctl')?.textContent.replace(/\s+/g, ' ') || '');
-      t.check(/B ?Shop/.test(h1) && /M ?Börse/.test(h1) && /I ?Wärmebild/.test(h1) && /Leertaste ?Schneller/.test(h1) && !/Karte|Fähigkeiten/.test(h1), `Hilfe-Steuerung zieht mit („${h1}“)`);
+      t.check(/B ?Shop/.test(h1) && /M ?Börse/.test(h1) && /I ?Wärmebild/.test(h1) && /Leertaste ?Vorspulen/.test(h1) && !/Karte|Fähigkeiten/.test(h1), `Hilfe-Steuerung zieht mit („${h1}“)`);
     },
   },
   {
@@ -1368,13 +1369,15 @@ UI_SCENARIOS.push(
 
 // ---------- Tipps beim ersten Mal, Hilfe in der Pause, HUD-Erklärungen, Aufträge (ui/tipps.js, ui/jobs.js) ----------
 // Gemeinsamer Start: PC läuft, Grafikkarte bestellt (Paket kommt morgen) – das erste echte Warten im Spiel
-const tippStart = (t) => t.hw(() => {
+const tippStart = (t, tempo = false) => t.hw((freischalten) => {
   const { game: g, ui } = window.__hw, s = g.s;
   g.readLetter('deniz'); g.readLetter('papa'); for (const k of Object.keys(s.loose || {})) g.pickUp(k); const o = g.facObjects('kinder').find((x) => x.type === 'tower'); for (const k of [...s.inv]) g.installLoose(o.uid, k); g.startMining(o.uid);
   g.learned('market'); const gpu = g.partList('gpu').filter((p) => g.available(p)).sort((a, b) => g.itemPrice(a) - g.itemPrice(b))[0];
-  g.orderAdd([{ k: 'part', id: gpu.id, n: 1 }], g.itemPrice(gpu)); g.dayUpdate(); ui.goals();
+  g.orderAdd([{ k: 'part', id: gpu.id, n: 1 }], g.itemPrice(gpu)); g.dayUpdate();
+  if (freischalten && !g.has('speed2')) g.introduce('speed2');
+  ui.goals();
   return { lesson: g.lesson(), orders: s.orders.length, max: ui.speedMax() };
-});
+}, tempo);
 const tipCard = (t) => t.hw(() => { const c = document.querySelector('#tipcard:not(.out)'); return c ? { id: c.dataset.tip, html: c.querySelector('.tc-b').innerHTML, vis: getComputedStyle(c).visibility, r: c.getBoundingClientRect().toJSON() } : null; });
 const escState = (t) => t.hw(() => ({ paused: !!window.__hw.ui.paused, lock: !!document.pointerLockElement, card: !!document.querySelector('#tipcard:not(.out)'), mode: window.__hw.world.mode }));
 const clickGame = async (t) => { await t.page.mouse.click(683, 380); await t.wait(150); await t.advance(50); };
@@ -1383,43 +1386,41 @@ const openPause = async (t) => { for (let i = 0; i < 3; i++) { if (await t.hw(()
 
 UI_SCENARIOS.push(
   {
-    name: 'tipp-vorspulen', title: 'Tipp „Vorspulen“ kommt beim ersten Warten (Paket morgen), nicht während der Tempo-Lektion, mit den echten Tasten – auch nach dem Umbelegen',
+    name: 'tipp-vorspulen', title: 'Leertaste spult mit sichtbarem Warteziel bis zur Paketlieferung um 07:00 vor',
     async run(t) {
       await t.newGame('normal');
-      t.note('Abkürzung: Briefe, Teile, PC an, Grafikkarte bestellt per window.__hw (orderAdd wie der Shop).');
-      const st = await tippStart(t);
-      t.check(st.orders === 1 && st.lesson === 'speed2', `Warten aufs Paket, Lektion „Tempo“ läuft (Lektion ${st.lesson}, Bestellungen ${st.orders})`);
-      await t.wait(9000); await t.advance(50);
-      t.check(!(await tipCard(t)), 'Während die Tempo-Lektion läuft: keine Tipp-Karte (das Anlernen erklärt die Leertaste)');
+      t.note('Abkürzung: Briefe, Teile, PC an, Grafikkarte bestellt und Vorspulen per window.__hw freigeschaltet.');
+      const st = await tippStart(t, true);
+      t.check(st.orders === 1 && st.max === 3, `Erste Lieferung ausstehend, Vorspulen verfügbar (${JSON.stringify(st)})`);
       await clickGame(t); await t.press('Space');
-      const sp = await t.hw(() => ({ speed: window.__hw.game.s.speed, lesson: window.__hw.game.lesson(), max: window.__hw.ui.speedMax() }));
-      t.check(sp.speed === 2 && sp.lesson !== 'speed2', `Leertaste: 60×, Lektion erledigt (Tempo ${sp.speed}, Lektion ${sp.lesson})`);
-      await t.wait(13500); await t.advance(50);
-      const c = await tipCard(t);
-      t.check(c?.id === 'vorspulen', `Nach 12 s Warten mit 60× kommt der Tipp „Vorspulen“ (Karte: ${c?.id || 'keine'})`);
-      if (c) {
-        t.check(c.html.includes('<kbd>Leertaste</kbd>') && c.html.includes('<kbd>1</kbd>') && c.html.includes(`<kbd>${sp.max}</kbd>`) && c.html.includes('<kbd>0</kbd>'), `Echte Tasten im Text: Leertaste, 1 bis ${sp.max}, 0 („${c.html.replace(/<[^>]+>/g, '')}“)`);
-        t.check(/Paket/.test(c.html) && /60×/.test(c.html), 'Sagt, warum (Paket kommt morgen) und welche Stufen es gibt');
-        t.check(c.r.left >= 0 && c.r.bottom <= 768 && c.r.left < 400 && c.r.top > 400, `Karte unten links im Bild (${Math.round(c.r.left)},${Math.round(c.r.top)}–${Math.round(c.r.right)},${Math.round(c.r.bottom)})`);
-        const cover = await t.hw(() => { const a = document.getElementById('tipcard').getBoundingClientRect(), hit = []; for (const s of ['#goals', '#sites', '#st-wallet', '#st-cash', '#featcards .featcard', '#keys', '#objmark .om-in']) for (const e of document.querySelectorAll(s)) { const b = e.getBoundingClientRect(); if (!b.width || getComputedStyle(e).visibility === 'hidden' || getComputedStyle(e).display === 'none') continue; if (a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top) hit.push(s); } return hit; });
-        t.check(!cover.length, `Karte deckt nichts zu (${cover.join(', ') || 'frei'})`);
-        await t.shot('karte');
-      }
-      const sv = await t.hw(() => window.__hw.game.s.tipps?.seen?.vorspulen);
-      t.check(sv > 0, `Im Spielstand als gesehen gemerkt (s.tipps.seen.vorspulen = ${sv})`);
-      await t.press('Enter');
-      t.check(!(await tipCard(t)), 'Enter (Aktion „Tipp wegklicken“) schließt die Karte');
-      // Umbelegen über die Einstellungen: Leertaste → V, der Tipp zeigt danach V
+      const sp = await t.hw(() => {
+        const { game, ui } = window.__hw, s = game.s, band = document.getElementById('wait-band');
+        return { speed: s.speed, run: ui.spultVor(), due: s.orders[0]?.due,
+          sichtbar: band.getClientRects().length > 0 && getComputedStyle(band).visibility === 'visible',
+          ziel: band.querySelector('b + span')?.textContent, taste: band.querySelector('kbd')?.textContent };
+      });
+      t.check(sp.speed === 3 && sp.run, `Leertaste startet Vorspulen auf Stufe 3 (${JSON.stringify(sp)})`);
+      t.check(sp.sichtbar && /bis das Paket kommt \(morgen früh\)/.test(sp.ziel) && sp.taste === 'Leertaste', `Warteband zeigt Paketlieferung und Stopptaste (${sp.ziel}, ${sp.taste})`);
+      await t.shot('warteband');
+      await t.advance(32000); // Stufe 3 schafft die höchstens 31 Spielstunden bis morgen um sieben.
+      const ende = await t.hw(() => {
+        const { game, ui } = window.__hw, s = game.s;
+        return { day: s.day, minuten: Math.floor(s.frac * 1440 + 1e-6), speed: s.speed, pakete: s.parcels.length,
+          run: ui.spultVor(), bandAus: document.getElementById('wait-band').classList.contains('hidden'),
+          toast: [...document.querySelectorAll('#toasts .toast')].some(e => e.textContent.trim() === 'Paket ist da') };
+      });
+      t.check(ende.day === sp.due && ende.minuten === 420 && ende.pakete === 1, `Paket am Liefertag um 07:00 da (${JSON.stringify(ende)})`);
+      t.check(!ende.run && ende.speed === 1 && ende.bandAus && ende.toast, `Automatisch zurück auf Stufe 1 mit „Paket ist da“ (${JSON.stringify(ende)})`);
+      t.check((await tipCard(t))?.id !== 'vorspulen', 'Beim Vorspulen bis zur Lieferung erscheint keine Tempo-Tippkarte');
+      // Umbelegen über die Einstellungen: Die neue Taste steht am Vorspulknopf.
       if (await openPause(t)) {
         await t.page.click('#pause-settings'); await t.wait(200);
         await t.page.click('.set-tab[data-t="keys"]'); await t.wait(150);
         await t.page.click('.set-key[data-a="speed"] .kb[data-s="0"]'); await t.wait(100);
-        await t.page.keyboard.press('KeyV'); await t.wait(150);
+        await t.page.keyboard.press('KeyU'); await t.wait(150);
         await t.page.keyboard.press('Escape'); await t.wait(150); await t.page.keyboard.press('Escape'); await t.wait(400); await t.advance(50);
-        await t.hw(() => window.__hw.ui.tipps.show('vorspulen')); await t.advance(50);
-        const c2 = await tipCard(t);
-        t.check(!!c2 && c2.html.includes('<kbd>V</kbd>') && !c2.html.includes('Leertaste'), `Nach dem Umbelegen steht die neue Taste im Tipp („${(c2?.html || '').replace(/<[^>]+>/g, '')}“)`);
-        await t.hw(() => window.__hw.ui.tipps.closeCard(true));
+        const taste = await t.hw(() => document.querySelector('#speed [aria-label="Vorspulen"] kbd')?.textContent);
+        t.check(taste === 'U', `Nach dem Umbelegen steht U am Vorspulknopf (${taste})`);
       } else t.check(false, 'Pause ging nicht auf – Umbelegen nicht geprüft');
     },
   },

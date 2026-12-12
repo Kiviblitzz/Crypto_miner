@@ -177,7 +177,53 @@ test('Paketstapel lassen einen Laufweg von beiden Seiten zur Wohnungstür frei',
   assert.equal(w.collides(house.points.parcels[0], house.points.parcels[2], radius), true);
 }));
 
-test('Schilder sitzen frei an der Südwand und vor den Türblättern', () => mitHaus(house => {
+test('Wegweiser hängen frei an ihren Wänden und sind beim Hochkommen sichtbar', () => mitHaus(house => {
+  const { root, doors, solid } = house; root.updateMatrixWorld(true);
+  const box = o => new THREE.Box3().setFromObject(o);
+  const hindernisse = solid.filter(b => b.x0 >= 4.2 && b.x1 < 6.85 && (
+    (b.x1 === 5.65 && b.z0 <= .2) || (b.z1 === 4.6 && b.x1 === 5.36)
+  )).map(b => new THREE.Box3(v(b.x0, b.y0, b.z0), v(b.x1, b.y1, b.z1)));
+  assert.equal(hindernisse.length, 3); // Brüstung, Antrittspfosten und Briefkästen
+  hindernisse.push(
+    new THREE.Box3(v(5.455, 0, -.73), v(5.675, 3.95, 3.36)), // Geländer ins 1. OG
+    new THREE.Box3(v(6.76, -2, .03), v(6.80, .19, 2.92)), // Kellerhandlauf
+    new THREE.Box3(v(5.71, 0, 4.58), v(6.67, 2.12, 4.69)), // Nachbartür
+    new THREE.Box3(v(4.98, -.85, -2.35), v(6.02, 1.9, -2.18)), // Haustür
+  );
+  // Die beweglichen Türen über ihren gesamten Schwenkbereich prüfen.
+  for (const tuer of Object.values(doors)) {
+    for (let i = 0; i <= 16; i++) {
+      tuer.pivot.rotation.y = tuer.open * i / 16; root.updateMatrixWorld(true);
+      hindernisse.push(box(tuer.pivot));
+    }
+    tuer.pivot.rotation.y = 0;
+  }
+  root.updateMatrixWorld(true);
+  const ersterTreffer = (auge, richtung) => new THREE.Raycaster(auge, richtung)
+    .intersectObject(root, true).find(h => h.object.material.visible);
+  const orte = [
+    ['Wegweiser Podest', v(4.86, 1.13, .64), v(0, 0, -1), 'hPlasterM'],
+    ['Wegweiser Kellertreppe', v(5.83, -1.08, 3.82), v(-1, 0, 0), 'hKWall'],
+    ['Wegweiser Eingang', v(6.23, .62, -.08), v(1, 0, 0), 'hPlasterM'],
+  ];
+  for (const [name, auge, normal, wand] of orte) {
+    const schilder = [];
+    root.traverse(o => { if (o.material?.name === name) schilder.push(o); });
+    assert.equal(schilder.length, 1, name);
+    const [schild] = schilder, bb = box(schild), mitte = bb.getCenter(v());
+    assert.ok(!hindernisse.some(b => bb.intersectsBox(b)), name);
+    const positionen = schild.geometry.attributes.position;
+    for (let i = 0; i < positionen.count; i++) {
+      const ecke = schild.localToWorld(v().fromBufferAttribute(positionen, i));
+      const hinter = ersterTreffer(ecke, normal.clone().negate());
+      assert.equal(hinter?.object.material.name, wand, name);
+      nah(hinter.distance, .012);
+    }
+    assert.equal(ersterTreffer(auge, mitte.sub(auge).normalize())?.object, schild, name);
+  }
+}));
+
+test('Türschilder liegen vor den Türblättern und frei vom Geländer', () => mitHaus(house => {
   const { root, doors } = house; root.updateMatrixWorld(true);
   const kasten = (o) => new THREE.Box3().setFromObject(o);
   const rail = new THREE.Box3(v(5.455, -.85, -.70), v(5.675, 4, 3.36));
@@ -186,20 +232,13 @@ test('Schilder sitzen frei an der Südwand und vor den Türblättern', () => mit
     root.traverse(o => { if (o.material?.name === name) schild = o; });
     return schild;
   }
-  const wand = schildMitName('Wegweiser Podest');
   const keller = schildMitName('Türschild Keller');
   const wohnung = schildMitName('Namensschild Wohnung');
-  for (const o of [wand, keller, wohnung]) {
+  for (const o of [keller, wohnung]) {
     const bb = kasten(o);
     assert.ok(bb.min.x >= 4 && bb.max.x <= 6.85 && bb.min.z >= -2.2 && bb.max.z < 4.6);
     assert.ok(bb.min.y > -2.7 && bb.max.y < 2.6 && !bb.intersectsBox(rail));
   }
-  const wandBox = kasten(wand);
-  assert.ok(wandBox.min.y > 1.5 && wandBox.max.x < 5.55 && wandBox.min.z > 4.58);
-  const auge = v(4.86, 1.13, .64), richtung = wandBox.getCenter(v()).sub(auge);
-  assert.ok(Math.abs(richtung.length() - 4) < .02);
-  const ray = new THREE.Raycaster(auge, richtung.normalize());
-  assert.equal(ray.intersectObject(root, true).find(h => h.object.material.visible)?.object.material.name, wand.material.name);
   for (const [tuer, schild] of [[doors.apt, wohnung], [doors.keller, keller]]) {
     for (const winkel of [0, tuer.open]) {
       tuer.pivot.rotation.y = winkel; root.updateMatrixWorld(true);
