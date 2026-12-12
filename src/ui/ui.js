@@ -23,6 +23,7 @@ import './einkauf.js'; // einkauf.css wie bisher nach betrieb.css laden
 import { T } from '../i18n/index.js';
 import { uiSkala } from './skala.js';
 import { HUD_METHODS, SPEEDS, FAC_ACC } from './hud.js';
+import { teileOrt } from './auftrag.js';
 import { SHOP_METHODS } from './shop.js';
 import { NACHRICHTEN_METHODS, LOCK_SVG, faceSvg } from './nachrichten.js';
 import { INSPEKTOR_METHODS, PNAME } from './inspektor.js';
@@ -116,7 +117,11 @@ export class UI {
     world.onParcel = (id) => this.pickParcel(id); // Paket vor der Wohnungstür aufheben (die Welt zeigt die Kartons: world.syncParcels)
     world.onProp = (p) => this.useProp(p);
     world.onSnap = () => this.audio?.install?.();
-    world.onCarry = carry => { game.paketTragen(carry?.id); this.keysHint(); this.goals(); }; // Paket tragen (World.carry): Tasten-Leiste und Ziel-Zeile („auspacken“ statt „holen“)
+    world.onCarry = carry => {
+      game.paketTragen(carry?.id); this.keysHint();
+      // Nach dem Abstellen steht auch der neue Ablageort fest.
+      if (this.auftragSchritt) this.auftragAktualisieren(); else this.goals();
+    };
     world.onCarryNote = (txt) => this.toast(esc(txt), 'info', 2200);
     world.onNoAim = () => { // E ohne Ziel: das markierte Ziel in Reichweite benutzen
       const t = this.objTarget, g = this.g; if (!t) return;
@@ -133,7 +138,7 @@ export class UI {
     // Haus (Wohnung ↔ Treppenhaus ↔ Keller): Standortwechsel zu Fuß, Türgeräusch, Hinweis auf die Taschenlampe
     world.onHouseMove = (id) => this.houseMove(id);
     world.onDoorSound = (key, open) => this.audio?.door?.(open);
-    world.onZone = (where) => { this.sites(); if (this.auftragSchritt) this.goals(); if (where === 'kel' && world.dusty && !world.vm?.lampOn && !this.lampHinted) { this.lampHinted = true; this.lampHint = this.toast(`Dunkel hier – ${kbd('lamp')} Taschenlampe`, 'info', 4500); } };
+    world.onZone = (where) => { this.sites(); this.auftragAktualisieren(); if (where === 'kel' && world.dusty && !world.vm?.lampOn && !this.lampHinted) { this.lampHinted = true; this.lampHint = this.toast(`Dunkel hier – ${kbd('lamp')} Taschenlampe`, 'info', 4500); } };
     world.onInstalled = (uid) => { this.installing = false; this.flushXp(); if (this.inspUid === uid) this.inspect(uid); if (this.afterSnap) { this.toast(this.afterSnap, 'good', 2600); this.afterSnap = null; } };
     world.onLoose = (t) => { this.w.pickupFx(t); if (!this.g.s.loose?.[t]) return; this.toast(`${PNAME[t]} in der Tasche`, 'good', 2200); if (!this.g.pickUp(t)) return; this.lastPick = { t, at: performance.now() }; setTimeout(() => this.goals(), 1300); this.audio?.install?.(); this.goals(); };
     world.onKeep = (id) => this.pickKeep(id);
@@ -145,7 +150,7 @@ export class UI {
     game.on('xp', (k, n, lv) => this.xpPop(k, n, lv));
     game.on('skill', (id) => { if (!this.g.has('skills')) return; if (this.w.focus || this.installing) { this.lvQ = ['sk', id]; return; } setTimeout(() => skillCard(this, id), 700); this.dock(); }); // „Gelernt …“ (erst, wenn es den Fähigkeiten-Baum gibt)
     game.on('skillopen', (ids) => { if (!this.g.has('skills')) return; this.toast(`<b>Neu lernbar:</b> ${ids.slice(0, 3).map((id) => esc(SKILL[id]?.name || id)).join(', ')}${ids.length > 3 ? ' …' : ''} – ${kbd('skills')}`, 'good', 6000); this.dock(); });
-    game.on('skills', () => { skRefresh(this); this.dock(); });
+    game.on('skills', () => { skRefresh(this); this.dock(); this.auftragAktualisieren(); });
     world.onIncome = () => { this.bumpWallet(); this.audio?.tick?.(); };
     world.onLamp = (on) => { if (on) this.lampHint?.remove(); this.toast(on ? 'Taschenlampe an' : 'Taschenlampe aus', 'info', 1500); this.keysHint(); };
     world.onPause = () => { if (this.escSoft()) return; this.pause(true); }; // Browser hat die Maus per Esc freigegeben: erst Offenes (Morgenkarte) zu, dann Pause
@@ -153,7 +158,8 @@ export class UI {
     world.onCanvasClickInUI = () => this.resume();
     world.onPowerChange = (off) => { if (off) this.audio?.powerCut?.(); else this.audio?.powerBack?.(); }; // Sicherung im laufenden Raum raus/rein (nicht beim Betreten): Licht flackert in der Welt, hier der Ton
     world.onPlaced = (o, p) => { const again = this.placedAgain(o, p); this.pauseHint(this.g.facOf(o.uid) || this.g.s.current); this.keysHint(); return again; }; // true = gleich noch einen setzen (Rigs, Miner, Regale)
-    world.onModeChange = (m) => { document.body.dataset.mode = m; this.dock(); };
+    world.onModeChange = (m) => { document.body.dataset.mode = m; this.dock(); this.auftragAktualisieren(); };
+    $('#build').addEventListener('click', () => this.auftragAktualisieren());
     window.addEventListener('resize', () => this.dockFit());
     world.onLockChange = (locked) => { $('#clickhint').classList.toggle('hidden', locked || this.w.mode !== 'play' || this.w.touchMode || !!this.paused); };
     $('#modal .modal-x').onclick = () => this.closeModal();
@@ -201,7 +207,7 @@ export class UI {
     game.on('won', () => this.ending());
     game.on('egoal', (id) => egoalDone(this, id));
     game.on('event', () => { this.evSnooze = null; this.tryEvent(); if (document.body.classList.contains('show-build')) this.shopOffer($('#build .items')); });
-    game.on('achievement', (id) => { const a = ACH[id]; if (a) setTimeout(() => this.milestone(a.name, a.desc, 'Erfolg'), 600); });
+    game.on('achievement', id => this.zeigeErfolg(id));
     game.on('offer', (usd) => this.offer(usd));
     game.on('release', (it, text) => { if (it.type !== 'psu' && it.type !== 'mobo') this.toast(`${esc(text)}`, 'info', 6000); this.ticker(); this.lastBuildDay = -99; });
     game.on('update', () => this.onDay());
@@ -212,7 +218,7 @@ export class UI {
     game.on('idea', () => { if (this.g.has('phone') && !this.g.s.letters) this.ringCard('Deniz'); }); // Anlernen (alte Stände mit Handy): Deniz schreibt von Bitcoin – mit Briefen kommt seine Idee am PC
     game.on('papaLoan', () => { if (this.modalKind === 'company') this.reCompany(); this.dock(); });
     game.on('facfull', (id, c) => this.facFull(id, c));
-    game.on('objects', () => this.jumpCheck()); // Einbau, Aufstellen, Paket: Sprung feiern (UI.jumpCheck)
+    game.on('objects', () => { this.jumpCheck(); this.auftragAktualisieren(); });
     for (const ev of ['keydown', 'pointerdown']) window.addEventListener(ev, (e) => { if (!e.repeat) this.inputAt = performance.now(); }, true); // wann der Spieler zuletzt etwas getan hat (Sprünge, wartende Fenster)
     game.on('bag', () => this.refresh()); // Teile gekauft/verkauft/ein- und ausgebaut
     game.on('parcels', () => { this.w.syncParcels?.(); this.refresh(); }); // Paket geliefert oder aufgehoben
@@ -228,6 +234,11 @@ export class UI {
   money(v) { return v >= 10 ? Math.ceil(v - 1e-9).toLocaleString('de-DE') + ' $' : fmtUSD(v); }
   // „Dir fehlen …“ – und wenn Coins auf der Börse liegen, die das decken: verkaufen (M)
   missText(p, ex = null) { const g = this.g, gap = p - g.s.cash; if (!(gap > 0)) return ''; ex ??= g.has('market') ? g.exchangeValue() : 0; const lim = ex < gap && g.has('loan') && g.has('company') ? g.loanLimit?.() || 0 : 0; return `Dir fehlen ${this.money(gap)}${ex >= gap ? ` – verkauf Bitcoin an der Börse (${KH('market')})` : ''}${lim >= gap ? `\nBankkredit bis ${this.money(lim)} (${K('company')})` : ''}`; } // zweite Zeile: der Kredit reicht (sonst hängt man fest, ohne dass etwas auf ihn zeigt)
+  zeigeErfolg(id) {
+    const s = this.g.s, a = ACH[id];
+    if (!a || (id === 'firstsale' && s.bonus?.ersteSchritte)) return;
+    setTimeout(() => { if (this.g.s === s) this.milestone(a.name, a.desc, T`Erfolg`); }, 600);
+  }
   sellWorth() { return this.g.sellWorth(); }
   refresh() { this.top(); this.sites(); this.build(true); this.goals(); this.dock(); if (this.inspUid) this.inspect(this.inspUid, true); }
   onDay() {
@@ -463,7 +474,9 @@ export class UI {
   }
   // Neues Spiel / Laden: UI-Zustand aus der alten Sitzung verwerfen
   resetSession() {
-    clearTimeout(this.abschlussTimer); this.auftragAbschluss = null;
+    this.auftragKnopf?.classList.remove('auftrag-puls'); this.auftragKnopf = null;
+    clearTimeout(this.msT); this.msT = null; this.msQ = []; this.msBusy = 0;
+    document.getElementById('milestone')?.remove();
     clearTimeout(this.auftragView?.timer); this.auftragView?.row.remove(); this.auftragView = null; this.auftragSchritt = null; this.blickYaw = null;
     this.waitRun = null; this.swLast = false; $('#speed').classList.remove('learn-speed');
     this.marketCoin = 'BTC'; this.trade = null; this.lastSpeed = null; this.evSnooze = null; this.delArmed = null;
@@ -488,6 +501,7 @@ export class UI {
   // Kamerafahrten zählen nicht als eigener Blick.
   schrittBewegung() {
     const step = this.auftragSchritt, w = this.w;
+    if ((step?.id === 'parts' || step?.id === 'carry') && w.mode === 'play' && this.auftragOrt !== teileOrt(this, step.id)) this.goals();
     if (!step || !['look', 'move', 'carry'].includes(step.id) || w.mode !== 'play' || w.cine || this.paused) { this.blickYaw = null; return; }
     const p = w.player, brief = w.room?.letterSpots?.deniz, wohnung = w.houseWhere() === 'apt';
     const grad = this.blickYaw == null ? 0 : Math.hypot(p.yaw - this.blickYaw, p.pitch - this.blickPitch) * 180 / Math.PI;
@@ -729,6 +743,7 @@ export class UI {
     card.setAttribute('aria-label', title?.textContent.trim() || document.title);
     this.modalKind = kind;
     document.body.dataset.modal = kind || '';
+    this.auftragAktualisieren();
     this.dock();
     this.fitModal();
     previous?.();
@@ -757,6 +772,7 @@ export class UI {
     $('#modal').classList.add('hidden');
     this.modalKind = null;
     document.body.dataset.modal = '';
+    this.auftragAktualisieren();
     this.dock();
     const cb = this.onModalClose;
     this.onModalClose = null;
@@ -812,7 +828,7 @@ export class UI {
     const lines = typeof L.lines === 'function' ? L.lines(this.money(g.s.envelope > 0 ? g.s.envelope : g.s.papaLoan?.total || g.s.cash)) : L.lines; // neues Spiel: das Startgeld liegt noch im Umschlag
     const n = h(`<div class="story letter lt-${who}"><div class="lt-paper"><div class="lt-h">${esc(L.title)}</div>${lines.map((l) => `<p>${esc(l)}</p>`).join('')}</div><div class="row" style="justify-content:flex-end"><button class="btn primary">${who === 'papa' ? 'Einstecken' : 'Weglegen'} ${kbd('use')}</button></div></div>`);
     n.querySelector('button').onclick = () => this.closeModal();
-    this.audio?.click?.(); this.letterAt = performance.now();
+    this.audio?.click?.(); this.letterAt = performance.now(); this.briefVon = who;
     this.openModal(n, 'narrow', 'letter');
     if (who === 'papa') this.onModalClose = () => g.readLetter('papa'); // Papas Geld erst beim Einstecken (Knopf, E, Esc, ✕) – dann blinkt die Kasse und es kommt „+1.000 $ von Papa“
     else g.readLetter(who); // gelesen: das Modell verschwindet vom Tisch, Deniz' Brief schaltet „Runter in den Keller“ frei

@@ -42,7 +42,6 @@
 body.at-monitor #sites, body.at-monitor #goals, body.at-monitor #dock, body.at-monitor #ticker, body.at-monitor #keys, body.at-monitor #tut,
 body.at-monitor #crosshair, body.at-monitor #prompt, body.at-monitor #objmark, body.at-monitor #clickhint, body.at-monitor #hint, body.at-monitor #featcards, body.at-monitor #heat { display: none !important; }
 body.at-monitor #toasts { left: 50% !important; right: auto !important; transform: translateX(-50%) !important; align-items: center !important; top: auto !important; bottom: calc(100% - var(--top-h)) !important; }
-body.mk-win #top #speed { display: none; }
 
 #mkwin { position: fixed; inset: 0; z-index: 29; background: var(--scrim); animation: fadeIn var(--normal) var(--ease); }
 :root body.mk-win, :root[data-ui-skaliert] body.mk-win { --shop-card-top: calc(var(--top-h) + var(--edge-gap)); }

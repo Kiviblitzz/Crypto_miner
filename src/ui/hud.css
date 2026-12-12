@@ -7,6 +7,7 @@
 }
 body #top {
   inset: var(--edge-gap) var(--edge-gap) auto;
+  container: hudleiste / inline-size;
   display: grid;
   grid-template: "geld dock datum" auto / auto minmax(0, 1fr) auto;
   align-items: start;
@@ -92,9 +93,10 @@ body.showrun #top #st-wallet { visibility: hidden; }
 
 #top #rbox {
   grid-area: datum;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: auto auto;
   gap: var(--sp-1);
-  max-width: min(352px, calc(var(--ui-breite) * .44));
+  justify-self: end;
+  width: max-content;
 }
 #top #date {
   display: flex;
@@ -113,7 +115,7 @@ body.showrun #top #st-wallet { visibility: hidden; }
   letter-spacing: 0;
   white-space: nowrap;
 }
-#date .date-day { white-space: normal; }
+#date .date-day { white-space: nowrap; }
 #date :is(.clk, .tod, .hw-ic) { flex: none; margin: 0; }
 #date .clk { color: var(--text2); }
 #date .tod { display: flex; color: var(--accent); }
@@ -136,8 +138,9 @@ body.showrun #top #st-wallet { visibility: hidden; }
   position: static;
   grid-area: 3 / 1 / auto / -1;
   justify-self: stretch;
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: max-content;
   min-height: 0;
   min-width: 0;
   gap: var(--sp-1);
@@ -152,7 +155,7 @@ body.showrun #top #st-wallet { visibility: hidden; }
   align-items: center;
   gap: calc(var(--sp-1) / 2);
   font: 600 var(--fs-sm)/1 var(--font-num);
-  min-width: 0;
+  width: max-content;
   height: var(--sp-6);
   padding-inline: var(--sp-1);
   border: 0;
@@ -165,8 +168,13 @@ body.showrun #top #st-wallet { visibility: hidden; }
 }
 #top #speed button:hover { background: var(--surface-2); }
 #top #speed button.on { background: var(--accent); color: var(--ink); }
-#speed small { font: 600 var(--fs-xs)/1 var(--font-num); }
-#speed small:empty { display: none; }
+#speed small, #speed .speed-manuell::before { font: 600 var(--fs-xs)/1 var(--font-num); }
+#speed :is(.speed-wert, .speed-manuell) { display: grid; place-items: center; }
+#speed .speed-wert { min-inline-size: calc(2 * var(--sp-6)); }
+#speed :is(.speed-wert, .speed-manuell) > *, #speed .speed-manuell::before { grid-area: 1 / 1; }
+#speed .speed-manuell::before { content: attr(data-max); visibility: hidden; }
+#speed .speed-wert kbd { min-height: var(--sp-4); padding-inline: var(--sp-1); }
+#speed :is(.speed-wert, .speed-manuell):has(small:not(:empty)) > :first-child { visibility: hidden; }
 #top #speed button:focus-visible { box-shadow: var(--focus); }
 @media (prefers-reduced-motion: no-preference) {
   #speed.learn-speed { animation: hud-pop var(--slow) var(--ease-back); }
@@ -190,7 +198,7 @@ body.showrun #top #st-wallet { visibility: hidden; }
 #wait-band b { font-family: var(--font-num); }
 #wait-band .wait-stop, #goals .wait-key { white-space: nowrap; }
 #goals .wait-key { color: var(--text2); font-size: var(--fs-sm); }
-body:not(.at-monitor):is([data-mode="ui"], :has(#inspector:not(.hidden))) #top #wait-band { grid-area: 2 / 2; }
+body:not(.at-monitor):is([data-mode="ui"], :has(#inspector:not(.hidden))) #top #wait-band { grid-area: 2 / dock; }
 body.at-monitor #top :is(#st-btc, #pausetag, .tod, .hw-ic) { display: none; }
 body.at-monitor #top #date { grid-column: 1 / -1; }
 body.at-monitor #top #rbox { gap: 0; }
@@ -227,11 +235,11 @@ body.at-monitor #hud #toasts {
   width: calc(var(--pc-lane) - 2 * var(--sp-2));
 }
 body.at-monitor[data-mode] #hud #toasts .toast { block-size: var(--sp-6); }
-body.at-monitor #hud #top #rbox { max-width: calc(var(--pc-lane) - 2 * var(--edge-gap)); padding: 0 var(--sp-1); }
+body.at-monitor #hud #top #rbox { padding: 0 var(--sp-1); }
 body.at-monitor #top #speed button { height: var(--sp-4); padding-inline: var(--sp-1); font-size: var(--fs-xs); }
 body.at-monitor #speed :is(svg, kbd) { height: var(--fs-xs); min-height: 0; }
 body.at-monitor #speed svg { width: var(--fs-xs); }
-body.at-monitor #speed kbd { padding-inline: var(--sp-1); }
+body.at-monitor #speed .speed-wert kbd { min-height: 0; }
 body.at-monitor #wait-band { padding-block: var(--sp-1); }
 body.at-monitor #top #date { font-size: var(--fs-sm); }
 body.at-monitor #date .date-day { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
@@ -250,6 +258,7 @@ body.tut-nobtc #top #st-btc { display: none; }
   container-type: inline-size;
   min-width: 0;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   justify-items: center;
 }
 #top #dock { display: none; }
@@ -342,6 +351,18 @@ body[data-mode="ui"] #hud #top #dock:not(.solo), body:has(#inspector:not(.hidden
   #top #dock button { flex-basis: 48px; grid-template-columns: 1fr; }
   #top #dock button .dock-word { display: none; }
   #top #dock button .key { grid-area: 2 / 1; align-self: end; }
+}
+/* Die Abfragen verwenden die verfügbare Breite nach der UI-Skalierung. */
+@media (min-width: 721px) {
+  @container hudleiste (width < 600px) {
+    #hud #top #speed button > svg { display: none; }
+    #hud #top #speed button { padding-inline: calc(var(--sp-1) / 2); }
+    #top #date { font-size: var(--fs-sm); }
+  }
+}
+@container hudleiste (width < 1064px) {
+  body:not(.at-monitor):is([data-mode="ui"], :has(#inspector:not(.hidden))) #top .dock-slot:has(#dock:not(.solo)) { grid-area: 2 / geld-start / auto / -1; }
+  body:not(.at-monitor):is([data-mode="ui"], :has(#inspector:not(.hidden))) #top #wait-band { grid-area: 3 / geld-start / auto / -1; }
 }
 
 /* Ziel, Aufträge und Standort bleiben auf der linken Seite. */
@@ -526,6 +547,7 @@ body #hud #keys {
 }
 body[data-mode="play"] #hud #keys { display: flex; }
 #keys kbd { text-shadow: none; }
+#hud #prompt.fremdziel:not(:has(kbd)) { display: none; }
 body #hud #prompt {
   top: calc(50% + var(--sp-6));
   min-height: 36px;
@@ -599,7 +621,7 @@ body[data-modal="intro"] #top { visibility: hidden; }
   border-radius: var(--r-pill);
   background: var(--accent);
 }
-#objmark .om-in { font-size: var(--fs-md); }
+#objmark .om-in { inset: 0 auto auto 0; transform: none; font-size: var(--fs-md); }
 #objmark kbd, .om-dist:empty { display: none; }
 :is(#objmark, #msgmark) .om-in::after {
   content: "";
@@ -906,9 +928,8 @@ body:has(#lvup) #clickhint { display: none; }
 
 @media (max-width: 720px) {
   #hud { --hud-money-width: min(184px, calc(var(--ui-breite) * .36)); }
-  #top #rbox { max-width: calc(var(--ui-breite) * .42); }
   #top #date { font-size: var(--fs-sm); }
-  #top #speed { flex-wrap: wrap; }
+  #top #speed button > .speed-name { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   #hud *, #notices #notice-cards :is(#milestone, #lvup), #xpbox .xp, #featcards .featcard, .hcard {

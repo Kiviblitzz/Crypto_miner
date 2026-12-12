@@ -84,6 +84,30 @@ function withDocument(t, doc) {
   globalThis.document = doc;
 }
 
+test('PC-Rahmen beginnt unter der höheren HUD-Tafel und schrumpft wieder bis zur Mindesthöhe', async t => {
+  const ui = await loadUi(), root = {}, hoehen = [];
+  let leiste = 72, auftrag = 60;
+  const elemente = {
+    '#top': { getBoundingClientRect: () => ({ bottom: leiste }) },
+    '.hud-goal-slot': { getBoundingClientRect: () => ({ bottom: auftrag }) },
+    '#dock': {}, '#modal .modal-card': { offsetWidth: 700 },
+    '#mkwin:not(.hidden)': { style: { setProperty: (name, wert) => hoehen.push([name, wert]) } },
+  };
+  withDocument(t, { documentElement: root, querySelector: sel => elemente[sel] || null, body: { classList: { toggle() {} } } });
+  const vorher = Object.getOwnPropertyDescriptors(globalThis);
+  t.after(() => {
+    for (const k of ['innerWidth', 'getComputedStyle']) {
+      if (vorher[k]) Object.defineProperty(globalThis, k, vorher[k]); else delete globalThis[k];
+    }
+  });
+  Object.assign(globalThis, { innerWidth: 1366, getComputedStyle: () => ({ getPropertyValue: () => '76px' }) });
+  ui.dockFit();
+  auftrag = 112; ui.dockFit();
+  leiste = 132; ui.dockFit();
+  auftrag = 40; leiste = 68; ui.dockFit();
+  assert.deepEqual(hoehen, ['76px', '112px', '132px', '76px'].map(h => ['--top-h', h]));
+});
+
 test('Drei Zeitknöpfe zeigen Symbole, die belegte Taste und das aktive Tempo', async t => {
   const ui = Object.assign(Object.create(await loadUi()), { g: { s: { speed: 0, flags: {} } }, speedOk: () => true });
   const bar = { children: [], classList: { toggle() {} }, append(button) { this.children.push(button); } };
@@ -104,8 +128,14 @@ test('Drei Zeitknöpfe zeigen Symbole, die belegte Taste und das aktive Tempo', 
   ui.setSpeed(1);
   assert.deepEqual(bar.children.map(b => b['aria-pressed']), [false, true, false]);
   ui.setSpeed(2);
-  assert.deepEqual(bar.children.map(b => b.small.textContent), ['', '60×', '']);
+  assert.equal(bar.children[1].small.textContent, '60×');
+  assert.equal(bar.children[2].small.textContent, '');
   assert.equal(ui.spultVor(), false);
+  ui.waitRun = { state: ui.g.s, target: { text: 'Warteziel' } };
+  ui.g.s.speed = 6;
+  ui.paintSpeed();
+  assert.equal(bar.children[2]['aria-pressed'], true);
+  assert.equal(bar.children[2].small.textContent, '8 Tage/s');
 });
 
 test('Chat und Börsenziel sitzen auf der Oberkante des gedrehten Werkstattmonitors', async t => {
@@ -253,9 +283,10 @@ test('Die Grenzen für Meldungen und Aufträge stehen in den zuständigen Kompon
 test('Zielwechsel zeigt sofort Teile, Platzierknopf und die Wartezeit des aktuellen Kapitels', async t => {
   const game = new Game();
   game.startTutor();
-  const s = game.s, placements = [];
+  const s = game.s, placements = [], marker = [];
   const ui = Object.assign(Object.create(await loadUi()), {
-    g: game, w: { facId: 'kinder', startPlacement: (...args) => placements.push(args) },
+    g: game, w: { facId: 'kinder', mode: 'play', startPlacement: (...args) => placements.push(args) },
+    objMarker() { marker.push(this.auftragSchritt.id); },
     toast() {}, evPill() {}, resume() {},
   });
   const parser = new DOMParser();
@@ -287,12 +318,17 @@ test('Zielwechsel zeigt sofort Teile, Platzierknopf und die Wartezeit des aktuel
   };
   t.mock.timers.enable({ apis: ['setTimeout'] });
   ui.goals();
-  game.schrittUmgebung(60, 1, true);
-  game.readLetter('deniz'); game.readLetter('papa');
+  game.readLetter('deniz');
   ui.goals();
   assert.match(row.textContent, /Sieh dich/);
   t.mock.timers.tick(600);
+  assert.match(row.textContent, /3\/18.*Papas Umschlag/);
+  assert.equal(marker.at(-1), 'envelope');
+  game.readLetter('papa');
+  ui.goals();
+  t.mock.timers.tick(600);
   assert.deepEqual(Array.from(row.getElementsByTagName('em'), el => el.textContent), ['Mainboard', 'Prozessor', 'Netzteil']);
+  assert.equal(marker.at(-1), 'parts');
 
   for (const part of Object.keys(s.loose)) game.pickUp(part);
   const tower = game.facObjects('kinder').find(o => o.type === 'tower');
@@ -353,13 +389,53 @@ test('Nach dem Schlafen stimmen Spielzeit und sichtbare Zeit auf 07:00 überein'
 });
 
 test('Datum, Kurs, Pauseschild und Tempo haben passende Rasterplätze', () => {
-  assert.match(css, /#top #rbox \{[^}]*max-width: min\(352px,/);
-  assert.match(css, /#date \.date-day \{ white-space: normal;/);
+  assert.match(css, /#top #rbox \{[^}]*justify-self: end;[^}]*width: max-content;/);
+  assert.match(css, /#date \.date-day \{ white-space: nowrap;/);
   assert.match(css, /#top #date \{[^}]*grid-column: 1 \/ -1;[^}]*grid-row: 1;/);
   assert.match(css, /#top #rbox #st-btc \{[^}]*grid-area: 2 \/ 1;/);
   assert.match(css, /#top #pausetag \{[^}]*grid-area: 2 \/ 2;/);
-  assert.match(css, /#top #speed \{[^}]*grid-area: 3 \/ 1 \/ auto \/ -1;[^}]*flex-wrap: wrap;/);
+  assert.match(css, /#top #speed \{[^}]*grid-area: 3 \/ 1 \/ auto \/ -1;[^}]*grid-auto-flow: column;[^}]*grid-auto-columns: max-content;/);
   assert.match(css, /body\.at-monitor #top :is\([^)]*#st-btc[^)]*\) \{ display: none; \}/);
+});
+
+test('Die Zeitsteuerung passt im Raum, Fenster und am Monitor in eine stabile Zeile', () => {
+  const auftrag = read('src/ui/auftrag.css'), style = read('src/style.css');
+  const token = name => Number(style.match(new RegExp(name + ':\\s*(\\d+)px'))[1]);
+  const pad = token('--sp-1'), gap = token('--sp-2'), edge = token('--edge-gap');
+  const regeln = css + auftrag;
+  assert.doesNotMatch(regeln, /#speed[^{}]*\{[^}]*flex-wrap:\s*wrap|#rbox\s*\{[^}]*(?:max-width:|width:\s*(?:\d|min\(|calc\())/);
+  assert.match(css, /\.speed-wert \{[^}]*min-inline-size: calc\(2 \* var\(--sp-6\)\)/);
+  assert.match(css, /:is\(\.speed-wert, \.speed-manuell\) > \*[^{}]*\{ grid-area: 1 \/ 1/);
+  assert.match(css, /:has\(small:not\(:empty\)\) > :first-child \{ visibility: hidden/);
+  assert.match(css, /#top #speed button \{[^}]*width: max-content;[^}]*height: var\(--sp-6\)/);
+  assert.match(auftrag, /body.mk-win #top #speed button \{ height: var\(--sp-5\)/);
+  assert.match(css, /body.at-monitor #top #speed button \{ height: var\(--sp-4\)/);
+  assert.match(css, /@container hudleiste \(width < 600px\)\s*\{\s*#hud #top #speed button > svg \{ display: none/);
+  assert.match(hud, /el\.classList\.toggle\('hidden', !!s\.flags\.tutor && !this\.g\.has\('speed2'\)\)/);
+
+  // Aufgerundete Laufweiten der lokalen Fredoka 600 und Nunito 800, ohne Kerning.
+  const kappe = 54 + 2 * pad, tempo = 49, reserve = 2 * token('--sp-6');
+  for (const [w, h] of [[1100, 768], [1280, 720], [1280, 1024], [1366, 768], [1920, 1080], [2560, 1440]]) for (const skala of [skalaFaktor(h), 2]) {
+    const breite = w / skala;
+    for (const modus of ['Raum', 'Fenster', 'Monitor']) {
+      const monitor = modus === 'Monitor', fenster = modus === 'Fenster';
+      const kompakt = (monitor ? .70 : 1) * breite - 2 * edge < 600;
+      const schrift = monitor ? [33, tempo, 57] : [36, tempo, 61];
+      const sym = kompakt ? 0 : monitor ? token('--fs-xs') : 16;
+      const verfuegbar = breite - 2 * edge - (monitor ? .48 * breite : fenster ?
+        Math.min(420, .22 * breite) + Math.min(252, .16 * breite) : Math.min(252, Math.max(184, breite * .25))) - (fenster ? 3 : 2) * gap;
+      const zustand = wert => {
+        const taste = Math.max(reserve, kappe, wert);
+        const knoepfe = schrift.reduce((sum, wort) => sum + wort + (kompakt ? pad : sym + pad / 2 + 2 * pad), 0) + pad / 2 + taste;
+        const tafel = knoepfe + 2 * pad + 2 * (monitor ? pad : token('--sp-3'));
+        const hoehe = token(monitor ? '--sp-4' : fenster ? '--sp-5' : '--sp-6');
+        assert.ok(tafel <= verfuegbar && kappe <= taste && wert <= taste, `${w}×${h} ${modus} ${tafel}/${verfuegbar}`);
+        assert.ok(hoehe >= (monitor ? token('--fs-xs') : token('--sp-4')) + 4);
+        return [tafel, hoehe];
+      };
+      assert.deepEqual(zustand(0), zustand(tempo));
+    }
+  }
 });
 
 test('Der Baum verbirgt die ganze Geldtafel, Strom und Lernmarke bleiben kompakt', () => {

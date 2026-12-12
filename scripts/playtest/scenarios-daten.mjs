@@ -3,7 +3,7 @@
 // Fixer „Sim/Story“: sim-ico-raus, sim-asic-hinweis, sim-entspannt, sim-auftraege, sim-fjord-flaeche (ganz unten).
 // Meist reine Daten-Prüfungen in Node; wo Spiel-Logik nötig ist, über window.__hw (mit t.note gesagt).
 import { toDay } from '../../src/data/history.js';
-import { CHAPTERS, NEWS, FACILITY, UPGRADES, MESSAGES, DIFFICULTY, FEATURES } from '../../src/data/world.js';
+import { CHAPTERS, NEWS, FACILITY, UPGRADES, MESSAGES, DIFFICULTY, ERSTE_SCHRITTE } from '../../src/data/world.js';
 import { EVENT, EVENTS } from '../../src/data/events.js';
 import { HOME_EVENTS } from '../../src/data/papa.js';
 import { BANK_EVENTS } from '../../src/data/events_bank.js';
@@ -122,9 +122,14 @@ export const SCENARIOS_DATEN = [
     async run(t) {
       await t.newGame('normal');
       t.note('Kapitel, Datum und erledigte Ziele per window.__hw, dann die Ziel-Zeile neu gezeichnet.');
-      const line = (d, ch, un, done = []) => t.hw(([d, ch, un, done]) => { const { game: g, ui } = window.__hw; const s = g.s; s.flags.miningStarted = true; s.flags.tutor = 0; s.chapter = ch; s.day = d; for (const id of un) if (!s.unlocked.includes(id)) s.unlocked.push(id); for (const id of done) s.goals[id] = true; g.checkGoals(); ui.goals(); return document.querySelector('#goals')?.textContent.trim() || ''; }, [d, ch, un, done]);
+      const karte = t.page.locator('#goals .auftrag:not(.auftrag-fertig)');
+      const line = async (d, ch, un, done = []) => {
+        await t.hw(([d, ch, un, done]) => { const { game: g, ui } = window.__hw; const s = g.s; s.flags.miningStarted = true; s.flags.tutor = 0; s.chapter = ch; s.day = d; for (const id of un) if (!s.unlocked.includes(id)) s.unlocked.push(id); for (const id of done) s.goals[id] = true; g.checkGoals(); ui.goals(); }, [d, ch, un, done]);
+        return karte.locator('.goal-text').textContent();
+      };
       const w = await line(toDay('2012-07-01'), 2, ['keller', 'werkstatt']);
-      t.check(/Drei Rigs in der Werkstatt/.test(w) && /0 \/ 3/.test(w), `Werkstatt Juli 2012: „${w}“`);
+      const anzahl = await karte.locator('.cnt').textContent();
+      t.check(w === 'Drei Rigs in der Werkstatt' && anzahl === '0 / 3', `Werkstatt Juli 2012: „${w}“ (${anzahl})`);
       await t.shot('werkstatt-ziel');
       const f = await line(toDay('2012-08-01'), 2, ['keller', 'werkstatt'], ['wrigs']);
       t.check(/FPGA-Board in Betrieb nehmen|FPGA-Fähigkeit lernen/.test(f), `Werkstatt August 2012, drei Rigs stehen: „${f}“`);
@@ -358,8 +363,8 @@ export const SCENARIOS_DATEN = [
       await t.press('KeyG');
       await t.page.locator('#modal .ch-thread[data-ev="gruenderkredit"] .ev-c').first().waitFor({ state: 'visible' });
       await t.shot('gruenderkredit');
-      // Nebenbei (UI-Wunsch): Deniz' Einbau-Nachricht stimmt auch, wenn man sie erst nach dem Einbau liest
-      const im = FEATURES.install.msg(); t.check(!/Karte da\?/.test(im) && /goldenen Kontakte/.test(im), `Einbau-Nachricht als Anleitung („${im}“)`);
+      const im = ERSTE_SCHRITTE.find(step => step.id === 'install');
+      t.check(im?.key === 'use' && im.text === 'Bau die Grafikkarte in deinen PC ein', `Einbau-Auftrag mit Benutzen-Taste („${im?.text}“)`);
     },
   },
   {

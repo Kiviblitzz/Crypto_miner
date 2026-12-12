@@ -177,6 +177,7 @@ export class Market {
     const bar = this.el?.querySelector('.mkb-tabs'); if (!bar) return;
     const focused = bar.contains(document.activeElement) && document.activeElement.dataset.program;
     const tabs = this.tabs(); this.tabKey = this.tabSig(); bar.innerHTML = '';
+    this.ui.auftragAktualisieren?.();
     this.tabHtml(tabs, this.tab).forEach((html, i) => { const b = h(html), t = tabs[i]; b.onclick = () => this.setTab(t); bar.append(b); });
     if (focused) (bar.querySelector(`[data-program="${focused}"]`) || bar.querySelector('.on'))?.focus({ preventScroll: true });
   }
@@ -313,6 +314,7 @@ export class Market {
   left() {
     if (this.where === 'pc' || (this.pcWin && this.prop?.label === 'PC-Monitor')) this.w.screensDirty = true;
     const was = this.where; this.where = null; this.pcWin = false; this.closePicker(true); this.chat.who = null;
+    this.ui.auftragAktualisieren?.();
     document.body.classList.remove('at-monitor', 'mk-win', 'show-build'); this.homeShop();
     if (was === 'win') this.win?.classList.add('hidden');
     if (this.w.focus?.page) this.w.focusObject?.(null); // Kamera fährt zurück
@@ -418,6 +420,7 @@ export class Market {
     const canLimitBuy = canBuy && g.knows('limitkauf');
     const ok = { sell: canSell, buy: canBuy, limit: canLim, limitbuy: canLimitBuy }, trade = ui.trade?.open && ok[ui.trade.mode] ? ui.trade : null;
     box.innerHTML = ''; box.className = 'mkp-act';
+    if (this.where && ui.auftragSchritt?.id === 'sell') ui.auftragAktualisieren();
     if (trade) {
       const mode = trade.mode, k = this.k[mode], chips = (key, list, cur) => `<div class="mkp-chips" data-g="${key}">${list.map(([v, l]) => `<button data-v="${v}" class="chip ${v === cur ? 'on' : ''}" aria-pressed="${v === cur}">${l}</button>`).join('')}</div>`;
       const AM = [[0.25, '25 %'], [0.5, '50 %'], [1, 'Alles']];
@@ -439,7 +442,7 @@ export class Market {
       box.querySelectorAll('.mkp-chips button').forEach((b) => (b.onclick = () => {
         const value = +b.dataset.v;
         const group = b.parentNode.dataset.g;
-        if (group === 'k') this.k[mode] = value;
+        if (group === 'k') { this.k[mode] = value; trade.gewaehlt = true; }
         else if (mode === 'limitbuy') this.down = value;
         else this.up = value;
         this.renderAct();

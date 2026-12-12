@@ -430,10 +430,18 @@ export class Game {
     this.emit('idea'); this.checkGoals(); this.emit('refresh'); return true;
   }
   pcIdea() { const s = this.s; for (const id of ['m0', 'm0b']) { const m = MESSAGES.find((x) => x.id === id); if (!m || s.messages.some((x) => x.id === id)) continue; const x = { id, day: s.day, from: m.from, text: m.text, read: false }; s.messages.push(x); this.emit('message', x); } }
+  schrittErledigt(step) {
+    const s = this.s;
+    if (!s.flags.tutor || !s.learn) return false;
+    if (step.entfaellt?.(s) || step.done(s, this)) return true;
+    if (!step.beilaeufig) return false;
+    // Ein späterer Handgriff belegt den Fortschritt auch ohne Kameradaten.
+    return ERSTE_SCHRITTE.slice(ERSTE_SCHRITTE.indexOf(step) + 1).some(folge => !folge.entfaellt?.(s) && folge.done(s, this));
+  }
   schritt() {
     const s = this.s;
     if (!s.flags.tutor || !s.learn || s.learn.abgeschlossen || s.bonus?.ersteSchritte) return null;
-    return ERSTE_SCHRITTE.find(step => !step.done(s, this)) || null;
+    return ERSTE_SCHRITTE.find(step => !this.schrittErledigt(step)) || null;
   }
   // Nur tatsächlich beobachtete Handgriffe merken. Die Szene kennt Blick und Position.
   schrittUmgebung(grad, abstand, wohnung) {
@@ -488,6 +496,8 @@ export class Game {
       // Simulationsläufe ohne Kamera bauen den PC direkt und verwenden die bisherigen Freischaltungen.
       const direkt = !s.learn.mitWelt && s.flags.miningStarted;
       if (step && !direkt) {
+        // Der gelernte Lüfter braucht sofort die Rubrik „Kühlung“ im Shop.
+        if (this.knows('abluft') && !this.has('heat')) this.introduce('heat');
         for (const entry of ERSTE_SCHRITTE) {
           for (const f of entry.unlock || []) this.grant(f);
           if (entry === step) break;

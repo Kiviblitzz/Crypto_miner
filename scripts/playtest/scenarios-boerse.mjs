@@ -133,7 +133,7 @@ export const SCENARIOS_BOERSE = [
         const root = getComputedStyle(document.documentElement), scale = parseFloat(root.getPropertyValue('--ui-skala'));
         const frame = document.querySelector('#mkwin .mkw-card'), rect = frame.getBoundingClientRect(), body = getComputedStyle(document.body);
         const { mk } = window.__hw.ui, sell = mk.pg.querySelector('.mkp-big.sell'), buy = mk.pg.querySelector('.mkp-big.buy');
-        const topGap = rect.top / scale - parseFloat(root.getPropertyValue('--top-h'));
+        const topGap = rect.top / scale - Math.max(parseFloat(root.getPropertyValue('--top-h')), ...['#top', '.hud-goal-slot'].map(sel => document.querySelector(sel).getBoundingClientRect().bottom / scale));
         const bottomGap = (innerHeight - rect.bottom) / scale;
         const edge = parseFloat(root.getPropertyValue('--edge-gap'));
         const toasts = Math.min(3, document.querySelectorAll('#toasts .toast').length);
@@ -309,7 +309,7 @@ export const SCENARIOS_BOERSE = [
     async run(t) {
       await quickStart(t);
       const r = await t.hw(() => {
-        const { game: g } = window.__hw, s = g.s; s.flags.sk2 = s.flags.sk2 || 1; s.flags.boughtGpu = 1; s.envelope = 0; s.stats.sold = 1;
+        const { game: g } = window.__hw, s = g.s; s.flags.sk2 = s.flags.sk2 || 1; s.flags.boughtGpu = 1; s.envelope = 0; s.stats.sold = 1; s.flags.tutor = 0; /* Erste Schritte sind hier nicht Thema */
         g.findObj(1).parts.gpus.push('rhd5770');
         const o = { uid: s.nextUid++, type: 'tower', x: 2.25, z: 0.75, rot: 0, coin: 'BTC', broken: false, bought: s.day, mode: 'auto', os: null, parts: { mobo: 'h55', cpu: 'cel33', psu: 'psu400', gpus: ['rhd5770'] } }; s.fac.kinder.objects.push(o); // wie ein Bausatz nach dem Einbau: ohne System (addObject prüft die Ziele schon vorher)
         g.dayUpdate(true); g.checkGoals?.(); window.__hw.ui.goals?.();
@@ -331,7 +331,7 @@ export const SCENARIOS_BOERSE = [
         if (!s.unlocked.includes('keller')) s.unlocked.push('keller');
         const o = g.addObject('keller', 'gla1', 4.25, 2.75, 0, undefined, true); const why0 = g.cloneWhy(o, false);
         s.stock = { gla1: { m: g.monthKey(s.day), n: 99 } }; const why1 = g.cloneWhy(o, false);
-        s.fac.keller.tripped = true; const blk = g.blocker(); window.__hw.ui.goals?.(); const goal = document.getElementById('goals')?.innerText || ''; s.fac.keller.tripped = false;
+        s.fac.keller.tripped = true; const blk = g.blocker(); window.__hw.ui.goals(); const goal = window.__hw.ui.goalLine; s.fac.keller.tripped = false;
         return { why0, why1, blk, goal };
       });
       t.check(!r.why0, `Kontingent frei: kein Grund („${r.why0}“)`);
@@ -345,7 +345,7 @@ export const SCENARIOS_BOERSE = [
     async run(t) {
       await quickStart(t);
       const r = await t.hw(() => {
-        const { game: g, ui } = window.__hw, s = g.s; s.chapter = 1; s.envelope = 0; s.cash = 10; s.wallet.BTC.ex = 0; s.wallet.BTC.cold = 0; s.ev.open = null;
+        const { game: g, ui } = window.__hw, s = g.s; s.flags.tutor = 0; s.chapter = 1; s.envelope = 0; s.cash = 10; s.wallet.BTC.ex = 0; s.wallet.BTC.cold = 0; s.ev.open = null;
         s.papaLoan = { total: 5000, left: 4900, paid: 100, since: 1, last: 0, help: 3 };
         s.bills.open = { amt: 800, fee: 50, since: s.day - 40, stage: 3, due: s.day + 20, sites: ['kinder'], months: ['2012-04'], who: ['Herr Krause'] }; s.fac.kinder.cut = s.day; g.dayUpdate(true);
         ui.goals?.(); const goal = document.getElementById('goals')?.innerText || '', why = g.papaHelpWhy(), ok = g.papaHelp();

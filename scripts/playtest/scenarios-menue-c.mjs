@@ -27,13 +27,30 @@ export const SCENARIOS_MENUE_C = [
     async run(t) {
       await t.newGame('normal');
       t.note('Abkürzung: Brief, Teile, Einbau und Einschalten per window.__hw; Nachrichten als gelesen markiert; Kamera per Spieler-Pose 1,5 m vor den Monitor; Hinsetzen per ui.useProp (wie E).');
-      await startPc(t); await toPlay(t); await t.advance(3000); await readAll(t);
-      // gleich nach dem Einschalten läuft noch die Lektion „Börse“ (PC geht auf der Börse auf); danach kommt der Shop für die erste Grafikkarte
-      const les = await t.hw(() => { const { game: g, ui } = window.__hw, c = g.lesson(); if (c === 'market') g.learned('market'); ui.dock(); return [c, g.lesson(), g.has('build')]; });
-      if (les[0] === 'market') t.note(`Abkürzung: Lektion „Börse“ per game.learned('market') abgeschlossen (sonst geht der PC zuerst auf der Börse auf); danach Lektion „${les[1]}“, Shop ${les[2] ? 'da' : 'fehlt'}; die neue Nachricht dazu als gelesen markiert.`);
-      await readAll(t);
-      const first = await t.hw(() => { const { ui, world: w } = window.__hw; return ui.mk.firstTab(ui.monitorUse(w.room.props.find((p) => p.label === 'PC-Monitor'))); });
-      t.check(first === 'shop', `Früh, noch ohne Grafikkarte: der PC geht auf dem Shop auf (firstTab „${first}“)`);
+      await startPc(t); await toPlay(t); await t.advance(3000);
+      const first = await t.hw(() => {
+        const { game: g, ui, world: w } = window.__hw;
+        const pc = w.room.props.find(p => p.label === 'PC-Monitor');
+        return { step: g.schritt()?.id, tab: ui.mk.firstTab(ui.monitorUse(pc)) };
+      });
+      t.check(first.step === 'chat' && first.tab === 'msgs', `Zum ersten Mal am PC: Auftrag und Reiter „Nachrichten“ (${JSON.stringify(first)})`);
+      await faceMonitor(t); await t.advance(1200);
+      const chat = await texture(t);
+      t.check(chat.drawn.tab === 'Nachrichten', `Monitor aus dem Zimmer zeigt „${chat.drawn.tab}“`);
+      await sit(t);
+      const chatPc = await seated(t);
+      if (!chatPc.at) { t.note('Kein Monitor-Zoom (kleines Fenster?) – Vergleich übersprungen'); return; }
+      t.check(chatPc.tab === 'Nachrichten', `Im Sitzen geht zuerst „${chatPc.tab}“ auf`);
+      const pcTab = program => t.page.locator(`#mon3d [data-program="${program}"]`);
+      await t.hw(() => {
+        const { game: g, ui } = window.__hw;
+        if (g.schritt()?.id === 'chat') ui.mk.el.querySelector('.ch-row[data-who="Deniz"]')?.click();
+      });
+      t.check(await t.hw(() => window.__hw.game.schritt()?.id === 'market'), 'Nach Deniz folgt die Börse');
+      await pcTab('market').click();
+      t.check(await t.hw(() => window.__hw.game.schritt()?.id === 'order'), 'Nach der Börse folgt die Grafikkarte im Shop');
+      await pcTab('shop').click(); await t.advance(300);
+      await t.press('Escape'); await t.advance(1600); await readAll(t);
       await faceMonitor(t); await t.advance(1200);
       const a = await texture(t), txt = (a.drawn.texts || []).join(' | ');
       await t.shot('zimmer-shop'); await texShot(t, 'textur-shop');

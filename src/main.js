@@ -16,7 +16,7 @@ import { Crash } from './ui/crash.js';
 import { GfxLost } from './ui/gfxlost.js';
 import { platform } from './platform.js';
 import { load as loadSettings } from './prefs.js';
-import { actionOf, is as keyIs, keyLabel } from './keys.js';
+import { actionOf, is as keyIs, kbd, keyLabel } from './keys.js';
 import { initSettings } from './ui/settings.js';
 import { ladeSkala, aktualisiereSkala } from './ui/skala.js';
 import { installTestHooks } from './testhooks.js';
@@ -150,7 +150,9 @@ const newGame = () => saves.newGame((slot) => pickDifficulty((diff) => {
   world.setMode('ui');
   game.startTutor(true);
   ui.switchSite('kinder', { start: true, quiet: true }); world.syncLoose(); world.syncParcels?.(); ui.speedBar(); ui.ticker(); ui.dock(); ui.keysHint();
-  ui.story(CHAPTERS[0].title, CHAPTERS[0].intro, T`Los` + ' <kbd>Enter</kbd>', 'intro');
+  const laufen = ['fwd', 'left', 'back', 'right'].map(k => kbd(k)).join(' ');
+  const bedienung = T`${laufen} laufen · <kbd>Maus</kbd> umsehen · ${kbd('use')} benutzen · Nächster Auftrag immer oben links`;
+  ui.story(CHAPTERS[0].title, CHAPTERS[0].intro + `<span class="intro-bedienung">${bedienung}</span>`, T`Los` + ' <kbd>Enter</kbd>', 'intro');
   ui.onModalClose = () => ui.wakeUp();
   store.startNew(game, slot, { overwrite: true }); // Platz ist gewählt (belegt nur nach Rückfrage)
 }, store.hasAny() ? newGame : null));
@@ -304,9 +306,10 @@ function frame(now, dtFix) {
   }
   screenTimer -= dt; if (world.screensDirty) { world.screensDirty = false; screenTimer = 0; } if (screenTimer <= 0) { screenTimer = s.speed >= 3 ? 0.4 : 1.0; world.updateStatus(); world.drawScreens(); if (!splashOrbit) ui.tutorial(); const sm = game.summary[s.current]; if (sm) audio.setLoad(sm.watt, !sm.tripped && !splashOrbit); if (world.aim) ui.prompt(world.aim); }
   if (world.mode === 'play' && !splashOrbit && !ui.paused && !world.cine && ui.anyPanelOpen()) ui.openUI(); // Regel: Fenster offen ⇒ Maus frei (Fenster-Modus). Sonst schluckt der Browser das Esc, gibt nur die Maus frei, und das Spiel pausiert hinter dem offenen Fenster
-  if (now - (loop.lw || 0) > 100) { loop.lw = now; ui.liveWallet(); } ui.schrittBewegung(); ui.objMarker(); // Bitcoin-Zähler reicht 10× pro Sekunde (liest das Layout)
+  if (now - (loop.lw || 0) > 100) { loop.lw = now; ui.liveWallet(); } // Bitcoin-Zähler reicht 10× pro Sekunde (liest das Layout)
   world.betrieb.companyOpen = ui.modalKind === 'company';
   world.update(dtFix);
+  ui.schrittBewegung(); ui.objMarker();
   if (!splashOrbit) saves.tick(); // Autosave morgens und beim Standortwechsel
 }
 requestAnimationFrame(loop);

@@ -821,25 +821,23 @@ SCENARIOS_WELT.push(
     name: 'welt-paket-anlernen', title: 'Anlernen: erste Grafikkarte – Paket vor der Tür, tragen, am PC auspacken, dann einbauen',
     async run(t) {
       await t.newGame('normal'); await playMode(t);
-      t.note('Abkürzungen per window.__hw: Brief, Teile, Einbau und PC an; Lektionen davor abgehakt; Grafikkarte bestellt, Tag weiter (Lieferung). Aufheben, Tragen und Auspacken echt; Einbau per game.installPart.');
+      t.note('Abkürzungen per window.__hw: Briefe, Teile, PC an, Deniz gelesen, Börse besucht, Grafikkarte bestellt und geliefert. Aufheben, Tragen und Auspacken echt; Einbau per game.installPart.');
       const r0 = await t.hw(() => {
-        const { game: g, ui } = window.__hw, s = g.s, seen = [];
+        const { game: g, ui } = window.__hw, s = g.s;
         g.readLetter('deniz'); g.readLetter('papa'); for (const k of Object.keys(s.loose || {})) g.pickUp(k);
         const o = g.facObjects('kinder').find((x) => x.type === 'tower'); for (const k of [...s.inv]) g.installLoose(o.uid, k); g.startMining(o.uid);
-        const skip = () => { for (let i = 0; i < 15 && g.lesson() && g.lesson() !== 'parcel'; i++) { seen.push(g.lesson()); g.learned(g.lesson()); } };
-        skip(); s.cash = Math.max(s.cash, 300); const k = g.orderPart('rhd5770', 1); skip();
-        g.advanceDay(); g.checkFeatures(); skip(); ui.goals();
-        return { k, seen, lesson: g.lesson(), parcels: s.parcels.map((p) => p.label), line: ui.goalLine, uid: o.uid, tutor: s.flags.tutor };
+        g.nachrichtenLesen(s.messages.filter(m => m.id === 'm0' || m.id === 'm0b')); g.learned('market');
+        const k = g.orderPart('rhd5770', 1); g.advanceDay(); ui.goals();
+        return { k, step: g.schritt()?.id, parcels: s.parcels.map(p => p.label), uid: o.uid, tutor: s.flags.tutor };
       });
-      t.note(`Abgehakt: ${r0.seen.join(', ')}`);
-      t.check(r0.tutor && r0.k === 1 && r0.parcels.length === 1 && r0.lesson === 'parcel' && r0.line === 'Paket holen', `Paket ist da, Lektion „Paket holen“ (${JSON.stringify({ lesson: r0.lesson, line: r0.line, parcels: r0.parcels })})`);
+      const line = await t.page.locator('#goals .auftrag:not(.auftrag-fertig) .goal-text').textContent();
+      t.check(r0.tutor && r0.k === 1 && r0.parcels.length === 1 && r0.step === 'parcel' && line === 'Hol das Paket vor deiner Wohnungstür', `Paket ist da, Auftrag „${line}“ (${r0.step}, ${r0.parcels.join(', ')})`);
       await t.advance(300);
       await walkH(t, [[3.4, 3.0], [4.55, 3.0], [4.55, 3.3]]);
       await pickAtDoor(t);
       await t.advance(300);
-      const a = await t.hw(() => { const { game: g, ui, world: w } = window.__hw; ui.goals(); ui.objMarker(); return { carry: w.carry?.id ?? null, lesson: g.lesson(), line: ui.goalLine, gpu: g.bagList('gpu').length, mark: document.querySelector('#objmark:not(.hidden) .om-t')?.textContent || '' }; });
-      t.check(a.carry && a.lesson === 'parcel' && a.gpu === 0, `Karton in der Hand, Lektion läuft weiter, noch keine Karte im Lager (${JSON.stringify(a)})`);
-      t.note(`Beim Tragen: Ziel-Zeile „${a.line}“, Marker „${a.mark}“ (Oberfläche kennt den Karton noch nicht – Vorschlag im Bericht)`);
+      const a = await t.hw(() => { const { game: g, world: w } = window.__hw; return { carry: w.carry?.id ?? null, step: g.schritt()?.id, gpu: g.bagList('gpu').length }; });
+      t.check(a.carry && a.step === 'unpack' && a.gpu === 0, `Karton in der Hand, Auspacken steht an, Karte noch nicht im Lager (${JSON.stringify(a)})`);
       await walkH(t, [[4.55, 3.0], [3.4, 3.0], [2.35, 1.35]]);
       const tw = await t.hw((u) => { const o = window.__hw.game.findObj(u); return [o.x, o.z]; }, r0.uid);
       await lookH(t, tw[0], 0.45, tw[1]); await t.advance(250);
@@ -847,11 +845,11 @@ SCENARIOS_WELT.push(
       t.check(b.aim === 'auspacken' && /Auspacken/.test(b.prompt), `Fadenkreuz auf dem PC: „${b.prompt}“`);
       await t.shot('anlernen-auspacken-am-pc');
       await t.press('KeyE'); await t.advance(1200);
-      const c = await t.hw(() => { const { game: g, ui, world: w } = window.__hw; ui.goals(); return { carry: w.carry?.id ?? null, lesson: g.lesson(), line: ui.goalLine, gpu: g.bagList('gpu').map((x) => x.id), parcels: g.s.parcels.length }; });
+      const c = await t.hw(() => { const { game: g, world: w } = window.__hw; return { carry: w.carry?.id ?? null, step: g.schritt()?.id, gpu: g.bagList('gpu').map(x => x.id), parcels: g.s.parcels.length }; });
       t.check(!c.carry && c.parcels === 0 && c.gpu.includes('rhd5770'), `Ausgepackt: Karte im Lager (${JSON.stringify(c)})`);
-      t.check(c.lesson === 'install' && c.line === 'Grafikkarte einbauen', `Nächste Lektion: Einbau (${c.lesson} · „${c.line}“)`);
-      const d = await t.hw((u) => { const { game: g, ui } = window.__hw; g.installPart(u, 'rhd5770'); g.checkFeatures(); ui.goals(); return { gpu: g.s.flags.boughtGpu, lesson: g.lesson(), line: ui.goalLine }; }, r0.uid);
-      t.check(d.gpu && d.lesson !== 'install', `Eingebaut, Einbau-Lektion fertig (${JSON.stringify(d)})`);
+      t.check(c.step === 'install', `Nächster Auftrag ist der Einbau (${c.step})`);
+      const d = await t.hw(u => { const { game: g } = window.__hw; return { gpu: g.installPart(u, 'rhd5770'), step: g.schritt()?.id }; }, r0.uid);
+      t.check(d.gpu && d.step === 'skill', `Eingebaut, nächster Auftrag ist die Fähigkeit (${JSON.stringify(d)})`);
     },
   },
 );

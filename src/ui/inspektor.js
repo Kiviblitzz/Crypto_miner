@@ -105,6 +105,7 @@ export const INSPEKTOR_METHODS = {
     const expanded = keep && uid === this.inspUid && !!el.querySelector('[data-umstecken][aria-expanded="true"]');
     if (uid !== this.inspUid) this.pickType = null;
     this.inspUid = uid;
+    this.auftragAktualisieren?.();
     if (!uid) { el.classList.add('hidden'); this.holderPick = null; if (this.inspOpener?.isConnected) this.inspOpener.focus({ preventScroll: true }); this.inspOpener = null; this.pickType = null; this.showRun = false; this.w.focusObject?.(null); this.w.ghostPart?.(null); return; }
     const o = this.g.findObj(uid); if (!o) { el.classList.add('hidden'); this.inspUid = null; return; }
     if (this.w.mode === 'play') this.openUI(); // Inspektor offen ⇒ Fenster-Modus mit freier Maus (sonst gibt Esc im Browser nur die Maus frei und das Spiel pausiert)
@@ -338,10 +339,11 @@ export const INSPEKTOR_METHODS = {
       const bp = this.w.bootPending;
       const done = h(`<div class="sec start two"><button class="btn big" ${bp ? 'data-insp-next' : ''}>${T`Zum Monitor`}</button><button class="btn big" ${bp ? '' : 'data-insp-next'}>${T`Ins Zimmer`}</button></div>`);
       const [bm, bw] = done.querySelectorAll('button');
+      bm.dataset.monitor = '';
       bm.onclick = () => {
         const pr = this.w.room?.props?.find((x) => x.label === 'PC-Monitor') || this.w.room?.props?.find((x) => x.action === 'market');
         const use = pr && this.monitorUse(pr);
-        if (use && (bm.textContent === T`An den PC` || (bm.textContent === T`Zum Monitor` && !this.w.bootPending))) {
+        if (use && (g.schritt()?.id === 'chat' || bm.textContent === T`An den PC` || (bm.textContent === T`Zum Monitor` && !this.w.bootPending))) {
           this.closeInspector(); this.useProp(pr); return;
         }
         const mon = this.w.focusUid == null;

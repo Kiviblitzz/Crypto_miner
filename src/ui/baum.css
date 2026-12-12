@@ -134,9 +134,3 @@ body.lowfx .skt :is(.draw, .skn-in, .skn-burst, .skn-pulse) { animation: none; }
 #lvup:is(.sklv, .sk-point) .lv-t1 { color: var(--dim); font: 800 var(--fs-xs) var(--font-ui); letter-spacing: var(--track-eyebrow); }
 #lvup:is(.sklv, .sk-point) .lv-t2 { font: 600 var(--fs-xl)/1.1 var(--font-num); }
 #lvup:is(.sklv, .sk-point) .lv-t3 { font: 500 var(--fs-md)/1.35 var(--font-ui); }
-
-.skn-empfohlen { fill: none; stroke: var(--accent); stroke-width: 3; }
-@media (prefers-reduced-motion: no-preference) {
-  body:not(.lowfx) .skn-empfohlen { animation: wartung-puls 1.3s ease-in-out 3 alternate; }
-}
-@keyframes wartung-puls { to { opacity: .4; } }

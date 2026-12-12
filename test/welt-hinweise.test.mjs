@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
+import { FACILITY } from '../src/data/world.js';
 import { buildHouse, HOUSE_OFF } from '../src/world/house.js';
+import { buildRoom } from '../src/world/rooms.js';
 import { World } from '../src/world/world.js';
 import { Ziellicht, zielhilfe } from '../src/world/ziellicht.js';
 
@@ -223,10 +225,14 @@ test('Wegweiser hängen frei an ihren Wänden und sind beim Hochkommen sichtbar'
   }
 }));
 
-test('Türschilder liegen vor den Türblättern und frei vom Geländer', () => mitHaus(house => {
-  const { root, doors } = house; root.updateMatrixWorld(true);
+test('Türschilder liegen vor den Türblättern und frei vom Geländer', () => mitHaus(({ root, doors, points }) => {
+  root.updateMatrixWorld(true);
   const kasten = (o) => new THREE.Box3().setFromObject(o);
   const rail = new THREE.Box3(v(5.455, -.85, -.70), v(5.675, 4, 3.36));
+  const licht = new Ziellicht();
+  licht.set(points.aptDoor, false, true);
+  licht.updateMatrixWorld(true);
+  const ringBox = kasten(licht.ring);
   function schildMitName(name) {
     let schild;
     root.traverse(o => { if (o.material?.name === name) schild = o; });
@@ -234,8 +240,10 @@ test('Türschilder liegen vor den Türblättern und frei vom Geländer', () => m
   }
   const keller = schildMitName('Türschild Keller');
   const wohnung = schildMitName('Namensschild Wohnung');
-  for (const o of [keller, wohnung]) {
-    const bb = kasten(o);
+  assert.ok(keller, 'Türschild Keller fehlt');
+  assert.ok(wohnung, 'Namensschild Wohnung fehlt');
+  for (const schild of [keller, wohnung]) {
+    const bb = kasten(schild);
     assert.ok(bb.min.x >= 4 && bb.max.x <= 6.85 && bb.min.z >= -2.2 && bb.max.z < 4.6);
     assert.ok(bb.min.y > -2.7 && bb.max.y < 2.6 && !bb.intersectsBox(rail));
   }
@@ -250,7 +258,81 @@ test('Türschilder liegen vor den Türblättern und frei vom Geländer', () => m
       };
       const schildBox = lokal(schild);
       tuer.pivot.traverse(m => { if (m.isMesh && m !== schild) assert.ok(!lokal(m).intersectsBox(schildBox), schild.material.name); });
-      assert.ok(!kasten(schild).intersectsBox(rail));
+      const weltBox = kasten(schild);
+      assert.ok(!weltBox.intersectsBox(rail));
+      if (schild === wohnung) assert.ok(!weltBox.intersectsBox(ringBox), `Namensschild schneidet aptDoor-Ring bei Türwinkel ${winkel}`);
     }
   }
+}));
+
+test('Türwegpunkte stehen auf der Schwelle, mittig und bei beiden Türstellungen frei', () => mitHaus(({ root, doors, points }) => {
+  for (const [tuer, punkt, links, rechts] of [
+    [doors.apt, points.aptDoor, 2.63, 3.42],
+    [doors.keller, points.kellerDoor, 3.43, 4.27],
+  ]) {
+    const [x, y, z] = punkt;
+    nah(z, (links + rechts) / 2);
+    assert.ok(x > 4 && x < 4.18);
+    for (const winkel of [0, tuer.open]) {
+      tuer.pivot.rotation.y = winkel; root.updateMatrixWorld(true);
+      tuer.pivot.traverse(m => {
+        if (m.isMesh) assert.ok(!new THREE.Box3().setFromObject(m).containsPoint(v(x, y, z)));
+      });
+    }
+    const treffer = (ursprung, richtung, weit) => new THREE.Raycaster(ursprung, richtung, 0, weit)
+      .intersectObject(root, true).find(h => h.object.material.visible);
+    nah(treffer(v(x, y + .05, z), v(0, -1, 0), .1)?.point.y, y);
+    for (const hoehe of [.007, 1.2]) for (const dz of [-.143, 0, .143]) {
+      assert.equal(treffer(v(3.96, y + hoehe, z + dz), v(1, 0, 0), .27), undefined);
+      assert.equal(treffer(v(4.23, y + hoehe, z + dz), v(-1, 0, 0), .27), undefined);
+    }
+  }
+}));
+
+test('Vom Podest und von der Halbtreppe ist der offene Wohnungseingang frei sichtbar', () => mitHaus(house => {
+  const { root, doors: { apt }, points } = house;
+  const w = Object.assign(Object.create(World.prototype), {
+    house, hoff: HOUSE_OFF.kinder, hwalk: house.walk, facId: 'kinder', game: {}, player: { pos: v(4.55, 0, 3.025) },
+  });
+  const [x, , z] = points.aptDoor;
+  const podest = v(...points.landing);
+  const treppe = [.34, .90, 1.18].map(stufe => v(4.9, w.groundAt(4.9, stufe, 0) + 1.62, stufe));
+  const ersterTreffer = (auge, ziel) => {
+    const richtung = ziel.clone().sub(auge);
+    return new THREE.Raycaster(auge, richtung.clone().normalize(), 0, richtung.length())
+      .intersectObject(root, true).find(h => h.object.material.visible)?.object.material.name;
+  };
+
+  root.updateMatrixWorld(true);
+  assert.equal(apt.t, 0);
+  assert.equal(ersterTreffer(v(4.8, 1.66, z), v(4, 1.66, z)), 'Namensschild Wohnung');
+  assert.equal(ersterTreffer(podest, v(3.9, .9, z)), 'hDoorApt');
+  w.updateHouseDoors(.45);
+  assert.equal(apt.t, 1);
+  root.updateMatrixWorld(true);
+  for (const auge of [podest, ...treppe]) {
+    assert.equal(ersterTreffer(auge, v(x, .9, z)), undefined, `Schwelle verdeckt von ${auge.toArray()}`);
+  }
+  // Die Schwelle liegt vor den Bändern. Der zweite Strahl prüft den Blick bis hinter die Zarge.
+  for (const auge of [podest, ...treppe.slice(1)]) {
+    assert.equal(ersterTreffer(auge, v(3.9, .9, 3.39)), undefined, `Zimmer verdeckt von ${auge.toArray()}`);
+  }
+}));
+
+test('Der Schwenkbereich lässt Möbel, Startposition und Lichtschalter frei', () => mitHaus(({ doors: { apt }, points }) => {
+  const { blocked, spawn } = buildRoom(FACILITY.kinder);
+  const geschlossen = new THREE.Box3().setFromObject(apt.pivot, true);
+  const r = Math.hypot(geschlossen.max.x - apt.pivot.position.x, geschlossen.min.z - apt.pivot.position.z);
+  assert.ok(Math.hypot(spawn.x - apt.pivot.position.x, spawn.z - apt.pivot.position.z) > r + .28);
+  const flaeche = (x0, x1, z0, z1) => new THREE.Box2(new THREE.Vector2(x0, z0), new THREE.Vector2(x1, z1));
+  const frei = blocked.map(b => flaeche(b.x0, b.x1, b.z0, b.z1));
+  frei.push(flaeche(3.897, 3.925, 2.418, 2.502), flaeche(4.19, 4.214, 3.64, 3.72)); // Lichtschalter innen/außen
+  for (let i = 0; i <= 16; i++) {
+    apt.pivot.rotation.y = apt.open * i / 16;
+    const { min, max } = new THREE.Box3().setFromObject(apt.pivot, true);
+    assert.ok(!frei.some(b => b.intersectsBox(flaeche(min.x, max.x, min.z, max.z))), `Schwenkstellung ${i}/16`);
+  }
+  const { min, max } = new THREE.Box3().setFromObject(apt.pivot, true);
+  assert.ok(max.z < FACILITY.kinder.d, 'Drücker bleibt vor der Wand');
+  assert.ok(min.z > points.aptDoor[2] + .28 + .05, 'Laufweg mit 5 cm Spiel zur Türmitte');
 }));

@@ -37,21 +37,22 @@ export const UI_SCENARIOS = [
     name: 'ziel-nie-leer', title: 'Ziel-Zeile nie leer und kurz (nach dem ersten Verkauf, Wartezeiten, Endlosziele)',
     async run(t) {
       await t.newGame('normal');
-      t.note('Anlernen, Karte, Verkauf und Kapitel per window.__hw.');
+      t.note('Anlernen bis zum ersten Verkauf, Kapitel und erreichte Ziele per window.__hw.');
+      const { sold, step } = await tippStart(t, { verkauft: true });
+      const txt = () => t.page.locator('#goals .auftrag:not(.auftrag-fertig) .goal-text').textContent();
+      const afterSell = await txt();
+      t.check(sold > 0 && step === null && !!afterSell, `Nach dem ersten Verkauf steht ein Auftrag da („${afterSell}“, Schritt ${step})`);
       const r = await t.hw(() => {
-        const { game: g, ui } = window.__hw, s = g.s, D = (iso) => Math.round(Date.parse(iso + 'T00:00:00Z') / 864e5), out = {};
-        const txt = () => { ui.goals(); return document.getElementById('goals').textContent.replace(/\s+/g, ' ').trim(); };
-        g.readLetter('deniz'); g.readLetter('papa'); for (const k of Object.keys(s.loose || {})) g.pickUp(k); const o = g.facObjects('kinder').find((x) => x.type === 'tower'); for (const k of [...s.inv]) g.installLoose(o.uid, k); g.startMining(o.uid);
-        const gpu = g.partList('gpu').filter((p) => g.available(p)).sort((a, b) => g.itemPrice(a) - g.itemPrice(b))[0]; g.buyPart(gpu.id, 1); g.installPart(o.uid, gpu.id);
-        for (let i = 0; i < 2; i++) g.advanceDay(); g.sell('BTC', 1); out.afterSell = txt();
-        s.chapter = 3; s.day = D('2017-07-15'); for (const id of ['keller', 'werkstatt', 'halle']) if (!s.unlocked.includes(id)) s.unlocked.push(id); s.goals.tech = s.goals.rack12 = true; s.goals.rack1 = s.goals.rzhalv = true; delete s.goals.fill4; out.halle = txt();
-        s.chapter = 2; s.day = D('2012-08-01'); s.goals.wrigs = true; s.goals.wfpga = true; delete s.goals.asic; delete s.goals.miners20; delete s.goals.gmbh; s.flags.boughtAsic = false; s.unlocked = s.unlocked.filter((x) => x !== 'halle'); out.asic = txt();
-        return out;
+        const { game: g, ui } = window.__hw, s = g.s, D = iso => Math.round(Date.parse(iso + 'T00:00:00Z') / 864e5);
+        const txt = () => { ui.goals(); return ui.goalLine; };
+        s.chapter = 3; s.day = D('2017-07-15'); for (const id of ['keller', 'werkstatt', 'halle']) if (!s.unlocked.includes(id)) s.unlocked.push(id); s.goals.tech = s.goals.rack12 = true; s.goals.rack1 = s.goals.rzhalv = true; delete s.goals.fill4;
+        const halle = txt();
+        s.chapter = 2; s.day = D('2012-08-01'); s.goals.wrigs = true; s.goals.wfpga = true; delete s.goals.asic; delete s.goals.miners20; delete s.goals.gmbh; s.flags.boughtAsic = false; s.unlocked = s.unlocked.filter(x => x !== 'halle');
+        return { halle, asic: txt() };
       });
-      t.check(!!r.afterSell, `Nach dem ersten Verkauf steht etwas da („${r.afterSell}“)`);
       t.check(!!r.halle && /Oktober 2017/.test(r.halle), `Lagerhalle Juli 2017: Wartezeile mit dem echten Datum („${r.halle}“)`);
       t.check(/Noch keine ASICs im Handel/.test(r.asic) && !/2013/.test(r.asic), `Werkstatt 2012: „Noch keine ASICs im Handel“ ohne Datum vorab (Paket 23: „hinweis dann wenn es sie gibt“) statt ASIC-Ziel („${r.asic}“)`);
-      for (const [k, v] of Object.entries(r)) t.warn(words(v) <= 6, `${k}: Zeile höchstens 6 Wörter („${v}“, ${words(v)})`);
+      for (const [k, v] of Object.entries({ afterSell, ...r })) t.warn(words(v) <= 6, `${k}: Zeile höchstens 6 Wörter („${v}“, ${words(v)})`);
     },
   },
   {
@@ -175,7 +176,7 @@ export const UI_SCENARIOS = [
     async run(t) {
       await t.newGame('normal');
       t.note('Abkürzung: PC gestartet, Grafikkarte bestellt und Vorspulen per window.__hw freigeschaltet.');
-      await tippStart(t, true);
+      await tippStart(t, { tempo: true });
       const r = await t.hw(() => {
         const { game: g, ui } = window.__hw, s = g.s;
         ui.setSpeed(0); const vorher = s.speed;
@@ -698,14 +699,18 @@ UI_SCENARIOS.push(
     name: 'paket-pfeil-nah', title: 'Paket direkt neben der Tür: Randpfeil bleibt, wenn es nicht im Blick ist',
     async run(t) {
       await t.newGame('normal'); await play3(t);
-      t.note('Abkürzung: Start per window.__hw, Paket angelegt, Spieler vor die Wohnungstür gesetzt (Blick weg vom Paket).');
+      t.note('Abkürzung: PC läuft, Deniz gelesen, Börse besucht und Paket geliefert per window.__hw. Spieler vor die Wohnungstür gesetzt (Blick weg vom Paket).');
       await start3(t);
-      await t.hw(() => { const { game, world } = window.__hw; game.s.parcels = [{ id: 'pz1', label: 'Grafikkarte', items: [{ k: 'part', id: 'rhd5770', n: 1 }], day: 1 }]; world.parcelKey = null; world.syncParcels(); });
+      await t.hw(() => {
+        const { game: g, world: w, ui } = window.__hw;
+        g.nachrichtenLesen(g.s.messages.filter(m => m.id === 'm0' || m.id === 'm0b')); g.learned('market');
+        g.orderPart('rhd5770', 1); g.advanceDay(); w.syncParcels(); ui.goals();
+      });
       await t.hw(() => { const w = window.__hw.world, P = w.player; P.setPose(4.48, 3.6, 0, 0); const [x, , z] = w.parcelPos(), dx = x - P.pos.x, dz = z - P.pos.z; P.yaw = Math.atan2(-dx, -dz) + Math.PI; P.pitch = -0.05; P.apply(); });
-      await t.advance(300);
-      const st = await t.hw(() => { const el = document.getElementById('objmark'); return { where: window.__hw.world.houseWhere?.(), mark: !el.classList.contains('hidden'), edge: el.classList.contains('edge'), txt: el.textContent.trim() }; });
+      await t.wait(400); await t.advance(300);
+      const st = await t.hw(() => { const el = document.getElementById('objmark'); return { step: window.__hw.game.schritt()?.id, where: window.__hw.world.houseWhere?.(), mark: !el.classList.contains('hidden'), edge: el.classList.contains('edge'), txt: el.textContent.trim() }; });
       await t.shot('paket-nah');
-      t.check(st.mark && st.edge && /Paket/.test(st.txt), `Paket auf der Matte hinter mir: Randpfeil (${JSON.stringify(st)})`);
+      t.check(st.step === 'parcel' && st.mark && st.edge && /Paket/.test(st.txt), `Paket auf der Matte hinter mir: Randpfeil (${JSON.stringify(st)})`);
       await t.hw(() => { const w = window.__hw.world, P = w.player; const [x, y, z] = w.parcelPos(), dx = x - P.pos.x, dz = z - P.pos.z, dy = y - (P.pos.y + P.eye); P.yaw = Math.atan2(-dx, -dz); P.pitch = Math.atan2(dy, Math.hypot(dx, dz)); P.apply(); });
       await t.advance(300);
       const st2 = await t.hw(() => ({ mark: !document.getElementById('objmark').classList.contains('hidden') }));
@@ -973,16 +978,21 @@ UI_SCENARIOS.push(
 // Runde 4 (ui), Funde aus „Erste Stunde“: Jubel vor Nachrichten-Toast, Minus mit Grund, Marker = Ziel-Zeile, Teilenamen, Hochfahren, Tagesbilanz-Tempo
 UI_SCENARIOS.push(
   {
-    name: 'erste-stunde-ui', title: 'Erste Stunde: Jubel bleibt sichtbar (Nachricht wartet), Tageswert und Kosten-Tooltip, Marker folgt der Ziel-Zeile, „Mainboard/Prozessor“, „Gleich geht’s los“, Tagesbilanz bremst die Zeit',
+    name: 'erste-stunde-ui', title: 'Erste Stunde: Jubel bleibt sichtbar (Nachricht wartet), Tageswert und Kosten-Tooltip, Marker folgt der Auftragskarte, „Mainboard/Prozessor“, „Gleich geht’s los“, Tagesbilanz bremst die Zeit',
     async run(t) {
       await t.newGame('normal'); await play3(t);
-      t.note('Abkürzungen: Brief/Teile/Einbau, Kartenkauf, Börse und Standort per window.__hw; Einbau der Grafikkarte echt im PC-Fenster.');
+      t.note('Abkürzungen: Briefe, Teile, Einbau, Deniz gelesen, Börse besucht, Kartenkauf und Standort per window.__hw. Einbau der Grafikkarte echt im PC-Fenster.');
       // E: Ziel-Chips im Keller-Ziel
       await t.hw(() => { const { game: g, ui } = window.__hw; g.readLetter('deniz'); g.readLetter('papa'); ui.goals(); });
-      const chips = await t.hw(() => [...document.querySelectorAll('#goals .bag em')].map((e) => e.textContent));
-      t.check(chips.includes('Mainboard') && chips.includes('Prozessor') && !chips.includes('Board') && !chips.includes('CPU'), `Ziel-Chips mit ganzen Namen (${chips.join(' · ')})`);
-      const fit = await t.hw(() => { const b = document.querySelector('#goals .bag')?.getBoundingClientRect(); return b ? Math.round(b.right) : 0; });
-      t.check(fit > 0 && fit < 460, `Chips passen in die Zeile (rechter Rand ${fit} px)`);
+      const karte = t.page.locator('#goals .auftrag:not(.auftrag-fertig)');
+      const titel = await karte.locator('.goal-text').textContent();
+      const chips = await karte.locator('.bag em').allTextContents();
+      t.check(titel === 'Hol deine PC-Teile aus dem Keller' && chips.includes('Mainboard') && chips.includes('Prozessor') && !chips.includes('Board') && !chips.includes('CPU'), `Ziel-Chips mit ganzen Namen (${titel}: ${chips.join(' · ')})`);
+      const fit = await karte.evaluate(el => {
+        const box = el.getBoundingClientRect(), chips = [...el.querySelectorAll('.bag i')].map(chip => chip.getBoundingClientRect());
+        return chips.length > 0 && chips.every(chip => chip.width > 0 && chip.left >= box.left && chip.right <= box.right);
+      });
+      t.check(fit, 'Chips passen in die Auftragskarte');
       await t.shot('chips');
       // F: Hochfahren
       const uid = await start3(t, false);
@@ -994,7 +1004,7 @@ UI_SCENARIOS.push(
       const lab2 = await t.hw(() => { window.__hw.ui.liveWallet(); return document.querySelector('.pcb-live .lab')?.textContent || ''; });
       t.check(/Schon geschürft/.test(lab2), `Danach „Schon geschürft“ („${lab2}“)`);
       // A: Jubel bei offenem PC-Fenster, Nachricht kommt gleichzeitig
-      await t.hw((u) => { const { game: g, ui } = window.__hw; const gpu = g.partList('gpu').filter((p) => g.available(p)).sort((a, b) => g.itemPrice(a) - g.itemPrice(b))[0]; g.buyPart(gpu.id, 1); ui.resume(); ui.inspect(u); }, uid);
+      await t.hw(u => { const { game: g, ui } = window.__hw; g.nachrichtenLesen(g.s.messages.filter(m => m.id === 'm0' || m.id === 'm0b')); g.learned('market'); const gpu = g.partList('gpu').filter(p => g.available(p)).sort((a, b) => g.itemPrice(a) - g.itemPrice(b))[0]; g.buyPart(gpu.id, 1); ui.resume(); ui.inspect(u); }, uid);
       await t.advance(300);
       await t.page.locator('#inspector .pcb-step.free button').first().click({ force: true, timeout: 8000 }); const tIns = Date.now(); await t.advance(60);
       await t.hw(() => { const { ui } = window.__hw; ui.pcMsgAt = 0; ui.pcMsg(); });
@@ -1017,19 +1027,18 @@ UI_SCENARIOS.push(
       await t.page.mouse.move(683, 500);
       await t.shot('minus-miete');
       // D/C: Marker folgt der Ziel-Zeile
-      const d = await t.hw(() => { const { game: g, ui } = window.__hw; ui.goals(); ui.objMarker(); return { line: ui.goalLine, les: ui.goalLesson, prompt: document.querySelector('#objmark:not(.hidden) .om-t')?.textContent || '' }; });
-      t.check(!(d.les && d.prompt === 'Nachricht'), `Ziel „${d.line}“ (Lektion ${d.les || '–'}) – Marker nicht „Nachricht“ („${d.prompt}“)`);
+      const d = await t.hw(() => { const { game: g, ui } = window.__hw; ui.goals(); ui.objMarker(); return { line: ui.goalLine, step: g.schritt()?.id, prompt: document.querySelector('#objmark:not(.hidden) .om-t')?.textContent || '' }; });
+      t.check(d.step === 'skill' && !/Nachricht/.test(d.prompt), `Nach Einbau: Auftrag „${d.line}“, Marker „${d.prompt}“`);
       await t.hw(() => { const { ui, world: w } = window.__hw; ui.resume(); w.focusObject?.(null); }); await t.advance(800); // Kamerafahrt vom PC-Fenster zurück abwarten
-      const c = await t.hw(async (u) => {
+      const c = await t.hw(u => {
         const { game: g, ui, world: w } = window.__hw; const gpu = g.partList('gpu').filter((p) => g.available(p)).sort((a, b) => g.itemPrice(a) - g.itemPrice(b))[0]; if (!g.bagList('gpu').length) g.buyPart(gpu.id, 1); g.s.flags.boughtGpu = 0; delete g.s.goals.gpu; ui.goals();
-        const out = { line: ui.goalLine };
+        const out = { step: g.schritt()?.id };
         const P = w.house?.points, o = w.hoff; if (P?.parcels && o) { w.player.setPose(P.parcels[0] - o[0], P.parcels[2] - o[2] - 0.3, w.player.yaw, w.player.pitch, w.player.pos.y); w.player.apply?.(); }
         out.where = w.houseWhere?.(); out.mode = w.mode; const pc = g.findObj(u); w.player.lookAtPoint(pc.x, pc.z); w.player.apply?.(); w.aim = null; ui.objMarker(); out.prompt = document.querySelector('#objmark:not(.hidden) .om-t')?.textContent || ''; out.label = ui.objTarget?.label || '';
         return out;
       }, uid);
       await t.advance(60); const c2 = await t.hw(() => document.querySelector('#objmark:not(.hidden) .om-t')?.textContent || '');
-      if (c.where === 'up' && c.line === 'Grafikkarte einbauen') t.check(/Dein PC/.test(c2 || c.prompt), `Im Flur: Marker „Dein PC“ bei „Grafikkarte einbauen“ („${c2 || c.prompt}“)`);
-      else t.warn(false, `Flur nicht erreicht (${JSON.stringify(c)}) – Marker im Flur nicht geprüft`);
+      t.check(c.where === 'up' && c.step === 'install' && /Wohnung/.test(c2 || c.prompt), `Einbau-Auftrag im Flur: Marker „Wohnung“ („${c2 || c.prompt}“, ${JSON.stringify(c)})`);
       await t.shot('marker-flur');
       // G: Tagesbilanz bremst die Zeit und nimmt die Prozente wie das HUD
       const g0 = await t.hw(() => { const { game: g, ui } = window.__hw, s = g.s; ui.speedMax = () => 4; ui.setSpeed(3); s.frac = 21 / 24; ui.sleepScene(true); return s.speed; });
@@ -1368,16 +1377,23 @@ UI_SCENARIOS.push(
 );
 
 // ---------- Tipps beim ersten Mal, Hilfe in der Pause, HUD-Erklärungen, Aufträge (ui/tipps.js, ui/jobs.js) ----------
-// Gemeinsamer Start: PC läuft, Grafikkarte bestellt (Paket kommt morgen) – das erste echte Warten im Spiel
-const tippStart = (t, tempo = false) => t.hw((freischalten) => {
+// Je nach Prüfung auf die erste Grafikkarte warten oder das Anlernen bis zum Verkauf abschließen.
+const tippStart = (t, { tempo = false, verkauft = false } = {}) => t.hw(({ tempo, verkauft }) => {
   const { game: g, ui } = window.__hw, s = g.s;
   g.readLetter('deniz'); g.readLetter('papa'); for (const k of Object.keys(s.loose || {})) g.pickUp(k); const o = g.facObjects('kinder').find((x) => x.type === 'tower'); for (const k of [...s.inv]) g.installLoose(o.uid, k); g.startMining(o.uid);
-  g.learned('market'); const gpu = g.partList('gpu').filter((p) => g.available(p)).sort((a, b) => g.itemPrice(a) - g.itemPrice(b))[0];
-  g.orderAdd([{ k: 'part', id: gpu.id, n: 1 }], g.itemPrice(gpu)); g.dayUpdate();
-  if (freischalten && !g.has('speed2')) g.introduce('speed2');
+  g.nachrichtenLesen(s.messages.filter(m => m.id === 'm0' || m.id === 'm0b')); g.learned('market');
+  const gpu = g.partList('gpu').filter(p => g.available(p)).sort((a, b) => g.itemPrice(a) - g.itemPrice(b))[0];
+  let sold = 0;
+  if (verkauft) {
+    g.buyPart(gpu.id, 1); g.installPart(o.uid, gpu.id); g.startLearn('abluft');
+    g.advanceDay(); g.advanceDay(); sold = g.sell('BTC', 1);
+  } else {
+    g.orderPart(gpu.id, 1);
+  }
+  if (tempo && !g.has('speed2')) g.introduce('speed2');
   ui.goals();
-  return { lesson: g.lesson(), orders: s.orders.length, max: ui.speedMax() };
-}, tempo);
+  return { step: g.schritt()?.id ?? null, orders: s.orders.length, max: ui.speedMax(), sold };
+}, { tempo, verkauft });
 const tipCard = (t) => t.hw(() => { const c = document.querySelector('#tipcard:not(.out)'); return c ? { id: c.dataset.tip, html: c.querySelector('.tc-b').innerHTML, vis: getComputedStyle(c).visibility, r: c.getBoundingClientRect().toJSON() } : null; });
 const escState = (t) => t.hw(() => ({ paused: !!window.__hw.ui.paused, lock: !!document.pointerLockElement, card: !!document.querySelector('#tipcard:not(.out)'), mode: window.__hw.world.mode }));
 const clickGame = async (t) => { await t.page.mouse.click(683, 380); await t.wait(150); await t.advance(50); };
@@ -1390,7 +1406,7 @@ UI_SCENARIOS.push(
     async run(t) {
       await t.newGame('normal');
       t.note('Abkürzung: Briefe, Teile, PC an, Grafikkarte bestellt und Vorspulen per window.__hw freigeschaltet.');
-      const st = await tippStart(t, true);
+      const st = await tippStart(t, { tempo: true });
       t.check(st.orders === 1 && st.max === 3, `Erste Lieferung ausstehend, Vorspulen verfügbar (${JSON.stringify(st)})`);
       await clickGame(t); await t.press('Space');
       const sp = await t.hw(() => {
@@ -1428,12 +1444,13 @@ UI_SCENARIOS.push(
     name: 'tipp-esc', title: 'Tipp-Karte: Esc schließt erst die Karte, dann kommt die Pause – mit gefangener und mit freier Maus; Fenster gehen vor',
     async run(t) {
       await t.newGame('normal');
-      await tippStart(t); await t.hw(() => { window.__hw.game.learned('speed2'); window.__hw.ui.setSpeed(2); });
-      t.note('Karte per ui.tipps.show() (Testhaken), sonst echte Tasten und Mausfang-Nachbildung (lib.mjs).');
+      await tippStart(t, { verkauft: true });
+      t.note('Anlernen bis zum ersten Verkauf per window.__hw. Tipp-Karte per ui.tipps.show(), sonst echte Tasten und Mausfang-Nachbildung (lib.mjs).');
       // a) Maus gefangen: Chrome schluckt Esc, gibt nur die Maus frei → die Karte geht zu, keine Pause
       await clickGame(t);
       let s0 = await escState(t); t.check(s0.lock, 'Vorher: Maus gefangen');
       await t.hw(() => window.__hw.ui.tipps.show('vorspulen')); await t.wait(400); await t.advance(50);
+      t.check((await tipCard(t))?.id === 'vorspulen', 'Vorspul-Tipp ist geöffnet');
       await t.page.keyboard.press('Escape'); await t.wait(250); await t.advance(100);
       let s1 = await escState(t);
       t.check(!s1.card && !s1.paused, `Gefangene Maus: erstes Esc schließt nur die Karte (Karte ${s1.card}, Pause ${s1.paused})`);
@@ -1451,7 +1468,7 @@ UI_SCENARIOS.push(
       await clickGame(t);
       await t.hw(() => window.__hw.ui.tipps.show('zahlen')); await t.wait(300); await t.advance(50);
       await t.press('KeyM'); await t.wait(250); await t.advance(100);
-      const w = await t.hw(() => ({ open: !!window.__hw.ui.mk?.where || window.__hw.ui.anyPanelOpen(), vis: getComputedStyle(document.getElementById('tipcard')).visibility }));
+      const w = await t.hw(() => { const card = document.getElementById('tipcard'); return { open: !!window.__hw.ui.mk?.where || window.__hw.ui.anyPanelOpen(), vis: card && getComputedStyle(card).visibility }; });
       t.check(w.open && w.vis === 'hidden', `Börse offen: Karte versteckt (offen ${w.open}, Karte ${w.vis})`);
       await t.wait(5400); await t.page.keyboard.press('Escape'); await t.wait(300); await t.advance(100);
       const w2 = await t.hw(() => ({ open: !!window.__hw.ui.mk?.where || window.__hw.ui.anyPanelOpen(), paused: !!window.__hw.ui.paused, card: !!document.querySelector('#tipcard:not(.out)') }));
@@ -1466,8 +1483,8 @@ UI_SCENARIOS.push(
     name: 'tipp-aus', title: '„Tipps“ aus (Einstellungen → Spiel): keine Karte mehr, der Tipp landet trotzdem in der Hilfe; Schalter bleibt nach dem Neuladen aus',
     async run(t) {
       await t.newGame('normal');
-      t.note('Abkürzung: Warten aufs Paket wie in tipp-vorspulen, Tempo-Lektion per learned() erledigt.');
-      await tippStart(t); await t.hw(() => { window.__hw.game.learned('speed2'); window.__hw.ui.setSpeed(2); });
+      t.note('Abkürzung: Anlernen bis zum ersten Verkauf per window.__hw. Danach auf eine weitere Bestellung warten, damit der Vorspul-Tipp fällig wird.');
+      await tippStart(t, { verkauft: true });
       t.check(await openPause(t), 'Esc öffnet die Pause');
       await t.page.click('#pause-settings'); await t.wait(200); await t.page.click('.set-tab[data-t="game"]'); await t.wait(150);
       const row = await t.hw(() => { const r = [...document.querySelectorAll('#settings .set-row')].find((x) => /Tipps/.test(x.querySelector('b')?.textContent || '')); return r ? { txt: r.textContent.replace(/\s+/g, ' ').trim(), on: r.querySelector('.set-tg')?.classList.contains('on') } : null; });
@@ -1477,6 +1494,7 @@ UI_SCENARIOS.push(
       const off = await t.hw(() => ({ on: window.__hw.ui.tipps.on(), file: localStorage.getItem('hashwerk_f_tipps') }));
       t.check(!off.on && /"off":true/.test(off.file || ''), `Ausgeschaltet und fürs Gerät gemerkt (Datei: ${off.file})`);
       await t.page.keyboard.press('Escape'); await t.wait(150); await t.page.keyboard.press('Escape'); await t.wait(400); await t.advance(50);
+      await t.hw(() => { const { game: g, ui } = window.__hw; g.orderPart('rhd5770', 1); ui.setSpeed(1); });
       await clickGame(t); await t.wait(14500); await t.advance(50);
       const r = await t.hw(() => ({ card: !!document.querySelector('#tipcard'), seen: window.__hw.game.s.tipps?.seen?.vorspulen }));
       t.check(!r.card, 'Tipps aus: keine Karte');
@@ -1568,20 +1586,20 @@ UI_SCENARIOS.push(
     name: 'hud-tooltip', title: 'Maus auf die Zahlen oben: Kostenaufschlüsselung und keine doppelten Browser-Tooltips',
     async run(t) {
       await t.newGame('normal');
-      await tippStart(t); await t.hw(() => { const s = window.__hw.game.s; for (const k of ['vorspulen', 'zahlen', 'nacht', 'abrechnung']) s.tipps.seen[k] = s.day; });
+      await tippStart(t, { tempo: true }); await t.hw(() => { const s = window.__hw.game.s; for (const k of ['vorspulen', 'zahlen', 'nacht', 'abrechnung']) s.tipps.seen[k] = s.day; });
       await t.advance(400); await t.press('KeyM'); await t.wait(300); await t.advance(100);
       const out = {};
       for (const id of ['st-cash', 'st-profit', 'st-wallet', 'st-btc', 'date']) {
         const vis = await t.hw((i) => { const e = document.getElementById(i); return !!e && e.style.display !== 'none' && e.getBoundingClientRect().width > 0; }, id);
         if (!vis) { t.note(`#${id} gerade nicht zu sehen – übersprungen`); continue; }
         await t.page.hover('#' + id); await t.wait(150);
-        out[id] = await t.hw(() => { const b = document.getElementById('hudtip'); return b && !b.classList.contains('hidden') ? { h: b.querySelector('.ht-h')?.textContent, txt: b.textContent.replace(/\s+/g, ' '), r: b.getBoundingClientRect().toJSON(), sum: b.querySelector('.ht-r.sum b')?.textContent } : null; });
+        out[id] = await t.hw(() => { const b = document.getElementById('hudtip'); return b && !b.classList.contains('hidden') ? { h: b.querySelector('.ht-h')?.textContent, txt: b.textContent.replace(/\s+/g, ' '), r: b.getBoundingClientRect().toJSON(), sum: b.querySelector('.ht-r.sum b')?.textContent, zeitTaste: b.querySelector('.ht-keys kbd')?.textContent } : null; });
         t.check(!!out[id]?.h, `#${id}: Erklärung erscheint („${out[id]?.h || 'nichts'}“)`);
         if (out[id]) t.check(out[id].r.left >= 0 && out[id].r.right <= 1366 && out[id].r.bottom <= 768, `#${id}: Erklärung ganz im Bild`);
         if (id === 'st-profit' && out[id]) await t.shot('gewinn');
       }
       if (out['st-profit']) t.check(!!out['st-profit'].sum && /Miete/.test(out['st-profit'].txt) && /Geschürft/.test(out['st-profit'].txt), 'Der Tooltip zeigt Miete, Ertrag und den Netto-Gewinn');
-      if (out.date) t.check(/Leertaste/.test(out.date.txt), `Datum: nennt Tempo und Tasten („${out.date.txt}“)`);
+      if (out.date) t.check(out.date.zeitTaste === 'Leertaste' && /Vorspulen/.test(out.date.txt), `Datum: nennt Vorspulen und die Leertaste („${out.date.txt}“)`);
       const titles = await t.hw(() => ['st-cash', 'st-nw', 'st-profit', 'st-wallet'].filter((i) => document.getElementById(i)?.title));
       t.check(!titles.length, `Keine Browser-Tooltips zusätzlich (${titles.join(', ') || 'keine'})`);
       await t.page.mouse.move(683, 500); await t.wait(150);
@@ -1592,11 +1610,12 @@ UI_SCENARIOS.push(
     name: 'tipp-ansicht-1080', viewport: { width: 1920, height: 1080 }, title: 'Ansicht 1920×1080: Tipp-Karte, Auftragszeilen, Erklärung, Hilfe – nichts überlappt',
     async run(t) {
       await t.newGame('normal');
-      await tippStart(t); await t.hw(() => { const { game: g, ui } = window.__hw, s = g.s; for (const k of ['zahlen', 'nacht', 'abrechnung', 'auftraege']) s.tipps.seen[k] = s.day; g.learned('speed2'); ui.setSpeed(2); g.jobs = () => [{ id: 'a', from: 'Herr Krause', title: 'Keller warm halten', progress: 0.4, progressText: '2 / 5 Tage', daysLeft: 3, reward: 50 }]; ui.goals(); });
+      t.note('Anlernen bis zum ersten Verkauf per window.__hw, ein Auftrag über game.jobs().');
+      await tippStart(t, { verkauft: true }); await t.hw(() => { const { game: g, ui } = window.__hw, s = g.s; for (const k of ['zahlen', 'nacht', 'abrechnung', 'auftraege']) s.tipps.seen[k] = s.day; g.jobs = () => [{ id: 'a', from: 'Herr Krause', title: 'Keller warm halten', progress: 0.4, progressText: '2 / 5 Tage', daysLeft: 3, reward: 50 }]; ui.goals(); });
       await t.page.mouse.click(960, 520); await t.wait(150); await t.advance(50);
       await t.hw(() => window.__hw.ui.tipps.show('vorspulen')); await t.advance(300);
-      const c = await t.hw(() => { const a = document.getElementById('tipcard').getBoundingClientRect(), hit = []; for (const s of ['#goals', '#jobrows', '#sites', '#st-wallet', '#featcards .featcard', '#keys']) for (const e of document.querySelectorAll(s)) { const b = e.getBoundingClientRect(); if (!b.width || getComputedStyle(e).visibility === 'hidden') continue; if (a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top) hit.push(s); } return { hit, r: a.toJSON() }; });
-      t.check(!c.hit.length, `Karte deckt nichts zu (${c.hit.join(', ') || 'frei'})`);
+      const c = await t.hw(() => { const card = document.getElementById('tipcard'); if (!card) return null; const a = card.getBoundingClientRect(), hit = []; for (const s of ['#goals', '#jobrows', '#sites', '#st-wallet', '#featcards .featcard', '#keys']) for (const e of document.querySelectorAll(s)) { const b = e.getBoundingClientRect(); if (!b.width || getComputedStyle(e).visibility === 'hidden') continue; if (a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top) hit.push(s); } return { hit, r: a.toJSON() }; });
+      t.check(c && !c.hit.length, `Karte deckt nichts zu (${c ? c.hit.join(', ') || 'frei' : 'Karte fehlt'})`);
       await t.shot('karte-zeilen');
       await t.press('KeyM'); await t.wait(250); await t.advance(100); await t.page.hover('#st-profit'); await t.wait(150); await t.shot('erklaerung');
       await t.page.keyboard.press('Escape'); await t.wait(300); await t.advance(100);

@@ -329,8 +329,7 @@ function drawTree(ui) {
       style: `--c:${branchColor(n.cat)}`, transform: `translate(${n.x},${n.y})`, tabindex: 0, role: 'button', 'aria-label': label });
     const inner = sv('g', { class: 'skn-in' });
     grp.append(inner);
-    if (schritt?.id === 'skill' && n.id === 'wartung') inner.append(sv('circle', { r: r + 5, class: 'skn-empfohlen' }));
-    else if (!schritt && !prev && st === 'open' && g.fpFree() > 0) inner.append(sv('circle', { r: r + 5, class: 'skn-pulse' }));
+    if (!schritt && !prev && st === 'open' && g.fpFree() > 0) inner.append(sv('circle', { r: r + 5, class: 'skn-pulse' }));
     inner.append(sv('circle', { r, class: 'skn-c' }));
     const sym = sv('g', { transform: 'translate(-15,-15)', class: 'skn-sym' });
     sym.innerHTML = skSymbol(n.id);
@@ -382,6 +381,7 @@ function showTip(ui, id, pin = false) {
   const g = ui.g, v = ui.skView, tree = ui.skTree, n = tree?.L.N[id]; if (!n) return;
   const el = tree.tip, neu = v.tip !== id;
   clearTimeout(v.showT); v.pin = pin || (v.pin && !neu); v.tip = id;
+  ui.auftragAktualisieren?.();
   for (const x of tree.root.querySelectorAll('.skn')) x.classList.toggle('sel', x.dataset.sk === id);
   if (id === 'start') { el.innerHTML = `<div class="tp-h"><span class="tp-sym">${skSymbol(id)}</span><b>${esc(T`Start`)}</b></div><p>${esc(T`Was du lernst, deckt den Baum auf.`)}</p><p>${esc(T`Wo: ${T`Einzimmerwohnung → Dein erster PC`}`)}</p>`; el.classList.remove('hidden'); placeTip(ui); return; }
   const S = v.fog?.S[id] || nodeState(g, n), G = n.group ? GROUPS[id] : null, jl = G && v.just?.node === id && g.knows(v.just.sk) ? v.just.sk : null; // Stufe gerade gekauft: erst „Gelernt“, die nächste erst nach erneutem Antippen (kein Doppelklick-Kauf)
@@ -425,6 +425,7 @@ function hideTip(ui) {
   if (!tree || !v) return;
   clearTimeout(v.showT);
   v.tip = null; v.pin = false; v.userPin = false; v.just = null;
+  ui.auftragAktualisieren?.();
   if (tree.tip.contains(document.activeElement)) tree.view.focus({ preventScroll: true });
   tree.tip.classList.add('hidden');
   tree.root.querySelectorAll('.skn.sel').forEach(x => x.classList.remove('sel'));

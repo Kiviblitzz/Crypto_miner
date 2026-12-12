@@ -69,24 +69,24 @@ const teileDa = s => s.flags.miningStarted || !Object.keys(s.loose || {}).length
 const gpuDa = (s, g) => s.flags.boughtGpu || g.bagList('gpu').length > 0;
 const ohneLieferung = s => !s.flags.cpuStart || !s.flags.parcels;
 export const ERSTE_SCHRITTE = [
-  { id: 'look', text: T`Sieh dich in deiner Bude um`, hint: T`Maus bewegen`, done: s => s.learn.blick >= 60 },
-  { id: 'move', text: T`Geh zum Schreibtisch`, keys: ['fwd', 'left', 'back', 'right'], done: s => s.learn.amTisch },
+  { id: 'look', beilaeufig: true, text: T`Sieh dich in deiner Bude um`, hint: T`Maus bewegen`, done: s => s.learn.blick >= 60 },
+  { id: 'move', beilaeufig: true, text: T`Geh zum Schreibtisch`, keys: ['fwd', 'left', 'back', 'right'], done: s => s.learn.amTisch },
   { id: 'letter', unlock: ['letter'], text: T`Lies Deniz’ Brief am Schreibtisch`, key: 'use', hint: T`Lesen`, done: s => !s.letters || s.letters.deniz },
-  { id: 'envelope', text: T`Steck Papas Umschlag am Tisch ein`, key: 'use', hint: T`Einstecken`, done: s => !(s.envelope > 0) },
+  { id: 'envelope', text: T`Steck Papas Umschlag am Tisch ein`, key: 'use', hint: T`Umschlag einstecken`, done: s => !(s.envelope > 0) },
   { id: 'parts', unlock: ['walk','take'], text: T`Hol deine PC-Teile aus dem Keller`, key: 'use', done: teileDa },
-  { id: 'carry', text: T`Bring die Teile hoch zu deinem PC`, done: s => s.learn.teileOben || s.flags.pcBuilt || s.flags.miningStarted },
+  { id: 'carry', beilaeufig: true, text: T`Bring die Teile hoch zu deinem PC`, done: s => s.learn.teileOben || s.flags.pcBuilt || s.flags.miningStarted },
   { id: 'build', unlock: ['pcbuild'], text: T`Bau die Teile in deinen PC ein`, key: 'use', done: s => s.flags.pcBuilt || s.flags.miningStarted },
-  { id: 'power', text: T`Schalte deinen PC am Tisch ein`, key: 'use', hint: T`Einschalten`, done: s => s.flags.miningStarted },
+  { id: 'power', text: T`Schalte deinen PC ein`, key: 'use', hint: T`Einschalten`, done: s => s.flags.miningStarted },
   { id: 'chat', text: T`Lies Deniz’ Nachricht am PC`, key: 'use', hint: T`Hinsetzen`, done: s => ['m0', 'm0b'].every(id => s.messages.some(m => m.id === id && m.read)) },
-  { id: 'market', unlock: ['market'], text: T`Schau dir die Börse an`, key: 'market', hint: T`Öffnen`, done: s => s.learn.done.market && s.learn.done.market !== 'zeit' },
-  { id: 'order', unlock: ['build'], text: T`Bestell eine Grafikkarte im Shop`, key: 'build', hint: T`Dein Prozessor verdient weniger, als Miete und Strom kosten.`, done: (s, g) => gpuDa(s, g) || [...s.orders, ...s.parcels].some(p => p.items.some(it => g.itemGpus(it))) },
-  { id: 'ffwd', unlock: ['speed2','sleep'], text: T`Spul an der Uhr bis zum Paket vor`, key: 'speed', done: (s, g) => ohneLieferung(s) || gpuDa(s, g) || s.parcels.some(p => p.items.some(it => g.itemGpus(it))) },
-  { id: 'parcel', unlock: ['parcel'], text: T`Hol das Paket vor deiner Wohnungstür`, key: 'use', hint: T`Aufheben`, done: (s, g) => ohneLieferung(s) || gpuDa(s, g) || s.parcels.some(p => p === g.paketInHand && p.items.some(it => g.itemGpus(it))) },
-  { id: 'unpack', text: T`Pack das Paket an deinem PC aus`, key: 'use', hint: T`Auspacken`, done: (s, g) => ohneLieferung(s) || gpuDa(s, g) },
-  { id: 'install', unlock: ['install'], text: T`Bau die Grafikkarte in deinen PC ein`, key: 'use', hint: T`Einbauen`, done: s => s.flags.boughtGpu },
-  { id: 'skill', unlock: ['skills'], text: T`Lern im Baum deine erste Fähigkeit`, key: 'skills', hint: T`Punkt ausgeben`, done: s => s.sk?.spent > 0 },
+  { id: 'market', beilaeufig: true, unlock: ['market'], text: T`Schau dir die Börse an`, key: 'market', hint: T`oder am PC`, done: s => s.learn.done.market && s.learn.done.market !== 'zeit' },
+  { id: 'order', unlock: ['build'], text: T`Bestell eine Grafikkarte im Shop`, key: 'build', hint: T`Shop öffnen`, grund: T`Dein Prozessor verdient weniger, als Miete und Strom kosten.`, done: (s, g) => gpuDa(s, g) || [...s.orders, ...s.parcels].some(p => p.items.some(it => g.itemGpus(it))) },
+  { id: 'ffwd', entfaellt: ohneLieferung, unlock: ['speed2','sleep'], text: T`Spul an der Uhr bis zum Paket vor`, key: 'speed', done: (s, g) => gpuDa(s, g) || s.parcels.some(p => p.items.some(it => g.itemGpus(it))) },
+  { id: 'parcel', entfaellt: ohneLieferung, unlock: ['parcel'], text: T`Hol das Paket vor deiner Wohnungstür`, key: 'use', hint: T`Aufheben`, done: (s, g) => gpuDa(s, g) || s.parcels.some(p => p === g.paketInHand && p.items.some(it => g.itemGpus(it))) },
+  { id: 'unpack', entfaellt: ohneLieferung, text: T`Pack das Paket an deinem PC aus`, key: 'use', hint: T`Auspacken · an deinem PC`, done: gpuDa },
+  { id: 'install', unlock: ['install'], text: T`Bau die Grafikkarte in deinen PC ein`, key: 'use', hint: T`PC ansehen`, done: s => s.flags.boughtGpu },
+  { id: 'skill', unlock: ['skills'], text: T`Lern im Baum deine erste Fähigkeit`, key: 'skills', empfehlung: 'abluft', done: s => s.sk?.spent > 0 },
   { id: 'wait', text: T`Spul an der Uhr bis zum Verkauf vor`, key: 'speed', done: (s, g) => g.sellWorth() },
-  { id: 'sell', text: T`Verkauf deine Bitcoin an der Börse`, key: 'market', hint: T`Verkaufen`, done: s => s.stats.sold > 0 },
+  { id: 'sell', text: T`Verkauf deine Bitcoin an der Börse`, key: 'market', hint: T`Börse öffnen`, done: s => s.stats.sold > 0 },
 ];
 
 // Kapitel & Ziele (check bekommt den Spielzustand + Hilfsfunktionen)

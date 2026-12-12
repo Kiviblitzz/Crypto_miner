@@ -1,4 +1,4 @@
-import { auftragskarte, schrittHinweis, teileChips, warteHinweis, zeigeAuftrag } from './auftrag.js';
+import { auftragskarte, schrittHandgriff, teileChips, teileOrt, warteHinweis, zeigeAuftrag } from './auftrag.js';
 import { ALGO_LABEL } from '../data/coins.js';
 import { PLACEABLE, PART } from '../data/hardware.js';
 import { FACILITIES, FACILITY, CHAPTERS, FEATURES } from '../data/world.js';
@@ -20,6 +20,7 @@ import { uiSkala } from './skala.js';
 import { PNAME } from './inspektor.js';
 import { Vector3 } from 'three';
 import { pcScreen } from '../world/monitor.js';
+import { HOUSE_OFF, LV } from '../world/house.js';
 
 const $ = (s) => document.querySelector(s);
 const h = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; };
@@ -38,6 +39,84 @@ function monitorEdge(world, prop) {
   return [prop.c[0], prop.c[1] + (prop.s?.[1] ?? .4) / 2, prop.c[2]];
 }
 
+// Alle Punkte liegen im selben Szenenraum. Die Höhe gehört nur zum letzten Punkt.
+export function markerAngabe(start, weg, zielHoehe) {
+  let meter = 0, von = start;
+  for (const punkt of weg) {
+    meter += Math.hypot(punkt[0] - von[0], punkt[1] - von[1], punkt[2] - von[2]);
+    von = punkt;
+  }
+  const hoehe = zielHoehe(von);
+  return { meter: Math.round(meter), pfeil: hoehe > 0 ? '↑' : hoehe < 0 ? '↓' : '' };
+}
+
+const lokal = (p, off) => [p[0] - off[0], p[1] - off[1], p[2] - off[2]];
+const bodenMeter = (a, b) => Math.round(Math.hypot(a[0] - b[0], a[2] - b[2]));
+const grafikkartenPaket = g => g.s.parcels?.find(p => p.items.some(it => g.itemGpus(it)));
+// Hauskoordinaten: Das Schild steht am Objekt, die Gehstrecke liegt auf dem Boden.
+export function hausWeg(P, zone, start, target, ende) {
+  // shortcut: Im Zimmer zählt die direkte Bodenstrecke; bei unterteilten Räumen Zwischenpunkte ergänzen.
+  if (ende && (zone === 'kel' && target === 'keller' || zone === 'apt' && target === 'kinder')) {
+    return { punkt: ende, ziel: ende, meter: bodenMeter(start, ende), final: true };
+  }
+  // Beide Treppen münden nebeneinander im Eingang. Erst hier kann man die Seite wechseln.
+  const kehre = [P.landing[0], P.stairTop[1], P.haustuerSpawn.z];
+  const oben = [[P.aptDoor, LV.L0], [P.landing, LV.L0], [kehre, LV.LE]];
+  const unten = [[[P.stairTop[0], kehre[1], kehre[2]], LV.LE], [P.stairTop, LV.LE], [P.stairBottom, LV.LK],
+    [[P.stairBottom[0], P.kellerNiche[1], P.kellerNiche[2]], LV.LK], [P.kellerNiche, LV.LK], [P.kellerDoor, LV.LK]];
+  let punkte = [...oben, ...unten];
+  if (target === 'haustuer') punkte = [...(zone === 'kel' || zone === 'low' ? unten.reverse() : oben), [P.haustuer, LV.LE]];
+  else if (target === 'parcels') punkte = zone === 'apt' ? [oben[0]] : [...unten.reverse(), oben[2], oben[1]];
+  else if (target !== 'keller') punkte.reverse();
+  if (ende) punkte.push([ende, target === 'keller' ? LV.LK : LV.L0]);
+  // Im Ausgangszimmer führt der Weg zuerst durch die eigene Tür.
+  const zimmer = zone === 'apt' || zone === 'kel';
+  if (zimmer) punkte.unshift([start, start[1]]);
+  // Rückwärts ist die Reststrecke hinter jedem Projektionspunkt schon bekannt.
+  let rest = 0, meter = 0, naechster = 0, abstand = Infinity;
+  for (let i = punkte.length - 1; i > 0; i--) {
+    const [a, ay] = punkte[i - 1], [b, by] = punkte[i];
+    const dx = b[0] - a[0], dy = by - ay, dz = b[2] - a[2];
+    const laenge = Math.hypot(dx, dy, dz);
+    if (!zimmer || i === 1) {
+      const x = start[0] - a[0], y = start[1] - ay, z = start[2] - a[2];
+      const t = laenge ? Math.min(1, Math.max(0, (x * dx + y * dy + z * dz) / (laenge * laenge))) : 0;
+      const quer = Math.hypot(x - t * dx, y - t * dy, z - t * dz);
+      if (quer < abstand) {
+        abstand = quer;
+        meter = rest + (1 - t) * laenge;
+        naechster = t > .96 ? Math.min(i + 1, punkte.length - 1) : i;
+      }
+    }
+    rest += laenge;
+  }
+  const ziel = punkte.at(-1)[0];
+  // Auf dem letzten geraden Stück ergibt sich so der direkte Abstand zum Ziel.
+  return { punkt: punkte[naechster][0], ziel, meter: Math.round(Math.hypot(meter, abstand)), final: naechster === punkte.length - 1 };
+}
+
+// Nächste freie Position der linken oberen Schildecke, in Bildschirm-Pixeln.
+function schildPlatz(x, y, breite, hoehe, tafeln, luft, rand) {
+  const maxX = Math.floor(innerWidth - breite), maxY = Math.floor(innerHeight - hoehe);
+  const begrenze = (v, max) => Math.min(max, Math.max(0, Math.round(v)));
+  x = begrenze(x, maxX); y = begrenze(y, maxY);
+  const frei = (l, o) => tafeln.every(r => l + breite <= r.left - luft || l >= r.right + luft ||
+    o + hoehe <= r.top - luft || o >= r.bottom + luft);
+  if (frei(x, y)) return [x, y];
+  const xs = new Set([x, 0, maxX]), ys = new Set([y, 0, maxY]);
+  for (const r of tafeln) {
+    xs.add(Math.floor(r.left - luft - breite)); xs.add(Math.ceil(r.right + luft));
+    ys.add(Math.floor(r.top - luft - hoehe)); ys.add(Math.ceil(r.bottom + luft));
+  }
+  let beste = Infinity, platz = null;
+  for (const l of xs) for (const o of ys) {
+    // Ein Randpfeil bleibt an seiner Seite, solange dort ein freies Stück ist.
+    const d = (l - x) ** 2 + (o - y) ** 2 + (rand && l !== x ? innerWidth ** 2 + innerHeight ** 2 : 0);
+    if (l >= 0 && l <= maxX && o >= 0 && o <= maxY && d < beste && frei(l, o)) { platz = [l, o]; beste = d; }
+  }
+  return platz;
+}
+
 export const HUD_METHODS = {
   // ---------- Topbar ----------
   speedBar() {
@@ -45,7 +124,11 @@ export const HUD_METHODS = {
     el.innerHTML = '';
     el.classList.toggle('hidden', !!s.flags.tutor && !this.g.has('speed2'));
     for (const [level, name, key, symbol] of [[0, T`Pause`, 'halt', 'pause'], [1, T`Normal`, 'sp1', 'play'], [3, T`Vorspulen`, 'speed', 'schnell']]) {
-      const b = h(`<button type="button" title="${esc(name)} (${KH(key)})" aria-label="${esc(name)}">${icon(symbol, 16)}<span>${esc(name)}</span>${key === 'speed' ? kbd(key) : ''}<small></small></button>`);
+      const wert = key === 'speed' ? `<span class="speed-wert">${kbd(key)}<small></small></span>` : '';
+      const wort = key === 'sp1'
+        ? `<span class="speed-name speed-manuell" data-max="${SPEEDS.at(-1).l}"><span>${esc(name)}</span><small></small></span>`
+        : `<span class="speed-name">${esc(name)}</span>`;
+      const b = h(`<button type="button" title="${esc(name)} (${KH(key)})" aria-label="${esc(name)}">${icon(symbol, 16)}${wort}${wert}</button>`);
       b.onclick = () => key === 'speed' ? this.vorspulen() : this.setSpeed(level);
       if (!this.speedOk(level)) b.classList.add('hidden');
       el.append(b);
@@ -60,7 +143,7 @@ export const HUD_METHODS = {
       const active = i === (run ? 2 : speed ? 1 : 0);
       b.classList.toggle('on', active);
       b.setAttribute('aria-pressed', active);
-      b.querySelector('small').textContent = active && speed > 1 ? SPEEDS[speed].l : '';
+      if (i > 0) b.querySelector('small').textContent = active && speed > 1 ? SPEEDS[speed].l : '';
     });
     const band = $('#wait-band');
     band.classList.toggle('hidden', !run);
@@ -130,7 +213,7 @@ export const HUD_METHODS = {
   objMarker() {
     const el = $('#objmark'); if (!el) return;
     const g = this.g, s = g.s, w = this.w, step = this.auftragSchritt?.id, gl = this.goalLine || '';
-    const play = w.mode === 'play' && !this.auftragView?.timer && !this.paused && !this.sleeping && !this.morningOff && !w.cine && !this.modalKind && !this.inspUid && !this.mk?.where;
+    const play = w.mode === 'play' && !this.paused && !this.sleeping && !this.morningOff && !w.cine && !this.modalKind && !this.inspUid && !this.mk?.where;
     const where = w.houseWhere?.(), home = where === 'apt' || (!where && w.facId === 'kinder');
     const weg = this.walkGoal;
     if (weg && (performance.now() > weg.until || where === (weg.id === 'keller' ? 'kel' : 'apt'))) {
@@ -138,43 +221,57 @@ export const HUD_METHODS = {
       if (this.auftragView?.id === 'weg:' + weg.id) this.goals();
     }
     let pos = null, obj = null, label = '', kind = '', aimed = false, final = false, tdoor = null, parcelId;
-    const route = (target, name) => { pos = w.houseRoute(target); label = name; kind = 'walk'; };
+    let pfad, fernBoden;
+    const raum = id => id === w.facId ? w.room : (w.roomCache?.get(id) || w.roomCache?.get(id + ':dusty'))?.room;
+    const route = (target, name, punkt) => {
+      const off = HOUSE_OFF[target] || w.hoff;
+      const ende = punkt && punkt.map((v, i) => v + off[i]);
+      if (ende && HOUSE_OFF[target] && target !== w.facId) fernBoden = off[1] - w.hoff[1];
+      const start = w.player.pos.toArray().map((v, i) => v + w.hoff[i]);
+      pfad = hausWeg(w.house.points, where, start, target, ende);
+      pos = lokal(pfad.punkt, w.hoff); label = name; kind = 'walk';
+    };
     const pc = (name, unpack = false) => {
-      if (!home && where) { route('kinder', T`Wohnung`); return; }
-      const tower = g.facObjects(w.facId).find(o => o.type === 'tower');
+      const tower = g.facObjects(where ? 'kinder' : w.facId).find(o => o.type === 'tower');
       if (!tower) return;
-      pos = [tower.x, .78, tower.z]; obj = w.entries?.get(tower.uid)?.group;
-      label = name; kind = unpack ? 'unpack' : 'pc'; aimed = unpack ? !!w.aim?.unpack : w.aim?.uid === tower.uid;
+      pos = [tower.x, .78, tower.z];
+      if (where) { route('kinder', T`Wohnung`, pos); if (!home) return; }
+      obj = w.entries?.get(tower.uid)?.group;
+      label = name; kind = unpack ? 'unpack' : 'pc'; aimed = unpack ? w.aim?.unpackUid === tower.uid : w.aim?.uid === tower.uid;
     };
     const monitor = name => {
-      if (!home && where) { route('kinder', T`Wohnung`); return; }
-      const pr = w.room?.props?.find(p => p.label === 'PC-Monitor');
+      const pr = raum(where ? 'kinder' : w.facId)?.props?.find(p => p.label === 'PC-Monitor');
+      if (!home && where) { route('kinder', T`Wohnung`, pr?.c); return; }
       if (pr) { pos = monitorEdge(w, pr); obj = pcScreen(w)?.mesh; label = name; kind = 'monitor'; aimed = w.aim?.prop === pr; }
     };
     const go = this.shownGoal?.id;
     if (play && step !== 'look') {
       if (['move', 'letter', 'envelope'].includes(step) || gl === 'Papas Umschlag einstecken') {
-        if (!home && where) route('kinder', T`Wohnung`);
-        else {
-          const papa = step === 'envelope' || !step, who = papa ? 'papa' : 'deniz', p = w.room?.letterSpots?.[who];
-          if (p) { pos = [p[0], p[1] + .06, p[2]]; obj = w.letterItems?.[who]; label = papa ? T`Umschlag` : T`Brief`; kind = papa ? 'letter:papa' : 'letter'; aimed = w.aim?.letter === who; }
-        }
+        const papa = step === 'envelope' || !step, who = papa ? 'papa' : 'deniz', p = raum('kinder')?.letterSpots?.[who];
+        if (!home && where) route('kinder', T`Wohnung`, p && [p[0], p[1] + .06, p[2]]);
+        else if (p) { pos = [p[0], p[1] + .06, p[2]]; obj = w.letterItems?.[who]; label = papa ? T`Umschlag` : T`Brief`; kind = papa ? 'letter:papa' : 'letter'; aimed = w.aim?.letter === who; }
       } else if (step === 'parts' || go === 'collect') {
-        if (where && where !== 'kel') route('keller', T`Keller`);
-        else {
-          const spots = w.room?.looseSpots || {}, parts = Object.keys(s.loose || {}).filter(t => spots[t]);
-          const t = parts.includes(this.markLoose) ? this.markLoose : parts[0];
-          if (t) { this.markLoose = w.markLoose = t; const p = spots[t]; pos = [p[0], p[1] + .1, p[2]]; obj = w.looseItems?.[t]; label = PNAME[t]; kind = 'loose:' + t; aimed = w.aim?.loose === t; }
-        }
+        const spots = raum('keller')?.looseSpots || {}, parts = Object.keys(s.loose || {}).filter(t => spots[t]);
+        const t = parts.includes(this.markLoose) ? this.markLoose : parts[0], p = spots[t];
+        pos = p && [p[0], p[1] + .1, p[2]];
+        if (where && (pos || where !== 'kel')) route('keller', T`Keller`, pos);
+        if (t && (!where || where === 'kel')) { this.markLoose = w.markLoose = t; obj = w.looseItems?.[t]; label = PNAME[t]; kind = 'loose:' + t; aimed = w.aim?.loose === t; }
       } else if (['carry', 'build', 'power', 'install', 'unpack'].includes(step) || ['pcbuild', 'look'].includes(go) || gl === 'Grafikkarte einbauen' || gl === 'Paket am PC auspacken') {
         const unpack = step === 'unpack' || gl === 'Paket am PC auspacken';
         pc(unpack ? T`Auspacken` : T`Dein PC`, unpack);
       } else if (step === 'parcel' || gl === 'Paket holen') {
-        const gpuPaket = step === 'parcel' && s.parcels.find(p => p.items.some(it => g.itemGpus(it)));
+        const gpuPaket = step === 'parcel' && grafikkartenPaket(g);
+        const ablage = gpuPaket && w.drops?.get(gpuPaket.id);
         const dropped = w.dropMarks?.().find(p => !gpuPaket || p.id === gpuPaket.id);
-        if (dropped) { pos = dropped.pos; parcelId = dropped.id; final = true; }
-        else { pos = w.parcelPos(); parcelId = gpuPaket?.id; final = where === 'up'; }
-        if (pos) { kind = 'parcel'; label = T`Paket`; aimed = !!w.aim?.parcel; }
+        if (where && ablage?.house && ablage.fac && where !== (ablage.fac === 'keller' ? 'kel' : 'apt')) {
+          route(ablage.fac, T`Paket`, lokal([ablage.x, ablage.y, ablage.z], HOUSE_OFF[ablage.fac]));
+          parcelId = gpuPaket.id;
+        } else if (dropped) { pos = dropped.pos; parcelId = dropped.id; final = true; }
+        else {
+          pos = w.parcelPos(); parcelId = gpuPaket?.id;
+          if (pos && where) { route('parcels', T`Paket`, pos); final = pfad.final; }
+        }
+        if (pos) { kind = 'parcel'; label = T`Paket`; aimed = w.aim?.parcel != null && (parcelId == null || w.aim.parcel === parcelId); }
       } else if (!step && this.walkGoal && this.auftragView?.id === 'weg:' + this.walkGoal.id) {
         route(this.walkGoal.id, this.walkGoal.id === 'keller' ? T`Keller` : T`Wohnung`);
       } else if (step === 'chat') monitor(T`Nachricht`);
@@ -184,7 +281,7 @@ export const HUD_METHODS = {
         const fu = FACILITIES.find(f => g.canUnlock(f.id)), door = this.exitDoor();
         if (fu && where) {
           const kel = fu.id === 'keller'; route(kel ? 'keller' : 'haustuer', fu.short);
-          kind = 'unlock'; final = where === (kel ? 'low' : 'up'); tdoor = { kind: kel ? 'kellertuer' : 'haustuer', label: kel ? 'Kellertür' : 'Haustür' };
+          kind = 'unlock'; final = pfad.final && where === (kel ? 'low' : 'up'); tdoor = { kind: kel ? 'kellertuer' : 'haustuer', label: kel ? 'Kellertür' : 'Haustür' };
         } else if (fu && door) { pos = [door.c[0], Math.min(1.7, door.c[1] + .5), door.c[2]]; label = fu.short; kind = 'unlock'; aimed = w.aim?.door === door; }
       } else if (!step && gl === 'Umzugskisten auspacken') {
         const crate = Object.entries(w.papaCrates || {}).find(([sid]) => g.stockFind(sid));
@@ -194,27 +291,40 @@ export const HUD_METHODS = {
     w.zielLicht?.(pos, { klein: kind.startsWith('letter') });
     w.zielObjekt?.(obj || null);
     this.msgMark(play && !step && kind !== 'monitor' && s.flags.miningStarted && !g.has('phone') && unreadChats(s) > 0 && (home || w.facId === 'werkstatt' && g.homeOut()));
+    const fremdziel = !!pos && !aimed;
+    if (this.fremdziel !== fremdziel) { this.fremdziel = fremdziel; $('#prompt').classList.toggle('fremdziel', fremdziel); }
     const sp = pos && w.toScreen(...pos);
     this.objTarget = sp && sp.dist <= 2.2 ? { label, kind, pos, final, door: tdoor, parcelId } : null;
     if (!sp || aimed) { el.classList.add('hidden'); return; }
     el.classList.toggle('far', sp.dist > 8);
     el.classList.remove('hidden'); el.classList.toggle('edge', !sp.on); el.classList.toggle('left', !sp.on && sp.side < 0);
-    const hoehe = w.zielHoehe(pos);
-    const wort = (hoehe > 0 ? '↑ ' : hoehe < 0 ? '↓ ' : '') + label;
+    const angabe = markerAngabe(w.camera.position.toArray(), [pfad ? lokal(pfad.ziel, w.hoff) : pos], ende => {
+      const hoehe = w.zielHoehe(ende);
+      // groundAt enthält nur den Boden des geladenen Zimmers und das Treppenhaus.
+      if (fernBoden == null) return hoehe;
+      const delta = fernBoden - w.player.pos.y;
+      return Math.abs(delta) > 1.2 ? Math.sign(delta) : 0;
+    });
+    const meter = pfad?.meter ?? angabe.meter;
+    const wort = angabe.pfeil ? angabe.pfeil + ' ' + label : label;
     const t = el.querySelector('.om-t'); if (t.textContent !== wort) t.textContent = wort;
     let dist = el.querySelector('.om-dist');
     if (!dist) { dist = h('<span class="om-dist"></span>'); t.after(dist); }
-    const meters = sp.dist >= 3 || !sp.on ? T`${Math.round(sp.dist)} m` : '';
+    const meters = T`${meter} m`;
     if (dist.textContent !== meters) dist.textContent = meters;
-    const scale = uiSkala(), fc = sp.side >= 0 && document.querySelector('#featcards .featcard');
-    const fcTop = fc ? fc.getBoundingClientRect().top - 40 * scale : innerHeight;
-    const edgeX = Math.min(150 * scale, innerWidth / 2);
-    const ex = sp.side < 0 ? edgeX : innerWidth - edgeX;
-    const ey = Math.min(innerHeight - 140 * scale, fcTop, Math.max(200 * scale, sp.front ? sp.y : innerHeight * 0.55));
-    const y = kind === 'monitor' ? sp.y : Math.min(sp.y, innerHeight - 120 * scale);
-    el.style.transform = sp.on ? `translate(${Math.round(sp.x)}px, ${Math.round(y)}px)` : `translate(${ex}px, ${Math.round(ey)}px)`;
-    // nicht mit Meldungen und Lektionskarten überlappen (der Marker scheint sonst durch die Handy-Karte)
-    const mr = el.querySelector('.om-in').getBoundingClientRect(); let hit = false; for (const t of document.querySelectorAll('#alarm:not(.hidden), #toasts .toast, #featcards .featcard, .hcard:not(.wait), #tipcard')) { const r = t.getBoundingClientRect(); if (mr.right > r.left - 12 && mr.left < r.right + 12 && mr.bottom > r.top - 12 && mr.top < r.bottom + 12) { hit = true; break; } } el.style.visibility = hit ? 'hidden' : '';
+    const scale = uiSkala(), schild = el.querySelector('.om-in').getBoundingClientRect();
+    const breite = schild.right - schild.left, hoehe = schild.bottom - schild.top;
+    const x = sp.on ? sp.x - breite / 2 : sp.side < 0 ? 12 : innerWidth - 12 - breite;
+    const y = (sp.front || sp.on ? sp.y : innerHeight * .55) - hoehe - 8 * scale;
+    const tafeln = [];
+    for (const tafel of document.querySelectorAll('#goals, #top .stats, #rbox, #sites, #keys, #dock, #wait-band, #alarm:not(.hidden), #toasts .toast, #featcards .featcard, .hcard:not(.wait), #tipcard')) {
+      const r = tafel.getBoundingClientRect();
+      if (r.right > r.left && r.bottom > r.top) tafeln.push(r);
+    }
+    // Auch Spitze, Schatten und die höhere HUD-Skala zählen zum sichtbaren Abstand.
+    const platz = schildPlatz(x, y, breite, hoehe + 4 * scale, tafeln, 12 + 2 * scale, !sp.on);
+    el.style.visibility = platz ? '' : 'hidden';
+    if (platz) el.style.transform = `translate(${platz[0]}px, ${platz[1]}px)`;
   },
   // Kleines Brief-Symbol über dem PC-Monitor: Ungelesenes wartet, ist aber gerade nicht das Ziel (kein Pfeil am Rand)
   msgMark(on) {
@@ -355,7 +465,9 @@ export const HUD_METHODS = {
     if (g.has('phone')) ks.unshift(['phone', unread ? `Handy (${unread})` : 'Handy']);
     if (this.w.facId === 'keller' && this.w.dusty) ks.unshift(['lamp', this.w.vm?.lampOn ? 'Lampe aus' : 'Taschenlampe']);
     const escL = pl ? (this.placedRun ? 'Fertig' : 'Abbrechen') : 'Menü'; // Aufstellen: Esc bricht ab (nach dem ersten gesetzten Stück: fertig), sonst Menü
-    el.innerHTML = ks.slice(0, 3).map(([a, l]) => `<span>${kbd(a)}${l}</span>`).join('') + `<span><kbd>Esc</kbd>${escL}</span>`;
+    const sichtbar = ks.slice(0, 3);
+    if (g.s.flags.tutor && g.has('skills')) sichtbar.push(['skills', T`Fähigkeiten`]);
+    el.innerHTML = sichtbar.map(([a, l]) => `<span data-aktion="${a}">${kbd(a)}${l}</span>`).join('') + `<span><kbd>Esc</kbd>${escL}</span>`;
   },
   prompt(aim) {
     const el = $('#prompt');
@@ -438,16 +550,31 @@ export const HUD_METHODS = {
   },
 
   // ---------- Ziele ----------
+  // Mehrere Meldungen desselben Handgriffs erst nach dem Fensteraufbau zusammenführen.
+  auftragAktualisieren() {
+    if (!this.auftragSchritt || this.auftragFaellig) return;
+    this.auftragFaellig = true;
+    queueMicrotask(() => { this.auftragFaellig = false; if (this.auftragSchritt) this.goals(); });
+  },
   // Eine Karte für den nächsten Handgriff, dazu laufende Aufträge und Ereignisse.
   goals() {
     const el = $('#goals'), g = this.g, s = g.s;
     const ch = CHAPTERS[s.chapter];
     const step = g.schritt?.();
     this.auftragSchritt = step; this.shownGoal = null; this.goalLine = ''; this.goalLesson = null; this.goalPlace = null;
-    let row = null, id, erledigt;
+    let row = null, id, erledigt, aktion;
     const fin = () => {
+      const vorher = this.auftragView?.id;
       zeigeAuftrag(this, el, row, id || this.goalLine, erledigt);
+      const root = !this.modalKind && this.mk?.where ? this.mk.el : document;
+      const knopf = aktion?.ziel && root?.querySelector(aktion.ziel);
+      if (knopf !== this.auftragKnopf) {
+        this.auftragKnopf?.classList.remove('auftrag-puls');
+        knopf?.classList.add('auftrag-puls');
+        this.auftragKnopf = knopf;
+      }
       jobRows(this, el); this.evPill(el); el.classList.toggle('empty', !el.childElementCount);
+      if (step && vorher !== this.auftragView?.id && this.w?.mode === 'play') this.objMarker();
     };
     const line = (txt, cls = '', title = '', extra = '') => {
       this.goalLine = txt;
@@ -456,15 +583,15 @@ export const HUD_METHODS = {
     };
     if (step) {
       this.goalLine = step.text; this.goalLesson = step.id;
-      id = 'start:' + step.id; erledigt = () => step.done(s, g);
-      row = auftragskarte(step.text, schrittHinweis(this, step), { step, g });
+      const ablage = step.id === 'parcel' && this.w.drops?.get(grafikkartenPaket(g)?.id);
+      if (ablage) this.goalLine = T`Hol dein Paket · ${FACILITY[ablage.fac]?.short || T`Treppenhaus`}`;
+      id = 'start:' + step.id; erledigt = () => g.schrittErledigt(step);
+      aktion = schrittHandgriff(this, step);
+      if (step.id === 'parts' || step.id === 'carry') this.auftragOrt = teileOrt(this, step.id);
+      const cls = step.id === 'skill' ? 'auftrag-baum' : '';
+      row = auftragskarte(this.goalLine, aktion.hint, { step, g, cls, warteziel: aktion.warteziel });
       const block = g.blocker();
       if (block && block.kind !== 'envelope') row.lastElementChild.append(h(`<small class="block">${esc(block.text)}</small>`));
-      fin(); return;
-    }
-    if (this.auftragAbschluss?.state === s) {
-      id = 'start:fertig';
-      line(this.auftragAbschluss.text, 'auftrag-fertig', '', esc(this.auftragAbschluss.reward));
       fin(); return;
     }
     if (this.walkGoal && this.walkGoal.until > performance.now()) {
@@ -570,9 +697,8 @@ export const HUD_METHODS = {
   bonusDone(b) {
     const rw = this.g.rewardText(b.reward);
     if (b.id === 'ersteSchritte') {
-      this.auftragAbschluss = { state: this.g.s, text: b.text, reward: rw };
+      this.milestone(b.text, rw, T`Hallo Welt`, 'start-abschluss');
       this.goals();
-      this.abschlussTimer = setTimeout(() => { this.auftragAbschluss = null; this.goals(); }, 3200);
       return;
     }
     this.milestone(b.text, rw, 'Bonus geschafft');
@@ -621,7 +747,7 @@ export const HUD_METHODS = {
     for (const [ic, name, key, fn, count, label = name] of btns.filter((x) => !need[x[2]] || g.has(need[x[2]]))) {
       const kl = need[key] ? K(need[key]) : 'Esc', on = act === key;
       const pop = key === 'T' && skN > (this.dockPoints ?? skN);
-      const e = h(`<button type="button" class="${on ? 'on' : ''} ${lf && need[key] === lf ? 'learn' : ''}" title="${esc(`${name} (${kl})`)}" aria-label="${esc(name)}" data-name="${esc(name)}" aria-pressed="${on}">${icon(ic, 20)}<span class="dock-word">${esc(label)}</span><kbd class="key">${esc(kl)}</kbd>${count ? `<span class="bdg${pop ? ' pop' : ''}">${count}</span>` : ''}<i class="dock-line" aria-hidden="true"></i></button>`);
+      const e = h(`<button type="button" class="${on ? 'on' : ''} ${lf && need[key] === lf ? 'learn' : ''}" title="${esc(`${name} (${kl})`)}" aria-label="${esc(name)}" data-name="${esc(name)}" data-aktion="${need[key] || 'menu'}" aria-pressed="${on}">${icon(ic, 20)}<span class="dock-word">${esc(label)}</span><kbd class="key">${esc(kl)}</kbd>${count ? `<span class="bdg${pop ? ' pop' : ''}">${count}</span>` : ''}<i class="dock-line" aria-hidden="true"></i></button>`);
       e.onclick = () => { if (this.stickyModal()) return; fn(); }; el.append(e);
     }
     this.dockPoints = skN;
@@ -633,7 +759,8 @@ export const HUD_METHODS = {
     if (el.parentElement === $('#hud')) {
       const slot = h('<div class="dock-slot"></div>'); top.append(slot); slot.append(el);
       const goals = $('#goals'), goalSlot = h('<div class="hud-goal-slot"></div>'); goals.before(goalSlot); goalSlot.append(goals);
-      new ResizeObserver(() => this.dockFit()).observe(card);
+      const resize = new ResizeObserver(() => this.dockFit());
+      for (const zone of [card, top, goalSlot]) resize.observe(zone);
       const sites = $('#sites');
       new ResizeObserver(() => document.documentElement.style.setProperty('--hud-site-height', `${sites.offsetHeight}px`)).observe(sites);
       for (const stat of top.querySelectorAll('.stat:not(#st-nw, #st-hash), #date')) {
@@ -643,6 +770,12 @@ export const HUD_METHODS = {
         stat.addEventListener('focus', () => stat.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })));
         stat.addEventListener('blur', () => this.hudTip?.hide());
       }
+    }
+    const fenster = $('#mkwin:not(.hidden)');
+    if (fenster) {
+      const unten = Math.max(top.getBoundingClientRect().bottom, $('.hud-goal-slot').getBoundingClientRect().bottom);
+      const minimum = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--top-h'));
+      fenster.style.setProperty('--top-h', `${Math.max(minimum, unten / uiSkala())}px`);
     }
     const room = (innerWidth / uiSkala() - card.offsetWidth) / 2;
     document.body.classList.toggle('hud-toast-side', room >= 392);
@@ -713,11 +846,11 @@ export const HUD_METHODS = {
   },
   // Große Karte: Fähigkeitspunkt frei (pt) oder gelernt (sk) – wartet, solange der Spieler gerade etwas fokussiert
   levelUp(kind, v) { if (!this.g.has('skills')) return; if (kind === 'sk') skillCard(this, v); else pointCard(this, v); },
-  milestone(title, sub, kicker = 'Meilenstein') {
-    if (performance.now() < (this.msBusy || 0)) { (this.msQ ||= []).push([title, sub, kicker]); this.msPump(); return; } // nacheinander statt übereinander
+  milestone(title, sub, kicker = 'Meilenstein', klasse = '') {
+    if (performance.now() < (this.msBusy || 0)) { (this.msQ ||= []).push([title, sub, kicker, klasse]); this.msPump(); return; } // nacheinander statt übereinander
     this.msBusy = performance.now() + 4140;
     document.getElementById('milestone')?.remove();
-    const el = h(`<div id="milestone"><div class="t1 eyebrow tag">${esc(kicker)}</div><div class="t2">${esc(title)}</div>${sub ? `<div class="t3">${esc(sub)}</div>` : ''}</div>`);
+    const el = h(`<div id="milestone" class="${esc(klasse)}"><div class="t1 eyebrow tag">${esc(kicker)}</div><div class="t2">${esc(title)}</div>${sub ? `<div class="t3">${esc(sub)}</div>` : ''}</div>`);
     $('#notice-cards').append(el); setTimeout(() => el.remove(), 4140);
     this.audio?.fanfare();
     if (this.msQ?.length) this.msPump();

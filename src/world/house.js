@@ -209,7 +209,7 @@ function steps(g, { x0, x1, zs, dir, R, run, rise, y0 }, T, { tread = T.tread, r
 // ---------- Türblätter (beweglich) ----------
 function aptLeaf(T) {
   const g = new THREE.Group();
-  // Drehpunkt = Bandseite; Blatt reicht in lokaler −z-Richtung 0,815 m, Dicke ±0,0225 in x
+  // Drehpunkt = Bandseite; Blatt reicht in lokaler −z-Richtung 0,79 m, Dicke ±0,0225 in x
   B(g, -0.0225, 0.0225, 0, 2.03, -0.79, 0, T.doorApt);
   for (const s of [-1, 1]) {
     const fx = s * 0.0235;
@@ -513,7 +513,8 @@ export function buildHouse() {
   // Türen
   const doors = {};
   const mkDoor = (key, leaf, hinge, openRot, cx, cy, cz) => { const piv = new THREE.Group(); piv.position.set(...hinge); piv.add(leaf); leaf.traverse((m) => { if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; } }); root.add(piv); doors[key] = { pivot: piv, open: openRot, t: 0, c: [cx, cy, cz] }; };
-  mkDoor('apt', instance('house:aptLeaf', () => aptLeaf(T), { lod: false }), [4.06, L0, 3.42], 1.52, 4.09, L0 + 1.0, 3.025);
+  // Nach innen bis dicht an die freie Wand bei z = 3,50 m, mit Platz für den Drücker.
+  mkDoor('apt', instance('house:aptLeaf', () => aptLeaf(T), { lod: false }), [4.06, L0, 3.42], THREE.MathUtils.degToRad(92), 4.09, L0 + 1.0, 3.025);
   mkDoor('keller', instance('house:kellerLeaf', () => kellerLeaf(T), { lod: false }), [4.06, LK, 4.27], 1.52, 4.09, LK + 1.0, 3.85);
   // Treffer-Flächen: Haustür (Reisen), Kellertür (nur abgeschlossen: Hinweis)
   const hit = (c, s, door) => { const m = new THREE.Mesh(new THREE.BoxGeometry(...s), new THREE.MeshBasicMaterial({ visible: false })); m.position.set(...c); m.userData.door = door; m.userData.hit = true; root.add(m); return m; };
@@ -554,7 +555,8 @@ export function buildHouse() {
   S(EX - 0.17, EX, 5.0, 6.2, LK + 1.15, LK + 2.05);              // Zählertafel
   const P = {
     haustuerSpawn: { x: 5.5, y: LE, z: -1.45, look: [4.9, 1.6] },
-    aptDoor: [4.25, L0 + 1.3, 3.025], kellerDoor: [4.3, LK + 1.3, 3.85], haustuer: [5.5, LE + 1.35, NZ + 0.05],
+    // Schwellenoberkante, mittig zwischen den Pfosten und vor dem geschlossenen Blatt.
+    aptDoor: [4.17, L0 + .008, 3.025], kellerDoor: [4.17, LK + .01, 3.85], haustuer: [5.5, LE + 1.35, NZ + 0.05],
     stairTop: [6.25, LE + 0.75, 0.35], stairBottom: [6.25, LK + 1.0, 2.95], landing: [4.9, L0 + 0.9, 1.9],
     parcels: [(APT_MAT[0] + APT_MAT[1]) / 2, L0 + .012, (APT_MAT[2] + APT_MAT[3]) / 2],
     kellerNiche: [5.6, LK + 1.3, 3.85], // Eingang der Nische zur Kellertür (rechts am Ende der Kellertreppe)
