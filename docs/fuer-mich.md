@@ -9,6 +9,41 @@ Start 11:37 Uhr, Ende 20:00 Uhr. Branch `umbau`, nichts gepusht. Der Stand vor d
 3. **Vier Fragen zum Umfang** stehen am Ende unter „Offene Fragen“. Ich habe für jede die empfohlene Antwort gebaut.
 4. **Bildzeit sauber messen (Nacht 10./11.12.):** Mit offenem Chrome schwankt die Messung um 2 bis 4 ms, das ist mehr als der gesuchte Unterschied. Sag mir Bescheid, wenn Chrome und andere Grafik-Programme zu sind, dann messe ich Halle und Rechenzentrum bei 2560×1440 auf Ultra noch einmal. Liegt das Rechenzentrum dann über 16,7 ms, nehme ich dort Licht oder Effekte zurück.
 
+## Geführter Anfang (12.12.)
+
+Auslöser: „Das ganze Spiel fühlt sich sehr planlos an … man checkt das mit dem Vorspulen nicht, man checkt das mit dem Brief nicht.“
+
+**Vorbilder.** Egg Inc., Idle Miner Tycoon, AdVenture Capitalist: immer genau ein Auftrag, die eine Taste dazu, kleine Belohnung. Supermarket Simulator, PC Building Simulator, House Flipper: Auftragskarte mit Tätigkeit, Ort und Taste, das Ziel leuchtet in der Welt. Die Spielebeispiele stammen aus meinem Wissen; zwei Websuchen brachten nur allgemeine Tutorial-Ratschläge.
+
+**Was jetzt anders ist.**
+- Startkarte vor dem Aufwachen: zwei Sätze, worum es geht, dazu die Steuerung (W A S D, Maus, E, Auftrag oben links).
+- „Erste Schritte“: 18 Aufträge vom Umsehen bis zum ersten Bitcoin-Verkauf, als Karte oben links mit Fortschritt (n/18). Zeile 1 sagt, was zu tun ist und wo, Zeile 2 die Taste oder den Klick. Ist ein Fenster offen, nennt Zeile 2 den Knopf darin, und genau dieser Knopf pulst.
+- In der Welt steht am Ziel eine orange Lichtsäule mit Ring. Das Schild am Ziel zeigt Meter bis zum Ziel und einen Pfeil hoch/runter, wenn es auf einer anderen Etage liegt. Im Treppenhaus hängen Wegweiser („Keller ↓“, „Wohnung ↑“), an der Wohnungstür das Namensschild „Brandt“.
+- Vorspulen: eine Taste (Leertaste). Der Auftrag sagt, worauf gewartet wird („bis das Paket kommt (morgen früh)“), oben läuft ein Band mit „Leertaste Stopp“, und das Spiel hält von selbst an, wenn das Ziel erreicht ist. Neben der Uhr sitzt dauerhaft Pause · Normal · Vorspulen.
+- Das Paket steht aufrecht auf der Fußmatte vor der Wohnungstür statt flach bei den Briefkästen.
+- Erste Fähigkeit: Der Auftrag nennt den Knoten beim Namen („Luftstrom und Fensterabluft“), im Baum ist er umrandet.
+- Abschluss: eine Karte „Hallo Welt · Erste Schritte geschafft · +25 Erfahrung“, danach geht es mit „Zweiten PC bauen“ weiter.
+
+**Wer hat was gemacht.** Astra (xhigh): Vorspulen, Ablauf der 18 Schritte, Auftragskarte, Marker, Zeitsteuerung, drei Runden Nachschliff. Sol: Lichtsäule, Zielhilfe, Paket auf der Fußmatte, Schilder, Türwegpunkte, Browser-Szenarien. Sonnet: drei Blindtests (einer vor dem Umbau, zwei danach). Ich: Plan, Briefs, Prüfung, sechs Einzeiler beim Zusammenführen.
+
+**Geprüft.**
+- Node-Tests: 609 bestanden, 0 fehlgeschlagen, 4 übersprungen (von mir gelaufen).
+- Blindtest vor dem Umbau: Tester kam zum ersten Verkauf, verstand aber Vorspulen, Briefe und Wege nicht (rund 165 Schritte).
+- Blindtest 2 (nach dem Umbau): ohne Abkürzung bis zum ersten Verkauf in rund 135 Schritten; rund 60 davon auf dem Rückweg aus dem Keller verloren.
+- Blindtest 3 (nach dem Nachschliff): 109 Schritte, Rückweg aus dem Keller 11 bis 13 Schritte. Als gut bewertet: Startkarte, Bestellen, Fähigkeiten, Handgriff im Fenster, Abschlusskarte, Vorspulen.
+- Selbst im Spiel gesehen (1920×1080 und 1366×768): Startkarte, Auftragskarte, Brief mit Lichtsäule, Wegweiser „↓ Keller 20 m“, Nachricht am PC, Vorspulen mit Band und einzeiliger Zeitsteuerung.
+- Browser-Szenarien: 278 von 278 ohne Fehler (voller Lauf auf dem Endstand, von mir gelaufen). Zwei Läufe davor: 264, dann 275; die roten Prüfungen erwarteten alte Zieltexte oder waren echte Layoutfehler (Dock über der Datumstafel, Börsen-Rahmen 32 px zu tief), beides behoben.
+
+**Nicht geprüft / offen.**
+- Die Runde nach dem dritten Blindtest (Zeitsteuerung, Ortsangaben, Meter, Schildabstand) hat kein vierter Blindtester mehr gespielt. Zeitsteuerung und Warteauftrag habe ich selbst angesehen, die übrigen Punkte sind nur durch Node-Tests belegt.
+- Brief und Papas Umschlag liegen nah beieinander; wer nicht genau zielt, erwischt zuerst den Umschlag. Das Spiel kommt damit klar (Reihenfolge egal), es sieht nur kurz verwirrend aus.
+- Im Keller kann man in ein fremdes Abteil („1. OG re.“) laufen; der Marker führt wieder heraus.
+- Die Treppe vom Wohnungsabsatz nach oben endet auf einem Podest (Sackgasse).
+- Esc im Fähigkeitenbaum schließt zuerst die Knoten-Karte, dann den Baum. Das ist die Esc-Regel (ein Ding pro Druck), fühlt sich dort aber wie ein Hänger an.
+- Desktop-Version: Im gebauten Programm starten Titelbild, Startkarte und der erste Auftrag ohne Fehler (per Skript geprüft, `playtest-out/desktop-anfang.mjs`); weiter habe ich dort nicht gespielt. Bildzeit im Zimmer bei 1600×900: Median 17,7 ms – gemessen, während dein Spiel nebenher lief, also keine saubere Messung.
+
+**Programm.** Beim Bauen lief HASHWERK noch (seit 9:55 Uhr), der Ordner `release/HASHWERK-win32-x64` war gesperrt. Die neue Version liegt deshalb in `release/_neu/HASHWERK-win32-x64`, und die Desktop-Verknüpfung zeigt jetzt dorthin. Erst das alte Spiel schließen, dann über die Verknüpfung starten (sonst holt Windows nur das alte Fenster nach vorn). Beim nächsten Bau ohne laufendes Spiel kommt alles wieder nach `release/HASHWERK-win32-x64`, und `release/_neu` kann weg.
+
 ## Spiel als eigenes Programm (11.12., 23:10 Uhr)
 
 Du wolltest das Spiel nicht im Browser, sondern als eigenes Programm wie bei Steam. Das gibt es jetzt:
